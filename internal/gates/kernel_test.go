@@ -1,15 +1,18 @@
 package gates
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -212,9 +215,9 @@ func TestKernelLaneSelection(t *testing.T) {
 		if linksPosixOSCode(uart, l) {
 			t.Errorf("%s: a uart-only source counts as OS-calling code", row.Name)
 		}
-		// The shipped tables select only the time and futex thunks.
-		if got, want := tos.TreeSourcesOnLaneFacts(l), shippedTimeThunks(row.AsmArch); !slices.Equal(got, want) {
-			t.Errorf("%s: thunks %v without a profile, want %v", row.Name, got, want)
+		// CP 8.21b (Path A): the row's CPU file is lane runtime, not t_os's.
+		if got := tos.TreeSourcesOnLaneFacts(l); len(got) != 0 {
+			t.Errorf("%s: t_os selects tree sources %v, want none", row.Name, got)
 		}
 		progs := tos.TestPrograms(l)
 		if len(progs) < 2 {
@@ -222,10 +225,9 @@ func TestKernelLaneSelection(t *testing.T) {
 		}
 	}
 
-	// The all-thunk profile reaches the kernel rows: every OS call is a
-	// thunk of the row's CPU, beside the row CPU's signal handler files
-	// (CP 7.15: seven per CPU, the six flag bodies and the restorer) and
-	// its FP environment regops (CP 7.16: fp_get and fp_set).
+	// The all-thunk profile reaches the kernel rows: every OS call goes
+	// through its binding into the row CPU's one file (CP 8.21b), the lane
+	// runtime the kernel build links (kernelCPUFile).
 	facts, err := ReadLaneProfile(filepath.Join(root, "testdata", "lane_all_thunk"))
 	if err != nil {
 		t.Fatal(err)
@@ -236,13 +238,12 @@ func TestKernelLaneSelection(t *testing.T) {
 	}
 	for _, row := range lanes.KernelLanes() {
 		l := selectionLane(row.Name)
-		trees := tos.TreeSourcesOnLaneFacts(l)
-		if want := len(lanes.OSDeclFuncs) + len(osgen.FlagSignals()) + 1 + len(osgen.RegopStems); len(trees) != want {
-			t.Errorf("%s under lane_all_thunk: %d files, want %d thunks, handler and regop files: %v", row.Name, len(trees), want, trees)
+		if trees := tos.TreeSourcesOnLaneFacts(l); len(trees) != 0 {
+			t.Errorf("%s under lane_all_thunk: tree sources %v, want none", row.Name, trees)
 		}
-		for _, tr := range trees {
-			if !strings.HasSuffix(tr, "."+row.AsmArch+".S") {
-				t.Errorf("%s under lane_all_thunk links %s, not a %s thunk", row.Name, tr, row.AsmArch)
+		for _, f := range osgen.Funcs {
+			if b := filepath.Base(f.BindingPath()); !tos.SourceOnLaneFacts(b, l) {
+				t.Errorf("%s under lane_all_thunk: %s not selected", row.Name, b)
 			}
 		}
 		if !linksPosixOSCode(tos, l) {
@@ -327,7 +328,7 @@ func TestKernelBootPlan(t *testing.T) {
 		}
 		for _, need := range []string{
 			strings.Join(row.Kernel.Machine, " "), "-accel tcg", "-display none", "-monitor none", "-nic none", "-no-reboot",
-			serial, "-kernel /k/img", "-initrd /tmp/i.cpio",
+			"-qmp unix:qmp.sock,server=on,wait=off", serial, "-kernel /k/img", "-initrd /tmp/i.cpio",
 		} {
 			if !strings.Contains(line, need) {
 				t.Errorf("%s: emulator arguments lack %q: %s", row.Name, need, line)
@@ -709,6 +710,9 @@ func TestKernelBootWith(t *testing.T) {
 			tests := []testProgram{{label: "test_a.c"}, {label: "test_hang.c"}}
 			if d := kernelIncompleteDiagnostic(row, run, booted, res, tests, guests); d.RuleID != "T-L3-KERNEL-TIMEOUT" || d.File != "test_hang.c" {
 				t.Errorf("hung boot diagnostic %+v", d)
+			} else if !strings.Contains(d.Message, "Guest registers before the cut-off: no registers: ") {
+				// The stand-in opens no control socket: that is said, not hidden.
+				t.Errorf("hung boot diagnostic says nothing about the guest's registers: %s", d.Message)
 			}
 
 			// A cancelled check stops the emulator at once.
@@ -726,5 +730,53 @@ func TestKernelBootWith(t *testing.T) {
 	if run.setup == nil || run.setup.RuleID != "T-L3-KERNEL-BOOT" || run.setup.FaultClass != diag.FaultInfrastructure ||
 		!strings.Contains(run.setup.Message, "linux-sparc64 is missing") {
 		t.Errorf("missing kernel image: %+v", run.setup)
+	}
+}
+
+// TestKernelGuestState (CP 8.24): the registers of a boot near its cut-off,
+// read from a stand-in control socket that greets, sends events between its
+// replies and, at the third reading, refuses.
+func TestKernelGuestState(t *testing.T) {
+	dir, err := os.MkdirTemp("", "qmp") // a Unix socket's path must be short
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.RemoveAll(dir)
+	socket := filepath.Join(dir, kernelControlSocket)
+	l, err := net.Listen("unix", socket)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer l.Close()
+	go func() {
+		for {
+			c, err := l.Accept()
+			if err != nil {
+				return
+			}
+			fmt.Fprintln(c, `{"QMP": {"version": {}, "capabilities": []}}`)
+			in := bufio.NewScanner(c)
+			for _, reply := range []string{
+				`{"return": {}}`,
+				`{"event": "RESUME"}` + "\n" + `{"return": "pc: 1000\r\npil: 15\r\n"}`,
+				`{"return": "pc: 1004\r\npil: 15\r\n"}`,
+				`{"error": {"class": "GenericError", "desc": "gone"}}`,
+			} {
+				if !in.Scan() {
+					break
+				}
+				fmt.Fprintln(c, reply)
+			}
+			c.Close()
+		}
+	}()
+	got := kernelGuestState(context.Background(), socket)
+	if want := "reading 1:\npc: 1000\npil: 15\nreading 2:\npc: 1004\nreading 3: the emulator refused: "; !strings.HasPrefix(got, want) {
+		t.Errorf("guest state %q, want prefix %q", got, want)
+	}
+	// A boot that ends in time is never asked, and the watch ends with it.
+	start := time.Now()
+	if s := watchKernelBoot(context.Background(), socket, time.Minute)(); s != "" || time.Since(start) > time.Second {
+		t.Errorf("a finished boot's watch returned %q after %s", s, time.Since(start))
 	}
 }

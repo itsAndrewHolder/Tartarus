@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"os"
 	"path/filepath"
 	"slices"
@@ -31,15 +32,24 @@ func TestLaneProfileSelection(t *testing.T) {
 		t.Fatal(err)
 	}
 	base := backendVariants(m)
-	timeSymbols := []string{"t_os_sys_clock_gettime", "t_os_sys_fp_bits", "t_os_sys_fp_get", "t_os_sys_fp_set",
-		"t_os_sys_futex", "t_os_sys_kill", "t_os_sys_nanosleep",
-		"t_os_sys_pipe2", "t_os_sys_rt_sigaction", "t_os_sys_sig_alrm", "t_os_sys_sig_hup", "t_os_sys_sig_int",
-		"t_os_sys_sig_term", "t_os_sys_sig_usr1", "t_os_sys_sig_usr2", "t_os_sys_sigact", "t_os_sys_signo",
-		"t_os_sys_sigreturn", "t_os_sys_sigslot"}
-	// CP 7.17: the socket thunks and the socket option table.
-	timeSymbols = append(timeSymbols, "t_os_sys_accept4", "t_os_sys_bind", "t_os_sys_connect",
-		"t_os_sys_getsockopt", "t_os_sys_listen", "t_os_sys_recvfrom", "t_os_sys_sendto",
-		"t_os_sys_shutdown", "t_os_sys_socket", "t_os_sys_sockopt", "t_os_sys_poll")
+	// CP 8.21b (Path A): t_os has no assembly of its own; the CPU files are
+	// the lane runtime, so its assembly inputs are none. L5 still havocs the
+	// CPU files' globals for it (asmSymbols, linksLinuxRuntimeOS), and
+	// neither depends on the lane profile (the profile selects C bindings).
+	var timeSymbols []string
+	for _, cpu := range osgen.CPUs {
+		raw, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(osgen.CPUFilePath("linux", cpu))))
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, _, _ := strings.Cut(string(raw), "\n")
+		_, list, _ := strings.Cut(first, "symbols=")
+		for _, sym := range strings.Split(strings.TrimSuffix(strings.TrimSpace(list), " */"), ",") {
+			if !slices.Contains(timeSymbols, sym) {
+				timeSymbols = append(timeSymbols, sym)
+			}
+		}
+	}
 	slices.Sort(timeSymbols)
 	if syms := asmSymbols(dir, m); !slices.Equal(syms, timeSymbols) {
 		t.Fatalf("no profile: asm symbols %v, want %v", syms, timeSymbols)
@@ -47,9 +57,7 @@ func TestLaneProfileSelection(t *testing.T) {
 	shipped := map[string][]string{}
 	for _, l := range lanes.All() {
 		if l.OSBackend == lanes.OSPosix {
-			for _, path := range shippedTimeThunks(l.AsmArch) {
-				shipped[l.Name] = append(shipped[l.Name], filepath.Join(root, filepath.FromSlash(path)))
-			}
+			shipped[l.Name] = nil
 		}
 		if asm := laneAsmPaths(dir, m, l.Name); !slices.Equal(asm, shipped[l.Name]) {
 			t.Fatalf("no profile: %s links %v, want %v", l.Name, asm, shipped[l.Name])
@@ -76,22 +84,20 @@ func TestLaneProfileSelection(t *testing.T) {
 		asm := laneAsmPaths(dir, m, l.Name)
 		srcs := sliceSourcePaths(dir, m, l.Name)
 		hasWrapper := slices.Contains(srcs, filepath.Join(dir, "t_os_sys_write_libc.c"))
-		thunk := filepath.Join(root, "arch", "linux", "t_os_sys_write."+l.AsmArch+".S")
+		hasBinding := slices.Contains(srcs, filepath.Join(dir, "t_os_sys_write_sys.c"))
 		if l.OSBackend == lanes.OSPosix {
-			want := append([]string{thunk}, shipped[l.Name]...)
-			if !slices.Equal(asm, want) || hasWrapper {
-				t.Errorf("%s: asm %v, write wrapper built %v; want %v and no write wrapper", l.Name, asm, hasWrapper, want)
+			if want := shipped[l.Name]; !slices.Equal(asm, want) || hasWrapper || !hasBinding {
+				t.Errorf("%s: asm %v, write wrapper built %v, binding built %v; want %v, the binding and no wrapper", l.Name, asm, hasWrapper, hasBinding, want)
 			}
 			if !slices.Contains(srcs, filepath.Join(dir, "t_os_sys_read_libc.c")) {
 				t.Errorf("%s: the read wrapper is gone", l.Name)
 			}
-		} else if len(asm) != 0 || hasWrapper {
-			t.Errorf("%s (os_backend %s): asm %v, write wrapper %v", l.Name, l.OSBackend, asm, hasWrapper)
+		} else if len(asm) != 0 || hasWrapper || hasBinding {
+			t.Errorf("%s (os_backend %s): asm %v, write wrapper %v, binding %v", l.Name, l.OSBackend, asm, hasWrapper, hasBinding)
 		}
 	}
-	wantSymbols := append(timeSymbols, "t_os_sys_write")
-	if syms := asmSymbols(dir, m); !slices.Equal(syms, wantSymbols) {
-		t.Errorf("profile: asm symbols %v, want %v", syms, wantSymbols)
+	if syms := asmSymbols(dir, m); !slices.Equal(syms, timeSymbols) {
+		t.Errorf("profile: asm symbols %v, want %v", syms, timeSymbols)
 	}
 	if got := backendVariants(m); len(got) != len(base) {
 		// The posix variant changes its label (no write wrapper); the count
@@ -106,19 +112,6 @@ func TestLaneProfileSelection(t *testing.T) {
 	if _, err := DecodeLaneProfile("os_decl.write"); err == nil {
 		t.Error("a pair without = was accepted")
 	}
-}
-
-// shippedTimeThunks is what every shipped posix lane of cpu links: the
-// thunk-only calls, then (CP 7.15) the signal handler bodies and the
-// restorer, in table order.
-func shippedTimeThunks(cpu string) []string {
-	var out []string
-	for _, stem := range []string{"clock_gettime", "nanosleep", "futex", "rt_sigaction", "kill", "pipe2",
-		"socket", "bind", "listen", "accept4", "connect", "sendto", "recvfrom", "shutdown", "getsockopt", "poll",
-		"sig_int", "sig_term", "sig_hup", "sig_usr1", "sig_usr2", "sig_alrm", "sigreturn", "fp_get", "fp_set"} {
-		out = append(out, "arch/linux/t_os_sys_"+stem+"."+cpu+".S")
-	}
-	return out
 }
 
 // TestOSThunksMissing (CP 7.13, T-DOCTOR-OS-THUNK): a thunk function is
@@ -181,7 +174,7 @@ func TestTreeSourceDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const ts = "arch/linux/t_os_sys_write.x86_64.S"
+	const ts = "arch/linux/t_os_sys.x86_64.S"
 	t.Setenv("TARTARUS_ARCH_DIR", filepath.Join(root, "arch"))
 	if d, drift := treeSourceDrift(ts); drift {
 		t.Fatalf("the repository's arch tree drifts: %v", d.Message)
@@ -198,7 +191,7 @@ func TestTreeSourceDrift(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(fake, "linux", "t_os_sys_write.x86_64.S"), append(raw, '\n'), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(fake, "linux", "t_os_sys.x86_64.S"), append(raw, '\n'), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if d, drift := treeSourceDrift(ts); !drift || !strings.Contains(d.Message, "differs") {

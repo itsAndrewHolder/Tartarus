@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r22_2",
+  "purpose": "Release memory once",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "r22_2.h",
+  "sources": [
+    "r22_2.c"
+  ],
+  "tests": [
+    "test_r22_2.c"
+  ],
+  "formal_harnesses": []
+}

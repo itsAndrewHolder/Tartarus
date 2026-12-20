@@ -1,0 +1,10 @@
+--- a/r15_7.c
++++ b/r15_7.c
+@@ -8,6 +8,6 @@
+         r = 100U;
+     } else if (x < 10U) {
+         r = 10U;
+-    }
++    } else { /* no action */ }
+     return r;
+ }

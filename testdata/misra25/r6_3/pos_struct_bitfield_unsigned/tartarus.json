@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "flags",
+  "purpose": "Check union member layout for Rule 6.3",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "flags.h",
+  "sources": ["flags.c"],
+  "tests": ["test_flags.c"],
+  "formal_harnesses": []
+}

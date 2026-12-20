@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "banned",
+  "purpose": "strcmp stays allowed outside Tier 0 (CP 8.20)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "banned.h",
+  "sources": [
+    "banned.c"
+  ],
+  "tests": [
+    "test_banned.c"
+  ],
+  "formal_harnesses": [],
+  "compliance_reason": "strcmp is a Tier 0-only ban; this Tier 1 slice must stay clean"
+}

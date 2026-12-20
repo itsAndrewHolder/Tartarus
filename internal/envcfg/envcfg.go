@@ -317,11 +317,19 @@ func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
 	}
 	budget := BudgetFor(online, h.MemoryBytes, os.Getenv(HostReserveCPUsEnv), os.Getenv(HostReserveMemoryEnv), "")
 	hostCPUs := budget.CPUs
-	cpus := min(MaxDefaultSandboxCPUs, hostCPUs)
+	// CP 8.21e: by default the island holds CheckJobs sandboxes side by
+	// side (two hands where two fit, one full-size sandbox on a small
+	// host), so check, make dogfood and the E2E run size every sandbox
+	// alike and share gate-cache keys.
+	jobs := CheckJobs(budget)
+	cpus := min(MaxDefaultSandboxCPUs, max(hostCPUs/jobs, 1))
 	if n, err := strconv.Atoi(strings.TrimSpace(cpusEnv)); err == nil && n > 0 {
 		cpus = min(n, hostCPUs)
 	}
 	mem := DefaultSandboxMemory
+	if jobs > 1 && budget.MemoryBytes > 0 {
+		mem = min(mem, (budget.MemoryBytes-HostScopeMemory)/int64(jobs))
+	}
 	if n, ok := ParseMemory(memEnv); ok {
 		mem = n
 	}
@@ -416,4 +424,62 @@ func L5OnlyProgram() string {
 // L5NoFallback reports whether $TARTARUS_L5_NO_FALLBACK=1 (measurement only).
 func L5NoFallback() bool {
 	return strings.TrimSpace(os.Getenv(L5NoFallbackEnv)) == "1"
+}
+
+// CacheAuditEnv (CP 8.21e) is the share, in percent, of reused results
+// (gate cache invocations, program runs, L5 proofs) that a check runs again
+// to compare verdicts; a mismatch fails the check, naming the key, and
+// deletes the entry. make verify-run sets 5; the default is 0.
+const CacheAuditEnv = "TARTARUS_CACHE_AUDIT"
+
+// CacheAuditPercent returns $TARTARUS_CACHE_AUDIT clamped to [0, 100];
+// unset or unparsable gives 0.
+func CacheAuditPercent() int {
+	n, err := strconv.Atoi(strings.TrimSpace(os.Getenv(CacheAuditEnv)))
+	if err != nil {
+		return 0
+	}
+	return min(max(n, 0), 100)
+}
+
+// CP 8.21e: side by side on the island (Hecatoncheires: Briareus).
+const (
+	// CheckJobsEnv sets how many sandboxes run side by side (check over
+	// several slices, make dogfood) and so the default sandbox size.
+	CheckJobsEnv     = "TARTARUS_CHECK_JOBS"
+	DefaultCheckJobs = 2
+	// MinSlotCPUs and MinSlotMemory are the smallest sandbox a split gives.
+	MinSlotCPUs         = 4
+	MinSlotMemory int64 = 4 << 30
+)
+
+// MaxSandboxSlots is the most sandboxes the budget holds at once, each at
+// least MinSlotCPUs and MinSlotMemory; never below 1.
+func MaxSandboxSlots(b Budget) int {
+	n := b.CPUs / MinSlotCPUs
+	if b.MemoryBytes > 0 {
+		n = min(n, int((b.MemoryBytes-HostScopeMemory)/MinSlotMemory))
+	}
+	return max(n, 1)
+}
+
+// CheckJobs reads $TARTARUS_CHECK_JOBS (default DefaultCheckJobs), clamped
+// to [1, MaxSandboxSlots(b)].
+func CheckJobs(b Budget) int {
+	n := DefaultCheckJobs
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(CheckJobsEnv))); err == nil && v > 0 {
+		n = v
+	}
+	return min(n, MaxSandboxSlots(b))
+}
+
+// ToolSlots (CP 8.30) is how many tools one runner process starts at once:
+// the sandbox's CPU count ($TARTARUS_SANDBOX_CPUS, which the container is
+// given), never more than Go's own count of usable CPUs.
+func ToolSlots() int {
+	n := runtime.GOMAXPROCS(0)
+	if v, err := strconv.Atoi(strings.TrimSpace(os.Getenv(SandboxCPUsEnv))); err == nil && v > 0 {
+		n = min(n, v)
+	}
+	return max(n, 1)
 }

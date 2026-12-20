@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/gen"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -12,6 +13,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/devmap"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
@@ -37,8 +39,11 @@ func TestExportRuntimeAssetsParity(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if typesH, err := laneTypesHeader(lanes.HostLane); err != nil || string(typesRaw) != typesH {
-		t.Fatalf("include/tartarus_types.h is not the host lane's generated header (%v)", err)
+	// CP 8.13: include/ holds the host fallback copy (no t_u64n, for -m32
+	// builds); the export itself ships the full host-lane header.
+	host, _ := lanes.Get(lanes.HostLane)
+	if typesH, err := gen.LaneTypesHostHeader(host); err != nil || string(typesRaw) != typesH {
+		t.Fatalf("include/tartarus_types.h is not the host lane's generated fallback header (%v)", err)
 	}
 
 	u64optRaw, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_u64opt.h"))
@@ -361,6 +366,13 @@ func TestExportBanner(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// CP 8.21c: a lane's device object is a linker object holding
+			// only symbols (no text to carry a banner); it must be exactly
+			// what internal/devmap writes for its lane.
+			if filepath.Ext(f) == ".obj" {
+				checkDeviceObjectAsset(t, f, b)
+				continue
+			}
 			// The banner opens the file, or follows a line 1 provenance
 			// comment it must never displace.
 			body := string(b)
@@ -370,7 +382,8 @@ func TestExportBanner(t *testing.T) {
 			want := exportBannerGolden
 			switch filepath.Ext(f) {
 			case ".S":
-				_, body, _ = strings.Cut(body, "*/\n")
+				// After the file's first comment, as the exporter puts it.
+				_, body, _ = strings.Cut(string(b), "*/\n")
 			case ".asm":
 				_, body, _ = strings.Cut(body, "\n")
 				want = dosExportBanner(want)
@@ -413,4 +426,32 @@ func TestPortableExportUnchanged(t *testing.T) {
 			}
 		}
 	}
+}
+
+// checkDeviceObjectAsset fails unless body is the device object internal/devmap
+// writes for the lane its export path names (CP 8.21c).
+func checkDeviceObjectAsset(t *testing.T, f string, body []byte) {
+	t.Helper()
+	table, err := devmap.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, lane := range table.Lanes() {
+		name, err := DeviceObjectAsset(lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if filepath.ToSlash(f) != name {
+			continue
+		}
+		want, _, err := table.WatcomOMF(lane)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(body) != string(want) {
+			t.Fatalf("%s differs from the device object devmap writes for %s", f, lane)
+		}
+		return
+	}
+	t.Fatalf("%s: an exported object that is no lane's device object", f)
 }

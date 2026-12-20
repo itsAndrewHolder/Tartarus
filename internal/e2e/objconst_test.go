@@ -16,12 +16,15 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/timing"
 )
 
 // objConstBaseline is docs/bench/obj-constants-baseline.json, recorded on the
-// object-like #define form before CP 5.12a converted the constants.
+// object-like #define form before CP 5.12a converted the constants. Since
+// CP 8.21c (schema /2) its text_size rows are slice code only: linked .text
+// minus the runtime-only probe's on the same lane (objConstRuntimeProbe).
 type objConstBaseline struct {
 	Schema string `json:"schema"`
 	Cores  map[string]struct {
@@ -42,6 +45,11 @@ type objConstBaseline struct {
 // constants (step 0 only retired findings); the paired bench times it. The
 // full id lets a shallow clone (the nightly checkout) fetch exactly it.
 const objConstPreConversion = "4d27dde860fb2b6fca1313d589f4d6d22d309091"
+
+// objConstRuntimeProbe is the runtime-only probe (CP 8.21c): its L4-size text
+// is the lane runtime, subtracted from each core's before the baseline
+// compare, as TestSiteAssertGate does.
+const objConstRuntimeProbe = "testdata/site_assert_bench/t_rtonly"
 
 // objConstRounds is the number of alternating old/new bench pairs per core.
 const objConstRounds = 5
@@ -99,6 +107,62 @@ func objConstDocker(t *testing.T, image, dir, script string) string {
 	return string(out)
 }
 
+// objConstSlice checks one core against the recorded baseline: L4-size,
+// L4-asm-check and the MISRA pass, in that order. runtime is each lane's
+// runtime-only .text.
+func objConstSlice(t *testing.T, bin, image, dir, n string, base objConstBaseline, runtime map[string]int64) {
+	t.Helper()
+	for _, gate := range []string{"L4-size", "L4-asm-check", "L1-cppcheck-misra"} {
+		var rep objConstGates
+		runObjConstJSON(t, bin, image, &rep, "check", dir, "--only", gate, "--json", "--image", image)
+		var found bool
+		for _, g := range rep.Gates {
+			if g.Name != gate {
+				continue
+			}
+			found = true
+			if g.Status != "pass" {
+				t.Errorf("%s %s: status %s", n, gate, g.Status)
+			}
+			for _, s := range g.Sizes {
+				b, ok := base.TextSize[s.Lane][n]
+				if !ok {
+					continue
+				}
+				rt, measured := runtime[s.Lane]
+				if !measured {
+					t.Errorf("%s %s: no runtime probe size for the lane", n, s.Lane)
+				} else if s.Text-rt > b {
+					t.Errorf("%s %s: slice text %d (%d - runtime %d) > baseline %d", n, s.Lane, s.Text-rt, s.Text, rt, b)
+				}
+			}
+			if gate == "L4-asm-check" {
+				for lane, calls := range base.AsmCheckCalls {
+					want := calls[n]
+					if want == nil {
+						want = []string{}
+					}
+					got := g.AsmCalls[lane]
+					if got == nil {
+						got = []string{}
+					}
+					if !slices.Equal(got, want) {
+						t.Errorf("%s %s: asm calls %v, baseline %v", n, lane, got, want)
+					}
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: gate %s missing from the report", n, gate)
+		}
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-MISRA-8.9" || strings.Contains(strings.ToLower(d.RuleID), "unused") {
+				t.Errorf("%s: %s at %s:%d", n, d.RuleID, d.File, d.Line)
+			}
+		}
+	}
+}
+
 // TestObjConstZeroCostE2E (CP 5.12a) proves the move from object-like macros
 // to enums and typed const objects costs nothing: per-lane literal folding
 // leaves Open Watcom an immediate operand, every core keeps its L4-size and
@@ -114,7 +178,7 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		t.Fatal(err)
 	}
 	var base objConstBaseline
-	if err := json.Unmarshal(raw, &base); err != nil || base.Schema != "obj-constants-baseline/1" {
+	if err := json.Unmarshal(raw, &base); err != nil || base.Schema != "obj-constants-baseline/2" {
 		t.Fatalf("baseline: %v (schema %q)", err, base.Schema)
 	}
 	// CP 7.15a: check and bench write state next to the slice, so they run on
@@ -176,50 +240,32 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	// L4-size never grows, L4-asm-check calls are unchanged, and the MISRA
 	// pass reports no Rule 8.9 (a typed const in the wrong scope).
 	t.Run("size_calls_misra", func(t *testing.T) {
-		for _, n := range names {
-			dir := filepath.Join(work, base.Cores[n].Dir)
-			for _, gate := range []string{"L4-size", "L4-asm-check", "L1-cppcheck-misra"} {
-				var rep objConstGates
-				runObjConstJSON(t, bin, image, &rep, "check", dir, "--only", gate, "--json", "--image", image)
-				var found bool
-				for _, g := range rep.Gates {
-					if g.Name != gate {
-						continue
-					}
-					found = true
-					if g.Status != "pass" {
-						t.Errorf("%s %s: status %s", n, gate, g.Status)
-					}
-					for _, s := range g.Sizes {
-						if b, ok := base.TextSize[s.Lane][n]; ok && s.Text > b {
-							t.Errorf("%s %s: text %d > baseline %d", n, s.Lane, s.Text, b)
-						}
-					}
-					if gate == "L4-asm-check" {
-						for lane, calls := range base.AsmCheckCalls {
-							want := calls[n]
-							if want == nil {
-								want = []string{}
-							}
-							got := g.AsmCalls[lane]
-							if got == nil {
-								got = []string{}
-							}
-							if !slices.Equal(got, want) {
-								t.Errorf("%s %s: asm calls %v, baseline %v", n, lane, got, want)
-							}
-						}
-					}
-				}
-				if !found {
-					t.Errorf("%s: gate %s missing from the report", n, gate)
-				}
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == "T-MISRA-8.9" || strings.Contains(strings.ToLower(d.RuleID), "unused") {
-						t.Errorf("%s: %s at %s:%d", n, d.RuleID, d.File, d.Line)
-					}
-				}
+		// The lane runtime's .text, measured now; its own exact budget is
+		// docs/runtime-size-budget.json (TestSiteAssertGate).
+		var probe objConstGates
+		runObjConstJSON(t, bin, image, &probe, "check", filepath.Join(work, filepath.FromSlash(objConstRuntimeProbe)), "--only", "L4-size", "--json", "--image", image)
+		runtime := map[string]int64{}
+		for _, g := range probe.Gates {
+			if g.Name != "L4-size" {
+				continue
 			}
+			if g.Status != "pass" {
+				t.Fatalf("runtime probe L4-size: status %s", g.Status)
+			}
+			for _, s := range g.Sizes {
+				runtime[s.Lane] = s.Text
+			}
+		}
+		// CP 8.27b: the slices run side by side, each with its gates in order.
+		// One after another, their 24 checks were the suite's longest chain,
+		// and its last two minutes had one sandbox busy. Each gets its own
+		// copy of the tree, so no check reads a dependency another one is
+		// writing state into.
+		for _, n := range names {
+			t.Run(n, func(t *testing.T) {
+				t.Parallel()
+				objConstSlice(t, bin, image, filepath.Join(objConstTree(t, root), base.Cores[n].Dir), n, base, runtime)
+			})
 		}
 	})
 
@@ -301,7 +347,9 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		}
 	})
 
-	// The export ships the generated host header unchanged.
+	// The export ships the host lane's generated header unchanged (CP 8.13: the
+	// lane copy, which on an LP64 host also carries t_u64n; include/'s fallback
+	// copy omits it so 32-bit harness builds stay valid).
 	t.Run("export_types_parity", func(t *testing.T) {
 		out := filepath.Join(t.TempDir(), "x")
 		var rep struct {
@@ -313,12 +361,12 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		if err != nil {
 			t.Fatalf("export files %v: %v", rep.Files, err)
 		}
-		want, err := os.ReadFile(filepath.Join(root, "include", "tartarus_types.h"))
+		want, err := os.ReadFile(filepath.Join(root, "include", "lanes", lanes.HostLane, "tartarus_types.h"))
 		if err != nil {
 			t.Fatal(err)
 		}
 		if !bytes.Equal(got, want) {
-			t.Fatal("exported tartarus_types.h differs from include/tartarus_types.h")
+			t.Fatal("exported tartarus_types.h differs from the host lane's include/lanes copy")
 		}
 		if bytes.Contains(got, []byte("#define T_FALSE")) || !bytes.Contains(got, []byte("enum { T_FALSE = 0, T_TRUE = 1 };")) {
 			t.Fatal("exported tartarus_types.h does not carry the boolean enum")
@@ -335,7 +383,7 @@ func objConstTree(t *testing.T, root string) string {
 	if out, err := exec.Command("git", "init", "-q", dst).CombinedOutput(); err != nil {
 		t.Fatalf("git init: %v\n%s", err, out)
 	}
-	for _, rel := range []string{"core", filepath.Join("examples", "ringbuf"), filepath.Join("docs", "specs"), filepath.Join("docs", "cleanroom")} {
+	for _, rel := range []string{"core", filepath.Join("examples", "ringbuf"), filepath.Join("docs", "specs"), filepath.Join("docs", "cleanroom"), filepath.FromSlash(objConstRuntimeProbe)} {
 		src := filepath.Join(root, rel)
 		if _, err := os.Stat(src); os.IsNotExist(err) {
 			continue

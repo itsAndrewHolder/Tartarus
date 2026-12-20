@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "total",
+  "purpose": "Measure an array parameter with sizeof for Rule 12.5",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c89_lp64",
+  "compliance_reason": "Shows that the Mandatory rule also holds in Tier 1",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "total.h",
+  "sources": ["total.c"],
+  "tests": ["test_total.c"],
+  "formal_harnesses": []
+}

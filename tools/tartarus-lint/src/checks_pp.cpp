@@ -1,4 +1,5 @@
 #include "checks_pp.h"
+#include "checks_misra25.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
 extern "C" {
@@ -230,7 +231,7 @@ bool TartarusPPCallbacks::objMacroRuleApplies(const std::string &file) const {
 bool TartarusPPCallbacks::ppAllowlistApplies(const std::string &file) const {
     if (isPathInSlice(file, Cfg_)) {
         return !Cfg_.quarantine && Cfg_.slice_mode == "greenfield" &&
-               (Cfg_.compliance.empty() || Cfg_.compliance == "portable");
+               normalizeComplianceTier(Cfg_.compliance) == "tier0";
     }
     return isTartarusOwnedPath(file, Cfg_);
 }
@@ -360,6 +361,61 @@ void TartarusPPCallbacks::checkDirectiveAllowlist(const std::string &AbsPath) {
     }
 }
 
+void TartarusPPCallbacks::InclusionDirective(clang::SourceLocation HashLoc,
+                                             const clang::Token &IncludeTok,
+                                             llvm::StringRef FileName,
+                                             bool IsAngled,
+                                             clang::CharSourceRange FilenameRange,
+                                             clang::OptionalFileEntryRef File,
+                                             llvm::StringRef SearchPath,
+                                             llvm::StringRef RelativePath,
+                                             const clang::Module *SuggestedModule,
+                                             bool ModuleImported,
+                                             clang::SrcMgr::CharacteristicKind FileType) {
+    (void)IncludeTok;
+    (void)FilenameRange;
+    (void)File;
+    (void)SearchPath;
+    (void)RelativePath;
+    (void)SuggestedModule;
+    (void)ModuleImported;
+    // A quoted include of a slice's own header named like a standard one is
+    // not the standard header; addDiag keeps only directives in the slice.
+    if (Cfg_.quarantine || (!IsAngled && FileType == clang::SrcMgr::C_User)) {
+        return;
+    }
+    const BannedFacility *B = findBannedFacility(FileName.str(), BannedFacility::HEADER);
+    if (!B || (B->tier0_only && normalizeComplianceTier(Cfg_.compliance) != "tier0")) {
+        return;
+    }
+    addDiag(B->rule, HashLoc,
+            "Including <" + FileName.str() + "> is forbidden" + bannedFacilityGuideline(*B) + ".",
+            bannedFacilityHint(*B));
+}
+
+void TartarusPPCallbacks::MacroExpands(const clang::Token &MacroNameTok,
+                                       const clang::MacroDefinition &MD,
+                                       clang::SourceRange Range,
+                                       const clang::MacroArgs *Args) {
+    (void)MD;
+    (void)Range;
+    (void)Args;
+    if (Cfg_.quarantine) {
+        return;
+    }
+    const clang::IdentifierInfo *II = MacroNameTok.getIdentifierInfo();
+    if (!II) {
+        return;
+    }
+    const BannedFacility *B = findBannedFacility(II->getName().str(), BannedFacility::MACRO);
+    if (!B) {
+        return;
+    }
+    addDiag(B->rule, MacroNameTok.getLocation(),
+            "Library facility '" + II->getName().str() + "' is forbidden" + bannedFacilityGuideline(*B) + ".",
+            bannedFacilityHint(*B));
+}
+
 void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
                                       FileChangeReason Reason,
                                       clang::SrcMgr::CharacteristicKind FileType,
@@ -378,21 +434,7 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
         PPAllowFiles_.insert(file);
     }
 
-    // Detect #include <signal.h> initiated from inside --slice-dir.
-    if (!Cfg_.quarantine && file.size() >= 8 && file.substr(file.size() - 8) == "signal.h") {
-        clang::FileID FID = SM.getFileID(SpellLoc);
-        clang::SourceLocation IncLoc = SM.getIncludeLoc(FID);
-        if (IncLoc.isValid()) {
-            std::string incFile = SM.getFilename(SM.getSpellingLoc(IncLoc)).str();
-            if (isPathInSlice(incFile, Cfg_)) {
-                addDiag("T-L1-NO-SIGNAL", IncLoc,
-                        "Including <signal.h> is forbidden under Tartarus Layer 1 rules.",
-                        "Use explicit error returns and deterministic control flow instead of signals.");
-            }
-        }
-    }
-
-    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+    if (!Cfg_.quarantine && normalizeComplianceTier(Cfg_.compliance) == "tier0" &&
         llvm::StringRef(file).ends_with("/assert.h")) {
         addDiag("T-L1-ASSERT-FORM", SM.getIncludeLoc(SM.getFileID(SpellLoc)),
                 "Tier 0 source includes <assert.h>.",
@@ -522,7 +564,10 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
     // CP 3.8: a schema_version 2 manifest checks the schema=2 stamp instead of
     // the schema=1 presence test, and a parsed stamp line is exempt from the
     // 100-column limit (a non-portable stamp carries a free-text reason).
-    const bool v2Stamps = !Cfg_.quarantine && !Cfg_.compliance.empty();
+    // Bare CLI tier flags (tier0..tier3, CP 8.1) do not name a schema=2
+    // profile and keep the schema=1 check.
+    const bool v2Stamps =
+        !Cfg_.quarantine && !Cfg_.compliance.empty() && !isBareTierFlag(Cfg_.compliance);
     bool stampParsed = false;
     if (v2Stamps) {
         stampParsed = checkStampV2(content, RelPath);
@@ -585,7 +630,7 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
             // CP 5.11 (Q44): only a Tier 0 header must be free of extern "C";
             // brownfield legacy headers and higher tiers keep their guards.
             if (Cfg_.quarantine || Cfg_.slice_mode == "brownfield" ||
-                !(Cfg_.compliance.empty() || Cfg_.compliance == "portable")) {
+                normalizeComplianceTier(Cfg_.compliance) != "tier0") {
                 continue;
             }
             d.rule_id = "T-L1-HEADER-POLYGLOT";

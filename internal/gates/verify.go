@@ -45,6 +45,9 @@ type VerifyOptions struct {
 	// Proofs (CP 7.17a) is the host's proof records for this slice and
 	// image; nil runs every L5 program cold.
 	Proofs *ProofSession
+	// Execs (CP 8.21e) is the host's program runs for this slice; nil runs
+	// every program.
+	Execs *ExecSession
 }
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
@@ -170,6 +173,7 @@ func prepareVerify(ctx context.Context, sliceDir string, m *contract.Manifest, o
 	}
 	lockedDir, original := sliceDir, m
 	ctx = withProofSession(ctx, opts.Proofs)
+	ctx = withExecSession(ctx, opts.Execs)
 	staged, sm, cleanup, err := stageAssertions(ctx, sliceDir, m)
 	if err != nil {
 		return ctx, invocationArgs{}, restore, err
@@ -225,6 +229,23 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		}()
 	}
 	wg.Wait()
+
+	// CP 8.21e: a program run is stored once its gate passed; a gate whose
+	// programs replayed a stored run says so.
+	if opts.Execs != nil {
+		passed := map[string]bool{}
+		for i, result := range results {
+			for j, gate := range result.Gates {
+				if !hits[i] {
+					passed[gate.Name] = gate.Status == diag.StatusPass
+					if note := opts.Execs.ReuseNote(gate.Name); note != "" {
+						results[i].Gates[j].Notes = append(results[i].Gates[j].Notes, note)
+					}
+				}
+			}
+		}
+		opts.Execs.Commit(func(gate string) bool { return passed[gate] })
+	}
 
 	sizes := &sizeRun{budget: m.SizeBudget}
 	var allTraces []TraceResult
@@ -341,12 +362,32 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		}
 	}
 	response.ProofRecords, response.ProofHits = opts.Proofs.Results()
+	response.ExecRecords, response.ExecHits, response.Audits = opts.Execs.Results()
+	response.Audits = append(response.Audits, opts.Proofs.Audits()...)
 	return response
 }
 
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
 // before running the full 22-gate hardware/sanitizer/CBMC verification suite.
 func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) diag.Report {
+	return runVerifyFast(ctx, sliceDir, m, assertFixes, nil).Report
+}
+
+// RunVerifyFastWith is RunVerifyFast over the gate cache (CP 8.21d). Its Layer
+// 1 is the full verify's layer1 invocation: invokeLayer1 runs the same
+// runLayer1 on the same unstaged tree and manifest (assertFixes off), so a
+// clean cached layer1 invocation is replayed, and a clean new one is returned
+// for the host to store under the same key. The report itself is never
+// stored (a preview).
+func RunVerifyFastWith(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
+	return runVerifyFast(ctx, sliceDir, m, false, inputs)
+}
+
+func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool, inputs VerifyInvocations) VerifyCacheResponse {
+	// Uncacheable is what keeps the fast report out of the cache: stored, it
+	// would replay L1 without running it. Only the clean layer1 invocation
+	// below is ever stored.
+	response := VerifyCacheResponse{Uncacheable: true}
 	rep := diag.Report{
 		Status:      diag.StatusPass,
 		Phase:       diag.PhaseVerify,
@@ -356,7 +397,25 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
 
-	l1Gates, l1Diags := runLayer1(ctx, sliceDir, m, assertFixes)
+	var l1Gates []diag.GateResult
+	var l1Diags []diag.Diagnostic
+	name := verifyInvocationNames[cacheLayer1]
+	if cached, ok := inputs[name]; ok && cached.cacheable() {
+		for _, g := range cached.Gates {
+			markCached(&g)
+			l1Gates = append(l1Gates, g)
+		}
+		l1Diags = append(l1Diags, cached.Diags...)
+	} else {
+		callCtx, interrupted := trackCacheInterruption(ctx)
+		l1Gates, l1Diags = runLayer1(callCtx, sliceDir, m, assertFixes)
+		if inputs != nil {
+			v := VerifyInvocation{Gates: l1Gates, Diags: l1Diags, Interrupted: interrupted.Load()}
+			if v.cacheable() {
+				response.Invocations = VerifyInvocations{name: v}
+			}
+		}
+	}
 	rep.Gates = append(rep.Gates, l1Gates...)
 	rep.Gates = append(rep.Gates, diag.GateResult{
 		Name:    "L0-fast-mode",
@@ -380,7 +439,8 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
 	rep.SortAndDedupe()
-	return rep
+	response.Report = rep
+	return response
 }
 
 // VerifyGateNames lists the gates `check --phase verify --only <gate>` can

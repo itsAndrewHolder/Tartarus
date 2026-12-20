@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r18_2_3",
+  "purpose": "Compare array positions by integer index for Rules 18.2 and 18.3",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r18_2_3.h",
+  "sources": ["r18_2_3.c"],
+  "tests": ["test_r18_2_3.c"],
+  "formal_harnesses": []
+}

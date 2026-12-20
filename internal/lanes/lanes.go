@@ -266,7 +266,7 @@ var OSDeclFuncs = []OSDeclFunc{
 	{"clock_gettime", "time.h"},
 	{"nanosleep", "time.h"},
 	{"futex", ""},
-	// CP 7.15: <signal.h> is banned in Tier 0 (T-L1-NO-SIGNAL) and pipe2 is
+	// CP 7.15: <signal.h> is banned in Tier 0 (T-L1-BANNED-HEADER since CP 8.20) and pipe2 is
 	// a GNU extension, so these have no libc path on any lane.
 	{"rt_sigaction", ""},
 	{"kill", ""},
@@ -539,7 +539,7 @@ var registry = []Lane{
 	{
 		Name:            LaneX8664GCC,
 		Disassembler:    "objdump",
-		CycleSources:    []string{"native/cycles.x86_64.S"},
+		CycleSources:    []string{"linux/t_os_sys.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -552,7 +552,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Clang,
-		CycleSources:    []string{"native/cycles.x86_64.S"},
+		CycleSources:    []string{"linux/t_os_sys.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -565,7 +565,7 @@ var registry = []Lane{
 	},
 	{
 		Name:            LaneX8664Musl,
-		CycleSources:    []string{"native/cycles.x86_64.S"},
+		CycleSources:    []string{"linux/t_os_sys.x86_64.S"},
 		DataModel:       DataModelLP64,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -601,7 +601,7 @@ var registry = []Lane{
 	{
 		Name:            LaneDOS16,
 		Disassembler:    "wdis",
-		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
+		CycleSources:    []string{"dos/cycles.c"},
 		DataModel:       DataModelI16LP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,
@@ -616,7 +616,7 @@ var registry = []Lane{
 	{
 		Name:            LaneDOS32,
 		Disassembler:    "wdis",
-		CycleSources:    []string{"dos/cycles.asm", "dos/cycles.c"},
+		CycleSources:    []string{"dos/cycles.c"},
 		DataModel:       DataModelILP32,
 		Endian:          EndianLittle,
 		AlignFaults:     AlignFaultsLenient,

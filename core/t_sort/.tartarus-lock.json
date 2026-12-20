@@ -3,7 +3,7 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_sort",
-  "locked_at": "2026-12-13T19:05:49Z",
+  "locked_at": "2026-12-18T12:27:56Z",
   "manifest_hash": "99e27a41e2f5be7e5e15afad526747e20a012a0d6d76e533978fc1dba4870a65",
   "header_file": "t_sort.h",
   "header_hash": "4121fa00e7161627562d05449aa0f3b12a7baed10e87c7b99d126bc121a26084",
@@ -15,7 +15,7 @@
     "formal_t_sort_heap.c": "bf9aa0d528e7d2b5ac57287b4ce186df5dd28b92038a370809cbb4f30f7e4776"
   },
   "bench_hashes": {
-    "bench_t_sort.c": "c2965e56a58ac1169f196e1018d0ebadaaf5752696582147bec101dc83554b92"
+    "bench_t_sort.c": "1dc74d2eda9caa58f2602f0c5cd21f94466fbd9b31d0ea3d06d90e32d33d701e"
   },
   "dep_locks": {
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"

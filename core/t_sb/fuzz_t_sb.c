@@ -14,7 +14,7 @@
  * and word ends) as well as uniformly. Mismatch counts saturate.
  */
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_sb_fuzz_model(t_u32 seed, t_u32 steps);
 
 /* Largest fixed capacity, guard chars, source chars, ops per step. */
@@ -104,12 +104,13 @@ static t_i32 fz_i32(t_u32 v)
 /* Write v's decimal digits at out; returns the count. */
 static t_u32 ref_u32_dec(t_u32 v, char *out)
 {
+    static const char digits[] = "0123456789";
     char rev[10];
     t_u32 n = 0U;
     t_u32 k;
 
     do {
-        rev[n] = (char)('0' + (int)(v % 10U));
+        rev[n] = digits[v % 10U];
         v = v / 10U;
         n = n + 1U;
     } while (v != 0U);
@@ -137,6 +138,7 @@ static t_u32 ref_i32_dec(t_i32 v, char *out)
 /* Write the 64-bit value hi:lo in decimal at out; returns the count. */
 static t_u32 ref_u64_dec(t_u32 hi, t_u32 lo, char *out)
 {
+    static const char digits[] = "0123456789";
     t_u32 limb[4];
     char rev[20];
     t_u32 n = 0U;
@@ -158,7 +160,7 @@ static t_u32 ref_u64_dec(t_u32 hi, t_u32 lo, char *out)
             rem = cur % 10U;
             nz = nz | limb[k];
         }
-        rev[n] = (char)('0' + (int)rem);
+        rev[n] = digits[rem];
         n = n + 1U;
     } while (nz != 0U);
     for (k = 0U; k < n; ++k) {
@@ -271,12 +273,13 @@ static t_u32 fz_op(t_sb_t *sb, fz_model_t *m, t_u32 *x)
     t_sb_status_t want = T_SB_OK;
     t_sb_status_t got = T_SB_OK;
     t_u32 bad;
+    static const char letters[] = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
     /* Hex widths: mostly 0..20, sometimes 32 or 33 (the refused edge). */
     w = (w < 224U) ? (w % 21U) : ((w < 240U) ? 32U : 33U);
     wok = (w <= 32U) ? T_TRUE : T_FALSE;
     for (k = 0U; k < n; ++k) {
-        src[k] = (char)('A' + (int)(fz_byte(x) % 26U));
+        src[k] = letters[fz_byte(x) % 26U];
     }
     src[n] = '\0';
     switch (op) {
@@ -415,7 +418,7 @@ t_u32 t_sb_fuzz_model(t_u32 seed, t_u32 steps)
     return bad;
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     t_u32 x = 0U;
     size_t k;

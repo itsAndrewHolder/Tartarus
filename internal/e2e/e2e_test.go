@@ -230,10 +230,10 @@ func TestPositiveExamplesE2E(t *testing.T) {
 			// Lock contract using a stub or directly lock when positive tests fail on stub
 			stub := "#include \"" + m.Header + "\"\n"
 			if name == "ringbuf" {
-				stub += `int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RINGBUF_ERR_ARG; }
-int ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RINGBUF_ERR_ARG; }
-int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
-int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
+				stub += `t_ringbuf_status_t ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity) { (void)rb; (void)backing; (void)capacity; return RINGBUF_ERR_ARG; }
+t_ringbuf_status_t ringbuf_push(t_ringbuf_t *rb, t_u8 byte) { (void)rb; (void)byte; return RINGBUF_ERR_ARG; }
+t_ringbuf_status_t ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
+t_ringbuf_status_t ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte) { (void)rb; (void)out_byte; return RINGBUF_ERR_ARG; }
 t_u32 ringbuf_count(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_u32 ringbuf_capacity(const t_ringbuf_t *rb) { (void)rb; return 0U; }
 t_bool ringbuf_is_empty(const t_ringbuf_t *rb) { (void)rb; return T_FALSE; }
@@ -245,9 +245,9 @@ t_u32 drain_sum_u32(RingBuf<t_u32, 8U> &rb) noexcept { (void)rb; return 0U; }
 }
 `
 			} else {
-				stub += `int counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
-int counter_add(t_u32 delta, t_u32 *out_value) { (void)delta; (void)out_value; return COUNTER_ERR_ARG; }
-int counter_get(t_u32 *out_value) { (void)out_value; return COUNTER_ERR_ARG; }
+				stub += `t_counter_status_t counter_init(t_u32 limit) { (void)limit; return COUNTER_ERR_INIT; }
+t_counter_status_t counter_add(t_u32 delta, t_u32 *out_value) { (void)delta; (void)out_value; return COUNTER_ERR_ARG; }
+t_counter_status_t counter_get(t_u32 *out_value) { (void)out_value; return COUNTER_ERR_ARG; }
 void counter_destroy(void) {}
 `
 			}
@@ -477,6 +477,8 @@ var negativeFixtures = []struct {
 	{"82_asm_inline", "L1-asm-isolation", "T-L1-ASM-INLINE"},
 	{"83_asm_undocumented", "L1-asm-isolation", "T-L1-ASM-UNDOCUMENTED"},
 	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
+	{"106_feature_macro_define", "L0-manifest", "T-L0-FEATURE-MACRO"},
+	{"107_feature_macro_cflag", "L0-manifest", "T-L0-FEATURE-MACRO"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -566,6 +568,74 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		}
 		if !found {
 			t.Fatalf("missing the Tier 0 extern \"C\" diagnostic: %+v", rep.Diagnostics)
+		}
+	})
+
+	// CP 8.21a: a test program that halts with a t_os handle open fails
+	// every posix lane gate that runs it (T-L4-HANDLE-LEAK), although it
+	// exits 0; the uart lanes never run it. 105 leaves the handle open on an
+	// error path of the slice itself, which L5's model OS finds as well
+	// (T-L5-HANDLE-LEAK) and the L1 lint reports (T-M25-D4-13). A Go test,
+	// not a transcript (CP 7.19c): it needs the set of gates that reported
+	// the rule and the uart lanes' absence from it, like 101 above.
+	handleLeak := func(t *testing.T, rel, program string) diag.Report {
+		dir := mirrorOsFixture(t, root, rel, nil)
+		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("%s must fail:\n%s", rel, raw)
+		}
+		byGate := map[string]bool{}
+		for _, d := range rep.Diagnostics {
+			if d.RuleID != "T-L4-HANDLE-LEAK" {
+				continue
+			}
+			if d.File != program || !strings.Contains(d.Message, "T_OS_LEAK:1") {
+				t.Errorf("T-L4-HANDLE-LEAK names the program and the count: %+v", d)
+			}
+			byGate[d.Gate] = true
+		}
+		t.Logf("T-L4-HANDLE-LEAK on: %v", byGate)
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+			if !byGate[name] {
+				t.Errorf("no T-L4-HANDLE-LEAK on %s", name)
+			}
+		}
+		for _, g := range rep.Gates {
+			if g.Name == "L2-dos" && g.Status != diag.StatusPass {
+				t.Errorf("L2-dos never runs %s and passes: %+v", program, g)
+			}
+		}
+		return rep
+	}
+	hasRule := func(rep diag.Report, gate, rule, file string) bool {
+		for _, d := range rep.Diagnostics {
+			if d.Gate == gate && d.RuleID == rule && filepath.Base(d.File) == file {
+				return true
+			}
+		}
+		return false
+	}
+	t.Run("104_handle_leak", func(t *testing.T) {
+		rep := handleLeak(t, "negative/104_handle_leak", "test_hl_leak.c")
+		for _, d := range rep.Diagnostics {
+			if d.RuleID == "T-L5-HANDLE-LEAK" {
+				t.Errorf("the formal harness opens nothing: %+v", d)
+			}
+		}
+	})
+	t.Run("105_handle_leak_branch", func(t *testing.T) {
+		rep := handleLeak(t, "negative/105_handle_leak_branch", "test_hlb_leak.c")
+		l5 := false
+		for _, d := range rep.Diagnostics {
+			if d.Gate == "L5-cbmc" && d.RuleID == "T-L5-HANDLE-LEAK" {
+				l5 = true
+			}
+		}
+		if !l5 {
+			t.Errorf("L5 must find the error path that leaves the file open (T-L5-HANDLE-LEAK): %+v", rep.Diagnostics)
+		}
+		if !hasRule(rep, "L1-tartarus-lint", "T-M25-D4-13", "hlb.c") {
+			t.Errorf("the L1 lint must report the leaking path in hlb.c (T-M25-D4-13): %+v", rep.Diagnostics)
 		}
 	})
 
@@ -773,6 +843,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
+			t.Parallel() // CP 8.27b: each fixture has its own directory
 			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 
 			code, rep, _ := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
@@ -1316,6 +1387,19 @@ int main(void)
 		if err := os.WriteFile(testPath, []byte(amendedTest), 0644); err != nil {
 			t.Fatal(err)
 		}
+		// CP 8.21d: amend before Layer 1 has passed on these bytes is refused.
+		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Add zero input boundary check", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected amend to refuse before an L1 pass:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L0-amend-guard", "T-AMEND-L1-FIRST")
+		// check --fast on the drifted contract fails on the lock but runs and
+		// caches Layer 1, which the amendment then finds.
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected fast verify to report the contract drift:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
 		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Add zero input boundary check", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass || rep.Amendments != 1 {
 			t.Fatalf("expected zero-clobber amend pass (amendments=1), got code=%d:\n%s", code, raw)
@@ -1333,9 +1417,37 @@ int main(void)
 		if err := os.WriteFile(testPath, []byte(vacuousTest), 0644); err != nil {
 			t.Fatal(err)
 		}
+		// CP 8.21d: a test that never calls the API fails Layer 1
+		// (T-L1-API-TESTED), so amend refuses it before the vacuity check.
+		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		if code == 0 {
+			t.Fatalf("expected fast verify to fail an API-free test:\n%s", raw)
+		}
+		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-TESTED")
 		code, rep, _ = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Should reject vacuous test", "--image", image, "--json")
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected vacuous amend attempt to fail")
+		}
+		assertHasDiag(t, rep, "L0-amend-guard", "T-AMEND-L1-FIRST")
+
+		// A test that calls the API and checks nothing passes Layer 1, so
+		// the amendment reaches the vacuity check, which rejects it.
+		vacuousCallTest := `/* @tartarus-file version=0.2.0 schema=2 env=freestanding mem=no_alloc compliance=portable */
+#include "fdemo.h"
+
+int main(void)
+{
+    (void)fdemo_ready((t_u32)1U);
+    return 0;
+}
+`
+		if err := os.WriteFile(testPath, []byte(vacuousCallTest), 0644); err != nil {
+			t.Fatal(err)
+		}
+		_, _, _ = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
+		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Should reject vacuous test", "--image", image, "--json")
+		if code == 0 || rep.Status == diag.StatusPass {
+			t.Fatalf("expected vacuous amend attempt to fail:\n%s", raw)
 		}
 		assertHasDiag(t, rep, "L0-amend-nonvacuous", "T-L0-AMEND-VACUOUS")
 
@@ -1902,6 +2014,7 @@ func TestReportSchemaE2E(t *testing.T) {
 
 	for _, tc := range negativeFixtures {
 		t.Run(tc.dir, func(t *testing.T) {
+			t.Parallel() // CP 8.27b: each fixture has its own directory
 			workDir := negativeFixtureDir(t, bin, image, root, tc.dir, tc.gate)
 			_, _, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			validateAgainstSchema(t, schemaPath, []byte(raw))
@@ -2551,7 +2664,8 @@ func TestGuestAssertLocatedE2E(t *testing.T) {
 
 	// L2-dos builds 32-bit only on a 16-bit overflow: the same fixture plus a
 	// 66000-byte table (after line 5) takes the DOS/32A fallback, which links
-	// the T_RT_FLAT half of arch/dos/t_rt_asm.asm.
+	// the DOS port kit (arch/dos/t_rt_port.c) compiled for the flat model
+	// (CP 8.21c; formerly the flat-model half of the assembly port kit).
 	big := t.TempDir()
 	copyDir(t, filepath.Join(root, "testdata", "negative", "67_guest_assert_located"), big)
 	appendFile := func(name, text string) {
@@ -3050,14 +3164,15 @@ func assertRecursionDiags(t *testing.T, rep diag.Report, gate string) {
 func TestOsFixturesE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
-	// CP 7.13: the profile case links the generated write thunk
-	// (arch/linux/t_os_sys_write.sparc.S) in place of the libc wrapper and
+	// CP 7.13: the profile case links the generated write binding
+	// (core/t_os/t_os_sys_write_sys.c into arch/linux/t_os_sys.sparc.S, CP
+	// 8.21b) in place of the libc wrapper and
 	// runs the fixture under qemu-sparc32plus.
 	cases := []struct{ fixture, gate, profile string }{
 		{"os_hosted_ok", "L3-sparc-user", ""},
 		{"os_hosted_ok", "L3-sparc-user", "lane_nodecl_write"},
 		// CP 7.13e: the same on 64-bit SPARC under qemu-sparc64, the
-		// profile case through arch/linux/t_os_sys_write.sparc64.S.
+		// profile case through arch/linux/t_os_sys.sparc64.S.
 		{"os_hosted_ok", "L3-sparc64-user", ""},
 		{"os_hosted_ok", "L3-sparc64-user", "lane_nodecl_write"},
 		{"os_hosted_ok", "L2-dos", ""},
@@ -3404,7 +3519,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
-	const wrapped = "wrapped 25 OS-call thunk(s) in compiler-rt's system-call hooks: "
+	const wrapped = "wrapped 25 system-call entr(ies) in compiler-rt's system-call hooks: "
 
 	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
 	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
@@ -3499,26 +3614,28 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-tysan", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-tysan", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 OS-call thunk(s) linked without system-call hooks") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 system-call entr(ies) linked without system-call hooks") ||
 			strings.Contains(g.Summary, "wrapped") {
 			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-clang-O2", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-clang-O2", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "assembled 34 x86_64 .S file(s)") ||
-			strings.Contains(g.Summary, "OS-call thunk") {
+		// CP 8.21b (Path A): t_os has no assembly of its own; the runtime CPU
+		// file is linked as for every slice, unwrapped and unreported.
+		if code != 0 || g.Status != diag.StatusPass || strings.Contains(g.Summary, "system-call entr") {
 			t.Fatalf("a non-sanitizer gate links the thunks unchanged and says nothing about hooks, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
-		// CP 7.17: the nine socket calls and poll are thunk-only too (no
-		// socket header in Tier 0); fcntl takes the C library on shipped lanes.
-		const want = "wrapped 16 OS-call thunk(s) in compiler-rt's system-call hooks: clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, " +
-			"socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, poll"
+		// CP 8.21b: the CPU file's 25 entry labels all go behind the hooks;
+		// the shipped lane's bindings call the 16 thunk-only ones (CP 7.17:
+		// the socket calls and poll have no socket header in Tier 0).
+		const want = "wrapped 25 system-call entr(ies) in compiler-rt's system-call hooks: open, read, write, close, lseek, unlink, getpid, _exit, " +
+			"clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl, poll"
 		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
-			t.Fatalf("shipped lane must wrap the 16 thunk-only calls for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+			t.Fatalf("shipped lane must wrap the 25 entries for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 
@@ -3543,19 +3660,21 @@ func TestThunkSanitizerE2E(t *testing.T) {
 				// The trace runs from the test's call to t_os_sys_read. Under
 				// the profile it passes through the generated wrapper and is
 				// reported by the read hook, not by a C-library interceptor.
-				inTest, inWrapper := false, false
+				// CP 8.16: the runtime's own frames (the hook included) stay in
+				// related[]; the location is the first slice frame, the test's call.
+				inWrapper, inHook := false, false
 				for _, r := range d.Related {
-					if r.File == "test_tro_read.c" {
-						inTest = true
-					}
-					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_read_san.c") {
+					if strings.HasSuffix(r.File, "arch/linux/san/t_os_sys_k_san.c") { // CP 8.21b: the one wrapper file
 						inWrapper = true
 					}
+					if strings.Contains(r.File, "sanitizer_common_syscalls") {
+						inHook = true
+					}
 				}
-				if !inTest {
-					t.Errorf("profile=%v: no frame in test_tro_read.c: %+v", withProfile, d.Related)
+				if d.File != "test_tro_read.c" {
+					t.Errorf("profile=%v: the location must be the test's call in test_tro_read.c, got %s:%d", withProfile, d.File, d.Line)
 				}
-				if inWrapper != withProfile || strings.Contains(d.File, "sanitizer_common_syscalls") != withProfile {
+				if inWrapper != withProfile || inHook != withProfile {
 					t.Errorf("profile=%v: reported through the wrapper = %v, from %s; the system-call hook must report it exactly under the profile: %+v",
 						withProfile, inWrapper, d.File, d.Related)
 				}
@@ -3563,8 +3682,12 @@ func TestThunkSanitizerE2E(t *testing.T) {
 			if !found {
 				t.Fatalf("no T-L4-ASAN-UBSAN diagnostic (profile=%v):\n%s", withProfile, raw)
 			}
-			if withProfile != strings.Contains(g.Summary, wrapped) {
-				t.Errorf("profile=%v: the failing gate says which thunks it wrapped only under the profile: %q", withProfile, g.Summary)
+			// CP 8.21b: every build that links a binding wraps the CPU file's
+			// 25 entries, and the shipped lane always links some (the
+			// thunk-only calls), so both runs report the wrapping; which path
+			// read takes (hook or C-library interceptor) is checked above.
+			if !strings.Contains(g.Summary, wrapped) {
+				t.Errorf("profile=%v: the failing gate must say which entries it wrapped: %q", withProfile, g.Summary)
 			}
 		}
 	})
@@ -3761,9 +3884,15 @@ func TestKernelLanesE2E(t *testing.T) {
 // The native trace must survive the runner, invocation cache and CLI.
 // Bare targets in the same verification are intentionally resident.
 func TestPagingStateE2E(t *testing.T) {
-	// CP 7.19b: serial (never t.Parallel): checks the repo slice core/t_spill in place (writes its state there).
+	// CP 8.27a: core/t_spill with its committed lock and its dependencies,
+	// copied: checked in place, it wrote its state into the repo, and every
+	// Go package whose tests read core/ ran again after an E2E run.
 	bin, image, root := requireE2E(t)
-	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(root, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
+	tmp := t.TempDir()
+	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+		copyLockedSlice(t, fixture(root, "core", s), filepath.Join(tmp, "core", s))
+	}
+	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(tmp, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass || rep.PagingState != "SPILL_ALLOWED" {
 		t.Fatalf("expected hosted spill, code=%d report=%s", code, raw)
 	}

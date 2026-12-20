@@ -19,11 +19,21 @@ static void status_is(const char *tag, t_str_status_t got, t_u32 want)
     t_assert(((t_u32)got == want) ? T_TRUE : T_FALSE);
 }
 
-/* Trace a boolean result and require it to equal want. */
+/* Trace a boolean result as 0 (T_FALSE), 1 (T_TRUE) or 2 (neither) and
+ * require it to equal want. */
 static void bool_is(const char *tag, t_bool got, t_u32 want)
 {
-    t_emit_u32(tag, (t_u32)got);
-    t_assert(((t_u32)got == want) ? T_TRUE : T_FALSE);
+    t_u32 v;
+
+    if (got == T_FALSE) {
+        v = 0U;
+    } else if (got == T_TRUE) {
+        v = 1U;
+    } else {
+        v = 2U;
+    }
+    t_emit_u32(tag, v);
+    t_assert((v == want) ? T_TRUE : T_FALSE);
 }
 
 /* Trace an unsigned result and require it to equal want. */

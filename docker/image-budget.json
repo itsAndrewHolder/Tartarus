@@ -123,6 +123,196 @@
       "checkpoint": "7.20",
       "bytes": 16995,
       "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 7.20 (1edf0f6f82a6, 3677329128 bytes, up from 3677312133). CP 7.20 adds POSIX startup environment accessors to arch/linux for four CPU ABIs."
+    },
+    {
+      "checkpoint": "8.1",
+      "bytes": 343770,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.1 (d2c5fa13a3c5, 3677672898 bytes, up from 3677329128). CP 8.1: native MISRA C:2025 scaffold (checks_misra25.cpp + structured fixes[]) in tartarus-lint."
+    },
+    {
+      "checkpoint": "8.2",
+      "bytes": 4546,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.2 (38988d002261, 3677677444 bytes, up from 3677672898). CP 8.2: extended T-L1-NO-TENTATIVE-DEF in tartarus-lint for Rules 8.18 and 8.19."
+    },
+    {
+      "checkpoint": "8.3",
+      "bytes": 20370,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.3 (bd545e8e6458, 3677697814 bytes, up from 3677677444). Native pointer condition checks and structured Rule 11.11 fixes in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.4",
+      "bytes": 13770,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.4 (25f1468ebf95, 3677711584 bytes, up from 3677697814). T-M25-R17-7 native Rule 17.7 detector in tartarus-lint and checked printf in tartarus-core"
+    },
+    {
+      "checkpoint": "8.5",
+      "bytes": 46921,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.5 (012fa56d4c9b, 3677758505 bytes, up from 3677711584). Native Rule 19.3 detector T-M25-R19-3 in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.6",
+      "bytes": 414503,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.6 (352ebd528994, 3678173008 bytes, up from 3677758505). Native Tartarus tagged-union rule T-L1-TAGGED-UNION (replacing Rule 19.2) in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.7",
+      "bytes": 2502,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.7 (9d96cf050631, 3678175510 bytes, up from 3678173008). Native Rule 11.4 pointer and arithmetic conversion checks in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.8",
+      "bytes": 92954,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.8 (173469daa0a8, 3678268464 bytes, up from 3678175510). Native Rules 18.2 and 18.3 pointer provenance detector in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.9",
+      "bytes": 112866,
+      "reason": "Measured 2026-12-13 on tartarus:dev rebuilt for CP 8.9 (c5ab24d9b957, 3678381330 bytes, up from 3678268464). Native Rule 18.6 automatic storage escape detector T-M25-R18-6 in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.10",
+      "bytes": 67948,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.10 (6f84d37ad4cb, 3678449278 bytes, up from 3678381330). Native Dir 4.15 float boundary detector T-M25-D4-15 in tartarus-lint"
+    },
+    {
+      "checkpoint": "8.11",
+      "bytes": 45785,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.11 (426e75c6a5a8, 3678495063 bytes, up from 3678449278 at CP 8.10). tartarus-lint gains the Dir 4.14 boundary-taint CFG pass"
+    },
+    {
+      "checkpoint": "8.11b",
+      "bytes": 499,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.11b (2c359023a4f6, 3678495562 bytes, down from 3688070690). CP 8.11b: lint without t_f64 exemptions, t_f64 sources [Corrected at CP 8.12: bytes were -9575128, measured against the positive-only allowance 3688070690 instead of the CP 8.11 image (3678495063); the net change was +499.]"
+    },
+    {
+      "checkpoint": "8.12",
+      "bytes": 54140,
+      "reason": "Measured 2026-12-14 on tartarus:dev rebuilt for CP 8.12 (93213aa99eca, 3678549702 bytes, up from 3678495562 at CP 8.11b). tartarus-lint gains the Dir 4.5 look-alike identifier check (the tartarus-lint layer 2.43 MB to 2.47 MB)"
+    },
+    {
+      "checkpoint": "8.13",
+      "bytes": 85028,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.13 (3205f5747085, 3678634730 bytes, up from 3678549702). CP 8.13: lane sized-type headers, Dir 4.6 checker and repin tooling (+85 KB)"
+    },
+    {
+      "checkpoint": "8.14",
+      "bytes": 338954,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.14 (bc00c73d4252, 3678973684 bytes, up from 3678634730). CP 8.14: tartarus-lint Dir 4.8 check (+339 KB lint binary)"
+    },
+    {
+      "checkpoint": "8.20",
+      "bytes": 21892,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.20 (dde461d51fac, 3678995576 bytes, up from 3678973684). CP 8.20: banned-library table, include and macro checks in tartarus-lint (+21 KB)"
+    },
+    {
+      "checkpoint": "8.21",
+      "bytes": 381251,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.21 (58e487cc224a, 3679376827 bytes, up from 3678995576). CP 8.21: OS-confine check in tartarus-lint, kernel-lane init system-call stubs and generated t_kernel_abi.h headers (+381 KB)"
+    },
+    {
+      "checkpoint": "8.21b",
+      "bytes": -657389,
+      "reason": "Measured 2026-12-15 on tartarus:dev rebuilt for CP 8.21b (82a1bbc65d24, 3678719438 bytes, down from 3679376827). CP 8.21b: 169 per-call Linux .S files and the san wrappers replaced by one generated file per CPU (-657389 bytes)"
+    },
+    {
+      "checkpoint": "8.21c",
+      "bytes": 5572,
+      "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.21c (916a3b0f90d0, 3678725010 bytes, up from 3678719438; first measured at b005c1805145, 3678725029, before a shorter port-kit comment). CP 8.21c: the DOS port kit and timer in C, arch/devices.json and the internal/devmap generator, a smaller LEON3 crt0 (+5572 bytes)"
+    },
+    {
+      "checkpoint": "8.21a",
+      "bytes": 55503,
+      "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.21a (dbab9b3586cb, 3678780513 bytes, up from 3678725010). CP 8.21a: the Dir 4.13 check in tartarus-lint (resource pairs, CFG dataflow, the three resource flags), the t_os balance calls, the L5 model OS's open-file count and the t_rt_print_line L5 stub (+55503 bytes)"
+    },
+    {
+      "checkpoint": "8.22",
+      "bytes": 341328,
+      "reason": "Measured 2026-12-17 on tartarus:dev rebuilt for CP 8.22 (e9314d572f7f, 3679121841 bytes, up from 3678780513). CP 8.22: the essential-type model and three rules in tartarus-lint (T-M25-R10-2, T-M25-R10-5, T-M25-R14-1; a new AST visitor), t_lock/t_pcheck kind comparisons and the digit lookups in the DOS, LEON3 and kernel runtimes. Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.23",
+      "bytes": 325356,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.23 (f08572dfe282, 3679447197 bytes, up from 3679121841). CP 8.23: the pointer-conversion and decay rules in tartarus-lint (T-M25-R11-1, T-M25-R11-2, T-M25-R17-12, T-M25-R18-9; one new AST visitor). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.24",
+      "bytes": 11885,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.24 (b0fd36ac3fa4, 3679459082 bytes, up from 3679447197). CP 8.24: the qualified-function-type rule in tartarus-lint (T-M25-R17-13). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.25",
+      "bytes": 308952,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.25 (c75ae0f45fb2, 3679768034 bytes, up from 3679459082). CP 8.25: the memcpy, memmove and memcmp argument rule in tartarus-lint (T-M25-R21-15; one new AST visitor). Code growth only; no new component, so no ledger entry."
+    },
+    {
+      "checkpoint": "8.26",
+      "bytes": 54983,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.26 (0bec3e021b69, 3679823017 bytes, up from 3679768034). Four native preprocessor checks in tartarus-lint and earlier includes in the DOS and LEON3 runtimes. No new component."
+    },
+    {
+      "checkpoint": "8.27",
+      "bytes": 53225,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.27 (6051e9d0ad2e, 3679876242 bytes, up from 3679823017). The two reserved-name checks in tartarus-lint and their table of library names. No new component."
+    },
+    {
+      "checkpoint": "8.28",
+      "bytes": 20650,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.28 (901419e6a555, 3679896892 bytes, up from 3679876242). Native Rule 5.1 external identifier checks in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.29",
+      "bytes": 331629,
+      "reason": "Measured 2026-12-18 on tartarus:dev rebuilt for CP 8.29 (9a62ffefde7f, 3680228521 bytes, up from 3679896892). Native Rules 2.6 and 2.8 in tartarus-lint; most of it is one more syntax tree walker compiled in. No new component."
+    },
+    {
+      "checkpoint": "8.30",
+      "bytes": 15860,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.30 (70e98787e855, 3680244381 bytes, up from 3680228521). Native Rule 4.1 literal checks in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.31",
+      "bytes": 976,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.31 (47ec6d744880, 3680245357 bytes, up from 3680244381). Native Rule 6.3 union bit-field check in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.32",
+      "bytes": 65270,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.32 (af593345675a, 3680310627 bytes, up from 3680245357). Native Rule 13.2 evaluation-order check in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.33",
+      "bytes": 6067,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.33 (84dbbd67fdd1, 3680316694 bytes, up from 3680310627). Native Rule 12.5 sizeof check in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.34",
+      "bytes": 310828,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.34 (55ab80f2e644, 3680627522 bytes, up from 3680316694). Native Rule 19.1 overlap checker in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.35",
+      "bytes": 318040,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.35 (3079a3df7af8, 3680945562 bytes, up from 3680627522). Native Rule 21.18 count checker in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.36",
+      "bytes": 394252,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.36 (f1b24573bc13, 3681339814 bytes, up from 3680945562). Native Rule 21.19 and 21.20 checks and four Tier 0 ban rows in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.37",
+      "bytes": 447701,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.37 (eef3b183c237, 3681787515 bytes, up from 3681339814). Native Rule 22.2 check in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.38",
+      "bytes": 374984,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.38 (d8b625a09250, 3682162499 bytes, up from 3681787515). Native stream checks for Rules 22.4-22.6. No new component."
+    },
+    {
+      "checkpoint": "8.44",
+      "bytes": -6080,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.44 (28507c583448, 3682156419 bytes, down from 3682162499). Shared generated feature_macros_gen.h array replaces std::set in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

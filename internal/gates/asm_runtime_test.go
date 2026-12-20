@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"io/fs"
 	"path/filepath"
 	"testing"
@@ -24,8 +25,12 @@ func TestRuntimeAsmIsolation(t *testing.T) {
 	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "include/tartarus_cycles.h"}) {
 		header[sym] = true
 	}
-	// CP 7.13: the generated OS-call thunks (arch/linux/t_os_sys_*.S) are
-	// core/t_os tree sources, declared in its seam header.
+	// CP 8.21b: the CPU file (arch/linux/t_os_sys.<cpu>.S) is lane runtime;
+	// its system-call entries are declared in include/tartarus_os_sys.h, its
+	// handler, FP and data symbols in t_os's seam header, which uses them.
+	for sym := range readHeaderDecls(root, &contract.Manifest{Header: osgen.RuntimeSysHeaderPath}) {
+		header[sym] = true
+	}
 	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "core/t_os/t_os_sys.h"}) {
 		header[sym] = true
 	}
@@ -33,7 +38,12 @@ func TestRuntimeAsmIsolation(t *testing.T) {
 	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "core/t_host/t_host_env.h"}) {
 		header[sym] = true
 	}
-	for _, sym := range []string{"t_host_env_entry", "t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write"} {
+	// CP 8.21: the real-kernel init's system-call stub (arch/kernel/
+	// t_kernel_sys.<cpu>.S), harness code declared in its own header.
+	for sym := range readHeaderDecls(root, &contract.Manifest{Header: "arch/kernel/t_kernel_sys.h"}) {
+		header[sym] = true
+	}
+	for _, sym := range []string{"t_host_env_entry", "t_rt_write", "t_rt_trap", "t_cycles_lo", "t_cycles_hi", "t_os_sys_write", "t_kernel_sys_write", "t_kernel_sys_reboot"} {
 		if !header[sym] {
 			t.Fatalf("runtime headers do not declare %s", sym)
 		}

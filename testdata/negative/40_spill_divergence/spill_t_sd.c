@@ -101,10 +101,10 @@ static t_u32 all_live(void)
 }
 
 static const pool_api_t min_api = {
-    min_start, t_sd_min_stop, min_alloc, min_free, min_get, min_put, min_live
+    &min_start, &t_sd_min_stop, &min_alloc, &min_free, &min_get, &min_put, &min_live
 };
 static const pool_api_t all_api = {
-    all_start, t_sd_all_stop, all_alloc, all_free, all_get, all_put, all_live
+    &all_start, &t_sd_all_stop, &all_alloc, &all_free, &all_get, &all_put, &all_live
 };
 
 static t_u32 mix(t_u32 i)
@@ -290,7 +290,7 @@ int main(int argc, char **argv)
     t_bool usage = T_TRUE;
     t_bool ok = T_FALSE;
     t_u32 st = 0U;
-    int rc = 2;
+    t_i32 rc = 2;
 
     if ((argc == 2) || (argc == 5)) {
         usage = T_FALSE;

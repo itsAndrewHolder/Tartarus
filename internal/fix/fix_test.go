@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -382,4 +383,123 @@ func TestLockedFilesIncludesTierRatchet(t *testing.T) {
 	if !locked[contract.TierRatchetFilename] {
 		t.Fatalf("LockedFiles must protect %s from mechanical fix edits, got %v", contract.TierRatchetFilename, locked)
 	}
+}
+
+func TestFixSuggestedNeverApplied(t *testing.T) {
+	dir := t.TempDir()
+	const src = "void f(void) {\n    step();\n}\n"
+	writeTestFile(t, dir, "a.c", src)
+
+	rep := diag.Report{Diagnostics: []diag.Diagnostic{{
+		Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-M25-R17-7",
+		Severity: "error", File: "a.c", Line: 2,
+		Message: "Discarded return value of 'step' (t_u32).",
+		Fixes: []diag.Fix{{
+			ID:            "T-M25-R17-7-void-cast",
+			Range:         diag.Range{StartLine: 2, StartCol: 5, EndLine: 2, EndCol: 5},
+			Replacement:   "(void)",
+			Applicability: diag.ApplicabilitySuggested,
+		}},
+	}}}
+
+	plan := Build(rep, dir, map[string]bool{})
+	if len(plan.Edits) != 0 || len(plan.Locked) != 0 {
+		t.Fatalf("suggested fix must not enter machine edits or locked: edits=%d locked=%d",
+			len(plan.Edits), len(plan.Locked))
+	}
+	if len(plan.Suggested) != 1 || plan.Suggested[0].RuleID != "T-M25-R17-7" {
+		t.Fatalf("expected 1 suggested fix, got %+v", plan.Suggested)
+	}
+	diff, err := plan.Diff(dir)
+	if err != nil {
+		t.Fatalf("Diff: %v", err)
+	}
+	if diff != "" {
+		t.Fatalf("machine Diff must be empty for suggested-only plan, got:\n%s", diff)
+	}
+	suggDiff, err := plan.SuggestedDiff(dir)
+	if err != nil {
+		t.Fatalf("SuggestedDiff: %v", err)
+	}
+	if !strings.Contains(suggDiff, "+    (void)step();") {
+		t.Fatalf("SuggestedDiff missing (void) insertion:\n%s", suggDiff)
+	}
+	before := hashTree(t, dir)
+	if err := plan.Apply(dir); err != nil {
+		t.Fatalf("Apply: %v", err)
+	}
+	after := hashTree(t, dir)
+	if before["a.c"] != after["a.c"] || readTestFile(t, dir, "a.c") != src {
+		t.Fatalf("Apply modified a file for a suggested-only plan")
+	}
+}
+
+// TestMachineFixRulesHaveFixtures (CP 8.18): a rule may claim a machine fix
+// only with a fixture the e2e TestFix applies: testdata/fix/<rule>/before and
+// after, which must differ (a fixture that changes nothing proves nothing).
+// Fixtures of a suggested fix (CP 8.40) are the opposite: --apply must leave
+// them alone, so before and after are the same.
+func TestMachineFixRulesHaveFixtures(t *testing.T) {
+	root := filepath.Join("..", "..", "testdata", "fix")
+	n := 0
+	for _, doc := range diag.AllRegisteredRules() {
+		if doc.FixKind != diag.FixKindMachine {
+			continue
+		}
+		n++
+		before, after := stageFiles(t, root, doc.ID, "before"), stageFiles(t, root, doc.ID, "after")
+		if len(before) == 0 || len(after) == 0 {
+			t.Errorf("%s claims a machine fix but lacks testdata/fix/%s/{before,after} fixtures", doc.ID, doc.ID)
+		} else if maps.Equal(before, after) {
+			t.Errorf("%s: before and after are identical", doc.ID)
+		}
+	}
+	if n == 0 {
+		t.Fatal("no machine-fix rules found: the registry walk is broken")
+	}
+	// A producer's rule needs a fixture too, suggested ones included (CP 8.40).
+	for _, id := range ProducerRules() {
+		if _, err := os.Stat(filepath.Join(root, id, "before")); err != nil {
+			t.Errorf("%s has a fix producer but no testdata/fix/%s fixture", id, id)
+		}
+	}
+	// Every fixture directory names a registered rule (no stale fixtures). A
+	// suggested fix is never applied, so its before and after are the same.
+	ents, err := os.ReadDir(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range ents {
+		doc, ok := diag.LookupRule(e.Name())
+		if ok && doc.FixKind == diag.FixKindMachine {
+			continue
+		}
+		if !ok || doc.FixKind != diag.FixKindSuggested {
+			t.Errorf("testdata/fix/%s: not a registered rule with a fix", e.Name())
+			continue
+		}
+		before, after := stageFiles(t, root, doc.ID, "before"), stageFiles(t, root, doc.ID, "after")
+		if len(before) == 0 || !maps.Equal(before, after) {
+			t.Errorf("%s: a suggested fix is never applied, so before and after must be the same files", doc.ID)
+		}
+	}
+}
+
+// stageFiles reads one stage of a fix fixture: file name -> content, empty when
+// the directory does not exist.
+func stageFiles(t *testing.T, root, rule, stage string) map[string]string {
+	t.Helper()
+	files := map[string]string{}
+	ents, err := os.ReadDir(filepath.Join(root, rule, stage))
+	if err != nil {
+		return files
+	}
+	for _, e := range ents {
+		b, err := os.ReadFile(filepath.Join(root, rule, stage, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		files[e.Name()] = string(b)
+	}
+	return files
 }

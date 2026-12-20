@@ -5,6 +5,8 @@ shape: **1** (shipped through v0.3.0) or **2** (v0.4.0, M3 CP 3.1). A v1
 manifest loads and hashes exactly as it did before v2 existed; v2 only adds
 optional fields, so upgrading is a one-line change.
 
+See [C identifier conventions](identifier-naming.md) for source and generator naming, spelling checks and target limits.
+
 ## Common to v1 and v2
 
 | Field | Meaning |
@@ -48,10 +50,12 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source, tree source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
 | `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
+| `open_at_halt` | How many t_os handles a test program leaves open on purpose at `t_os_halt` (CP 8.21a): `{"<listed test>": <1..13>}`, default 0. A run whose `T_OS_LEAK:<n>` line disagrees is `T-L4-HANDLE-LEAK`. Schema v2, greenfield, per-program only. |
 | `spill` | The `L4-spill` lane's files (CP 7.19): `{"workload", "generated", "deps"}` on a paged container slice, `{"fault"}` on the spill store slice. See "The L4-spill lane" below. |
 | `generated` | Code-generator declarations verified at the slice's tier with no per-file exemption (CP 4.7, Q7): `[{"tool", "version", "inputs", "outputs", "command"}]`. |
 | `benches` | Relative `.c` benchmark harnesses run by `L4-bench` (CP 5.5). |
 | `bench_oracle` | Reference benchmark comparator for `L4-bench` (CP 5.5): `{"sources", "command", "min_throughput_ratio", "workload"}`. |
+| `taint_sanitizers` | Optional validators for the Directive 4.14 taint check (CP 8.11): `["<function>", ...]`, 0 to 64 unique C identifiers, default `[]`. Each must be a function declared in the slice header or in a direct dependency's header, or the contract phase fails with `T-L0-MANIFEST` naming the entry; the lock covers the field. A value read through a `t_os_`/`t_host_` function stays tainted until a dominating comparison or a call to a listed function, which clears its first pointer or integer argument and its out-parameters; `T-M25-D4-14` reports a tainted array index, copy or fill length, loop bound, shift count or divisor. The check is intraprocedural (`partial`). |
 | `adopted` | Whole-project adopted-mode verification settings (`mode: "adopted"`, CP 4.9, Q8): `{"build_cmd", "compdb", "test_cmd", "env"}`. |
 
 ### Selecting an implementation per lane (`source_when`)
@@ -165,11 +169,14 @@ recorded oracle trace.
 "test_exit": {"test_tp_halt.c": 3}
 ```
 
-`portable` (Tier 0) slices may not `define` a feature-test macro
-(`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
-`_BSD_SOURCE`, `_ISOC99_SOURCE`, `_ISOC11_SOURCE`, `_LARGEFILE64_SOURCE`,
-`_FILE_OFFSET_BITS`) nor a reserved name (`_` plus an uppercase letter, or a
-leading `__`): a `-D` switch would reach interfaces the guidelines ban.
+`portable` (Tier 0) slices reject feature-test macros (`_POSIX_C_SOURCE`,
+`_GNU_SOURCE`, `_XOPEN_SOURCE`, `_DEFAULT_SOURCE`, `_BSD_SOURCE`,
+`__STDC_WANT_*`, `_ISOC*`, and the rest of `contract.FeatureTestMacros`) in
+`defines`, `cflags`/extra-flag fields, and `compile_commands.json` imports with
+`T-L0-FEATURE-MACRO` (CP 8.44, Q39b): capabilities come from the lane
+qualification probe (`arch/<lane>/os_decls.json`) and `core/t_os`. Other
+`defines` on `portable` slices are rejected under `T-L0-MANIFEST` (CP 5.12a).
+Tiers 1–3 keep their `defines` and feature-test flags.
 
 ### Provenance stamps (Stamp v2)
 
@@ -219,6 +226,37 @@ never counts against `max_amendments`. `--renames` applies
 `tartarus_version` (major.minor) with the CLI before the sandbox and fail
 `T-L0-VERSION-SKEW` on a mismatch (and when the CLI's own version is not a
 release version); a manifest without `tartarus_version` is not judged.
+
+### Re-pinning after a dependency amends
+
+A slice pins the `lock_digest` of each dependency in its lock (`dep_locks`),
+so when a dependency is amended every slice above it fails
+`T-L0-DEP-DRIFT` until it re-pins. `tartarus repin <dir> --deps --reason
+"<why>"` (CP 8.13) re-locks the slice on its dependencies' current locks
+without spending its own `max_amendments`, and refuses, writing nothing,
+unless all of this holds:
+
+- the slice's own contract (manifest, header, tests, harnesses, oracle,
+  bench, spill and tree sources, generated files, probes, pins) matches its
+  lock byte for byte: only `dep_locks` may move;
+- every dependency matches its own lock;
+- each moved pin is reached from the old one through that dependency's
+  logged amendment chain (`prev_digest` to `new_digest`): its budgeted
+  amendments, mechanical stamp migrations (`tartarus upgrade`) or its own
+  guarded re-pins. A pin with no logged path to it is refused;
+- the lock's schema, `tartarus_version` and `rulebook_rev` stay as locked
+  (moving those is `upgrade`'s or `amend`'s job).
+
+Re-pin bottom-up: a slice whose dependency still pins an older lock below it
+is refused. The re-pin is logged as an amendment with `mechanical: true` and
+`dep_refresh: true`, and the lock records it in `dep_refresh` (the replaced
+digest and the moved dependencies; beside the digest, never inside it). After
+re-pinning, `check` re-verifies the slice on the new dependency in full.
+`scripts/strictness-check.sh` prints a `REPIN` line for every new
+`dep_refresh` record since the base and for every lock whose pins moved while
+nothing it owns changed (record or not), the checkpoint report's Loosening
+figure names each one, and a moved pin that does not equal its dependency's
+current lock is a kind e loosening.
 
 ### Non-portability is loud
 

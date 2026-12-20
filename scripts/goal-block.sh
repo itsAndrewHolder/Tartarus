@@ -512,7 +512,8 @@ def main(argv: list[str]) -> int:
                 "~/.local/share/agent-brain/docs/PROCEDURES.md §5.5 (preflight, "
                 f"DeepSeek delegation, scripts/card-verify.sh {cp}, scripts/drift-check.sh, "
                 f"host-bounded go test ./..., lints, scripts/checkpoint-close.sh {cp}{close_arg}, "
-                "scripts/report-figures.sh, scripts/goal-block.sh, commit + backup-push)."
+                "scripts/report-figures.sh, scripts/goal-block.sh, commit, "
+                "scripts/trailing-verify.sh start HEAD, backup-push)."
             )
             out = [
                 f"/goal Complete CP {cp}: {title}.",

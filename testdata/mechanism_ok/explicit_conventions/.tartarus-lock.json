@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "explicit_conventions",
+  "locked_at": "2026-12-19T21:53:54Z",
+  "manifest_hash": "a3a772275bac2262f45a28138bbf79d0529cba8ac465ac4851e39762d8166749",
+  "header_file": "explicit_conventions.h",
+  "header_hash": "4d0d367915a1947cc5e027d14906a96a000bff29377aa2a8fc97708504d9d13e",
+  "test_hashes": {
+    "test_explicit_conventions.c": "11b18bbc5baa65d9a6b8533c89979bc3458cad47792befc26548cb06e4fb4ab0"
+  },
+  "formal_hashes": {
+    "formal_explicit_conventions.c": "3d954b6baf8ac839329bddcb0e43c4345b0ca7c22f52652178e5ec74129b14e7"
+  },
+  "dep_locks": {
+    "t_fmt": "edad00091eb8daffe2095806acc7e16428fa945b254fbb4c37635dd3dab95a7f",
+    "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
+  },
+  "compliance": "portable",
+  "memory": "static",
+  "lock_digest": "6dac78828cbc3c6e1f6106bcc43d4fc2d732f900389f66c0420955091b45cab6"
+}

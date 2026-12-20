@@ -1,0 +1,1502 @@
+[
+  {
+    "slug": "r0_0",
+    "kind": "neg",
+    "rule": "T-M25-R0-0",
+    "file": "r0_0.c",
+    "line": 5
+  },
+  {
+    "slug": "r0_0",
+    "kind": "pos",
+    "rule": "T-M25-R0-0",
+    "file": "r0_0.c",
+    "line": 0
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "neg",
+    "dir": "neg_8_18",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 5
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "neg",
+    "dir": "neg_8_19_obj",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 5
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "neg",
+    "dir": "neg_8_19_fn",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 5
+  },
+  {
+    "slug": "r8_18_19",
+    "kind": "pos",
+    "dir": "pos",
+    "rule": "T-L1-NO-TENTATIVE-DEF",
+    "file": "r8_18_19.c",
+    "line": 0
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_if",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 8
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_not",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 8
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_logical",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 9
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_macro",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 9
+  },
+  {
+    "slug": "r11_11",
+    "kind": "neg",
+    "dir": "neg_contexts",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 8
+  },
+  {
+    "slug": "r11_11",
+    "kind": "pos",
+    "dir": "pos",
+    "rule": "T-M25-R11-11",
+    "file": "r11_11.c",
+    "line": 0
+  },
+  {
+    "slug": "r17_7",
+    "kind": "neg",
+    "dir": "neg_plain",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 13
+  },
+  {
+    "slug": "r17_7",
+    "kind": "neg",
+    "dir": "neg_status",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 16
+  },
+  {
+    "slug": "r17_7",
+    "kind": "neg",
+    "dir": "neg_contexts",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 14
+  },
+  {
+    "slug": "r17_7",
+    "kind": "pos",
+    "dir": "pos_void",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 0
+  },
+  {
+    "slug": "r17_7",
+    "kind": "pos",
+    "dir": "pos_checked",
+    "rule": "T-M25-R17-7",
+    "file": "r17_7.c",
+    "line": 0
+  },
+  {
+    "slug": "r19_3",
+    "kind": "neg",
+    "dir": "neg_cross_read",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 14
+  },
+  {
+    "slug": "r19_3",
+    "kind": "neg",
+    "dir": "neg_init_read",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 16
+  },
+  {
+    "slug": "r19_3",
+    "kind": "pos",
+    "dir": "pos_same_member",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 0
+  },
+  {
+    "slug": "r19_3",
+    "kind": "pos",
+    "dir": "pos_tagged",
+    "rule": "T-M25-R19-3",
+    "file": "r19_3.c",
+    "line": 0
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_bare_union",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 4
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_untagged",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 6
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_unguarded_read",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 10
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_no_tag_store",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 8
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "pos",
+    "dir": "pos_switch",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 0
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "pos",
+    "dir": "pos_if",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 0
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "neg",
+    "dir": "neg_c23_unguarded",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 11
+  },
+  {
+    "slug": "tagged_union",
+    "kind": "pos",
+    "dir": "pos_c23_typeof",
+    "rule": "T-L1-TAGGED-UNION",
+    "file": "tu.c",
+    "line": 0
+  },
+  {
+    "slug": "r11_4",
+    "kind": "neg",
+    "dir": "neg_ptr_to_int",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 7
+  },
+  {
+    "slug": "r11_4",
+    "kind": "neg",
+    "dir": "neg_int_to_ptr",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 7
+  },
+  {
+    "slug": "r11_4",
+    "kind": "neg",
+    "dir": "neg_mmio_style",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 7
+  },
+  {
+    "slug": "r11_4",
+    "kind": "pos",
+    "dir": "pos_null_const",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 0
+  },
+  {
+    "slug": "r11_4",
+    "kind": "pos",
+    "dir": "pos_register_struct",
+    "rule": "T-M25-R11-4",
+    "file": "r11_4.c",
+    "line": 0
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "neg",
+    "dir": "neg_sub_two_arrays",
+    "rule": "T-M25-R18-2",
+    "file": "r18_2_3.c",
+    "line": 13
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "neg",
+    "dir": "neg_lt_unknown",
+    "rule": "T-M25-R18-3",
+    "file": "r18_2_3.c",
+    "line": 7
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "pos",
+    "dir": "pos_same_array",
+    "rule": "T-M25-R18-2",
+    "file": "r18_2_3.c",
+    "line": 0
+  },
+  {
+    "slug": "r18_2_3",
+    "kind": "pos",
+    "dir": "pos_index_compare",
+    "rule": "T-M25-R18-3",
+    "file": "r18_2_3.c",
+    "line": 0
+  },
+  {
+    "slug": "r18_6",
+    "kind": "neg",
+    "dir": "neg_return",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 10
+  },
+  {
+    "slug": "r18_6",
+    "kind": "neg",
+    "dir": "neg_out_param",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 9
+  },
+  {
+    "slug": "r18_6",
+    "kind": "neg",
+    "dir": "neg_global",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 11
+  },
+  {
+    "slug": "r18_6",
+    "kind": "pos",
+    "dir": "pos_local_use",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 0
+  },
+  {
+    "slug": "r18_6",
+    "kind": "pos",
+    "dir": "pos_caller_buffer",
+    "rule": "T-M25-R18-6",
+    "file": "r18_6.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_15",
+    "kind": "neg",
+    "dir": "neg_div",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_15",
+    "kind": "neg",
+    "dir": "neg_domain_call",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 10
+  },
+  {
+    "slug": "d4_15",
+    "kind": "neg",
+    "dir": "neg_float_to_int",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_15",
+    "kind": "pos",
+    "dir": "pos_guarded",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_15",
+    "kind": "pos",
+    "dir": "pos_checked_div",
+    "rule": "T-M25-D4-15",
+    "file": "d4_15.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_14",
+    "kind": "neg",
+    "dir": "neg_index",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 9
+  },
+  {
+    "slug": "d4_14",
+    "kind": "neg",
+    "dir": "neg_copy_len",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 11
+  },
+  {
+    "slug": "d4_14",
+    "kind": "neg",
+    "dir": "neg_bad_sanitizer_name",
+    "rule": "T-L0-MANIFEST",
+    "file": "tartarus.json",
+    "line": 25
+  },
+  {
+    "slug": "d4_14",
+    "kind": "pos",
+    "dir": "pos_validated",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_14",
+    "kind": "pos",
+    "dir": "pos_listed_sanitizer",
+    "rule": "T-M25-D4-14",
+    "file": "d4_14.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_5",
+    "kind": "neg",
+    "dir": "neg_l1",
+    "rule": "T-M25-D4-5",
+    "file": "d4_5.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_5",
+    "kind": "neg",
+    "dir": "neg_case_only",
+    "rule": "T-M25-D4-5",
+    "file": "d4_5.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_5",
+    "kind": "neg",
+    "dir": "neg_underscores",
+    "rule": "T-M25-D4-5",
+    "file": "d4_5.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_5",
+    "kind": "pos",
+    "dir": "pos_distinct",
+    "rule": "T-M25-D4-5",
+    "file": "d4_5.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_6",
+    "kind": "neg",
+    "dir": "neg_int_param",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 4
+  },
+  {
+    "slug": "d4_6",
+    "kind": "neg",
+    "dir": "neg_long_field",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_6",
+    "kind": "neg",
+    "dir": "neg_unsigned_local",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_6",
+    "kind": "pos",
+    "dir": "pos_sized",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_6",
+    "kind": "pos",
+    "dir": "pos_char_text",
+    "rule": "T-M25-D4-6",
+    "file": "d4_6.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_8",
+    "kind": "neg",
+    "dir": "neg_pointer_only",
+    "rule": "T-M25-D4-8",
+    "file": "d4_8.c",
+    "line": 4
+  },
+  {
+    "slug": "d4_8",
+    "kind": "pos",
+    "dir": "pos_uses_sizeof",
+    "rule": "T-M25-D4-8",
+    "file": "d4_8.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_8",
+    "kind": "pos",
+    "dir": "pos_opaque_header",
+    "rule": "T-M25-D4-8",
+    "file": "d4_8.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_9",
+    "kind": "neg",
+    "dir": "neg_fn_macro",
+    "rule": "T-L1-NO-FN-MACRO",
+    "file": "d4_9.c",
+    "line": 4
+  },
+  {
+    "slug": "d4_9",
+    "kind": "pos",
+    "dir": "pos_inline_function_style",
+    "rule": "T-L1-NO-FN-MACRO",
+    "file": "d4_9.c",
+    "line": 0
+  },
+  {
+    "slug": "legacy",
+    "kind": "neg",
+    "dir": "neg_9_1",
+    "rule": "T-L4-MSAN",
+    "file": "r9_1.c",
+    "line": 9,
+    "gate": "L4-msan"
+  },
+  {
+    "slug": "legacy",
+    "kind": "neg",
+    "dir": "neg_21_13",
+    "rule": "T-L1-CTYPE-CAST",
+    "file": "r21_13.c",
+    "line": 7,
+    "gate": "L1-tartarus-lint"
+  },
+  {
+    "slug": "legacy",
+    "kind": "neg",
+    "dir": "neg_21_17",
+    "rule": "T-L4-ASAN-UBSAN",
+    "file": "r21_17.c",
+    "line": 7,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_stdarg",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "t_sb_append_str"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_qsort",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 14,
+    "hint": "t_sort_records"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_time_h",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "t_os_clock_mono"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_time_call",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 8,
+    "hint": "t_os_clock_real"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_signal_h",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "t_os_signal_watch"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_setjmp_h",
+    "rule": "T-L1-BANNED-HEADER",
+    "file": "banned.c",
+    "line": 2,
+    "hint": "status code"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_memcmp_string",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 7,
+    "hint": "t_str_eq"
+  },
+  {
+    "slug": "banned",
+    "kind": "neg",
+    "dir": "neg_strcmp_tier0",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 7,
+    "hint": "t_str_cmp"
+  },
+  {
+    "slug": "banned",
+    "kind": "pos",
+    "dir": "pos_replacements",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 0
+  },
+  {
+    "slug": "banned",
+    "kind": "pos",
+    "dir": "pos_strcmp_tier1",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "banned.c",
+    "line": 0
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_stdio",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "confine.c",
+    "line": 7,
+    "hint": "t_host_out"
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_time_h",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "confine.c",
+    "line": 7,
+    "hint": "t_host_out"
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_unistd_in_core",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "confine.c",
+    "line": 2,
+    "hint": "t_os_"
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_errno",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "confine.c",
+    "line": 7,
+    "hint": "t_os_"
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_errno_unset_t_os",
+    "rule": "T-MISRA-22.8",
+    "file": "t_os.c",
+    "line": 8
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_errno_untested_t_os",
+    "rule": "T-MISRA-22.9",
+    "file": "t_os.c",
+    "line": 11
+  },
+  {
+    "slug": "os_confine",
+    "kind": "neg",
+    "dir": "neg_errno_stale_t_os",
+    "rule": "T-MISRA-22.10",
+    "file": "t_os.c",
+    "line": 11
+  },
+  {
+    "slug": "os_confine",
+    "kind": "pos",
+    "dir": "pos_t_host_use",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "confine.c",
+    "line": 0
+  },
+  {
+    "slug": "os_confine",
+    "kind": "pos",
+    "dir": "pos_t_os",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "t_os.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_leak_on_error_path",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_pipe_end_leaked",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 9
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_closed_all_paths",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_out_param_transfer",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_declared_acquirer",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "essential",
+    "kind": "neg",
+    "dir": "neg_char_add",
+    "rule": "T-M25-R10-2",
+    "file": "essential.c",
+    "line": 9
+  },
+  {
+    "slug": "essential",
+    "kind": "neg",
+    "dir": "neg_cast_bool",
+    "rule": "T-M25-R10-5",
+    "file": "essential.c",
+    "line": 8
+  },
+  {
+    "slug": "essential",
+    "kind": "neg",
+    "dir": "neg_float_loop",
+    "rule": "T-M25-R14-1",
+    "file": "essential.c",
+    "line": 9
+  },
+  {
+    "slug": "essential",
+    "kind": "pos",
+    "dir": "pos_digit_offset",
+    "rule": "T-M25-R10-2",
+    "file": "essential.c",
+    "line": 0
+  },
+  {
+    "slug": "essential",
+    "kind": "pos",
+    "dir": "pos_int_loop",
+    "rule": "T-M25-R14-1",
+    "file": "essential.c",
+    "line": 0
+  },
+  {
+    "slug": "essential",
+    "kind": "pos",
+    "dir": "pos_cast_compare",
+    "rule": "T-M25-R10-5",
+    "file": "essential.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_fnptr_to_voidptr",
+    "rule": "T-M25-R11-1",
+    "file": "conversions.c",
+    "line": 19
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_incomplete_cast",
+    "rule": "T-M25-R11-2",
+    "file": "conversions.c",
+    "line": 13
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_bare_designator",
+    "rule": "T-M25-R17-12",
+    "file": "conversions.c",
+    "line": 18
+  },
+  {
+    "slug": "conversions",
+    "kind": "neg",
+    "dir": "neg_temp_array",
+    "rule": "T-M25-R18-9",
+    "file": "conversions.c",
+    "line": 17
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_matching_fnptr",
+    "rule": "T-M25-R11-1",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_complete_handle",
+    "rule": "T-M25-R11-2",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_address_of",
+    "rule": "T-M25-R17-12",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "conversions",
+    "kind": "pos",
+    "dir": "pos_local_array",
+    "rule": "T-M25-R18-9",
+    "file": "conversions.c",
+    "line": 0
+  },
+  {
+    "slug": "r17_13",
+    "kind": "neg",
+    "dir": "neg_const_typedef_fn",
+    "rule": "T-M25-R17-13",
+    "file": "r17_13.c",
+    "line": 18
+  },
+  {
+    "slug": "r17_13",
+    "kind": "neg",
+    "dir": "neg_param",
+    "rule": "T-M25-R17-13",
+    "file": "r17_13.c",
+    "line": 16
+  },
+  {
+    "slug": "r17_13",
+    "kind": "pos",
+    "dir": "pos_const_ptr_to_fn",
+    "rule": "T-M25-R17-13",
+    "file": "r17_13.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_15",
+    "kind": "neg",
+    "dir": "neg_u8_to_struct",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 10
+  },
+  {
+    "slug": "r21_15",
+    "kind": "neg",
+    "dir": "neg_int_to_short",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 10
+  },
+  {
+    "slug": "r21_15",
+    "kind": "pos",
+    "dir": "pos_same_type",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_15",
+    "kind": "pos",
+    "dir": "pos_void_args",
+    "rule": "T-M25-R21-15",
+    "file": "r21_15.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_late_include",
+    "rule": "T-M25-R20-1",
+    "file": "preproc.c",
+    "line": 3
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-1",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_bad_header_name",
+    "rule": "T-M25-R20-2",
+    "file": "preproc.c",
+    "line": 2
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-2",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_directive_in_arg",
+    "rule": "T-M25-R20-6",
+    "file": "preproc.c",
+    "line": 5
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-6",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "preproc",
+    "kind": "neg",
+    "dir": "neg_if_two",
+    "rule": "T-M25-R20-8",
+    "file": "preproc.c",
+    "line": 3
+  },
+  {
+    "slug": "preproc",
+    "kind": "pos",
+    "dir": "pos_clean",
+    "rule": "T-M25-R20-8",
+    "file": "preproc.c",
+    "line": 0
+  },
+  {
+    "slug": "r5_1",
+    "kind": "neg",
+    "dir": "neg_too_long",
+    "rule": "T-M25-R5-1",
+    "file": "r5_1.h",
+    "line": 8
+  },
+  {
+    "slug": "r5_1",
+    "kind": "neg",
+    "dir": "neg_collision_at_31",
+    "rule": "T-M25-R5-1",
+    "file": "r5_1.h",
+    "line": 9
+  },
+  {
+    "slug": "r5_1",
+    "kind": "pos",
+    "dir": "pos_exactly_31",
+    "rule": "T-M25-R5-1",
+    "file": "r5_1.h",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "neg",
+    "dir": "neg_define_gnu_source",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 2,
+    "hint": "capability probe"
+  },
+  {
+    "slug": "reserved",
+    "kind": "neg",
+    "dir": "neg_define_reserved",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 5
+  },
+  {
+    "slug": "reserved",
+    "kind": "neg",
+    "dir": "neg_declare_exit",
+    "rule": "T-M25-R5-10",
+    "file": "reserved.c",
+    "line": 4
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_probe_style",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_probe_style",
+    "rule": "T-M25-R5-10",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_c23_keywords",
+    "rule": "T-M25-R20-15",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "reserved",
+    "kind": "pos",
+    "dir": "pos_c23_keywords",
+    "rule": "T-M25-R5-10",
+    "file": "reserved.c",
+    "line": 0
+  },
+  {
+    "slug": "unused",
+    "kind": "neg",
+    "dir": "neg_unused_label",
+    "rule": "T-M25-R2-6",
+    "file": "unused.c",
+    "line": 9
+  },
+  {
+    "slug": "unused",
+    "kind": "pos",
+    "dir": "pos_used_label",
+    "rule": "T-M25-R2-6",
+    "file": "test_unused.c",
+    "line": 0
+  },
+  {
+    "slug": "unused",
+    "kind": "neg",
+    "dir": "neg_unused_static",
+    "rule": "T-M25-R2-8",
+    "file": "unused.c",
+    "line": 4
+  },
+  {
+    "slug": "unused",
+    "kind": "pos",
+    "dir": "pos_header_object",
+    "rule": "T-M25-R2-8",
+    "file": "unused.c",
+    "line": 0
+  },
+  {
+    "slug": "r4_1",
+    "kind": "neg",
+    "dir": "neg_hex_runon",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 6
+  },
+  {
+    "slug": "r4_1",
+    "kind": "neg",
+    "dir": "neg_octal_runon",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 6
+  },
+  {
+    "slug": "r4_1",
+    "kind": "pos",
+    "dir": "pos_split_literal",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 0
+  },
+  {
+    "slug": "r4_1",
+    "kind": "pos",
+    "dir": "pos_terminated_by_quote",
+    "rule": "T-M25-R4-1",
+    "file": "escapes.c",
+    "line": 0
+  },
+  {
+    "slug": "r6_3",
+    "kind": "neg",
+    "dir": "neg_union_bitfield",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 5
+  },
+  {
+    "slug": "r6_3",
+    "kind": "neg",
+    "dir": "neg_anon_struct_in_union",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 6
+  },
+  {
+    "slug": "r6_3",
+    "kind": "pos",
+    "dir": "pos_struct_bitfield_unsigned",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 0
+  },
+  {
+    "slug": "r6_3",
+    "kind": "pos",
+    "dir": "pos_masks",
+    "rule": "T-M25-R6-3",
+    "file": "flags.c",
+    "line": 0
+  },
+  {
+    "slug": "r13_2",
+    "kind": "neg",
+    "dir": "neg_args_shared_global",
+    "rule": "T-M25-R13-2",
+    "file": "tick.c",
+    "line": 41
+  },
+  {
+    "slug": "r13_2",
+    "kind": "neg",
+    "dir": "neg_volatile_twice",
+    "rule": "T-M25-R13-2",
+    "file": "port.c",
+    "line": 6
+  },
+  {
+    "slug": "r13_2",
+    "kind": "neg",
+    "dir": "neg_diff_exec",
+    "rule": "T-L4-DIFF-DIVERGENCE",
+    "file": "",
+    "line": 0,
+    "gate": "L4-diff-exec"
+  },
+  {
+    "slug": "r13_2",
+    "kind": "pos",
+    "dir": "pos_sequenced",
+    "rule": "T-M25-R13-2",
+    "file": "tick.c",
+    "line": 0
+  },
+  {
+    "slug": "r12_5",
+    "kind": "neg",
+    "dir": "neg_sizeof_param",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 6
+  },
+  {
+    "slug": "r12_5",
+    "kind": "neg",
+    "dir": "neg_sizeof_param_tier1",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 6
+  },
+  {
+    "slug": "r12_5",
+    "kind": "pos",
+    "dir": "pos_sizeof_local_array",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 0
+  },
+  {
+    "slug": "r12_5",
+    "kind": "pos",
+    "dir": "pos_length_param",
+    "rule": "T-M25-R12-5",
+    "file": "total.c",
+    "line": 0
+  },
+  {
+    "slug": "r19_1",
+    "kind": "neg",
+    "dir": "neg_memcpy_shift",
+    "rule": "T-M25-R19-1",
+    "file": "r19_1.c",
+    "line": 7
+  },
+  {
+    "slug": "r19_1",
+    "kind": "neg",
+    "dir": "neg_union_member_assign",
+    "rule": "T-M25-R19-1",
+    "file": "r19_1.c",
+    "line": 18
+  },
+  {
+    "slug": "r19_1",
+    "kind": "neg",
+    "dir": "neg_cbmc_overlap",
+    "rule": "T-L5-CBMC",
+    "file": "r19_1.c",
+    "line": 7,
+    "gate": "L5-cbmc"
+  },
+  {
+    "slug": "r19_1",
+    "kind": "pos",
+    "dir": "pos_memmove",
+    "rule": "T-M25-R19-1",
+    "file": "r19_1.c",
+    "line": 0
+  },
+  {
+    "slug": "r19_1",
+    "kind": "pos",
+    "dir": "pos_disjoint_halves",
+    "rule": "T-M25-R19-1",
+    "file": "r19_1.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_const_overrun",
+    "rule": "T-M25-R21-18",
+    "file": "r21_18.c",
+    "line": 9
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_sizeof_plus_one",
+    "rule": "T-M25-R21-18",
+    "file": "r21_18.c",
+    "line": 8
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_asan_dynamic",
+    "rule": "T-L4-ASAN-UBSAN",
+    "file": "r21_18.c",
+    "line": 7,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r21_18",
+    "kind": "neg",
+    "dir": "neg_cbmc_dynamic",
+    "rule": "T-L5-CBMC",
+    "file": "r21_18.c",
+    "line": 7,
+    "gate": "L5-cbmc"
+  },
+  {
+    "slug": "r21_18",
+    "kind": "pos",
+    "dir": "pos_exact",
+    "rule": "T-M25-R21-18",
+    "file": "r21_18.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_getenv_write_tier1",
+    "rule": "T-M25-R21-19",
+    "file": "r21_19_20.c",
+    "line": 7
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_strerror_stale_tier1",
+    "rule": "T-M25-R21-20",
+    "file": "r21_19_20.c",
+    "line": 9
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_getenv_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "t_host_getenv (core/t_host/t_host.h)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_setlocale_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "mech-explicit-state (docs/misra/mechanisms.md; example testdata/mechanism_ok/explicit_conventions)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_localeconv_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "mech-explicit-state (docs/misra/mechanisms.md; example testdata/mechanism_ok/explicit_conventions)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "neg",
+    "dir": "neg_tier0_strerror_banned",
+    "rule": "T-L1-BANNED-LIBC",
+    "file": "r21_19_20.c",
+    "line": 7,
+    "hint": "mech-explicit-state (docs/misra/mechanisms.md; example testdata/mechanism_ok/status_text)"
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "pos",
+    "dir": "pos_const_copy",
+    "rule": "T-M25-R21-19",
+    "file": "r21_19_20.c",
+    "line": 0
+  },
+  {
+    "slug": "r21_19_20",
+    "kind": "pos",
+    "dir": "pos_reacquired",
+    "rule": "T-M25-R21-20",
+    "file": "r21_19_20.c",
+    "line": 0
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_free_local_tier1",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 8
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_double_free_tier1",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 14
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_asan_invalid_free_tier1",
+    "rule": "T-L4-ASAN-UBSAN",
+    "file": "r22_2.c",
+    "line": 11,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_tier0_no_alloc",
+    "rule": "T-L1-NO-MALLOC",
+    "file": "r22_2.c",
+    "line": 7,
+    "hint": "caller-owned bounded buffers"
+  },
+  {
+    "slug": "r22_2",
+    "kind": "pos",
+    "dir": "pos_free_once_tier1",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_2",
+    "kind": "pos",
+    "dir": "pos_free_once_shell",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 0
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_write_readonly_tier1",
+    "rule": "T-M25-R22-4",
+    "file": "r22_4_6.c",
+    "line": 9
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_deref_file_tier1",
+    "rule": "T-M25-R22-5",
+    "file": "r22_4_6.c",
+    "line": 9
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_use_after_close_tier1",
+    "rule": "T-M25-R22-6",
+    "file": "r22_4_6.c",
+    "line": 10
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "pos",
+    "dir": "pos_stream_ok_tier1",
+    "rule": "T-M25-R22-4",
+    "file": "r22_4_6.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "pos",
+    "dir": "pos_stream_ok_tier1",
+    "rule": "T-M25-R22-5",
+    "file": "r22_4_6.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "pos",
+    "dir": "pos_stream_ok_tier1",
+    "rule": "T-M25-R22-6",
+    "file": "r22_4_6.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_4_6",
+    "kind": "neg",
+    "dir": "neg_tier0_stdio_banned",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "r22_4_6.c",
+    "line": 7
+  }
+]

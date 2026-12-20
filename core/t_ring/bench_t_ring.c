@@ -39,7 +39,7 @@ int main(void)
     t_ring_t r;
     t_bench_result result;
     const t_bench_config config = {
-        ring_bench_transfer, (t_u32)31250UL, (t_u32)4U, (t_u32)500000UL
+        &ring_bench_transfer, (t_u32)31250UL, (t_u32)4U, (t_u32)500000UL
     };
 
     if (t_ring_init(&r, backing, (t_u32)RING_BENCH_CAP, 1U) != T_RING_OK) {

@@ -20,7 +20,7 @@ static pthread_mutex_t *t_mutex_native(t_mutex_t *m)
     return (pthread_mutex_t *)raw;
 }
 
-int t_mutex_init(t_mutex_t *m)
+t_i32 t_mutex_init(t_mutex_t *m)
 {
     int rc;
 

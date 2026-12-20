@@ -51,6 +51,7 @@ func ContainerRunArgs() []string {
 		"run", "--rm", "--init",
 		"--label", EphemeralLabel,
 		"--label", OwnerLabelKey + "=" + selfOwner(),
+		"--label", JobLabelKey + "=" + JobID(),
 		"--cpuset-cpus=" + envcfg.HostBudget().IslandList(),
 		"--ulimit", NoCoreDumpUlimit,
 	}
@@ -76,8 +77,12 @@ func recordDeadlineUse(elapsed time.Duration) {
 	}
 }
 
+func nextContainerSeq() uint64 {
+	return atomic.AddUint64(&containerSeq, 1)
+}
+
 func makeContainerName(prefix string) string {
-	seq := atomic.AddUint64(&containerSeq, 1)
+	seq := nextContainerSeq()
 	return fmt.Sprintf("%s-%d-%d-%d", prefix, os.Getpid(), time.Now().UnixNano(), seq)
 }
 
@@ -252,6 +257,38 @@ func CleanupOrphanedContainers(ctx context.Context, exitedOwners ...string) (int
 	return len(ids), kept, nil
 }
 
+// CleanupJobContainers removes every Tartarus container labelled with job
+// (CP 8.21e): a job's own cleanup after it was stopped, which never touches
+// another job's containers, live or not.
+func CleanupJobContainers(ctx context.Context, job string) (int, error) {
+	if strings.TrimSpace(job) == "" {
+		return 0, nil
+	}
+	listCtx, cancelList := context.WithTimeout(ctx, 15*time.Second)
+	defer cancelList()
+	psCmd := exec.CommandContext(listCtx, dockerBin, "ps", "-a", "--filter", "label="+EphemeralLabel,
+		"--filter", "label="+JobLabelKey+"="+job, "--format", "{{.ID}}")
+	var stdout, stderr bytes.Buffer
+	psCmd.Stdout = &stdout
+	psCmd.Stderr = &stderr
+	if err := psCmd.Run(); err != nil {
+		return 0, formatDockerError(DefaultImage(), err, stderr.String())
+	}
+	ids := strings.Fields(stdout.String())
+	if len(ids) == 0 {
+		return 0, nil
+	}
+	rmCtx, cancelRm := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancelRm()
+	rmCmd := exec.CommandContext(rmCtx, dockerBin, append([]string{"rm", "-f"}, ids...)...)
+	var rmErr bytes.Buffer
+	rmCmd.Stderr = &rmErr
+	if err := rmCmd.Run(); err != nil {
+		return 0, fmt.Errorf("remove job %s containers (%v): %w (%s)", job, ids, err, strings.TrimSpace(rmErr.String()))
+	}
+	return len(ids), nil
+}
+
 // DepMount describes a read-only dependency slice bind-mounted at /deps/<Name>.
 // A non-empty Target mounts HostDir read-only there instead (timing tests
 // use it to bench an archived tree against that tree's own runtime headers).
@@ -409,12 +446,24 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 		args = append([]string{"run", "-i"}, args[1:]...)
 	}
 
+	// CP 8.21l: quiet mode, before anything else waits (a timing step may
+	// hold this process back until it ends).
+	if err := registerHostWork(ctx); err != nil {
+		return nil, err
+	}
 	// CP 7.19d: the run's sandbox slot, before the deadline starts.
 	release, err := acquireSandboxSlot(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("sandbox slot: %w", err)
 	}
 	defer release()
+	// CP 8.21e: the sandbox's CPU tokens and memory, also before.
+	res := envcfg.SandboxResources()
+	releaseTokens, err := acquireSandboxTokens(ctx, res.CPUs, res.MemoryBytes)
+	if err != nil {
+		return nil, fmt.Errorf("sandbox tokens: %w", err)
+	}
+	defer releaseTokens()
 
 	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
 	defer cancel()
@@ -578,6 +627,9 @@ func RunSetupMSVC(ctx context.Context, image, hostOutDir string) (string, error)
 		image,
 		"xwin", "--accept-license", "--cache-dir", "/out/.xwin-cache", "splat", "--output", "/out",
 	)
+	if err := registerHostWork(ctx); err != nil { // CP 8.21l quiet mode
+		return "", err
+	}
 	cmd := exec.CommandContext(ctx, dockerBin, args...)
 	cmd.WaitDelay = 2 * time.Second
 	var out bytes.Buffer
@@ -625,11 +677,20 @@ func RunToolInSandbox(ctx context.Context, image, hostDir string, argv ...string
 	args = append(args[:len(args)-1], argv...)
 	args = append(args[:2], append([]string{"-w", "/workspace/src"}, args[2:]...)...)
 
+	if err := registerHostWork(ctx); err != nil { // CP 8.21l quiet mode
+		return "", "", err
+	}
 	release, err := acquireSandboxSlot(ctx)
 	if err != nil {
 		return "", "", fmt.Errorf("sandbox slot: %w", err)
 	}
 	defer release()
+	res := envcfg.SandboxResources()
+	releaseTokens, err := acquireSandboxTokens(ctx, res.CPUs, res.MemoryBytes)
+	if err != nil {
+		return "", "", fmt.Errorf("sandbox tokens: %w", err)
+	}
+	defer releaseTokens()
 	runCtx, cancel := context.WithTimeout(ctx, sandboxTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(runCtx, dockerBin, args...)

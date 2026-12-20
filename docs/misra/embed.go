@@ -42,3 +42,9 @@ var UBLedger []byte
 //
 //go:embed directives.json
 var Directives []byte
+
+// C2025CWE is docs/misra/c2025-cwe.json: guideline -> CWE id pairs from MISRA
+// C:2025 Addendum 5, numbers only (CP 8.17).
+//
+//go:embed c2025-cwe.json
+var C2025CWE []byte

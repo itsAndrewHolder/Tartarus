@@ -33,5 +33,5 @@
   "cbmc_unwind": 8,
   "unverified_boundary": "CBMC covers views up to 6 bytes (needles up to 3), split inputs up to 4 bytes, cursor buffers up to 6 bytes with 4 symbolic operations, and one parse call on up to 6 bytes in any base; the per-digit overflow step is proved for every accumulator, so the range limits are exact, but parse inputs long enough to reach them (and the i32 magnitude limit inside a parse) are covered by the unit tests, TestParseBoundaries and the fuzz model only.",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 5
 }

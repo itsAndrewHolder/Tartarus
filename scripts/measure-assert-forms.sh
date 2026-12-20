@@ -13,7 +13,7 @@ ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 IMAGE="${TARTARUS_IMAGE:-tartarus:dev}"
-FORMAL_TIMEOUT="${TARTARUS_FORMAL_TIMEOUT:-120}"
+FORMAL_TIMEOUT="${TARTARUS_FORMAL_TIMEOUT:-210}"
 OUT="${L5_ASSERT_FORMS_OUT:-docs/bench/l5-assert-forms.json}"
 BIN="${TARTARUS_BIN:-$ROOT/bin/tartarus}"
 

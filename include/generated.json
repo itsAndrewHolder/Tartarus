@@ -8,7 +8,13 @@
       "lane": "analysis",
       "file": "include/lanes/analysis/tartarus_types.h",
       "sync_backend": "single",
-      "sha256": "eb9358adf662d3f72a86b542a9bdee531b03bd5498a0777b9d7e4f2663eb5e24"
+      "sha256": "32e3cf5983260c10addcf939b0296e60779dd3cfe884a37d325aa226fa4279d7"
+    },
+    {
+      "lane": "analysis",
+      "file": "include/lanes/analysis/tartarus_sys.h",
+      "sync_backend": "single",
+      "sha256": "c98f34ed95638fc61740cd3d821ad02c6f6e83e97d272c80307cc4c7876e0b5d"
     },
     {
       "lane": "i386-gcc",
@@ -17,22 +23,46 @@
       "sha256": "c39a83eeb468f5e0075913c4b156b068aab1c671a378e32b80a5138c83131c61"
     },
     {
+      "lane": "i386-gcc",
+      "file": "include/lanes/i386-gcc/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "d52966995dba688a3b75a1e998bb2a9131ab09e6f5181c64be16ab4f3f2082c1"
+    },
+    {
       "lane": "x86_64-gcc",
       "file": "include/lanes/x86_64-gcc/tartarus_types.h",
       "sync_backend": "pthreads",
-      "sha256": "15f0c7df79dc0f1a3cd94a520ab11087aa6022f5e2944c38fb4d54ce53358cf7"
+      "sha256": "bc97144ac115e157e7247646623c69c17e4e61ef706a854ec7a530a9de64f085"
+    },
+    {
+      "lane": "x86_64-gcc",
+      "file": "include/lanes/x86_64-gcc/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "fddac0dc42452e9428de0420ece060e5983939400d3ef040b1be86a5b60b1e7d"
     },
     {
       "lane": "x86_64-clang",
       "file": "include/lanes/x86_64-clang/tartarus_types.h",
       "sync_backend": "pthreads",
-      "sha256": "4067fc3e7890fc08ab4aa5dbcf4a141054c59b05a130ac06f54531a45252ee2a"
+      "sha256": "b73e50126fdfc84633f5034004b6f5949b3b5126f1cab3aa3bfdfce272de851b"
+    },
+    {
+      "lane": "x86_64-clang",
+      "file": "include/lanes/x86_64-clang/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "7fd628d6390936679566fe8eaaf60fc9e3c91cfc82a40d05ec47a3edc348020c"
     },
     {
       "lane": "x86_64-musl",
       "file": "include/lanes/x86_64-musl/tartarus_types.h",
       "sync_backend": "pthreads",
-      "sha256": "253d922e43e9284282da3484ec7b669d68a060232619ed76b71054fbf6e778ec"
+      "sha256": "ef9f46a496a9583055ef2b9d21bb9cfd189bbed329837de7c987b787132c5839"
+    },
+    {
+      "lane": "x86_64-musl",
+      "file": "include/lanes/x86_64-musl/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "e05954c6f70b0f1967bc00f787def753ed7827151ec639241d6e69dedd32aa8d"
     },
     {
       "lane": "win-llp64-mingw",
@@ -41,10 +71,22 @@
       "sha256": "788612967d13231e63d93e59f1a8f7a2fd2f488cb4d17020f01f3cf54546ad45"
     },
     {
+      "lane": "win-llp64-mingw",
+      "file": "include/lanes/win-llp64-mingw/tartarus_sys.h",
+      "sync_backend": "single",
+      "sha256": "3e8507d4430038b8ab70a3ebe7aebed8cdc9f8b0248d410c765c56c80b9b2288"
+    },
+    {
       "lane": "win-llp64-clang-cl",
       "file": "include/lanes/win-llp64-clang-cl/tartarus_types.h",
       "sync_backend": "single",
       "sha256": "e45e930ce0278257e10f90f76fb6c707dc990e7ab5410d10d6ab08dd54c7e42e"
+    },
+    {
+      "lane": "win-llp64-clang-cl",
+      "file": "include/lanes/win-llp64-clang-cl/tartarus_sys.h",
+      "sync_backend": "single",
+      "sha256": "8600e32b288b5a662b4885ae03c542e1d9d3700c26f58aa4367830c9c81c6962"
     },
     {
       "lane": "dos16",
@@ -53,10 +95,22 @@
       "sha256": "b0445f2e12a7fd8477354e2a70aff967c4c1919cd2b9cb0ad1c630ff129245eb"
     },
     {
+      "lane": "dos16",
+      "file": "include/lanes/dos16/tartarus_sys.h",
+      "sync_backend": "single",
+      "sha256": "28783a8027f160bf6b0fec46f98c7da29419c164cc8a55950a3647cf610c7a4b"
+    },
+    {
       "lane": "dos32",
       "file": "include/lanes/dos32/tartarus_types.h",
       "sync_backend": "single",
       "sha256": "50687225ef6d6ca5a2de741e2c3f57c9dc9329804c4ed9f37e1583b5ec31ac7d"
+    },
+    {
+      "lane": "dos32",
+      "file": "include/lanes/dos32/tartarus_sys.h",
+      "sync_backend": "single",
+      "sha256": "53d79a88aba38bcf45eb15ebc369e8ea4f8ac4bc999cafffd2a79f8b5f6e826d"
     },
     {
       "lane": "leon3-bare",
@@ -65,10 +119,22 @@
       "sha256": "7d21a88056eccbfb895a064f217a7b84770e52ee8047a8e804617ac56effff3d"
     },
     {
+      "lane": "leon3-bare",
+      "file": "include/lanes/leon3-bare/tartarus_sys.h",
+      "sync_backend": "single",
+      "sha256": "4f59c841b7144c584b85ca8b4bde939155a8fd2e2bd61920c28bd4f87992c114"
+    },
+    {
       "lane": "sparc-user",
       "file": "include/lanes/sparc-user/tartarus_types.h",
       "sync_backend": "pthreads",
       "sha256": "739f5b2df1e72f60a1136beb4a22d562fb82f7968461c15259783a65ad11ca99"
+    },
+    {
+      "lane": "sparc-user",
+      "file": "include/lanes/sparc-user/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "68707ced739d40243c167de427d9400a6f4dd5406bd8b16ae92c4030821fa6dc"
     },
     {
       "lane": "sparc-kernel",
@@ -77,28 +143,82 @@
       "sha256": "c2a347f74509884e8de63a9ce70462705f5dc03a3fd68d4c93863767d047076e"
     },
     {
+      "lane": "sparc-kernel",
+      "file": "include/lanes/sparc-kernel/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "a614140a39c0835105b3008313e93c333ce759428592fc9a0e5e3673422e1680"
+    },
+    {
       "lane": "i386-kernel",
       "file": "include/lanes/i386-kernel/tartarus_types.h",
       "sync_backend": "pthreads",
       "sha256": "6d47c62a41ea09012dd569723a9fc3949cf39ed82afe55ecd3776b8787e7abc6"
     },
     {
+      "lane": "i386-kernel",
+      "file": "include/lanes/i386-kernel/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "8bf4d2acad8b4f08f6c4e23f56adeee0ee09c7b186f99cd0ea37e9357a1f42e8"
+    },
+    {
       "lane": "sparc64-user",
       "file": "include/lanes/sparc64-user/tartarus_types.h",
       "sync_backend": "pthreads",
-      "sha256": "fe295d721f180d286b65e22c0db8f71871cbe26510a79292b4d06344df650b06"
+      "sha256": "eea1e7f0acb73f45934c98a288e41e180995a581200a93ac9b21a59b7c17c794"
+    },
+    {
+      "lane": "sparc64-user",
+      "file": "include/lanes/sparc64-user/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "4d7883db593efe806086c2fd5c1236402560a4ad2322a6402d79adde3a34a267"
     },
     {
       "lane": "sparc64-kernel",
       "file": "include/lanes/sparc64-kernel/tartarus_types.h",
       "sync_backend": "pthreads",
-      "sha256": "1c3f46452688cf8c4ce3d676ab5614930a28f364884eaed0bc1e1ae436e5adc3"
+      "sha256": "67dc461df0c32251720d79b15b9bf970bbcab7c387adf92228cf1e45a8e0cd5b"
+    },
+    {
+      "lane": "sparc64-kernel",
+      "file": "include/lanes/sparc64-kernel/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "d2668cee74f4bcb87155e3eba634006f157cda3cfcf1bd920a71205de421589a"
+    },
+    {
+      "lane": "sparc-kernel",
+      "file": "include/lanes/sparc-kernel/t_kernel_abi.h",
+      "sync_backend": "pthreads",
+      "sha256": "7185445dd10b1eb5b70d1efe8c146d94c7e870b0f8c08b152274dc7437c3b264"
+    },
+    {
+      "lane": "i386-kernel",
+      "file": "include/lanes/i386-kernel/t_kernel_abi.h",
+      "sync_backend": "pthreads",
+      "sha256": "99d14f209076c58d97410aa92c8cb27d4132998f1d2836a79cf6ba4f97f70dc0"
+    },
+    {
+      "lane": "sparc64-kernel",
+      "file": "include/lanes/sparc64-kernel/t_kernel_abi.h",
+      "sync_backend": "pthreads",
+      "sha256": "5b4d5c050558300a4e21b5d813a1c9c8c0a7eeeef96bc9369af8fd5400180230"
+    },
+    {
+      "lane": "analysis",
+      "file": "include/lanes/analysis/t_kernel_abi.h",
+      "sync_backend": "single",
+      "sha256": "ed69cf03dd95553fa53bfd47ace7758b7650d7b729f196d4fef08b5fbfc3ffd0"
     },
     {
       "lane": "x86_64-gcc",
       "file": "include/tartarus_types.h",
       "sync_backend": "pthreads",
       "sha256": "15f0c7df79dc0f1a3cd94a520ab11087aa6022f5e2944c38fb4d54ce53358cf7"
+    },
+    {
+      "lane": "x86_64-gcc",
+      "file": "include/tartarus_sys.h",
+      "sync_backend": "pthreads",
+      "sha256": "fddac0dc42452e9428de0420ece060e5983939400d3ef040b1be86a5b60b1e7d"
     }
   ]
 }

@@ -13,6 +13,7 @@ Every checkpoint in v0.4.0 has exactly one card, in `checkpoints/M<n>.md`. A car
 
 **Verify conventions (all cards):**
 - Run the block as one script under `set -euo pipefail`, from the Tartarus repo root. Every line must succeed.
+- Run it with `scripts/card-verify.sh <id>` (CP 8.21d): it runs the spine first (`scripts/card-preflight.sh <id>`, `make image`, `make build`, `VERIFY_RUN_KEEP=1 make verify-run`) and the block's lines on that one fresh gate cache; a block line that repeats a spine command is reported "done by the spine". The block still lists every command it relies on; per-line wall time, island CPU use and gate-cache reuse land in `~/.cache/tartarus/card-timing/<id>-<date>.json`.
 - Expected-empty searches are written `! grep … || false` or `test "$(… | grep -c …)" -eq 0`, never a bare `grep` that exits 1 on success. The `|| false` is required: bash never applies `set -e` to a `!`-negated pipeline, so a bare `! grep …` line cannot fail the script.
 - Go fixture tests are selected as `go test ./internal/e2e -run 'TestName/<exact subtest>' -v` and confirmed with `grep -q -- '--- PASS: TestName/<exact subtest>'`, so a filter that matches nothing cannot pass silently.
 - `tartarus` commands bound their own containers (`internal/docker`: `--init`, memory, CPU and PID limits); wrap them only in `timeout`. Any *raw* Docker build or run goes through `scripts/docker-bounded.sh` (added in CP 0.2): `timeout`, `--init`, `--cpus`, `--memory` and `--pids-limit` for runs; cgroup-limited builds; and a cleanup trap. Before CP 0.2 exists, use those flags directly.
@@ -52,6 +53,7 @@ Every checkpoint in v0.4.0 has exactly one card, in `checkpoints/M<n>.md`. A car
 
 **Verify.**
 ```bash
+scripts/card-preflight.sh <id>    # always first (CP 8.21d): stops a run that would fail
 go test ./...                     # always
 <checkpoint-specific commands, bounded>
 ./bin/tartarus cleanup --json     # must report 0 orphaned containers

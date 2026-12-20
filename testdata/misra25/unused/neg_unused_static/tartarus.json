@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "unused",
+  "purpose": "Check unused labels and objects for Rules 2.6 and 2.8",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "unused.h",
+  "sources": ["unused.c"],
+  "tests": ["test_unused.c"],
+  "formal_harnesses": []
+}

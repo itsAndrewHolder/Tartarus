@@ -8,9 +8,14 @@ REPO_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)
 CLOSE_SH="$SCRIPT_DIR/checkpoint-close.sh"
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/checkpoint-close-test.XXXXXX")
+# CP 8.21j: live `sleep` stand-ins for a going trailing verify-run; cleanup kills them.
+SLEEPERS=""
 cleanup() {
     # Restore permissions in case an error occurred during the read-only test.
     chmod -R u+w "$WORK" 2>/dev/null || true
+    if [ -n "$SLEEPERS" ]; then
+        for p in $SLEEPERS; do kill "$p" 2>/dev/null || true; done
+    fi
     rm -rf "$WORK"
 }
 trap cleanup EXIT HUP INT TERM
@@ -27,6 +32,14 @@ if command -v shellcheck >/dev/null 2>&1; then
     shellcheck -s sh "$CLOSE_SH" "$SCRIPT_DIR/test-checkpoint-close.sh" \
         || fail "shellcheck -s sh failed"
 fi
+
+# --- CP 8.21j: the trailing-verify gate runs the REAL scripts/trailing-verify.sh
+# against each fixture, so its stamp dir and poll interval are per-suite, under
+# $WORK: never the user's real cache, and never a 30s poll.
+TARTARUS_STAMP_DIR="$WORK/verify-stamps"
+TARTARUS_TRAILING_POLL=1
+export TARTARUS_STAMP_DIR TARTARUS_TRAILING_POLL
+mkdir -p "$TARTARUS_STAMP_DIR"
 
 # --- Fake docker binary (size + id controlled via env vars) ---
 FAKEBIN="$WORK/fakebin"
@@ -48,6 +61,44 @@ FAKE
 chmod +x "$FAKEBIN/docker"
 PATH="$FAKEBIN:$PATH"
 export PATH
+
+# --- CP 8.21j gate helpers ---
+# commit_all <dir> <message>: commit the fixture's current tree, print the sha.
+# The fixture's path goes into the message: fixtures are byte-identical, so
+# two built in the same second would otherwise share commit ids (and stamps).
+commit_all() {
+    git -C "$1" add -A || fail "commit_all: git add in $1"
+    git -C "$1" -c user.name=t -c user.email=t@example.invalid \
+        -c commit.gpgsign=false commit -qm "$2 ($1)" || fail "commit_all: git commit in $1"
+    git -C "$1" rev-parse HEAD
+}
+
+# stamp_pass <sha>: a pass stamp for that commit (the gate then lets a close through).
+stamp_pass() {
+    printf '%s pass /logs/%s.log\n' "$1" "$1" >"$TARTARUS_STAMP_DIR/$1"
+}
+
+# sleep_pid <var_pid> <var_starttime>: a live process whose pid and field 22 of
+# /proc/<pid>/stat stand in for a going trailing verify-run.
+sleep_pid() {
+    sleep 60 &
+    sleep_pid=$(printf '%s' "$!")
+    sleep_start=$(python3 - "$sleep_pid" <<'PY'
+import sys
+print(open(f"/proc/{sys.argv[1]}/stat", encoding="utf-8").read().rsplit(") ", 1)[1].split()[19])
+PY
+)
+    SLEEPERS="$SLEEPERS $sleep_pid"
+}
+
+# --- Helper: commit a fixture as branch main (CP 8.11a: checkpoint-close runs
+# scripts/strictness-check.sh, which compares the tree with merge-base HEAD main)
+git_base() {
+    git -C "$1" init -q -b main || fail "git_base init $1"
+    git -C "$1" add -A || fail "git_base add $1"
+    git -C "$1" -c user.name=t -c user.email=t@example.invalid \
+        -c commit.gpgsign=false commit -qm base || fail "git_base commit $1"
+}
 
 # --- Helper: build a compact, realistic v0.4.0 fixture copy ---
 make_fixture() {
@@ -147,6 +198,21 @@ EOF
   "wine_allowance_bytes": 100000
 }
 EOF
+    git_base "$dst"
+    # The trailing-verify gate refuses the next close while the most recent close
+    # commit on this line of history has no pass stamp, so every fixture whose
+    # history holds a close starts with a pass stamp for it. A fixture with no
+    # close commit yet (the maker before any close) passes the gate untouched.
+    sha=$(git -C "$dst" rev-list --first-parent HEAD)
+    [ -z "$sha" ] || pre_stamp_pass "$dst" "$sha"
+}
+
+# pre_stamp_pass <dir> <sha>: stamp every commit of the fixture's first-parent
+# line as pass, so no existing test hits the gate's stamp wait.
+pre_stamp_pass() {
+    for c in $(git -C "$1" rev-list --first-parent HEAD); do
+        printf '%s pass /logs/%s.log\n' "$c" "$c" >"$TARTARUS_STAMP_DIR/$c"
+    done
 }
 
 snapshot_dir() {
@@ -284,7 +350,8 @@ leftover=$(find "$F1" -name '.checkpoint-close.*.tmp' | wc -l | tr -d ' ')
 # =============================================================================
 # Test 2: Close with --summary, --current, --next="M7 close", and --image-budget
 # =============================================================================
-# Ratchet ceiling in fixture is 3500000000 + 100000000 = 3600000000 (negative -5000000 ignored).
+# Recorded size in fixture is 3500000000 + 100000000 - 5000000 = 3595000000
+# (release + every addition, savings included: CP 8.12).
 plan_prefix_before=$(grep '^| Plan revision |' "$F1/docs/v0.4.0/STATE.md" | sed 's/ |$//')
 FAKE_DOCKER_SIZE=3601234567 FAKE_DOCKER_ID=1234567890abcdef \
     "$CLOSE_SH" 7.2 --next="M7 close" --date 2026-12-12 \
@@ -312,9 +379,9 @@ import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 last = data["additions"][-1]
 assert last["checkpoint"] == "7.2", last
-assert last["bytes"] == 1234567, last
+assert last["bytes"] == 6234567, last
 assert "1234567890ab" in last["reason"], last
-assert "3601234567 bytes, up from 3600000000" in last["reason"], last
+assert "3601234567 bytes, up from 3595000000" in last["reason"], last
 assert "Runner growth only." in last["reason"], last
 PY
 
@@ -323,7 +390,7 @@ PY
 # =============================================================================
 F3="$WORK/f3"
 make_fixture "$F3"
-# Saving: 3590000000 - 3600000000 = -10000000
+# Saving: 3590000000 - 3595000000 = -5000000
 FAKE_DOCKER_SIZE=3590000000 FAKE_DOCKER_ID=feedface00112233 \
     "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-12 \
     --image-budget --image-reason "Removed runner from image." \
@@ -333,7 +400,7 @@ python3 - "$F3/docker/image-budget.json" <<'PY' || fail "Test 3a: saving delta w
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 last = data["additions"][-1]
-assert last["checkpoint"] == "7.1" and last["bytes"] == -10000000, last
+assert last["checkpoint"] == "7.1" and last["bytes"] == -5000000, last
 PY
 
 # Exact cap boundary: cap_bytes (4500000000) + wine_allowance_bytes (100000) = 4500100000
@@ -347,7 +414,7 @@ import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 last = data["additions"][-1]
 assert last["name"] == "extra-tool" and last["checkpoint"] == "7.2", last
-assert last["bytes"] == 900100000, last
+assert last["bytes"] == 910100000, last
 PY
 
 # =============================================================================
@@ -422,10 +489,10 @@ printf '%s\n' "$err" | grep -q "exceeds cap ceiling" \
     || fail "Test 8a: unexpected stderr: $err"
 
 rc=0
-err=$(FAKE_DOCKER_SIZE=3600000000 "$CLOSE_SH" 7.1 --next 7.2 \
+err=$(FAKE_DOCKER_SIZE=3595000000 "$CLOSE_SH" 7.1 --next 7.2 \
     --image-budget --image-reason "Unchanged." --root "$F4" 2>&1 >/dev/null) || rc=$?
 [ "$rc" -ne 0 ] || fail "Test 8b: zero-delta image should fail"
-printf '%s\n' "$err" | grep -q "matches current allowance" \
+printf '%s\n' "$err" | grep -q "matches the recorded size" \
     || fail "Test 8b: unexpected stderr: $err"
 
 rc=0
@@ -521,6 +588,7 @@ mkdir -p "$F12/docs/v0.4.0/checkpoints" "$F12/docker"
 cp "$REPO_ROOT/docs/v0.4.0/checkpoints/index.md" "$F12/docs/v0.4.0/checkpoints/index.md"
 cp "$REPO_ROOT/docs/v0.4.0/STATE.md" "$F12/docs/v0.4.0/STATE.md"
 cp "$REPO_ROOT/docker/image-budget.json" "$F12/docker/image-budget.json"
+git_base "$F12"
 
 # Pick todo checkpoint(s) from the live copy dynamically so this test stays
 # green and non-vacuous across every future checkpoint commit.
@@ -569,5 +637,256 @@ else
     "$CLOSE_SH" 0.0 --root "$F12" >/dev/null 2>&1 || rc=$?
     [ "$rc" -ne 0 ] || fail "Test 12: expected refusal on live copy"
 fi
+
+# =============================================================================
+# Test 13 (CP 8.11a): an unsigned loosening makes the close refuse, untouched
+# =============================================================================
+F13="$WORK/f13"
+make_fixture "$F13"
+mkdir -p "$F13/core/t_x"
+printf '{"name": "t_x", "max_amendments": 9}\n' >"$F13/core/t_x/tartarus.json"
+snapshot_dir "$F13" "$WORK/f13_snap"
+rc=0
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-14 --root "$F13" >"$WORK/f13_out" 2>"$WORK/f13_err" || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 13: close with an unsigned loosening exited $rc, want 1"
+grep -q 'strictness-check failed (exit 1); refusing to close' "$WORK/f13_err" \
+    || fail "Test 13: refusal message missing"
+grep -q 'LOOSENING e core/t_x/tartarus.json' "$WORK/f13_err" \
+    || fail "Test 13: loosening line not shown"
+assert_unchanged "$F13" "$WORK/f13_snap" "Test 13"
+
+# =============================================================================
+# Test 14 (CP 8.12): a close after a saving records the net change, and the
+# real drift-check image-budget edge agrees with the result
+# =============================================================================
+# The fixture already holds a saving (7.0: -5000000). The old code measured
+# against release + positive additions (3600000000) and wrote -4999501 here.
+F14="$WORK/f14"
+make_fixture "$F14"
+FAKE_DOCKER_SIZE=3595000499 FAKE_DOCKER_ID=0123456789abcdef \
+    "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-14 \
+    --image-budget --image-reason "Small growth after a saving." \
+    --root "$F14" >/dev/null || fail "Test 14: close after a saving failed"
+python3 - "$F14/docker/image-budget.json" <<'PY' || fail "Test 14: entry after a saving wrong"
+import json, sys
+data = json.load(open(sys.argv[1], encoding="utf-8"))
+last = data["additions"][-1]
+assert last["checkpoint"] == "7.1" and last["bytes"] == 499, last
+assert "3595000499 bytes, up from 3595000000" in last["reason"], last
+assert data["release_bytes"] + sum(e["bytes"] for e in data["additions"]) == 3595000499
+PY
+drift_out=$(DRIFT_IMAGE_BYTES=3595000499 "$REPO_ROOT/scripts/drift-check.sh" --root "$F14" \
+    --mirrors-dir "$WORK/no-mirrors" --no-docker 2>&1) || true
+printf '%s\n' "$drift_out" | grep -q '^OK image-budget: ' \
+    || fail "Test 14: drift-check image-budget not OK after the close: $(printf '%s\n' "$drift_out" | grep image-budget)"
+
+# =============================================================================
+# Test 15 (CP 8.21j): gate missing -- a close that has no trailing pass stamp
+# refuses the next close, untouched, and names the command that starts the run
+# =============================================================================
+F15="$WORK/f15"
+make_fixture "$F15"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F15" >/dev/null 2>&1 \
+    || fail "Test 15: setup close of 7.1 failed"
+CLOSE71=$(commit_all "$F15" "close 7.1")
+S15="$WORK/s15"
+snapshot_dir "$F15" "$S15"
+rc=0
+err=$("$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F15" 2>&1 >/dev/null) || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 15: close with no trailing stamp exited $rc, want 1"
+printf '%s\n' "$err" | grep -q "the previous card's trailing verify-run has no pass stamp; refusing to close" \
+    || fail "Test 15: gate refusal message missing: $err"
+printf '%s\n' "$err" | grep -qF "scripts/trailing-verify.sh start $CLOSE71" \
+    || fail "Test 15: gate refusal does not name the start command: $err"
+assert_unchanged "$F15" "$S15" "Test 15"
+
+# =============================================================================
+# Test 16 (CP 8.21j): gate fail -- a fail stamp refuses and names FAILED + the log
+# =============================================================================
+F16="$WORK/f16"
+make_fixture "$F16"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F16" >/dev/null 2>&1 \
+    || fail "Test 16: setup close of 7.1 failed"
+CLOSE71B=$(commit_all "$F16" "close 7.1")
+printf '%s fail /logs/x.log\n' "$CLOSE71B" >"$TARTARUS_STAMP_DIR/$CLOSE71B"
+S16="$WORK/s16"
+snapshot_dir "$F16" "$S16"
+rc=0
+err=$("$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F16" 2>&1 >/dev/null) || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 16: close with a fail stamp exited $rc, want 1"
+printf '%s\n' "$err" | grep -q 'FAILED' || fail "Test 16: gate refusal must say FAILED: $err"
+printf '%s\n' "$err" | grep -q '/logs/x.log' || fail "Test 16: gate refusal must name the log: $err"
+assert_unchanged "$F16" "$S16" "Test 16"
+
+# =============================================================================
+# Test 17 (CP 8.21j): gate running with TARTARUS_TRAILING_WAIT=0 -- refuses at
+# once, naming 'still running'
+# =============================================================================
+F17="$WORK/f17"
+make_fixture "$F17"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F17" >/dev/null 2>&1 \
+    || fail "Test 17: setup close of 7.1 failed"
+CLOSE71C=$(commit_all "$F17" "close 7.1")
+sleep_pid
+printf '%s running %s %s /logs/running.log\n' "$CLOSE71C" "$sleep_pid" "$sleep_start" \
+    >"$TARTARUS_STAMP_DIR/$CLOSE71C.running"
+S17="$WORK/s17"
+snapshot_dir "$F17" "$S17"
+rc=0
+err=$(TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F17" 2>&1 >/dev/null) || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 17: close while the previous run is going exited $rc, want 1"
+printf '%s\n' "$err" | grep -q 'still running' \
+    || fail "Test 17: gate refusal must say 'still running': $err"
+assert_unchanged "$F17" "$S17" "Test 17"
+kill "$sleep_pid" 2>/dev/null || true
+rm -f "$TARTARUS_STAMP_DIR/$CLOSE71C.running"
+
+# =============================================================================
+# Test 18 (CP 8.21j): gate waits while the run is going, then passes
+# =============================================================================
+F18="$WORK/f18"
+make_fixture "$F18"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F18" >/dev/null 2>&1 \
+    || fail "Test 18: setup close of 7.1 failed"
+CLOSE71D=$(commit_all "$F18" "close 7.1")
+sleep_pid
+printf '%s running %s %s /logs/wait.log\n' "$CLOSE71D" "$sleep_pid" "$sleep_start" \
+    >"$TARTARUS_STAMP_DIR/$CLOSE71D.running"
+(
+    sleep 2
+    printf '%s pass /logs/wait.log\n' "$CLOSE71D" >"$TARTARUS_STAMP_DIR/$CLOSE71D.tmp"
+    mv -f "$TARTARUS_STAMP_DIR/$CLOSE71D.tmp" "$TARTARUS_STAMP_DIR/$CLOSE71D"
+) &
+WRITER18=$!
+rc=0
+TARTARUS_TRAILING_WAIT=20 "$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F18" \
+    >/dev/null 2>&1 || rc=$?
+wait "$WRITER18" 2>/dev/null || true
+kill "$sleep_pid" 2>/dev/null || true
+[ "$rc" -eq 0 ] || fail "Test 18: close after the gate waited for a pass exited $rc, want 0"
+grep -qxF '| 7.2 | Generate rule docs | 7.1 | Rev 8.3 Q17 | none | done |' \
+    "$F18/docs/v0.4.0/checkpoints/index.md" || fail "Test 18: row 7.2 not flipped to done"
+
+# =============================================================================
+# Test 19 (CP 8.21j): gate crashed -- a .running record of a dead pid refuses
+# =============================================================================
+F19="$WORK/f19"
+make_fixture "$F19"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F19" >/dev/null 2>&1 \
+    || fail "Test 19: setup close of 7.1 failed"
+CLOSE71E=$(commit_all "$F19" "close 7.1")
+sh -c 'exit 0' &
+dead_pid=$!
+wait "$dead_pid" || true
+printf '%s running %s 0 /logs/crashed.log\n' "$CLOSE71E" "$dead_pid" \
+    >"$TARTARUS_STAMP_DIR/$CLOSE71E.running"
+S19="$WORK/s19"
+snapshot_dir "$F19" "$S19"
+rc=0
+err=$("$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F19" 2>&1 >/dev/null) || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 19: close with a crashed record exited $rc, want 1"
+printf '%s\n' "$err" | grep -q 'stopped before it finished' \
+    || fail "Test 19: gate refusal must say the run stopped before it finished: $err"
+assert_unchanged "$F19" "$S19" "Test 19"
+rm -f "$TARTARUS_STAMP_DIR/$CLOSE71E.running"
+
+# =============================================================================
+# Test 20 (CP 8.21j): gate pass -- the close succeeds and stderr carries the
+# start-HEAD reminder
+# =============================================================================
+F20="$WORK/f20"
+make_fixture "$F20"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F20" >/dev/null 2>&1 \
+    || fail "Test 20: setup close of 7.1 failed"
+CLOSE71F=$(commit_all "$F20" "close 7.1")
+stamp_pass "$CLOSE71F"
+rc=0
+TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F20" \
+    >/dev/null 2>"$WORK/f20_err" || rc=$?
+[ "$rc" -eq 0 ] || fail "Test 20: close after a pass stamp exited $rc, want 0: $(cat "$WORK/f20_err")"
+grep -qF 'after committing the close, start its trailing run: scripts/trailing-verify.sh start HEAD' \
+    "$WORK/f20_err" || fail "Test 20: the start-HEAD reminder is missing from stderr"
+grep -qxF '| 7.2 | Generate rule docs | 7.1 | Rev 8.3 Q17 | none | done |' \
+    "$F20/docs/v0.4.0/checkpoints/index.md" || fail "Test 20: row 7.2 not flipped to done"
+
+# =============================================================================
+# Test 21 (CP 8.21j): --reopen flips the row back to todo, recounts Totals and
+# writes Current / Next / Done-log as specified
+# =============================================================================
+F21="$WORK/f21"
+make_fixture "$F21"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F21" >/dev/null \
+    || fail "Test 21: setup close of 7.1 failed"
+out=$("$CLOSE_SH" 7.1 --reopen --date 2026-12-17 \
+    --reason "Trailing verify-run failed (log /logs/x.log)" --root "$F21") \
+    || fail "Test 21: reopen of CP 7.1 failed"
+printf '%s\n' "$out" \
+    | grep -q 'reopened CP 7.1; Next is CP 7.1 (2 done, 5 to do, 1 superseded, 1 moved; 9 rows / 7 active)' \
+    || fail "Test 21: unexpected reopen stdout: $out"
+# shellcheck disable=SC2016
+grep -qxF '| 7.1 | Add `scripts/checkpoint-close.sh` | 5.12 | Rev 8.3 Q16 | none | todo |' \
+    "$F21/docs/v0.4.0/checkpoints/index.md" || fail "Test 21: index row 7.1 not flipped back to todo"
+grep -q 'after reopening CP 7\.1 |$' "$F21/docs/v0.4.0/STATE.md" \
+    || fail "Test 21: Plan revision clause missing"
+# shellcheck disable=SC2016
+grep -qxF '| **Current** | **CP 7.1 reopened (2026-12-17).** Trailing verify-run failed (log /logs/x.log). |' \
+    "$F21/docs/v0.4.0/STATE.md" || fail "Test 21: Current row wrong after reopen"
+# shellcheck disable=SC2016
+grep -qxF '| **Next** | **CP 7.1: Add `scripts/checkpoint-close.sh`** (reopened 2026-12-17: fix what its trailing verify-run found, then close it again; card in `checkpoints/M7.md`). |' \
+    "$F21/docs/v0.4.0/STATE.md" || fail "Test 21: Next row wrong after reopen"
+grep -q '^| 2026-12-17 | 7\.1 (reopened) | Trailing verify-run failed (log /logs/x\.log)\. |$' \
+    "$F21/docs/v0.4.0/STATE.md" || fail "Test 21: Done log reopen row wrong"
+
+# =============================================================================
+# Test 22 (CP 8.21j): --reopen refusals -- not done, --next given, no --reason
+# =============================================================================
+F22="$WORK/f22"
+make_fixture "$F22"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F22" >/dev/null \
+    || fail "Test 22: setup close of 7.1 failed"
+S22="$WORK/s22"
+snapshot_dir "$F22" "$S22"
+rc=0
+"$CLOSE_SH" 7.2 --reopen --reason "Not done yet" --root "$F22" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 22a: reopening a todo card exited $rc, want 1"
+rc=0
+"$CLOSE_SH" 7.1 --reopen --next 7.2 --reason "With next" --root "$F22" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "Test 22b: --reopen with --next exited $rc, want 2"
+rc=0
+"$CLOSE_SH" 7.1 --reopen --root "$F22" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 2 ] || fail "Test 22c: --reopen without --reason exited $rc, want 2"
+assert_unchanged "$F22" "$S22" "Test 22"
+
+# =============================================================================
+# Test 23 (CP 8.21j): a card closes again after a reopen (its gate checks the
+# earlier close, not the reopened one), and a second close without a reopen is
+# refused
+# =============================================================================
+F23="$WORK/f23"
+make_fixture "$F23"
+"$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-16 --root "$F23" >/dev/null \
+    || fail "Test 23: setup close of 7.1 failed"
+CLOSE71G=$(commit_all "$F23" "close 7.1")
+TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --reopen --date 2026-12-17 \
+    --reason "Trailing verify-run failed (log /logs/x.log)" --root "$F23" >/dev/null \
+    || fail "Test 23: reopen of CP 7.1 failed"
+commit_all "$F23" "reopen 7.1" >/dev/null
+# No stamp for the reopen commit: the gate must look past it, at the earlier close.
+stamp_pass "$CLOSE71G"
+rc=0
+out=$(TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-18 --root "$F23" 2>"$WORK/f23_err") || rc=$?
+[ "$rc" -eq 0 ] || fail "Test 23: closing again after a reopen exited $rc, want 0: $(cat "$WORK/f23_err")"
+printf '%s\n' "$out" | grep -q 'closed CP 7.1' || fail "Test 23: unexpected close stdout: $out"
+# shellcheck disable=SC2016
+grep -qxF '| 7.1 | Add `scripts/checkpoint-close.sh` | 5.12 | Rev 8.3 Q16 | none | done |' \
+    "$F23/docs/v0.4.0/checkpoints/index.md" || fail "Test 23: row 7.1 not done again"
+S23="$WORK/s23"
+snapshot_dir "$F23" "$S23"
+rc=0
+err=$(TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-18 --root "$F23" 2>&1 >/dev/null) || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 23: a second close without a reopen exited $rc, want 1"
+printf '%s\n' "$err" | grep -q "checkpoint 7.1 has status 'done' in index.md, expected 'todo'" \
+    || fail "Test 23: unexpected duplicate-close refusal: $err"
+assert_unchanged "$F23" "$S23" "Test 23"
 
 printf '%s\n' 'checkpoint-close: all tests passed'

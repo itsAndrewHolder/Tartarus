@@ -8,7 +8,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.unlink=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_unlink.<cpu>.S supplies t_os_sys_unlink.
  */
-long t_os_sys_unlink(const char *path)
+t_isys t_os_sys_unlink(const char *path)
 {
-    return (long)unlink(path);
+    return (t_isys)unlink(path);
 }

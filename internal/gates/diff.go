@@ -12,6 +12,10 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
+// diffTraceHint (CP 8.32) also names evaluation order: gcc and clang run the
+// arguments of a call in opposite orders.
+const diffTraceHint = "Eliminate host-endian, word-size, alignment, or evaluation-order dependence (two calls in one expression that share state)."
+
 // TraceResult holds deterministic Differential Execution output for one architecture gate.
 type TraceResult struct {
 	PagingState string `json:",omitempty"`
@@ -97,7 +101,7 @@ func compareTracesWithCore(ref, cand TraceResult) (*diag.Diagnostic, bool) {
 	default:
 		msg = fmt.Sprintf("Cross-architecture T_DIFF trace divergence at event #%d between %s (%q) and %s (%q).",
 			parsed.MismatchIndex, ref.Arch, parsed.RefEvent, cand.Arch, parsed.CandEvent)
-		hint = "Eliminate host-endian, word-size, or alignment-dependent behavior across DOS, SPARC, and Linux."
+		hint = diffTraceHint
 	}
 	return &diag.Diagnostic{
 		Gate:     "L4-diff-exec",
@@ -248,7 +252,7 @@ func diffExecProgram(traces []TraceResult, anyRef bool) gateOutput {
 				Severity: "error",
 				Message: fmt.Sprintf("Cross-architecture T_DIFF trace divergence between %s %v and %s %v.",
 					ref.Arch, ref.DiffLines, tr.Arch, tr.DiffLines),
-				Hint: "Eliminate host-endian, word-size, or alignment-dependent behavior across DOS, SPARC, and Linux.",
+				Hint: diffTraceHint,
 			})
 		}
 	}

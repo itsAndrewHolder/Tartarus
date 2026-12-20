@@ -28,14 +28,14 @@ static void t_f64_le_bytes(t_u8 *le, double v)
 {
     /* SAFETY: read-only byte view of v's 8-byte object representation;
      * unsigned char may access any object (C90 6.3), no type punning. */
-    const unsigned char *src = (const unsigned char *)&v;
+    const t_u8 *src = (const t_u8 *)&v;
     t_u32 probe = (t_u32)0x01020304UL;
     /* SAFETY: read-only byte view of probe; only order[0] is read. */
-    const unsigned char *order = (const unsigned char *)&probe;
-    unsigned int i;
+    const t_u8 *order = (const t_u8 *)&probe;
+    t_urt i;
     t_assert((order[0] == 4U) || (order[0] == 1U));
-    for (i = 0U; i < (unsigned int)T_F64_BYTES; ++i) {
-        unsigned int from = (order[0] == 4U) ? i : (((unsigned int)T_F64_BYTES - 1U) - i);
+    for (i = 0U; i < (t_urt)T_F64_BYTES; ++i) {
+        t_urt from = (order[0] == 4U) ? i : (((t_urt)T_F64_BYTES - 1U) - i);
         le[i] = src[from];
     }
 }
@@ -45,18 +45,18 @@ static void t_f64_le_bytes(t_u8 *le, double v)
 static t_bool t_f64_is_nan(const t_u8 *le)
 {
     t_bool exp_all = (((le[7] & 0x7FU) == 0x7FU) && ((le[6] & 0xF0U) == 0xF0U)) ? T_TRUE : T_FALSE;
-    unsigned int frac = (unsigned int)le[6] & 0x0FU;
-    unsigned int i;
+    t_urt frac = (t_urt)le[6] & 0x0FU;
+    t_urt i;
     for (i = 0U; i < 6U; ++i) {
-        frac |= (unsigned int)le[i];
+        frac |= (t_urt)le[i];
     }
     return ((exp_all == T_TRUE) && (frac != 0U)) ? T_TRUE : T_FALSE;
 }
 
 /* Copies s into buf from pos on, stopping before index end. */
-static unsigned long t_f64_put_str(char *buf, unsigned long pos, const char *s, unsigned long end)
+static t_usys t_f64_put_str(char *buf, t_usys pos, const char *s, t_usys end)
 {
-    unsigned long i = pos;
+    t_usys i = pos;
     const char *p = s;
     while ((*p != '\0') && (i < end)) {
         buf[i] = *p;
@@ -70,21 +70,21 @@ static unsigned long t_f64_put_str(char *buf, unsigned long pos, const char *s, 
  * first, or "nan" for every NaN (Q35: payloads differ by lane and are never
  * printed). pos is at most T_F64_TAG_END + 1, so the digits and the final
  * '\n' always fit. */
-static unsigned long t_f64_put_bits(char *buf, unsigned long pos, double v)
+static t_usys t_f64_put_bits(char *buf, t_usys pos, double v)
 {
     t_u8 le[T_F64_BYTES];
-    unsigned long len = pos;
-    unsigned int n;
-    t_assert(pos <= ((unsigned long)T_F64_TAG_END + 1UL));
+    t_usys len = pos;
+    t_urt n;
+    t_assert(pos <= ((t_usys)T_F64_TAG_END + 1UL));
     if (sizeof(double) != (size_t)T_F64_BYTES) {
         t_assert(T_FALSE);
-        return t_f64_put_str(buf, len, "nan", (unsigned long)T_F64_LINE_MAX - 1UL);
+        return t_f64_put_str(buf, len, "nan", (t_usys)T_F64_LINE_MAX - 1UL);
     }
     t_f64_le_bytes(le, v);
     if (t_f64_is_nan(le) == T_TRUE) {
-        return t_f64_put_str(buf, len, "nan", (unsigned long)T_F64_LINE_MAX - 1UL);
+        return t_f64_put_str(buf, len, "nan", (t_usys)T_F64_LINE_MAX - 1UL);
     }
-    for (n = (unsigned int)T_F64_BYTES; n > 0U; --n) {
+    for (n = (t_urt)T_F64_BYTES; n > 0U; --n) {
         buf[len] = "0123456789abcdef"[(le[n - 1U] >> 4U) & 15U];
         buf[len + 1UL] = "0123456789abcdef"[le[n - 1U] & 15U];
         len += 2UL;
@@ -95,20 +95,20 @@ static unsigned long t_f64_put_bits(char *buf, unsigned long pos, double v)
 void t_emit_f64_bits(const char *tag, double v)
 {
     char text[T_F64_LINE_MAX];
-    unsigned long len = t_f64_put_str(text, 0UL, "T_DIFF:", (unsigned long)T_F64_TAG_END);
-    unsigned long off = 0UL;
-    unsigned int tries = 0U;
-    len = t_f64_put_str(text, len, (tag != NULL) ? tag : "anon", (unsigned long)T_F64_TAG_END);
+    t_usys len = t_f64_put_str(text, 0UL, "T_DIFF:", (t_usys)T_F64_TAG_END);
+    t_usys off = 0UL;
+    t_urt tries = 0U;
+    len = t_f64_put_str(text, len, (tag != NULL) ? tag : "anon", (t_usys)T_F64_TAG_END);
     text[len] = '=';
     len = t_f64_put_bits(text, len + 1UL, v);
     /* The tag stops at T_F64_TAG_END, so the line and its '\n' fit. */
-    t_assert(len < (unsigned long)T_F64_LINE_MAX);
+    t_assert(len < (t_usys)T_F64_LINE_MAX);
     text[len] = '\n';
     ++len;
     /* Partial writes continue; an error or a zero write uses up one try. */
-    while ((off < len) && (tries < (unsigned int)T_F64_WRITE_TRIES)) {
-        long w = t_rt_write(1, &text[off], len - off);
-        off += (w > 0L) ? (unsigned long)w : 0UL;
+    while ((off < len) && (tries < (t_urt)T_F64_WRITE_TRIES)) {
+        t_isys w = t_rt_write(1, &text[off], len - off);
+        off += (w > 0L) ? (t_usys)w : 0UL;
         ++tries;
     }
 }

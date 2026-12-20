@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r22_4_6",
+  "purpose": "Check stream handles",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c89_lp64",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "r22_4_6.h",
+  "sources": [
+    "r22_4_6.c"
+  ],
+  "tests": [
+    "test_r22_4_6.c"
+  ],
+  "formal_harnesses": [],
+  "compliance_reason": "Handle streams outside Tier 0"
+}

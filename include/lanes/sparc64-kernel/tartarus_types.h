@@ -51,6 +51,11 @@ typedef struct {
     t_u32 len;
 } t_bytes_mut_t;
 
+/* Native 64-bit unsigned type of this LP64 lane (t_u64 native backend, Tier 1). */
+typedef unsigned long t_u64n;
+
+extern int t_sa_u64n_size_8[(sizeof(t_u64n) == 8U) ? 1 : -1];
+
 /*
  * Mutex storage with the size (40) and alignment (8) of this lane's native
  * pthread_mutex_t. Only the pthreads sync backend views it as that type.

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d4_15",
+  "purpose": "Check an unguarded float-to-integer conversion for Dir 4.15",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d4_15.h",
+  "sources": ["d4_15.c"],
+  "tests": ["test_d4_15.c"],
+  "formal_harnesses": []
+}

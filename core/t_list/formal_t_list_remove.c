@@ -6,7 +6,10 @@
  * node from a 1-, 2-, or 3-node list keeps forward and backward links
  * consistent with no lost or duplicated nodes, makes the removed handle
  * STALE, and re-allocating reuses the freed slot with gen + 1 (never 0)
- * while keeping the old handle STALE.
+ * while keeping the old handle STALE. The six (length, position) cases run
+ * one after another with both numbers concrete and every payload symbolic:
+ * together they are the whole domain, and each starts from the list state
+ * the one before it left.
  */
 
 enum { MODEL_MAX = 4 };
@@ -78,11 +81,9 @@ static void check_exact(const t_u32 *ord, const t_u32 *vals, t_u32 len)
     }
 }
 
-/* Remove from 1-, 2-, or 3-node list, then verify reuse keeps old handle stale. */
-static void prove_remove(void)
+/* Remove node pick of an n-node list, then verify reuse keeps old handle stale. */
+static void prove_remove(t_u32 n, t_u32 pick)
 {
-    t_u32 n = (t_u32)t_nondet_u8();
-    t_u32 pick = (t_u32)t_nondet_u8();
     t_u32 v[3];
     t_u32 h[3] = { 0U, 0U, 0U };
     t_u32 ord[3] = { 0U, 0U, 0U };
@@ -93,7 +94,6 @@ static void prove_remove(void)
     t_u32 i;
     t_u32 out_len = 0U;
 
-    t_assume(((n >= 1U) && (n <= 3U) && (pick < n)) ? T_TRUE : T_FALSE);
     v[0] = t_nondet_u32();
     v[1] = t_nondet_u32();
     v[2] = t_nondet_u32();
@@ -131,6 +131,13 @@ static void prove_remove(void)
 
 int main(void)
 {
-    prove_remove();
+    t_u32 n;
+    t_u32 pick;
+
+    for (n = 1U; n <= 3U; ++n) {
+        for (pick = 0U; pick < n; ++pick) {
+            prove_remove(n, pick);
+        }
+    }
     return 0;
 }

@@ -13,7 +13,7 @@ enum { BENCH_SLOTS = T_LIST_PAGES * T_LIST_PER_PAGE, BENCH_OPS = BENCH_SLOTS * 4
 
 static void bench_work(void *ctx, t_u32 count)
 {
-    static t_list_t l;
+    static t_list_t list;
     static t_page_space_t sp;
     static t_page_entry_t table[T_LIST_PAGES];
     static t_u32 h[BENCH_SLOTS];
@@ -27,20 +27,20 @@ static void bench_work(void *ctx, t_u32 count)
     (void)ctx;
     ps = t_page_space_init(&sp, n, table, n, &T_PAGE_OPS_NONE);
     t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
-    t_assert((t_list_init(&l, &sp) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_list_init(&list, &sp) == T_LIST_OK) ? T_TRUE : T_FALSE);
     for (i = 0U; i < count; ++i) {
         for (k = 0U; k < (t_u32)BENCH_SLOTS; ++k) {
             v = k & 0xFFU;
-            ok += (t_list_push_back(&l, &v, &h[k]) == T_LIST_OK) ? 1U : 0U;
+            ok += (t_list_push_back(&list, &v, &h[k]) == T_LIST_OK) ? 1U : 0U;
         }
         for (k = 0U; k < (t_u32)BENCH_SLOTS; ++k) {
-            ok += (t_list_move_to_front(&l, h[k]) == T_LIST_OK) ? 1U : 0U;
+            ok += (t_list_move_to_front(&list, h[k]) == T_LIST_OK) ? 1U : 0U;
         }
         for (k = 0U; k < (t_u32)BENCH_SLOTS; ++k) {
-            ok += (t_list_get_copy(&l, h[k], &v) == T_LIST_OK) ? 1U : 0U;
+            ok += (t_list_get_copy(&list, h[k], &v) == T_LIST_OK) ? 1U : 0U;
         }
         for (k = 0U; k < (t_u32)BENCH_SLOTS; ++k) {
-            ok += (t_list_pop_front(&l, &v) == T_LIST_OK) ? 1U : 0U;
+            ok += (t_list_pop_front(&list, &v) == T_LIST_OK) ? 1U : 0U;
         }
         t_assert((ok == (t_u32)BENCH_OPS) ? T_TRUE : T_FALSE);
         ok = 0U;
@@ -52,7 +52,7 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config config = {
-        bench_work, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
+        &bench_work, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
     };
     t_bench_result result;
 

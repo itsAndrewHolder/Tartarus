@@ -73,8 +73,19 @@ type Lockfile struct {
 	// paged), like Compliance: v2 manifests only, beside the digest, so v1
 	// locks and core/t_lock's digest recipe are unchanged. A lock written
 	// before CP 7.1 has no pin; manifest_hash still covers the field.
-	Memory     string `json:"memory,omitempty"`
-	LockDigest string `json:"lock_digest"`
+	Memory string `json:"memory,omitempty"`
+	// DepRefresh records a free dependency re-pin (CP 8.13, RepinDeps): the
+	// digest it replaced and the pins it moved. Beside the digest, never
+	// inside it; tracked in git, so scripts/strictness-check.sh lists every
+	// free re-pin in each checkpoint report. A later amendment drops it.
+	DepRefresh *DepRefresh `json:"dep_refresh,omitempty"`
+	LockDigest string      `json:"lock_digest"`
+}
+
+// DepRefresh is the lock's record of a free dependency re-pin.
+type DepRefresh struct {
+	PrevLockDigest string   `json:"prev_lock_digest"`
+	Moved          []string `json:"moved"`
 }
 
 // Amendment records an explicit logged Layer 0 contract update.
@@ -86,6 +97,10 @@ type Amendment struct {
 	// Mechanical marks a re-pin by `tartarus upgrade` (CP 3.12, D15): logged
 	// like any amendment, but never counted against max_amendments.
 	Mechanical bool `json:"mechanical,omitempty"`
+	// DepRefresh marks a mechanical re-pin by `tartarus repin --deps` (CP
+	// 8.13): only dependency pins moved, each along the dependency's logged
+	// amendment chain; the slice's own contract is byte-identical.
+	DepRefresh bool `json:"dep_refresh,omitempty"`
 }
 
 // State tracks verification retries, contract amendments, and monotonic ratchet floor.

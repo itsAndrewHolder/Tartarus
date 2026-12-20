@@ -45,7 +45,10 @@
  * each naming one table slot and that slot's generation, so a closed
  * handle stays invalid even after its slot is reused (T_OS_ERR_BADF, the
  * backend is not called). A handle is closed exactly once: t_os_close
- * releases the slot whatever the backend reports.
+ * releases the slot whatever the backend reports. Every handle a program
+ * opens is closed before it ends (Dir 4.13; CP 8.21a): t_os_fini reports
+ * any still open, and t_os_halt prints "T_OS_LEAK:<n>" when it has to
+ * close n of them, which the run-time gates fail on.
  *
  * Operations report status and write results through out pointers (Q29).
  * Argument, handle, mode and table-capacity checks precede backend calls.
@@ -67,8 +70,9 @@ typedef enum t_os_status_e {
     T_OS_INTR = 10,
     T_OS_WOULDBLOCK = 11,
     T_OS_CONNREFUSED = 12,
-    T_OS_PIPE = 13,
-    T_OS_ADDRINUSE = 14
+    T_OS_ERR_BROKEN_PIPE = 13,
+    T_OS_ADDRINUSE = 14,
+    T_OS_ERR_LEAK = 15
 } t_os_status_t;
 
 /* A handle (see above). */
@@ -89,8 +93,8 @@ enum {
  * WRITE; EXCL (fail when the path exists) needs CREATE.
  */
 typedef enum t_os_flag_e {
-    T_OS_READ = 1,
-    T_OS_WRITE = 2,
+    T_OS_FLAG_READ = 1,
+    T_OS_FLAG_WRITE = 2,
     T_OS_CREATE = 4,
     T_OS_TRUNC = 8,
     T_OS_EXCL = 16,
@@ -211,13 +215,37 @@ t_os_status_t t_os_close(t_os_t *os, t_os_fd_t fd);
 
 /*
  * Close every open handle of os, then end the program with exit status
- * code; it does not return then. posix: _exit, without flushing anything
+ * code; it does not return then. When n > 0 handles were still open, the
+ * line "T_OS_LEAK:<n>" goes to T_OS_STDERR (the console on uart) first.
+ * posix: _exit, without flushing anything
  * (Tier 0 buffers nothing). uart: the lane's exit marker on the console
  * with code, then the lane halts (DOS "T_DOS_EXIT:<code>" and the QEMU
  * exit port; LEON3 "T_LEON3_EXIT:<code>"). none: the lane's trap after
  * "T_OS_HALT code=<code>". ERR_ARG (and no halt): NULL os.
  */
 t_os_status_t t_os_halt(t_os_t *os, t_u8 code);
+
+/*
+ * The resource pair of t_os (Dir 4.13), read by the L1 lint (Horkos proves
+ * it per function from v0.5.0); t_os_fini and t_os_halt close every handle:
+ * @tartarus-resource acquire=t_os_open,t_os_temp_open,t_os_pipe,
+ *     t_os_sock_open,t_os_sock_accept release=t_os_close
+ *     release_all=t_os_fini,t_os_halt count=t_os_open_count
+ */
+
+/*
+ * The number of open handles of os (0 to T_OS_OPEN_MAX); the standard
+ * handles do not count. 0 for a NULL os.
+ */
+t_u32 t_os_open_count(const t_os_t *os);
+
+/*
+ * Finish os: close every open handle, then leave os finished, so that
+ * every later open of os is ERR_ARG until t_os_init runs again (the
+ * standard handles still work). ERR_LEAK: a handle was still open (it is
+ * closed all the same). ERR_ARG: NULL os.
+ */
+t_os_status_t t_os_fini(t_os_t *os);
 
 /* Units of both clocks: nanoseconds on POSIX, counter ticks on UART,
  * NONE where neither clock is available. */

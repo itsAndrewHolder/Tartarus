@@ -346,6 +346,58 @@ func extractCompdbFlags(args []string, lang string) compdbFlags {
 			continue
 		}
 
+		// -Xpreprocessor -D... / -U... (preprocessor pass-through flags)
+		if a == "-Xpreprocessor" && i+1 < len(args) {
+			next := args[i+1]
+			if next == "-D" && i+3 < len(args) && args[i+2] == "-Xpreprocessor" && args[i+3] != "" {
+				f.Defines = appendUnique(f.Defines, defSeen, args[i+3])
+				i += 4
+				continue
+			}
+			if next == "-U" && i+3 < len(args) && args[i+2] == "-Xpreprocessor" && args[i+3] != "" {
+				f.Undefines = appendUnique(f.Undefines, undefSeen, args[i+3])
+				i += 4
+				continue
+			}
+			if strings.HasPrefix(next, "-D") && len(next) > 2 {
+				f.Defines = appendUnique(f.Defines, defSeen, next[2:])
+				i += 2
+				continue
+			}
+			if strings.HasPrefix(next, "-U") && len(next) > 2 {
+				f.Undefines = appendUnique(f.Undefines, undefSeen, next[2:])
+				i += 2
+				continue
+			}
+			i += 2
+			continue
+		}
+
+		// -Wp,-D... / -Wp,-U... (preprocessor pass-through flags)
+		if strings.HasPrefix(a, "-Wp,") {
+			parts := strings.Split(a[4:], ",")
+			for j := 0; j < len(parts); j++ {
+				p := parts[j]
+				if p == "-D" && j+1 < len(parts) && parts[j+1] != "" {
+					f.Defines = appendUnique(f.Defines, defSeen, parts[j+1])
+					j++
+					continue
+				}
+				if p == "-U" && j+1 < len(parts) && parts[j+1] != "" {
+					f.Undefines = appendUnique(f.Undefines, undefSeen, parts[j+1])
+					j++
+					continue
+				}
+				if strings.HasPrefix(p, "-D") && len(p) > 2 {
+					f.Defines = appendUnique(f.Defines, defSeen, p[2:])
+				} else if strings.HasPrefix(p, "-U") && len(p) > 2 {
+					f.Undefines = appendUnique(f.Undefines, undefSeen, p[2:])
+				}
+			}
+			i++
+			continue
+		}
+
 		// -D (attached or next)
 		if matched, val, adv := matchPrefixedArg(args, i, "-D"); matched {
 			if val != "" {
@@ -947,6 +999,52 @@ func buildSlices(opts CompdbOptions) ([]ProposedSlice, []diag.Diagnostic, string
 			}
 		}
 
+		// CP 8.44 (Q39b): Tier 0 compile_commands.json imports reject feature-test
+		// macros with T-L0-FEATURE-MACRO; Tiers 1-3 keep their flags.
+		if isPortable(sliceCompliance) {
+			doc, _ := diag.LookupRule(contract.FeatureMacroRuleID)
+			fc := doc.FaultClass
+			if fc == "" {
+				fc = diag.FaultContract
+			}
+			relFile := opts.CompdbPath
+			if len(g.TUs) > 0 {
+				if g.TUs[0].RelFile != "" {
+					relFile = g.TUs[0].RelFile
+				} else if g.TUs[0].AbsFile != "" {
+					relFile = toSlash(g.TUs[0].AbsFile)
+				}
+			}
+			seenMacro := map[string]bool{}
+			reportFeatureMacro := func(macro string) {
+				if seenMacro[macro] {
+					return
+				}
+				seenMacro[macro] = true
+				diags = append(diags, diag.Diagnostic{
+					Gate:     "triage-compdb",
+					Tool:     "tartarus-triage",
+					RuleID:   contract.FeatureMacroRuleID,
+					Severity: "error",
+					File:     relFile,
+					Message: fmt.Sprintf("feature-test macro '%s' is forbidden in Tier 0 compile_commands.json import for slice %q: capabilities must come from the lane qualification probe (arch/<lane>/os_decls.json) and core/t_os",
+						macro, name),
+					Hint:       doc.Hint,
+					FaultClass: fc,
+				})
+			}
+			for _, d := range g.Defines {
+				if macro, ok := contract.FeatureTestMacroFromDefine(d); ok {
+					reportFeatureMacro(macro)
+				}
+			}
+			for _, u := range g.Undefines {
+				if contract.IsFeatureTestMacro(u) {
+					reportFeatureMacro(u)
+				}
+			}
+		}
+
 		// Sources relative to slice dir, slash-normalized, sorted and deduped.
 		srcSet := map[string]bool{}
 		for _, tu := range g.TUs {
@@ -1022,16 +1120,6 @@ func isPortable(compliance string) bool {
 	return compliance == contract.CompliancePortable || compliance == ""
 }
 
-func isReservedMacro(name string) bool {
-	switch name {
-	case "_POSIX_C_SOURCE", "_XOPEN_SOURCE", "_GNU_SOURCE", "_DEFAULT_SOURCE",
-		"_BSD_SOURCE", "_ISOC99_SOURCE", "_ISOC11_SOURCE", "_LARGEFILE64_SOURCE",
-		"_FILE_OFFSET_BITS":
-		return true
-	}
-	return false
-}
-
 func isValidDefine(def string) bool {
 	name := def
 	if eq := strings.IndexByte(def, '='); eq >= 0 {
@@ -1096,7 +1184,7 @@ func filterDefines(defs []string, compliance string) (kept []string) {
 		if !isValidDefine(d) {
 			continue
 		}
-		if isPortable(compliance) && isReservedMacro(name) {
+		if isPortable(compliance) && contract.IsFeatureTestMacro(name) {
 			continue
 		}
 		kept = append(kept, d)

@@ -42,7 +42,7 @@ int main(int argc, char **argv)
     t_u32 steps = 0U;
     t_u32 seed = 0U;
     t_u32 bad;
-    int rc = 2;
+    t_i32 rc = 2;
 
     if ((argc == 3) && (parse_u32(argv[1], &steps) == T_TRUE) &&
         (parse_u32(argv[2], &seed) == T_TRUE)) {

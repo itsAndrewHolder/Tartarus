@@ -127,3 +127,10 @@ func runL1NoSuppress(sliceDir string, m *contract.Manifest) gateOutput {
 	g.DurationMs = time.Since(start).Milliseconds()
 	return gateOutput{Gate: g, Diags: ds}
 }
+
+// CountSuppressions returns the number of suppression markers in the slice's
+// header, sources and tests (the L1-no-suppress scan, host-side; used by
+// `tartarus audit --locks`, CP 8.19).
+func CountSuppressions(sliceDir string, m *contract.Manifest) int {
+	return len(runL1NoSuppress(sliceDir, m).Diags)
+}

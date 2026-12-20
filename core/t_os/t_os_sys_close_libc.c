@@ -8,7 +8,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.close=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_close.<cpu>.S supplies t_os_sys_close.
  */
-long t_os_sys_close(t_i32 fd)
+t_isys t_os_sys_close(t_i32 fd)
 {
-    return (long)close((int)fd);
+    return (t_isys)close((int)fd);
 }

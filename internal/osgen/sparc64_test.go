@@ -1,23 +1,22 @@
 package osgen
 
 import (
-	"fmt"
-	"os"
-	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
 
-// TestSparc64Lane (CP 7.13e): the 64-bit SPARC rows of the table. Every seam
-// function has a linux x sparc64 syscall row with a hook and a derived
-// number, and its generated thunk has the one shape the 64-bit ABI allows:
-// a wide 32-bit argument extended in place, the number in %g1, the 64-bit
-// trap ta 0x6d (never the 32-bit ta 0x10), the carry of %xcc turned into
-// -errno, every branch and return followed by its delay slot, and a call
-// that cannot return ending in illtrap. A host cannot run SPARC code; the
-// thunks run in the image on qemu-sparc64 and on the sun4u kernel
-// (TestOsThunksSparcE2E, TestKernelLanesE2E).
+// TestSparc64Lane (CP 7.13e, CP 8.21b): the 64-bit SPARC rows of the table and
+// the one assembly file of the CPU. Every seam function has a linux x sparc64
+// syscall row with a hook and a derived number; arch/linux/t_os_sys.sparc64.S
+// carries the generic entry t_os_sys_call (the number in %g1, the 64-bit trap
+// ta 0x6d, never the 32-bit ta 0x10 or %icc, the carry of %xcc turned into
+// -errno), a typed label per seam function, the call numbers in seam order and
+// the restorer argument; every branch and return is followed by its delay
+// slot; and the generated bindings widen the arguments in C. A host cannot run
+// SPARC code; the file runs in the image on qemu-sparc64 and on the sun4u
+// kernel (TestOsThunksSparcE2E, TestKernelLanesE2E).
 func TestSparc64Lane(t *testing.T) {
 	if !slices.Contains(CPUs, "sparc64") || UAPIHeaders["sparc64"] == "" {
 		t.Fatal("sparc64 is not a CPU of the table with a UAPI header")
@@ -25,13 +24,7 @@ func TestSparc64Lane(t *testing.T) {
 	if slices.Contains(SanCPUs, "sparc64") {
 		t.Fatal("the sanitizer hooks stay x86_64: no sanitizer runtime runs on the sparc64 lanes")
 	}
-	read := func(rel string) []byte {
-		b, err := os.ReadFile(filepath.Join(repoRoot, filepath.FromSlash(rel)))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return b
-	}
+	read := func(rel string) []byte { return repoFile(t, rel) }
 	rows, err := ParseTable(read(TablePath))
 	if err != nil {
 		t.Fatal(err)
@@ -56,10 +49,10 @@ func TestSparc64Lane(t *testing.T) {
 	if len(byFunc) != len(Funcs) {
 		t.Fatalf("%d linux sparc64 rows, want one per seam function (%d)", len(byFunc), len(Funcs))
 	}
+	wantNr := make([]int, 0, len(Funcs))
 	seen := map[int]string{}
 	for _, f := range Funcs {
-		r, ok := byFunc[f.Decl]
-		if !ok {
+		if _, ok := byFunc[f.Decl]; !ok {
 			t.Errorf("%s: no linux sparc64 row", f.Decl)
 			continue
 		}
@@ -71,78 +64,211 @@ func TestSparc64Lane(t *testing.T) {
 			t.Errorf("%s and %s share number %d", f.Decl, other, nr)
 		}
 		seen[nr] = f.Decl
-		path := r.ThunkPath()
-		if want := "arch/linux/" + f.Symbol() + ".sparc64.S"; path != want {
-			t.Errorf("%s: thunk path %s, want %s", f.Decl, path, want)
+		wantNr = append(wantNr, nr)
+	}
+
+	// The one assembly file of the CPU.
+	const path = "arch/linux/t_os_sys.sparc64.S"
+	if got := CPUFilePath("linux", "sparc64"); got != path {
+		t.Fatalf("CPUFilePath(linux, sparc64) = %s, want %s", got, path)
+	}
+	src := string(read(path))
+	if !strings.HasPrefix(src, "/* @tartarus-asm arch=sparc64 ") {
+		t.Errorf("%s: the stamp does not start with the sparc64 stamp", path)
+	}
+	for _, f := range Funcs {
+		if !strings.Contains(src, f.LabelSymbol()+":") {
+			t.Errorf("%s: no typed label %s", path, f.LabelSymbol())
 		}
-		src := string(read(path))
-		syms := f.Symbol()
-		if f.Decl == SockOptDecl {
-			syms += "," + SockOptSymbol // CP 7.17: the file also holds the socket option table
-		}
-		if !strings.HasPrefix(src, "/* @tartarus-asm arch=sparc64 ") || !strings.Contains(src, "symbols="+syms+" */") {
-			t.Errorf("%s: stamp does not name arch sparc64 and %s", path, f.Symbol())
-		}
-		// The instructions between the label and .size, one per line.
-		_, body, ok1 := strings.Cut(src, "\n"+f.Symbol()+":\n")
-		body, _, ok2 := strings.Cut(body, "    .size "+f.Symbol())
-		if !ok1 || !ok2 {
-			t.Errorf("%s: no body between the label and .size", path)
+	}
+	if !strings.Contains(src, "ta 0x6d") {
+		t.Errorf("%s: no 64-bit trap ta 0x6d", path)
+	}
+	if strings.Contains(src, "ta 0x10") || strings.Contains(src, "%icc") {
+		t.Errorf("%s uses the 32-bit trap or condition codes", path)
+	}
+
+	// The generic entry t_os_sys_call is genericEntry("sparc64"), in order.
+	gen, _, err := genericEntry("sparc64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(gen) == 0 {
+		t.Fatal("genericEntry(sparc64) is empty")
+	}
+	_, afterCall, ok := strings.Cut(src, "\nt_os_sys_call:")
+	if !ok {
+		t.Fatalf("%s: no t_os_sys_call label", path)
+	}
+	// After the labels (lines of only "name:" entries), the entry's
+	// argument moves and its branch (with the last load in the delay slot)
+	// follow one per line, then the runtime's section, where t_rt_write
+	// falls into the one trap (CP 8.21b): genericEntry's instructions split
+	// by splitEntry, nothing else.
+	moves, trap, err := splitEntry("sparc64", gen)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rtWrite, _, err := rtBodies("sparc64")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := append(append([]string{}, moves...), ".section .text.t_rt,\"ax\",@progbits", ".align 4", "t_rt_write:")
+	want = append(append(want, rtWrite...), trap...)
+	var body []string
+	for _, line := range strings.Split(afterCall, "\n") {
+		ln := strings.TrimSpace(line)
+		if len(body) == 0 && strings.HasSuffix(ln, ":") && !strings.Contains(ln, " ") {
 			continue
 		}
-		var got []string
-		for _, line := range strings.Split(strings.TrimSpace(body), "\n") {
-			got = append(got, strings.TrimSpace(line))
+		if len(body) == 0 && strings.HasSuffix(ln, ":") && (strings.HasPrefix(ln, "t_os_sys_k_") || strings.HasPrefix(ln, "t_kernel_sys_")) {
+			continue // packed labels: "a: b: c:"
 		}
-		var want []string
-		for i, p := range f.Params {
-			if !p.Wide {
+		body = append(body, ln)
+		if len(body) == len(want) {
+			break
+		}
+	}
+	if !slices.Equal(body, want) {
+		t.Errorf("%s: the generic entry is\n%q\nwant genericEntry(sparc64) split at its trap\n%q", path, body, want)
+	}
+
+	// Every branch and every return is followed by its delay slot: an
+	// instruction line, never a label.
+	lines := strings.Split(src, "\n")
+	insnOf := func(line string) string {
+		s := strings.TrimSpace(line)
+		if s == "" || strings.HasPrefix(s, "/*") || strings.HasPrefix(s, "*") ||
+			strings.HasPrefix(s, ".") || strings.HasPrefix(s, "#") {
+			return ""
+		}
+		for {
+			i := strings.Index(s, ":")
+			if i <= 0 || strings.ContainsAny(s[:i], " \t,%$") {
+				break
+			}
+			s = strings.TrimSpace(s[i+1:])
+		}
+		return s
+	}
+	for i, line := range lines {
+		insn := insnOf(line)
+		if insn == "" {
+			continue
+		}
+		tok := insn
+		if j := strings.IndexAny(insn, " \t"); j >= 0 {
+			tok = insn[:j]
+		}
+		if tok != "retl" && !strings.HasPrefix(tok, "b") {
+			continue
+		}
+		slot := ""
+		for j := i + 1; j < len(lines); j++ {
+			if strings.TrimSpace(lines[j]) == "" {
 				continue
 			}
-			op := map[int]string{ParamU32: "srl", ParamI32: "sra"}[p.Kind]
-			if op == "" {
-				t.Errorf("%s: wide parameter %s is neither t_u32 nor t_i32", f.Decl, p.Name)
-			}
-			want = append(want, fmt.Sprintf("%s %%o%d, 0, %%o%d", op, i, i))
+			slot = insnOf(lines[j])
+			break
 		}
-		if f.RestorerArg > 0 {
-			// CP 7.15: the restorer argument the SPARC kernels take.
-			for i := len(f.Params) - 1; i >= f.RestorerArg; i-- {
-				want = append(want, fmt.Sprintf("mov %%o%d, %%o%d", i, i+1))
-			}
-			reg := fmt.Sprintf("%%o%d", f.RestorerArg)
-			// Position-independent: the sparc64 lanes may build PIE.
-			want = append(want, "sethi %pc22(t_os_sys_sigreturn - 8 - 8), "+reg, "or "+reg+", %pc10(t_os_sys_sigreturn - 8 - 4), "+reg,
-				"rd %pc, %o5", "add "+reg+", %o5, "+reg)
-		}
-		want = append(want, fmt.Sprintf("mov %d, %%g1", nr), "ta 0x6d")
-		if f.NoReturn {
-			want = append(want, "illtrap 0")
-		} else {
-			want = append(want, "bcc %xcc, 1f", "nop", "sub %g0, %o0, %o0", "1:", "retl", "nop")
-		}
-		if !slices.Equal(got, want) {
-			t.Errorf("%s:\n got %q\nwant %q", path, got, want)
-		}
-		for i, insn := range got {
-			if (strings.HasPrefix(insn, "b") || insn == "retl") && (i+1 >= len(got) || got[i+1] != "nop") {
-				t.Errorf("%s: %q has no delay slot", path, insn)
-			}
-		}
-		if strings.Contains(src, "ta 0x10") || strings.Contains(src, "%icc") {
-			t.Errorf("%s uses the 32-bit trap or condition codes", path)
+		if slot == "" {
+			t.Errorf("%s:%d: %q is followed by no delay-slot instruction", path, i+1, insn)
 		}
 	}
-	// The 32-bit rows are untouched by the new CPU: still ta 0x10.
+
+	// t_os_sys_nr holds the sparc64 numbers in seam order.
+	_, nrText, ok := strings.Cut(src, "\nt_os_sys_nr:\n")
+	if !ok {
+		t.Fatalf("%s: no t_os_sys_nr table", path)
+	}
+	var gotNr []int
+	dir := ".word"
+	for _, line := range strings.Split(nrText, "\n") {
+		ln := strings.TrimSpace(line)
+		if ln == "" {
+			continue
+		}
+		if strings.HasSuffix(ln, ":") && !strings.ContainsAny(ln, " \t") {
+			break // the next data label: t_os_sys_signo
+		}
+		fields := strings.Fields(ln)
+		if fields[0] != dir {
+			t.Errorf("%s: t_os_sys_nr holds %q, want %s lines up to the next label", path, ln, dir)
+			break
+		}
+		for _, v := range strings.Split(strings.Join(fields[1:], " "), ",") {
+			v = strings.TrimSpace(v)
+			if v == "" {
+				continue
+			}
+			n, err := strconv.Atoi(v)
+			if err != nil {
+				t.Fatalf("%s: t_os_sys_nr: %q is not a call number: %v", path, v, err)
+			}
+			gotNr = append(gotNr, n)
+		}
+	}
+	if !slices.Equal(gotNr, wantNr) {
+		t.Errorf("%s: t_os_sys_nr = %v, want the sparc64 numbers in seam order %v", path, gotNr, wantNr)
+	}
+
+	// t_os_sys_sa_restorer: the restorer argument SPARC's rt_sigaction takes.
+	_, saText, ok := strings.Cut(src, "\nt_os_sys_sa_restorer:\n")
+	if !ok {
+		t.Fatalf("%s: no t_os_sys_sa_restorer", path)
+	}
+	saLine := strings.TrimSpace(strings.SplitN(saText, "\n", 2)[0])
+	if want := RestorerSymbol() + " - 8"; !strings.HasSuffix(saLine, want) {
+		t.Errorf("%s: t_os_sys_sa_restorer is %q, want it to end in %q", path, saLine, want)
+	}
+
+	// The 32-bit file is untouched by the new CPU: still ta 0x10.
+	sparc := CPUFilePath("linux", "sparc")
+	sparcSrc := string(read(sparc))
+	if !strings.Contains(sparcSrc, "ta 0x10") || strings.Contains(sparcSrc, "ta 0x6d") {
+		t.Errorf("%s must keep the 32-bit trap", sparc)
+	}
+
+	// The generated bindings widen in C (CP 8.21b): no shift, a t_i32 sign-
+	// extended and a t_u32 zero-extended before the typed label.
+	files, err := Generate(repoRoot)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, f := range Funcs {
-		if src := string(read("arch/linux/" + f.Symbol() + ".sparc.S")); !strings.Contains(src, "ta 0x10") || strings.Contains(src, "ta 0x6d") {
-			t.Errorf("%s.sparc.S must keep the 32-bit trap", f.Symbol())
+		src, ok := files[f.BindingPath()]
+		if !ok {
+			t.Errorf("Generate writes no %s", f.BindingPath())
+			continue
 		}
-	}
-	// The hand-written runtime file of the lane (not a thunk): the same trap.
-	rt := string(read("arch/linux/t_rt_asm.sparc64.S"))
-	if !strings.HasPrefix(rt, "/* @tartarus-asm arch=sparc64 ") || !strings.Contains(rt, "ta 0x6d") ||
-		!strings.Contains(rt, "%xcc") || strings.Contains(rt, "ta 0x10") {
-		t.Errorf("arch/linux/t_rt_asm.sparc64.S: want the sparc64 stamp, the trap %s and the 64-bit condition codes", "ta 0x6d")
+		text := string(src)
+		body := ""
+		if i := strings.LastIndex(text, ")\n{\n"); i >= 0 {
+			body = text[i+len(")\n{\n"):]
+		} else {
+			t.Errorf("%s: no function body", f.BindingPath())
+			continue
+		}
+		for _, p := range f.Params {
+			want := ""
+			switch p.Kind {
+			case ParamI32:
+				want = "(t_usys)(t_isys)" + p.Name
+			case ParamU32:
+				want = "(t_usys)" + p.Name
+			}
+			if want == "" {
+				if p.Wide && p.Kind != ParamPtr {
+					t.Errorf("%s: %s: wide parameter %s is neither t_u32 nor t_i32", f.BindingPath(), f.Decl, p.Name)
+				}
+				continue
+			}
+			if !strings.Contains(body, want) {
+				t.Errorf("%s: no widening cast %q of %s", f.BindingPath(), want, p.Name)
+			}
+		}
+		if strings.Contains(body, "srl") || strings.Contains(body, "sra") {
+			t.Errorf("%s: the binding shifts its arguments instead of widening them in C", f.BindingPath())
+		}
 	}
 }

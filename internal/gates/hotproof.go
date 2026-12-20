@@ -146,6 +146,7 @@ func runAPIBoundary(ctx context.Context, stagedDir string, staged *contract.Mani
 			return cached
 		}
 		res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", argv...)
+		run.audit(res)
 		run.commit(res)
 		return res
 	}

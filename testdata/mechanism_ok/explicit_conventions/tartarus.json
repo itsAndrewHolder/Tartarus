@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "explicit_conventions",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "CP 8.36 example for mech-explicit-state: decimal numbers written with conventions the caller passes as a const argument, in place of setlocale and localeconv",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "explicit_conventions.h",
+  "sources": [
+    "explicit_conventions.c"
+  ],
+  "deps": [
+    "../../../core/t_fmt"
+  ],
+  "tests": [
+    "test_explicit_conventions.c"
+  ],
+  "formal_harnesses": [
+    "formal_explicit_conventions.c"
+  ],
+  "cbmc_unwind": 23,
+  "unverified_boundary": "CBMC covers one value of each length from 1 to 10 digits with every capacity, mark, group size and number of decimals; the digits come from core/t_fmt, which proves them within its own bounds. Marks are single chars. Finding the user's regional conventions is left to the program.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

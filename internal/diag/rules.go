@@ -2,7 +2,9 @@ package diag
 
 import (
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/cwe"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -23,6 +25,137 @@ type RuleDoc struct {
 	// FaultClass (CP 3.6, D18) is the rule's default fault class, from the
 	// closed set in faultclass.go; gate sites override it from the run result.
 	FaultClass string `json:"fault_class"`
+	// CP 8.1 (D17, C23 QC, C++ users): MISRA C:2025 guidelines enforced by
+	// this rule, its claim ("misra" or "tartarus"), its active language
+	// dialects, and whether it is a harness-only selftest rule excluded from
+	// release `explain --list`.
+	Guidelines []string `json:"guidelines,omitempty"`
+	Claim      string   `json:"claim"`
+	Dialects   []string `json:"dialects"`
+	Selftest   bool     `json:"selftest,omitempty"`
+	// ReplacesDisapplied (CP 8.6) marks a Tartarus-own rule that replaces a
+	// GRP-Disapplied MISRA guideline (e.g. T-L1-TAGGED-UNION replacing 19.2),
+	// so ApplyComplianceSeverity keeps its error severity instead of downgrading
+	// it through the replaced guideline's Disapplied/Advisory category.
+	ReplacesDisapplied bool `json:"replaces_disapplied,omitempty"`
+	// GuidelineDialects (CP 8.15) are the dialects on which the rule's
+	// Guidelines claim holds: MISRA C:2025 stops at C17, so the list never
+	// holds c23 or C++ and is a subset of Dialects. A misra-claim rule's are
+	// its Dialects; a tartarus-claim rule that carries Guidelines states them
+	// itself (its own policy may run on more dialects than the claim covers).
+	GuidelineDialects []string `json:"guideline_dialects,omitempty"`
+	// OwnSeverity (CP 8.15) marks a tartarus-claim rule whose policy is
+	// stricter than the MISRA guideline it also meets (T-L1-NO-FN-MACRO bans
+	// every function-like macro; Dir 4.9 is Advisory): ApplyComplianceSeverity
+	// keeps the rule's own severity instead of the guideline's category.
+	OwnSeverity bool `json:"own_severity,omitempty"`
+	// CWE (CP 8.17, D17) is every CWE id the rule is tagged with, from two
+	// sources kept apart in CWEMisra and CWETartarus: MISRA C:2025 Addendum
+	// 5's ids for each guideline the rule fully enforces, and Tartarus's own
+	// claims, each proven by a fixture (docs/cwe/tartarus-cwe.json). Filled by
+	// LookupRule and AllRules, never in the registry literal.
+	CWE         []string    `json:"cwe"`
+	CWEMisra    []string    `json:"cwe_misra"`
+	CWETartarus []cwe.Claim `json:"cwe_tartarus"`
+}
+
+// Rule claim values (CP 8.1): "misra" covers MISRA C:2025 guidelines (C89..C17
+// only, never C23 or C++); "tartarus" covers Tartarus-owned rules.
+const (
+	ClaimMisra    = "misra"
+	ClaimTartarus = "tartarus"
+)
+
+var (
+	dialectsMisraC    = []string{"c89", "c99", "c11", "c17"}
+	dialectsAllCAndCx = []string{"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23"}
+	validDialects     = map[string]bool{
+		"c89": true, "c99": true, "c11": true, "c17": true, "c23": true,
+		"cxx17": true, "cxx20": true, "cxx23": true,
+	}
+)
+
+// CheckDialectTag (CP 8.1) verifies that a RuleDoc carries a valid claim and
+// non-empty dialect list, and that a "misra" claim never lists c23 or C++.
+func CheckDialectTag(doc RuleDoc) error {
+	if doc.ID == "" {
+		return fmt.Errorf("rule without ID")
+	}
+	switch doc.Claim {
+	case ClaimMisra, ClaimTartarus:
+	default:
+		return fmt.Errorf("%s: invalid or missing claim %q", doc.ID, doc.Claim)
+	}
+	if len(doc.Dialects) == 0 {
+		return fmt.Errorf("%s: empty dialect list", doc.ID)
+	}
+	for _, d := range doc.Dialects {
+		if !validDialects[d] {
+			return fmt.Errorf("%s: unknown dialect %q", doc.ID, d)
+		}
+		if doc.Claim == ClaimMisra && (d == "c23" || strings.HasPrefix(d, "cxx")) {
+			return fmt.Errorf("%s: misra-claim rule must not list dialect %q", doc.ID, d)
+		}
+	}
+	if len(doc.Guidelines) > 0 {
+		if len(doc.GuidelineDialects) == 0 {
+			return fmt.Errorf("%s: carries guidelines %v but records no guideline dialects", doc.ID, doc.Guidelines)
+		}
+		for _, d := range doc.GuidelineDialects {
+			if !slices.Contains(dialectsMisraC, d) {
+				return fmt.Errorf("%s: guideline dialect %q is outside MISRA C:2025 (c89..c17)", doc.ID, d)
+			}
+			if !slices.Contains(doc.Dialects, d) {
+				return fmt.Errorf("%s: guideline dialect %q is not one of the rule's dialects", doc.ID, d)
+			}
+		}
+	} else if len(doc.GuidelineDialects) > 0 {
+		return fmt.Errorf("%s: guideline dialects without guidelines", doc.ID)
+	}
+	if doc.OwnSeverity && (doc.Claim != ClaimTartarus || len(doc.Guidelines) == 0) {
+		return fmt.Errorf("%s: own severity is for a tartarus-claim rule that also carries guidelines", doc.ID)
+	}
+	return nil
+}
+
+func init() {
+	for id, doc := range ruleRegistry {
+		// CP 8.15: a misra-claim rule's guideline claim holds on its dialects.
+		if doc.Claim == ClaimMisra && len(doc.Guidelines) > 0 && len(doc.GuidelineDialects) == 0 {
+			doc.GuidelineDialects = slices.Clone(doc.Dialects)
+			ruleRegistry[id] = doc
+		}
+		// Native M8 MISRA rules (T-M25-*) must declare Claim and Dialects
+		// explicitly in ruleRegistry so omissions fail TestEveryRuleHasDialectTag.
+		if strings.HasPrefix(id, "T-M25-") {
+			continue
+		}
+		if doc.Claim == "" {
+			if strings.HasPrefix(id, "T-MISRA-") {
+				doc.Claim = ClaimMisra
+			} else {
+				doc.Claim = ClaimTartarus
+			}
+		}
+		if len(doc.Dialects) == 0 {
+			if doc.Claim == ClaimMisra {
+				doc.Dialects = dialectsMisraC
+			} else {
+				doc.Dialects = dialectsAllCAndCx
+			}
+		}
+		if len(doc.Guidelines) == 0 && strings.HasPrefix(id, "T-MISRA-") {
+			g := strings.TrimPrefix(id, "T-MISRA-")
+			if strings.HasPrefix(g, "DIR-") {
+				g = "Dir " + strings.TrimPrefix(g, "DIR-")
+			}
+			doc.Guidelines = []string{g}
+		}
+		if doc.Claim == ClaimMisra && len(doc.Guidelines) > 0 && len(doc.GuidelineDialects) == 0 {
+			doc.GuidelineDialects = slices.Clone(doc.Dialects)
+		}
+		ruleRegistry[id] = doc
+	}
 }
 
 // Fix kinds (RuleDoc.FixKind). "machine" needs a working producer and a test
@@ -34,7 +167,7 @@ const (
 	FixKindNone      = "none"
 )
 
-// fpStd is the fingerprint input set of every rule today: computeFingerprint
+// fpStd is the fingerprint default input set: computeFingerprint
 // hashes rule_id|gate|file|normalized message (no line or column).
 var fpStd = []string{"rule", "gate", "file", "message"}
 
@@ -98,6 +231,16 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "Bad:  \"deviations\": [{\"guideline\": \"15.1\"}]\nGood: no deviation key; the code meets the guideline",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the findings a deviation covered need real code fixes",
+	},
+	"T-L0-FEATURE-MACRO": {
+		ID:         "T-L0-FEATURE-MACRO",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A Tier 0 manifest or build flag sets a feature-test macro.",
+		Rationale:         "Feature-test macros (_POSIX_C_SOURCE, _GNU_SOURCE, _XOPEN_SOURCE, _DEFAULT_SOURCE, _BSD_SOURCE, __STDC_WANT_*, _ISOC*, and similar names) alter which declarations system headers expose, hiding capability differences across lanes (Q39b). Tier 0 slices rely on lane qualification probes (arch/<lane>/os_decls.json) and core/t_os instead; Tiers 1-3 may keep their feature-test flags.",
+		Hint:              "Remove the feature-test macro from tartarus.json defines/cflags and compile_commands.json flags; query the lane capability probe (arch/<lane>/os_decls.json) and use core/t_os for OS interfaces, or move the slice to Tiers 1-3 if it requires platform extensions.",
+		Example:           "Bad:  \"defines\": [\"_POSIX_C_SOURCE=200809L\"]\nGood: no feature-test macros in Tier 0; use core/t_os and arch/<lane>/os_decls.json",
+		FingerprintInputs: []string{"rule", "file", "symbol"}, FixKind: FixKindNone,
+		NoMechanicalFix: "capability must come from a lane qualification probe and cannot be substituted mechanically",
 	},
 	"T-L0-CLEANROOM-SPEC": {
 		ID:         "T-L0-CLEANROOM-SPEC",
@@ -409,6 +552,26 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "only a human can author meaningful assertions describing expected behaviour",
 	},
+	"T-AMEND-L1-FIRST": {
+		ID:         "T-AMEND-L1-FIRST",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "tartarus amend refused: the slice's Layer 1 gates have no passing result in the gate cache for its current bytes.",
+		Rationale:         "CP 8.21d: an amendment re-locks the contract, so every L1 gate must have passed on the exact bytes being locked first; amending before the lint (CP 8.21b) cost a second amendment when the lint then failed. The key is the full verify's layer1 entry, which check --fast also stores, even on a drifted contract.",
+		Hint:              "Run `tartarus check <dir> --phase verify --fast` after the last edit (a re-recorded review included), fix what it finds, then amend. There is no override: the order is the fix.",
+		Example:           "tartarus amend core/t_os: no passing Layer 1 result for the current bytes",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the fix is to run the Layer 1 gates and act on their findings",
+	},
+	"T-AMEND-REVIEW-STALE": {
+		ID:         "T-AMEND-REVIEW-STALE",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "tartarus amend refused: a recorded review attestation (.tartarus-review.json) is stale against the manifest or sources.",
+		Rationale:         "CP 8.21d: the lock pins the review record, and the record pins the manifest hash and source hashes, so amending over a stale record locks evidence for code it never covered. CP 8.21b amended before re-recording the review and needed another amendment. The order is: cap, review, then amend.",
+		Hint:              "Re-record each named directive with `tartarus review <dir> --directive <id> --evidence ...` (after any cap change), run check --fast, then amend.",
+		Example:           "tartarus amend core/t_os: review attestation for Dir 4.2 is stale against the manifest or sources",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "re-recording a review is a reviewer's attestation, not a mechanical edit",
+	},
 	"T-L0-AMEND-TIMEOUT": {
 		ID:         "T-L0-AMEND-TIMEOUT",
 		FaultClass: FaultTimeout, Layer: "L0",
@@ -597,10 +760,9 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Source line exceeds the 100-column limit.",
 		Rationale:         "Keeps C89 code readable for humans and diff tools without horizontal scrolling.",
-		Hint:              "Wrap long declarations, expressions, or string literals to <= 100 columns.",
+		Hint:              "Wrap to <= 100 columns. tartarus fix --apply wraps comment lines; break code, strings and directives yourself, where it reads best.",
 		Example:           "Bad:  /* 110-char line */\nGood: /* Split across two <=100-col lines */",
-		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "wrapping long expressions requires choosing formatting that preserves readability",
+		FingerprintInputs: fpStd, FixKind: FixKindMachine,
 	},
 	"T-L1-STACK-FRAME": {
 		ID:         "T-L1-STACK-FRAME",
@@ -665,12 +827,17 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-NO-FN-MACRO": {
 		ID:         "T-L1-NO-FN-MACRO",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Forbidden function-like macro, #undef, #, or ## token-pasting detected.",
-		Rationale:         "Tartarus-owned C has no function-like macros at all (Q44, CP 5.10): callable operations are typed C functions, asserts are t_assert(cond) / t_hot_assert(cond), and compile-time checks are manifest static_checks.",
+		Summary:           "Forbidden function-like macro, #undef, #, or ## token-pasting detected (enforces Dir 4.9).",
+		Rationale:         "Tartarus-owned C has no function-like macros at all (Q44, CP 5.10): callable operations are typed C functions, asserts are t_assert(cond) / t_hot_assert(cond), and compile-time checks are manifest static_checks. This meets MISRA C:2025 Dir 4.9 (prefer a function to a function-like macro) on C89..C17; the ban itself is Tartarus policy and stays an error on every dialect, C23 and C++ included.",
 		Hint:              "Replace function-like macros with typed static/public C89 functions.",
-		Example:           "Bad:  #define MAX(a,b) ((a)>(b)?(a):(b))\nGood: static t_u32 max_u32(t_u32 a, t_u32 b) { ... }",
+		Example:           "Bad:  #define MAX(a,b) ((a)>(b)?(a):(b))   (Dir 4.9)\nGood: static t_u32 max_u32(t_u32 a, t_u32 b) { ... }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "converting macros to functions changes evaluation semantics the author must confirm",
+		NoMechanicalFix:   "converting macros to functions changes evaluation semantics the author must confirm",
+		Guidelines:        []string{"Dir 4.9"},
+		Claim:             ClaimTartarus,
+		Dialects:          dialectsAllCAndCx,
+		GuidelineDialects: dialectsMisraC,
+		OwnSeverity:       true,
 	},
 	"T-L1-PP-ALLOWLIST": {
 		ID:         "T-L1-PP-ALLOWLIST",
@@ -705,7 +872,7 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-NO-SIGNAL": {
 		ID:         "T-L1-NO-SIGNAL",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "<signal.h>, signal(), or raise() used in a non-quarantine slice.",
+		Summary:           "signal() or raise() called in a non-quarantine slice (including <signal.h> is T-L1-BANNED-HEADER).",
 		Rationale:         "Asynchronous signal handlers introduce UB and nondeterminism.",
 		Hint:              replacementHintForRule("T-L1-NO-SIGNAL", "Return explicit error status codes synchronously instead of signal handlers; for watched signals (INT, TERM, HUP, USR1, USR2, ALRM) use ", " and poll with t_os_flag_take."),
 		Example:           "Bad:  #include <signal.h>\nGood: t_os_signal_watch(T_OS_SIG_TERM, &g_stop); ... t_os_flag_take(&g_stop, &stop);",
@@ -715,17 +882,27 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-BANNED-LIBC": {
 		ID:         "T-L1-BANNED-LIBC",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Unsafe or nondeterministic libc function (strcpy, sprintf, atoi, rand, system, etc.) called.",
-		Rationale:         "Prevents buffer overflows, UB on invalid strings, and non-deterministic execution.",
-		Hint:              replacementHintForRule("T-L1-BANNED-LIBC", "Use bounded Tier 0 core/ replacements: ", "."),
+		Summary:           "Banned standard library facility used: unsafe or nondeterministic calls (strcpy, sprintf, atoi, rand, system, ...), qsort/bsearch (Rule 21.9), <time.h> functions (Rule 21.10), <stdarg.h> or setjmp macros (Rules 17.1, 21.4), memcmp on character data (Rule 21.14), or, in Tier 0 only, strcmp/strncmp, getenv, setlocale, localeconv or strerror (Rules 21.19, 21.20).",
+		Rationale:         "Prevents buffer overflows, UB on invalid strings, and non-deterministic execution; every ban names a verified core/ replacement or a mechanism with a verified example (Q39, CP 8.20 table in checks_misra25.cpp).",
+		Hint:              replacementHintForRule("T-L1-BANNED-LIBC", "Use bounded Tier 0 replacements: ", "."),
 		Example:           "Bad:  atoi(s)\nGood: t_str_parse_i32(t_str_from_cstr(s), 10U, &val);",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "selecting a bounded replacement changes semantics and needs developer judgement",
 	},
+	"T-L1-BANNED-HEADER": {
+		ID:         "T-L1-BANNED-HEADER",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Banned standard header included: <stdarg.h> (Rule 17.1), <setjmp.h> (Rule 21.4), <signal.h> (Rule 21.5) or <time.h> (Rule 21.10).",
+		Rationale:         "These headers bring variadic argument access, non-local jumps, asynchronous signals and unbounded time and date conversions; every ban names its core/ replacement (Q39, CP 8.20).",
+		Hint:              replacementHintForRule("T-L1-BANNED-HEADER", "Use Tier 0 core/ replacements: ", "; replace <setjmp.h> with status codes returned up the call chain."),
+		Example:           "Bad:  #include <time.h>\nGood: t_os_clock_mono(&now);",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "removing a header means rewriting the code that uses it around a different API",
+	},
 	"T-L1-NO-MALLOC": {
 		ID:         "T-L1-NO-MALLOC",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used.",
+		Summary:           "Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used, by its own name, a __builtin_ name or its address.",
 		Rationale:         "Q39: no heap, no permits. no_alloc slices use caller-owned buffers; static and paged slices use typed static-capacity containers and t_arena over caller-supplied storage (compliant-mechanism catalogue mech-static-containers).",
 		Hint:              replacementHintForRule("T-L1-NO-MALLOC", "Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): ", "."),
 		Example:           "Bad:  p = malloc(64);\nGood: t_i32 fn(t_u8 *buf, t_u32 cap);",
@@ -784,10 +961,12 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L1-NO-TENTATIVE-DEF": {
 		ID:         "T-L1-NO-TENTATIVE-DEF",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "Tentative definition in .h or explicit extern declaration inside .c file.",
-		Rationale:         "Keeps linkage clean: extern declarations belong in .h headers, definitions in .c files.",
-		Hint:              "Move extern declarations to the slice .h header and define objects once in .c.",
-		Example:           "/* foo.h */ extern const t_u32 foo_table[4];",
+		Summary:           "Tentative object definition (Rule 8.18) or explicit extern declaration inside a .c file (Rule 8.19).",
+		Rationale:         "MISRA C:2025 Rules 8.18 and 8.19 forbid tentative definitions and in-source external declarations so linkage stays explicit: extern declarations live in .h headers, and each object has one initialized definition in a .c file.",
+		Hint:              "Move extern object/function declarations into the slice .h header, and replace tentative definitions with a single initialized definition in one .c file.",
+		Example:           "/* foo.h */ extern const t_u32 foo_table[4];\n/* foo.c */ const t_u32 foo_table[4] = { 1U, 2U, 3U, 4U };",
+		Guidelines:        []string{"8.18", "8.19"},
+		GuidelineDialects: dialectsMisraC,
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deciding where objects are defined affects linker and header ownership policy",
 	},
@@ -974,7 +1153,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Summary:           "A tree source (arch/ assembly a manifest lists in tree_sources) in the image's arch directory is missing or differs from the copy built into Tartarus, which the lock pins.",
 		Rationale:         "The gates assemble and check the image's arch/ copy, while the lock's tree_source_hashes, review covers and the export use the copy embedded in the binary (CP 7.13). If the two differ, L1 would attest a file other than the one the contract pins.",
 		Hint:              "Rebuild the image from the same tree as the tartarus binary (make image), or point --image at the image built with it.",
-		Example:           "tree source arch/linux/t_os_sys_write.x86_64.S in /opt/tartarus/arch differs from the copy built into Tartarus (the bytes the lock pins)",
+		Example:           "tree source arch/linux/t_os_sys.x86_64.S in /opt/tartarus/arch differs from the copy built into Tartarus (the bytes the lock pins)",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the image and the binary come from different builds; only rebuilding one from the other's tree reconciles them",
 	},
@@ -1166,11 +1345,10 @@ var ruleRegistry = map[string]RuleDoc{
 		ID: "T-MISRA-10.3", Layer: "L1",
 		Summary:           "Implicit narrowing or signedness-changing assignment conversion.",
 		Rationale:         "Prevents silent truncation or sign-bit corruption across 16/32/64-bit targets.",
-		Hint:              "Use an explicit cast matching the target type, e.g. (t_u32)0U instead of 0UL.",
-		Example:           "Bad:  t_u32 x = 0UL;\nGood: t_u32 x = (t_u32)0U;",
-		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "choosing the correct explicit cast type requires knowledge of the target's intent",
-		FaultClass:      FaultStatic,
+		Hint:              "Check the value fits, then cast it to the target type; tartarus fix --apply adds the cast when the target and operand are unambiguous.",
+		Example:           "Bad:  low = word;   /* t_u8 low, t_u32 word */\nGood: low = (t_u8)word;",
+		FingerprintInputs: fpStd, FixKind: FixKindMachine,
+		FaultClass: FaultStatic,
 	},
 	"T-MISRA-10.4": {
 		ID: "T-MISRA-10.4", Layer: "L1",
@@ -1202,15 +1380,23 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "folding multiple loop exits into one predicate is a control-flow redesign",
 		FaultClass:      FaultStatic,
 	},
+	"T-MISRA-15.6": {
+		ID: "T-MISRA-15.6", Layer: "L1",
+		Summary:           "Body of if/else/for/while is not enclosed in braces.",
+		Rationale:         "A second statement added under an unbraced header looks guarded but always runs.",
+		Hint:              "Wrap the body in { }; tartarus fix --apply does it when the body is one plain statement.",
+		Example:           "Bad:  if (n > max)\n          n = max;\nGood: if (n > max) {\n          n = max;\n      }",
+		FingerprintInputs: fpStd, FixKind: FixKindMachine,
+		FaultClass: FaultStatic,
+	},
 	"T-MISRA-15.7": {
 		ID: "T-MISRA-15.7", Layer: "L1",
 		Summary:           "if / else-if chain lacks a terminating else branch.",
 		Rationale:         "Forces explicit handling of unexpected states.",
-		Hint:              "Add a trailing 'else { ... }' branch at the end of every if / else-if chain.",
+		Hint:              "End the chain with 'else { ... }'; tartarus fix proposes an empty one: decide what it should do.",
 		Example:           "if (a) { ... } else if (b) { ... } else { return ERR; }",
-		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "adding a terminating else branch requires knowing what should happen there",
-		FaultClass:      FaultStatic,
+		FingerprintInputs: fpStd, FixKind: FixKindSuggested,
+		FaultClass: FaultStatic,
 	},
 	"T-MISRA-17.8": {
 		ID: "T-MISRA-17.8", Layer: "L1",
@@ -1510,6 +1696,22 @@ var ruleRegistry = map[string]RuleDoc{
 		NoMechanicalFix: "Whether the code or the expectation is wrong is a judgement about the contract",
 	},
 
+	"T-L4-HANDLE-LEAK": {
+		ID:         "T-L4-HANDLE-LEAK",
+		FaultClass: FaultTestFailure, Layer: "L4",
+		Summary:           "A test program ended with t_os handles still open.",
+		Rationale:         "A handle left open is silently closed by t_os_halt or the OS, so no sanitizer or descriptor count sees it; the only witness is the line t_os_halt prints before it exits.",
+		Hint:              "close each handle on every path, or end with t_os_fini/t_os_halt and check its status; a test that halts with handles open on purpose declares open_at_halt in its manifest",
+		Example:           "\"open_at_halt\": {\"test_t_os_trace.c\": 2} for a test that halts with two handles open on purpose.",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix:   "which path leaked the handle, and whether the halt was meant to leave it open, is a judgement about the test's intent",
+		Guidelines:        []string{"Dir 4.13"},
+		Claim:             ClaimTartarus,
+		Dialects:          dialectsAllCAndCx,
+		GuidelineDialects: dialectsMisraC,
+		OwnSeverity:       true,
+	},
+
 	// --- Layer 4: Linux Compilers, Sanitizers, musl, Win LLP64, Diff-Exec, Coverage ---
 	"T-L4-SETUP": {
 		ID:         "T-L4-SETUP",
@@ -1666,7 +1868,7 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultTestFailure, Layer: "L4",
 		Summary:           "Cross-architecture Differential Execution trace or exit code diverged.",
 		Rationale:         "Verified C89 slices must produce identical T_DIFF outputs across Linux, DOS, SPARC, and legacy oracles.",
-		Hint:              "Eliminate host-endian, 16-bit vs 32-bit int width, or uninitialized-byte differences.",
+		Hint:              "Eliminate host-endian, 16-bit vs 32-bit int width, uninitialized-byte, or evaluation-order differences (two calls in one expression that share state).",
 		Example:           "Use t_u32 / t_i32 and explicit byte-order shifts.",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "reconciling cross-architecture divergence needs reasoning about integer widths",
@@ -1873,10 +2075,35 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultProofFailure, Layer: "L5",
 		Summary:           "CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample.",
 		Rationale:         "Proves absence of UB, OOB, null deref, and invariant violations across all symbolic inputs.",
-		Hint:              "Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Zeus work).",
+		Hint:              "Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Horkos work).",
 		Example:           "if (len > MAX_CAP) { return ERR_ARG; }",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "interpreting a CBMC counterexample and tightening the property is a formal-design task",
+	},
+	"T-L5-HANDLE-LEAK": {
+		ID:         "T-L5-HANDLE-LEAK",
+		FaultClass: FaultProofFailure, Layer: "L5",
+		Summary:           "CBMC found a path on which the program ends with a file it opened still open.",
+		Rationale:         "L5's model OS counts every descriptor open() hands out until close() takes it back, so a handle that outlives the program on any symbolic path is a counterexample, not a run that happened to close it (CP 8.21a).",
+		Hint:              "Close every handle on every path before the program ends (error paths included); end with t_os_fini and check its status.",
+		Example:           "if (t_os_write(&os, fd, b, n, &done) != T_OS_OK) { (void)t_os_close(&os, fd); return 1; }",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix:   "which path must close the handle is a judgement about the program's design",
+		Guidelines:        []string{"Dir 4.13"},
+		Claim:             ClaimTartarus,
+		Dialects:          dialectsAllCAndCx,
+		GuidelineDialects: dialectsMisraC,
+		OwnSeverity:       true,
+	},
+	"T-L5-CBMC-FRONTEND": {
+		ID:         "T-L5-CBMC-FRONTEND",
+		FaultClass: FaultProofFailure, Layer: "L5",
+		Summary:           "CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers).",
+		Rationale:         "Tier 0 code passed every compiler gate as plain C89; a proof that never ran must fail the slice, not pass it as a skip (CP 8.11d).",
+		Hint:              "Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line.",
+		Example:           "file t_x.c line 12: syntax error before 'x'",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "which construct the CBMC front end cannot read, and how to restate it, is a judgement on the reported line",
 	},
 	"T-L5-CBMC-TIMEOUT": {
 		ID:         "T-L5-CBMC-TIMEOUT",
@@ -1967,6 +2194,16 @@ var ruleRegistry = map[string]RuleDoc{
 		Summary:           "The committed system-call numbers do not match the image's kernel UAPI headers (CP 7.13).",
 		Rationale:         "The OS-call thunks' numbers are never typed by hand: arch/os/syscall_numbers.tbl is derived from the image's UAPI unistd headers and must equal a fresh derivation byte for byte.",
 		Hint:              "Re-derive the file from the probe output (or go run ./internal/osgen/gen -numbers-from <copy of the image's /usr/include root>) and run go generate ./internal/osgen.",
+		Example:           "tartarus doctor --json",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the numbers follow the image's kernel headers; a mismatch needs a toolchain decision",
+	},
+	"T-DOCTOR-KERNEL-ABI": {
+		ID:         "T-DOCTOR-KERNEL-ABI",
+		FaultClass: FaultInfrastructure, Layer: "Doctor",
+		Summary:           "The real-kernel init's ABI numbers (internal/gen/kernelabi.go) do not match the image's headers (CP 8.21).",
+		Rationale:         "The init makes its own system calls with no C library or OS header, so its call numbers, ioctl requests and record layout come from a generated per-lane header; they are measured with each kernel row's compiler and must equal a fresh measurement.",
+		Hint:              "Set the table in internal/gen/kernelabi.go to the measured values the message lists and run tartarus gen lanetypes.",
 		Example:           "tartarus doctor --json",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the numbers follow the image's kernel headers; a mismatch needs a toolchain decision",
@@ -2190,6 +2427,16 @@ var ruleRegistry = map[string]RuleDoc{
 		Example:           "TARTARUS_IMAGE=tartarus:dev make image && TARTARUS_IMAGE=tartarus:dev tartarus doctor",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "registry authentication and network reachability are host and credential concerns",
+	},
+	"T-CACHE-AUDIT": {
+		ID:         "T-CACHE-AUDIT",
+		FaultClass: FaultInfrastructure, Layer: "Cache",
+		Summary:           "A sampled cache audit re-ran a reused result and got a different verdict.",
+		Rationale:         "Reused results (gate cache, program runs keyed by what runs, proofs keyed by the goto program) are trusted only while a sampled re-run agrees with them (CP 8.21e).",
+		Hint:              "The named entry was deleted; run the check again. A repeat means a key misses an input: report the kind, gate and key.",
+		Example:           "TARTARUS_CACHE_AUDIT=100 tartarus check ./my_slice",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "a cache key that misses an input is a Tartarus defect, not a project-source fault",
 	},
 	"T-DOCKER-CLEANUP": {
 		ID:         "T-DOCKER-CLEANUP",
@@ -2441,11 +2688,723 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "Docker availability and host filesystem permissions are infrastructure issues outside source code",
 	},
+	"T-M25-R11-1": {
+		ID:                "T-M25-R11-1",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Conversion between a function pointer and another type (Rule 11.1).",
+		Rationale:         "Calling a function through a pointer of another function type is undefined behavior, and a function pointer need not fit in an object pointer or an integer. MISRA C:2025 Rule 11.1 (Required; Mandatory in Tier 0) forbids these conversions. Tartarus reports every conversion, written or implicit, from a function-pointer type to any other type (a different function-pointer type, void *, an object pointer or an integer) and to a function-pointer type from any other type. Not reported: a function becoming a pointer to its own type, a null pointer constant becoming a function pointer, a cast to void, and a truth test of a function pointer (Rule 11.11's).",
+		Hint:              "Keep each function-pointer object or table to one function-pointer type whose signature matches every function stored in it; pass data through a typed argument instead of converting the function pointer.",
+		Example:           "Bad:  const void *slot = (const void *)&step_twice;\nGood: static const step_t steps[2] = { &step_twice, &step_thrice };",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the fix is a design change (one matching signature, or a typed argument for the data) that differs per site",
+		Guidelines:        []string{"11.1"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R11-2": {
+		ID:                "T-M25-R11-2",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Conversion to or from a pointer whose pointed-to type is not complete (Rule 11.2).",
+		Rationale:         "Where a structure is only declared, its size and alignment are unknown, so a pointer converted to or from it may be misaligned or name the wrong object. MISRA C:2025 Rule 11.2 (Required; Mandatory in Tier 0) forbids these conversions. Tartarus reports every conversion, written or implicit, whose source or target points to a type not yet complete at that point (a structure or union with no definition yet, or an array of unknown size), to or from any other type, void * included. A pointer to void is not itself counted (Rule 11.5 governs it). Not reported: a null pointer constant becoming such a pointer, a cast to void, a truth test, and a conversion that only adds qualifiers to the same pointed-to type.",
+		Hint:              "Keep an opaque handle in its own pointer type end to end; only the slice that defines the structure converts or reads it.",
+		Example:           "Bad:  const struct peer *p = (const struct peer *)&boxes[0];\nGood: const box_t *b = box_get(0U); t = box_total(b);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "keeping the handle in its own type changes the interface at each site",
+		Guidelines:        []string{"11.2"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R17-12": {
+		ID:                "T-M25-R17-12",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Function named without a call or a preceding & (Rule 17.12).",
+		Rationale:         "A bare function name silently becomes a pointer, so a missing argument list or a test of the function itself (if (f)) reads like a call that never happens. MISRA C:2025 Rule 17.12 (Advisory; Required in Tier 0 by the GRP) allows a function's name only as the function a call calls or as the operand of a unary &. Tartarus reports every other use: an initializer or table entry, an assignment, an argument, a return value, a comparison, a cast and a truth test. Parentheses around the name do not change the use ((f)(x) is a call).",
+		Hint:              "Write &name to take the function's address, or call it with an argument list.",
+		Example:           "Bad:  step = step_thrice;  static const step_t steps[1] = { step_twice };\nGood: step = &step_thrice;  static const step_t steps[1] = { &step_twice };",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "adding & keeps the value, but a bare name may instead be a missing call (if (f)), so the intended form is a choice per site",
+		Guidelines:        []string{"17.12"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R17-13": {
+		ID:                "T-M25-R17-13",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "const or volatile on a function type (Rule 17.13).",
+		Rationale:         "A typedef can name a function type, and const or volatile written beside that name lands on the function type, not on a pointer. C leaves the meaning undefined: one compiler drops the qualifier, another refuses it, and older GNU C read it as a promise about the function. The writer almost always wanted a pointer that cannot change. MISRA C:2025 Rule 17.13 (Required; Mandatory in Tier 0) forbids it. Tartarus reports every const or volatile written on a function type: in a typedef, an object, a parameter, a structure member, a return type, a cast or sizeof. A const pointer to a function (step_fn *const p) is a different type and is not reported.",
+		Hint:              "Delete the qualifier; where the pointer must not change, qualify the pointer: name its type (typedef step_fn *step_t; const step_t p) or write step_fn *const p.",
+		Example:           "typedef t_u32 step_fn(t_u32 n); typedef step_fn *step_t;\nBad:  const step_fn *step = &step_twice;  static void run(const step_fn step);\nGood: step_fn *const step = &step_twice;  static void run(const step_t step);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindMachine,
+		Guidelines:        []string{"17.13"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R18-9": {
+		ID:                "T-M25-R18-9",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Array of a temporary value converted to a pointer (Rule 18.9).",
+		Rationale:         "An array member of a structure or union value (a call's result, an assignment, a conditional or a comma expression) lives only until the end of the full expression, so a pointer to it dangles at once, and writing through it is undefined behavior. C90 does not convert such an array at all, so code that relies on it does not port. MISRA C:2025 Rule 18.9 (Required; Mandatory in Tier 0) forbids the conversion. Tartarus reports every array-to-pointer conversion whose array is not an lvalue, subscripting included.",
+		Hint:              "Store the structure or union value in a local object first, then index or pass the local object's array member.",
+		Example:           "Bad:  return make_quad(s).bytes[2];\nGood: const quad_t q = make_quad(s); return q.bytes[2];",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the local object's name, type and scope are chosen per site",
+		Guidelines:        []string{"18.9"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R20-1": {
+		ID:                "T-M25-R20-1",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "An include appears after program text in the same file (Rule 20.1).",
+		Rationale:         "Late includes make declarations depend on where the header enters the file. Comments and other directives may precede an include.",
+		Hint:              "Group includes before the first declaration in each source and header.",
+		Example:           "Bad:\nint x;\n#include \"local.h\"\nGood:\n#include \"local.h\"\nint x;",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "moving an include can change which macros and names are visible",
+		Guidelines:        []string{"20.1"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R20-2": {
+		ID:                "T-M25-R20-2",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A header name contains a quote, backslash or comment opener (Rule 20.2).",
+		Rationale:         "Quotes, backslashes and comment openers inside header names can change how a tool reads the path.",
+		Hint:              "Use portable names and single forward slashes between directories.",
+		Example:           "Bad:\n#include \"lib//one.h\"\nGood:\n#include \"lib/one.h\"",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the portable replacement depends on the file system and search paths",
+		Guidelines:        []string{"20.2"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R20-6": {
+		ID:                "T-M25-R20-6",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A directive occurs inside a macro argument (Rule 20.6).",
+		Rationale:         "Tools may disagree about which tokens belong to the argument when a directive interrupts a macro call.",
+		Hint:              "Choose the value outside the invocation and pass it as one argument.",
+		Example:           "Bad:\nPICK(\n#if FLAG\n1\n#else\n0\n#endif\n)\nGood:\nPICK(FLAG)",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the selection must preserve the intended argument in every configuration",
+		Guidelines:        []string{"20.6"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R20-8": {
+		ID:                "T-M25-R20-8",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A conditional directive evaluates to a value outside 0 and 1 (Rule 20.8).",
+		Rationale:         "Treating every nonzero value as true can hide an incorrect configuration value or a missing comparison.",
+		Hint:              "Use an explicit comparison in #if and #elif expressions.",
+		Example:           "Bad:\n#if COUNT\n#endif\nGood:\n#if COUNT != 0\n#endif",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the intended comparison depends on the meaning of the value",
+		Guidelines:        []string{"20.8"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R20-15": {
+		ID:                "T-M25-R20-15",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "#define or #undef of a reserved name (Rule 20.15).",
+		Rationale:         "Defining or removing a name the compiler or the library owns changes how their headers read, with no message. Feature-test macros are such names: they make a program depend on what one system chose to declare.",
+		Hint:              "Use a macro name of your own without a leading underscore. For a feature-test macro, ask the capability probe (arch/<lane>/os_decls.json, core/t_os), never define it.",
+		Example:           "Bad:\n#define _GNU_SOURCE\nGood:\n#include \"t_os.h\"",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "removing or renaming the directive changes which declarations are visible",
+		Guidelines:        []string{"20.15"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R21-15": {
+		ID:                "T-M25-R21-15",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "memcpy, memmove or memcmp given pointers to different types (Rule 21.15).",
+		Rationale:         "The three functions take void pointers, so the compiler accepts any two objects. Copying bytes into a structure, or an int array into a short array, then depends on padding, byte order and type sizes, which differ between targets. MISRA C:2025 Rule 21.15 (Required; Mandatory in Tier 0) asks for pointers to compatible types. Tartarus reads each argument as written: an array counts as its element type, a cast to void * is looked through, and const or volatile on the pointed-to type itself does not matter. char, signed char and unsigned char are three different types, and &array is not a pointer to an element. A void * against a typed pointer is reported; two void * arguments are not.",
+		Hint:              "Pass two pointers to the same type; move a record to or from bytes field by field, through an accessor or a pack and an unpack function.",
+		Example:           "Bad:  (void)memcpy(&rec, bytes, sizeof(rec));  /* bytes is const t_u8 * */\nGood: rec.key = (t_u32)bytes[0] | ((t_u32)bytes[1] << 8U);  (void)memcpy(&rec, &other, sizeof(rec));",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "an accessor, a pack or unpack function, or another buffer type depends on what the bytes mean at each site",
+		Guidelines:        []string{"21.15"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R21-18": {
+		ID:                "T-M25-R21-18",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A string.h count is zero or exceeds an object's available bytes (Rule 21.18).",
+		Rationale:         "An excessive count can read or overwrite adjacent storage, and a zero count usually hides a sizing mistake. For Mandatory Rule 21.18, Tartarus rejects a constant count that is zero or larger than a known object extent at either pointer. ASan detects invalid accesses on executed paths and CBMC checks bounded harness paths for dynamic counts.",
+		Hint:              "Pass a positive count no larger than the available bytes at each pointer.",
+		Example:           "Bad:  char a[4]; (void)memset(a, 0, 5U);\nGood: char a[4]; (void)memset(a, 0, sizeof(a));",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the correct count and buffer capacities are design decisions",
+		Guidelines:        []string{"21.18"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R21-19": {
+		ID:                "T-M25-R21-19",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A library result reaches a pointer that allows writes, or is written through (Rule 21.19).",
+		Rationale:         "getenv, setlocale, localeconv and strerror return pointers to storage the library owns, and a write there is undefined. Tartarus follows a result through local pointers, casts, the members of struct lconv and searches such as strchr, and applies the same limit to the time functions. It does not follow a result into another function or an object.",
+		Hint:              "Use a pointer to const and make a private copy before editing.",
+		Example:           "Bad:  char *p = getenv(\"LANG\");\nGood: const char *p = getenv(\"LANG\");",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"21.19"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R21-20": {
+		ID:                "T-M25-R21-20",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A library result is used after a later call that may have overwritten it (Rule 21.20).",
+		Rationale:         "A second call to the same function can reuse its storage, so an old pointer may show new data. asctime and ctime count as one function, as do gmtime and localtime, and setlocale also ends a localeconv result. Tartarus follows straight-line code in one function; paths that disagree, repeated loop passes and calls made elsewhere need review.",
+		Hint:              "Copy the data before the next call or reacquire the pointer before use.",
+		Example:           "Bad:  const char *p = strerror(1); (void)strerror(2); use(p);\nGood: const char *p = strerror(1); use(p); (void)strerror(2);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the caller must choose when and how much data to copy",
+		Guidelines:        []string{"21.20"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R22-2": {
+		ID:                "T-M25-R22-2",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "free or realloc is given memory that no allocator returned, or that is already released (Rule 22.2).",
+		Rationale:         "Releasing an object, a string literal, the middle of a block, or the same block twice corrupts the allocator's records, and the damage shows up later and elsewhere. Tartarus follows local pointers through straight-line code in one function. Pointers kept in objects, releases inside other functions and repeated loop passes are left to AddressSanitizer. Tier 0 cannot break the rule at all, because T-L1-NO-MALLOC keeps the allocator out.",
+		Hint:              "Release only the pointer the allocator returned, once, and set it to NULL afterwards.",
+		Example:           "Bad:  free(p); free(p);\nGood: free(p); p = NULL;",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "which code owns the memory is a design decision",
+		Guidelines:        []string{"22.2"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R22-4": {
+		ID:                "T-M25-R22-4",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A write targets a read-only stream (Rule 22.4).",
+		Rationale:         "Output to a stream opened for input alone can fail and lose data. The check follows local copies within a function and reads literal fopen modes beginning with r without a plus sign.",
+		Hint:              "Choose an output mode appropriate for the file or remove the write.",
+		Example:           "Bad:  f = fopen(path, \"r\"); fputs(text, f);\nGood: f = fopen(path, \"a\"); fputs(text, f);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "only the caller knows whether to append, replace or preserve the file",
+		Guidelines:        []string{"22.4"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R22-5": {
+		ID:                "T-M25-R22-5",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "An expression accesses the contents of a FILE (Rule 22.5).",
+		Rationale:         "A FILE contains private library state. Dereferencing, indexing or copying through a stream pointer can expose or duplicate that state.",
+		Hint:              "Pass the pointer to a stream function and keep the object opaque.",
+		Example:           "Bad:  FILE copy = *f;\nGood: FILE *alias = f;",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the operation needed on the stream depends on the caller",
+		Guidelines:        []string{"22.5"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R22-6": {
+		ID:                "T-M25-R22-6",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A pointer is used after its stream was closed (Rule 22.6).",
+		Rationale:         "Closing a stream invalidates every pointer to it. The check follows local pointer copies in straight-line code within one function, until reassignment.",
+		Hint:              "Move the use before fclose or assign a fresh pointer first.",
+		Example:           "Bad:  fclose(f); rewind(f);\nGood: rewind(f); fclose(f);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the owner must decide when to close the stream",
+		Guidelines:        []string{"22.6"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R11-4": {
+		ID:                "T-M25-R11-4",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Conversion between a pointer and an arithmetic value.",
+		Rationale:         "A number need not represent a valid, aligned address. Encoding a pointer as a number can also lose information.",
+		Hint:              "Use a linker-placed register struct for MMIO, a fixmap window for discovered devices, a handle or index for identity, or a t_bytes_t view for hashing or printing.",
+		Example:           "extern volatile struct device_regs device; /* placed by the linker */",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the replacement depends on the device mapping or intended use of the address",
+		Guidelines:        []string{"11.4"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R11-11": {
+		ID:                "T-M25-R11-11",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A condition or logical operator tests a pointer implicitly.",
+		Rationale:         "An explicit null check makes it clear whether the branch handles a missing pointer or a present one.",
+		Hint:              "Compare the pointer with NULL using != or ==.",
+		Example:           "if (p != NULL) { use(p); }",
+		FingerprintInputs: []string{"rule", "file", "symbol"},
+		FixKind:           FixKindMachine,
+		Guidelines:        []string{"11.11"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R2-6": {
+		ID:                "T-M25-R2-6",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A label that nothing jumps to (Rule 2.6).",
+		Rationale:         "A reader cannot tell whether a label without a goto is a leftover or whether the goto is missing. Case and default labels are not meant. An attribute that silences the compiler's own warning does not change the finding.",
+		Hint:              "Delete the label, or restore the goto that should reach it.",
+		Example:           "Bad:\nretry:\n    count++;\n    return count;\nGood:\n    count++;\n    return count;",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "removing the label or adding the missing goto is the author's choice",
+		Guidelines:        []string{"2.6"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R2-8": {
+		ID:                "T-M25-R2-8",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "An object that nothing uses (Rule 2.8).",
+		Rationale:         "An object is unused when the slice still compiles without its definition and declarations. It takes memory and leaves open whether code that should use it is missing. Tartarus looks at every source and test of the slice together. Any mention counts as a use, also a write, sizeof or a cast to void, but not one inside the object's own initializer. A test that includes a source file does not count as a user of that file's static objects. Objects declared in the public header belong to the slice's interface and are not reported.",
+		Hint:              "Delete the definition and its declarations, or use the object. An object meant for other slices is declared in the public header.",
+		Example:           "Bad:\nstatic const t_u32 k_limit = 8U; /* no code reads it */\nGood:\nstatic const t_u32 k_limit = 8U;\nt_bool fits(t_u32 n) { return (n <= k_limit) ? T_TRUE : T_FALSE; }",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "removing the object or using it is the author's choice",
+		Guidelines:        []string{"2.8"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R4-1": {
+		ID:                "T-M25-R4-1",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Text follows a numeric escape inside a literal (Rule 4.1).",
+		Rationale:         "A digit meant as text can become part of the preceding escape. In a character constant, trailing text can also change the value into a multicharacter constant.",
+		Hint:              "Check the intended digits. Split the string or encode the next character as another escape.",
+		Example:           "Bad:  \"\\0123\"\nGood: \"\\012\" \"3\"",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"4.1"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R5-1": {
+		ID:                "T-M25-R5-1",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "An external name exceeds the lane limit or shares its significant prefix with another name (Rule 5.1).",
+		Rationale:         "A linker that ignores a suffix can bind a call or object reference to the wrong definition, even across separately compiled files.",
+		Hint:              "Keep the slice prefix and shorten the suffix so each external name is unique within the lane limit.",
+		Example:           "Bad:\nvoid pool_release_all_allocated_blocks(void);\nGood:\nvoid pool_release_all(void);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the author must choose a shorter name and update all callers",
+		Guidelines:        []string{"5.1"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R5-10": {
+		ID:                "T-M25-R5-10",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A declaration uses a name reserved for the compiler or the C library (Rule 5.10).",
+		Rationale:         "The compiler and the library may use these names for themselves, so a program that declares one can change or lose the meaning of code it never sees. Every name that begins with an underscore counts, and so do the macro names of the standard headers in the slice's C standard and the words C23 turned into keywords. The library's functions, objects and types count at file scope and for every declaration with external linkage.",
+		Hint:              "Include the standard header when the library's own name is meant; otherwise pick a name with the slice's prefix and no leading underscore.",
+		Example:           "Bad:\nvoid _exit(int code);\nGood:\nvoid app_stop(int code);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "a rename reaches every use, also in other translation units",
+		Guidelines:        []string{"5.10"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R6-3": {
+		ID:                "T-M25-R6-3",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A union member is a bit-field (Rule 6.3).",
+		Rationale:         "Bit-field allocation varies across targets. Overlapping a bit-field with another union member makes the bits they share unpredictable. An anonymous struct also exposes its members to the union.",
+		Hint:              "Use a whole unsigned field with masks or move the bit-field to a struct.",
+		Example:           "Bad:  union flags { unsigned int ready : 1; unsigned int word; };\nGood: struct flags { t_u32 word; }; /* Test ready with word & 1U. */",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the intended layout determines whether to use masks or a separate struct",
+		Guidelines:        []string{"6.3"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R10-2": {
+		ID:                "T-M25-R10-2",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Arithmetic on a character value outside the digit and letter offset forms (Rule 10.2).",
+		Rationale:         "A character holds a code in the execution character set, not a number, so adding or subtracting characters depends on that set's layout. MISRA C:2025 Rule 10.2 (Required; Mandatory in Tier 0) limits + and - on character operands. Tartarus keeps three forms that read as conversions: c - '0' (digit value), c - 'a' or c - 'A' (letter offset), and c + <numeric integer constant> (a constant that is not itself a character) stored straight back into a char. Every other + or - with a character operand is reported, including '0' + n for a variable n, char + char ('0' + (char)d), c - 1 and pointer + char. The categories come from the shared essential-type helper (t_bool is the Boolean type).",
+		Hint:              "Keep byte data in t_u8 and cast character constants to it ((t_u8)'0'); convert a digit or letter with c - '0', c - 'a' or c - 'A'; or map values through a lookup table (\"0123456789\"[d]).",
+		Example:           "Bad:  buf[i] = (char)('0' + (int)(v % 10U));\nGood: static const char digits[] = \"0123456789\"; buf[i] = digits[v % 10U];",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the replacement (a lookup table, byte arithmetic in t_u8 or an offset form) depends on what the arithmetic means at each site",
+		Guidelines:        []string{"10.2"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R10-5": {
+		ID:                "T-M25-R10-5",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Explicit cast to an essential type that cannot carry the value's meaning (Rule 10.5).",
+		Rationale:         "A cast keeps the bits and drops the meaning when it crosses unrelated essential-type categories. MISRA C:2025 Rule 10.5 (Advisory; Required in Tier 0 by the GRP) asks for casts that stay meaningful. Tartarus reports a cast to a Boolean type from anything but a Boolean, a cast of a Boolean to anything but a Boolean, a cast to an enum type from anything but the same enum, and casts between character and floating types. t_bool and T_TRUE/T_FALSE are the Boolean type and constants; constants of an enum with neither tag nor typedef name are signed numbers.",
+		Hint:              "Turn a Boolean into a number with a choice (b == T_TRUE) ? 1U : 0U and a number into a Boolean with a comparison (x != 0U); map other values into an enum with a switch or lookup table.",
+		Example:           "Bad:  n += (t_u32)(a == b);  k = (color_t)raw;\nGood: n += (a == b) ? 1U : 0U;  k = colors[raw % 3U];",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the meaningful conversion (a comparison, a choice, or a switch or table onto the enum) differs per site",
+		Guidelines:        []string{"10.5"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R12-5": {
+		ID:                "T-M25-R12-5",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "sizeof is applied to a parameter declared as an array (Rule 12.5).",
+		Rationale:         "C turns an array parameter into a pointer, whatever length its declaration shows. sizeof then gives the size of a pointer, which differs between targets and says nothing about the array. Code that divides by the element size gets a wrong count, often 1 or 2. The rule is Mandatory in every C tier.",
+		Hint:              "Pass the length with the pointer (a t_u32 count or a t_bytes_t) and use it in place of sizeof.",
+		Example:           "Bad:  t_u32 sum(const t_u32 v[4]) { t_u32 n = (t_u32)(sizeof(v) / sizeof(v[0])); /* ... */ }\nGood: t_u32 sum(const t_u32 *v, t_u32 n);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the length has to come from the caller, and where it comes from is a design decision",
+		Guidelines:        []string{"12.5"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R13-2": {
+		ID:                "T-M25-R13-2",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "The result of an expression depends on which operand runs first (Rule 13.2).",
+		Rationale:         "C does not fix the order in which the operands of most operators, or the arguments of one call, are evaluated. gcc and clang differ, and so do two versions of one compiler. Tartarus reports two such operands when both touch the same object, at least one writes it, and a called function is involved, or when they access a volatile object twice. It follows calls four levels deep within one source file. A function defined elsewhere is judged by its parameter types: a pointer to non-const counts as a write. Objects that such a function changes on its own are not seen here; L4-diff-exec compares gcc and clang runs for those. Writes to one variable in plain sight (i = i++) are reported by the compiler.",
+		Hint:              "Do one step per statement: store the first value in a local variable, then use that local in the next expression.",
+		Example:           "Bad:  pair = join(next(), next());\nGood: first = next(); second = next(); pair = join(first, second);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "only the author knows which order was meant; restructure into sequenced statements",
+		Guidelines:        []string{"13.2"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R14-1": {
+		ID:                "T-M25-R14-1",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Loop counter with floating type (Rule 14.1).",
+		Rationale:         "Rounding makes the number of iterations of a floating loop counter depend on the platform's arithmetic, so a loop can run once more or once less on another lane. MISRA C:2025 Rule 14.1 (Required; Mandatory in Tier 0) forbids floating loop counters. Tartarus reports a for, while or do loop when a floating variable, or a floating field reached through one, decides when the loop ends (read in the controlling expression or in the condition of an if that breaks out of the loop) and is modified inside the loop: assigned, incremented or decremented, or its address taken. The check is per function; a counter modified only through a pointer held elsewhere is not seen.",
+		Hint:              "Count iterations with an integer (t_u32) and compute the floating value from the count inside the loop (x = start + ((double)i * step)).",
+		Example:           "Bad:  for (x = 0.0; x < 1.0; x += 0.1) { use(x); }\nGood: for (i = 0U; i < 10U; ++i) { x = (double)i * 0.1; use(x); }",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the integer counter's range and step must be chosen so the loop keeps its exact iteration count",
+		Guidelines:        []string{"14.1"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R17-7": {
+		ID:                "T-M25-R17-7",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Non-void function return value discarded without an explicit (void) cast (Rule 17.7, Dir 4.7).",
+		Rationale:         "MISRA C:2025 Rule 17.7 (Required; Mandatory in Tier 0) requires every non-void return value to be used or explicitly cast to (void), and Dir 4.7 requires checking returned error information. Silently discarding a <slice>_status_t return hides failures.",
+		Hint:              "Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information.",
+		Example:           "Bad:  foo_step(ctx);\nGood: st = foo_step(ctx); if (st != T_FOO_OK) { return st; }  /* or (void)foo_info(); */",
+		FingerprintInputs: []string{"rule", "file", "symbol"},
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"17.7", "Dir 4.7"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R18-2": {
+		ID:                "T-M25-R18-2",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Pointer subtraction between pointers not provably into the same array (Rule 18.2).",
+		Rationale:         "Subtracting two pointers that do not address the same array object (or one past its end) is undefined behavior under MISRA C:2025 Rule 18.2 (Required; Mandatory in Tier 0). Because general pointer provenance is undecidable, Tartarus accepts subtraction only when both operands derive from the same declared object or tracked pointer variable in the same function or translation-unit initializer, and flags unknown provenance (parameters, function results, loads through pointers).",
+		Hint:              "Replace pointer subtraction with integer array indices or offsets into the same array, or pass a base pointer and index instead of two independent pointers.",
+		Example:           "Bad:  ptrdiff_t d = &b[1] - &a[1];\nGood: t_u32 diff = idx_b - idx_a;  /* or &a[3] - &a[1] within one array */",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "replacing pointer subtraction with array indices or offsets requires redesigning the data flow",
+		Guidelines:        []string{"18.2"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R18-3": {
+		ID:                "T-M25-R18-3",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Relational comparison between pointers not provably into the same object (Rule 18.3).",
+		Rationale:         "Ordering pointers with <, <=, >, or >= when they do not address the same object (or one past its end) is undefined behavior under MISRA C:2025 Rule 18.3 (Required; Mandatory in Tier 0). Because general pointer provenance is undecidable, Tartarus accepts relational comparison only when both operands derive from the same declared object or tracked pointer variable in the same function or translation-unit initializer, and flags unknown provenance (parameters, function results, loads through pointers). Equality (== and !=) and NULL comparisons are excluded.",
+		Hint:              "Replace address ordering with integer array indices or t_pool handles instead of comparing pointer addresses.",
+		Example:           "Bad:  if (a < b) { ... }\nGood: if (idx_a < idx_b) { ... }  /* or p < &arr[4] within one array */",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "replacing pointer address ordering with integer indices or t_pool handles is a data-model decision",
+		Guidelines:        []string{"18.3"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-D4-5": {
+		ID:                "T-M25-D4-5",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Two identifiers have look-alike spellings (Dir 4.5).",
+		Rationale:         "A reader can mistake one name for another in the same scope. Compare file and external names and macros across the slice. Ignore case, repeated underscores and the differences within l/I/1, O/0, S/5, Z/2, B/8, rn/m and vv/w.",
+		Hint:              "Rename one identifier so the names differ by a whole word.",
+		Example:           "Use total_count and item_count instead of total and tota1.",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "choosing a meaningful new name requires a design decision",
+		Guidelines:        []string{"Dir 4.5"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-D4-6": {
+		ID:                "T-M25-D4-6",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A declaration uses a basic integer type instead of a sized typedef (Dir 4.6).",
+		Rationale:         "The width of short, int and long changes between lanes (int is 16 bits on DOS, long is 64 bits on LP64), so an object declared with them hides its storage size. Objects, parameters, fields, return types and typedef targets use t_u8, t_i8, t_u16, t_i16, t_u32 and t_i32 (or the t_u64 API) instead. Plain char stays the character type, typedef names such as size_t are accepted as written, and main's result and argc keep int, as the environment sizes them.",
+		Hint:              "Declare it with a sized typedef from tartarus_types.h (t_u8, t_i8, t_u16, t_i16, t_u32, t_i32) or the t_u64 API for 64-bit values; plain char stays for text.",
+		Example:           "Bad:  unsigned int count; static int find(long key);\nGood: t_u32 count; static t_i32 find(t_i32 key);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"Dir 4.6"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-D4-8": {
+		ID:                "T-M25-D4-8",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A unit sees a struct or union complete but only handles pointers to it (Dir 4.8).",
+		Rationale:         "A translation unit that never touches a type's members, size or storage does not need its definition, and seeing it invites changes the owning unit does not expect. Each non-test unit is judged on its own: a member access, sizeof, _Alignof or offsetof, an object, field, parameter or return of the type (arrays included), any expression of the type and pointer arithmetic on it all need the type complete, so Tier 0's caller-supplied storage keeps its complete header. Only types defined in the slice's own headers are judged; test and spill units are exempt.",
+		Hint:              "Split the header: <slice>.h keeps 'typedef struct x_s x_t;' and the functions, <slice>_impl.h defines 'struct x_s { ... };', and only the units that touch members, sizeof or storage include <slice>_impl.h.",
+		Example:           "x.h:      typedef struct x_s x_t;  t_u32 x_len(const x_t *x);\nx_impl.h: #include \"x.h\"  struct x_s { t_u32 len; };  (x.c and storage owners include it)\nx_use.c:  #include \"x.h\"  t_u32 twice(const x_t *x) { return x_len(x) * 2U; }",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "splitting a header into an opaque and an implementation part restructures the slice's includes and its locked header",
+		Guidelines:        []string{"Dir 4.8"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-D4-13": {
+		ID:                "T-M25-D4-13",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A handle from a declared acquirer can reach the end of its function still open (Dir 4.13).",
+		Rationale:         "A handle a function acquires and neither releases, returns nor hands to its caller leaks on that path. The intraprocedural check follows the pairs a header declares with @tartarus-resource (t_os_open and its kin with t_os_close) and treats the handle as held only once the acquirer reported success. Whole programs are checked at run time and by L5.",
+		Hint:              "Release the handle on every path, error paths included, or hand it to the caller through an out-parameter or the return value.",
+		Example:           "Bad:  if (t_os_temp_open(os, &fd) == T_OS_OK) { if (n > 1U) { st = T_OS_ERR_ARG; } else { (void)t_os_close(os, fd); } }\nGood: close fd on both branches.",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "which path must release the handle, and whether it belongs to the caller, depends on the function's contract",
+		Guidelines:        []string{"Dir 4.13"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-D4-14": {
+		ID:                "T-M25-D4-14",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "External input reaches a sensitive operation without validation (Dir 4.14).",
+		Rationale:         "A return value or output from a t_os or t_host dependency can exceed local limits. The intraprocedural check follows assignments and arithmetic to array indices, copy and fill sizes, loop bounds, shift counts and divisors. Review across functions is still required.",
+		Hint:              "Validate against the buffer capacity or documented range before use, with a dominating comparison or a declared taint_sanitizers function.",
+		Example:           "Bad:  x = a[n];\nGood: if (n < capacity) { x = a[n]; }",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the valid input range and error response depend on the caller's contract",
+		Guidelines:        []string{"Dir 4.14"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-D4-15": {
+		ID:                "T-M25-D4-15",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Floating-point boundary operation lacks a dominating guard (Dir 4.15).",
+		Rationale:         "Floating-point division by zero, out-of-domain math calls, and out-of-range float-to-integer conversions can silently produce infinity, NaN, or undefined behavior, violating MISRA C:2025 Directive 4.15 (Required; Mandatory in Tier 0). Static checking requires a dominating comparison or range guard in the same or an enclosing block; runtime L4-asan-ubsan checks float-cast-overflow and float-divide-by-zero dynamically.",
+		Hint:              "Guard the floating-point divisor against zero, test domain-limited call arguments against the function domain, or test float-to-integer inputs against both lower and upper bounds before converting.",
+		Example:           "Bad:  return a / b;\nGood: if (b > 0.0f) { return a / b; } return 0.0f;",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "choosing the safe guard threshold, fallback value, or clamp bound for a floating-point boundary is a domain decision",
+		Guidelines:        []string{"Dir 4.15"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R18-6": {
+		ID:                "T-M25-R18-6",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Address of an automatic object escapes its lifetime (Rule 18.6).",
+		Rationale:         "Copying the address of an automatic object (or a decayed local array) to storage that outlives it leaves a dangling pointer and violates MISRA C:2025 Rule 18.6 (Required; Mandatory in Tier 0). Tartarus checks intraprocedural escapes via return, stores through pointer or struct parameters, stores into file-scope or static pointers, and stores into enclosing-block locals; callee-stored pointers are not tracked.",
+		Hint:              "Pass caller-supplied storage as a parameter (Q20) or return an index/handle instead of an automatic object's address.",
+		Example:           "Bad:  int x = 1; return &x;\nGood: *out = 1;  /* fill caller-supplied storage or return an index/handle */",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "replacing an escaping stack address with caller-supplied storage or an index/handle requires changing the function API",
+		Guidelines:        []string{"18.6"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R19-1": {
+		ID:                "T-M25-R19-1",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Overlapping storage in a copy or record assignment (Rule 19.1).",
+		Rationale:         "Overlapping reads and writes can corrupt the source during a copy. For Mandatory Rule 19.1, Tartarus checks byte ranges on a common base for struct and union assignments and memcpy. It also reports same-base memcpy when the separation or length is unknown. CBMC checks the memcpy precondition on paths reached by a bounded harness.",
+		Hint:              "Use separate storage or a temporary. If overlap is intended for a byte copy, use memmove.",
+		Example:           "Bad:  (void)memcpy(&buf[1], buf, 4U);\nGood: (void)memmove(&buf[1], buf, 4U);",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindSuggested,
+		NoMechanicalFix:   "only the caller knows whether overlap is intended or the offsets are wrong",
+		Guidelines:        []string{"19.1"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-M25-R19-3": {
+		ID:                "T-M25-R19-3",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Union member read after a different member was stored (Rule 19.3).",
+		Rationale:         "Reading a union through a member other than the one last written relies on representation layout and is forbidden by MISRA C:2025 Rule 19.3 (Required; Mandatory in Tier 0). Pointer and parameter cases are closed by the tagged-union rule.",
+		Hint:              "Keep reading the member that was last stored, or use the tagged-union pattern (checked tag on every read).",
+		Example:           "Bad:  u.as_u32 = x; return u.as_i32;\nGood: u.as_u32 = x; return u.as_u32;  /* or use a tagged-union struct */",
+		FingerprintInputs: []string{"rule", "file", "symbol"},
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "the intended union member is a design decision",
+		Guidelines:        []string{"19.3"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+	},
+	"T-L1-TAGGED-UNION": {
+		ID:                 "T-L1-TAGGED-UNION",
+		FaultClass:         FaultStatic,
+		Layer:              "L1",
+		Summary:            "Unions are permitted only inside a tagged-variant struct with guarded reads and paired tag stores (replaces Disapplied Rule 19.2).",
+		Rationale:          "MISRA C:2025 Rule 19.2 is Disapplied in the Tier 0 GRP and replaced by this stricter Tartarus rule: a union may appear only as the second field of a struct whose first field is an enum or t_u8/t_u16 tag (with no bit-fields), every payload read must be guarded by a switch or if test on that tag in the same function, and every payload store must be accompanied by a tag store in the same block. Rule 19.3 remains enforced underneath.",
+		Hint:               "Wrap the union as the second field of a struct immediately after an enum or t_u8/t_u16 tag (no bit-fields), guard every payload read with switch(v.tag) or if(v.tag == ...), and set v.tag in the same compound statement as every payload store.",
+		Example:            "Bad:  union raw { t_u32 a; t_i32 b; };\nGood: typedef enum { V_A = 0, V_B = 1 } v_tag_t;\n      typedef struct { v_tag_t tag; union { t_u32 a; t_i32 b; } u; } v_t;\n      v.tag = V_A; v.u.a = x; if (v.tag == V_A) { out = v.u.a; }",
+		FingerprintInputs:  []string{"rule", "file", "symbol"},
+		FixKind:            FixKindNone,
+		NoMechanicalFix:    "designing a tagged-variant enum and tag-guarded control flow is an API and data-model decision",
+		Guidelines:         []string{"19.2"},
+		Claim:              ClaimTartarus,
+		Dialects:           []string{"c89", "c99", "c11", "c17", "c23"},
+		GuidelineDialects:  dialectsMisraC,
+		ReplacesDisapplied: true,
+	},
+	"T-M25-OS-CONFINE": {
+		ID:                "T-M25-OS-CONFINE",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "A Tier 0 file uses an OS interface outside core/t_os, or anything from <stdio.h> or <time.h> (CP 8.21).",
+		Rationale:         "OS interfaces live only in the core/t_os adapter family (Q39b), so its resource and error handling (Rules 22.1, 22.3, 22.7-22.10) is proved by inspecting one module, and stdio and time stay out of Tier 0 altogether, t_os included (Q39; Rules 21.6, 21.10). It reports an OS header (<unistd.h>, <fcntl.h>, <sys/*.h>, <windows.h>, <errno.h>, <dirent.h>) included outside a slice named t_os, and every use of a name declared or defined in such a header, or in <stdio.h> or <time.h> (whose includes are T-L1-BANNED-HEADER), as well as FILE, EOF and errno wherever they come from. Tier 1-3 code keeps MISRA's Rules 21.6 and 21.10 through Cppcheck and the banned-library table.",
+		Hint:              "Write through core/t_host (t_host_out, t_host_write_file, t_host_read_file) or call core/t_os (t_os_*) over t_bytes_t buffers and t_os status codes; only core/t_os includes OS headers or reads errno.",
+		Example:           "Bad:  #include <unistd.h> ... (void)write(1, msg, n);\nGood: (void)t_host_out(msg);   /* msg is a t_bytes_t */",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "moving an OS call behind core/t_host or core/t_os changes the slice's dependencies and error handling",
+		Guidelines:        []string{"22.1", "22.3", "22.7", "22.8", "22.9", "22.10", "21.6", "21.10"},
+		Claim:             ClaimTartarus,
+		Dialects:          []string{"c89", "c99", "c11", "c17", "c23"},
+		GuidelineDialects: dialectsMisraC,
+	},
+	// --- CP 8.1: MISRA C:2025 harness selftest rules (excluded from release explain --list) ---
+	"T-M25-R0-0": {
+		ID:                "T-M25-R0-0",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Selftest rule verifying the native MISRA C:2025 lint, fix-it, and fixture pipeline.",
+		Rationale:         "Exercises Misra25Visitor, structured fixes[], fingerprint stability, and TestMisra25 end to end.",
+		Hint:              "Rename the selftest function from 'm25_example_bad' to 'm25_example_ok'.",
+		Example:           "Bad:  static t_u32 m25_example_bad(t_u32 x)\nGood: static t_u32 m25_example_ok(t_u32 x)",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindSuggested,
+		Guidelines:        []string{"0.0"},
+		Claim:             ClaimMisra,
+		Dialects:          dialectsMisraC,
+		Selftest:          true,
+	},
+	"T-L1-SELFTEST-T0": {
+		ID:                "T-L1-SELFTEST-T0",
+		FaultClass:        FaultStatic,
+		Layer:             "L1",
+		Summary:           "Selftest rule verifying Tier 0-only scope gating and Tartarus-claim dialect selection.",
+		Rationale:         "Exercises SCOPE_TIER0 skipping under --compliance=tier1 and CLAIM_TARTARUS execution across C23 and C++.",
+		Hint:              "Rename the Tier 0 selftest function from 'm25_example_tier0_bad'.",
+		Example:           "Bad:  static t_u32 m25_example_tier0_bad(t_u32 x)\nGood: static t_u32 m25_example_ok(t_u32 x)",
+		FingerprintInputs: fpStd,
+		FixKind:           FixKindNone,
+		NoMechanicalFix:   "selftest fixture identifier rename is controlled by the harness test case",
+		Claim:             ClaimTartarus,
+		Dialects:          dialectsAllCAndCx,
+		Selftest:          true,
+	},
 }
 
 // LookupRule resolves a Tartarus rule ID (exact or dynamic family like T-MISRA-10.3 / T-CPPCHECK-*)
 // to a complete RuleDoc with Summary, Rationale, Hint, and Example.
 func LookupRule(ruleID string) (RuleDoc, bool) {
+	doc, ok := lookupRuleRaw(ruleID)
+	if !ok {
+		return doc, false
+	}
+	return withCWE(doc), true
+}
+
+// lookupRuleRaw is LookupRule without the CWE tags (CP 8.17).
+func lookupRuleRaw(ruleID string) (RuleDoc, bool) {
 	id := strings.TrimSpace(ruleID)
 	if id == "" {
 		return RuleDoc{}, false
@@ -2490,6 +3449,10 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			FixKind:           FixKindNone,
 			NoMechanicalFix:   "MISRA findings need a reviewed code change; the right rewrite depends on intent.",
 			FaultClass:        FaultStatic,
+			Guidelines:        []string{num},
+			Claim:             ClaimMisra,
+			Dialects:          dialectsMisraC,
+			GuidelineDialects: slices.Clone(dialectsMisraC),
 		}, true
 	}
 
@@ -2517,6 +3480,8 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 			FixKind:           FixKindNone,
 			NoMechanicalFix:   "Cppcheck dataflow findings need the author to decide the intended behavior.",
 			FaultClass:        FaultStatic,
+			Claim:             ClaimTartarus,
+			Dialects:          dialectsAllCAndCx,
 		}, true
 	}
 
@@ -2554,11 +3519,28 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 	return RuleDoc{}, false
 }
 
-// AllRules returns all statically registered RuleDocs sorted by ID.
+// AllRules returns all public statically registered RuleDocs sorted by ID
+// (excluding harness-only Selftest rules, CP 8.1).
 func AllRules() []RuleDoc {
 	out := make([]RuleDoc, 0, len(ruleRegistry))
 	for _, doc := range ruleRegistry {
-		out = append(out, doc)
+		if doc.Selftest {
+			continue
+		}
+		out = append(out, withCWE(doc))
+	}
+	sort.Slice(out, func(i, j int) bool {
+		return out[i].ID < out[j].ID
+	})
+	return out
+}
+
+// AllRegisteredRules returns every statically registered RuleDoc sorted by ID,
+// including harness-only Selftest rules (for test and fixture validation).
+func AllRegisteredRules() []RuleDoc {
+	out := make([]RuleDoc, 0, len(ruleRegistry))
+	for _, doc := range ruleRegistry {
+		out = append(out, withCWE(doc))
 	}
 	sort.Slice(out, func(i, j int) bool {
 		return out[i].ID < out[j].ID
@@ -2572,6 +3554,10 @@ func FormatRuleHuman(doc RuleDoc) string {
 	fmt.Fprintf(&b, "%s [%s]\n", doc.ID, doc.Layer)
 	fmt.Fprintf(&b, "  Summary:   %s\n", doc.Summary)
 	fmt.Fprintf(&b, "  Rationale: %s\n", doc.Rationale)
+	if len(doc.Guidelines) > 0 {
+		fmt.Fprintf(&b, "  Guidelines: %s\n", strings.Join(doc.Guidelines, ", "))
+	}
+	b.WriteString(formatRuleCWE(doc))
 	fmt.Fprintf(&b, "  Fix Hint:  %s\n", doc.Hint)
 	if doc.FixKind != "" {
 		fmt.Fprintf(&b, "  Fix kind:  %s\n", doc.FixKind)

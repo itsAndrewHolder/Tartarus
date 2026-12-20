@@ -491,7 +491,7 @@ static t_page_status_t read_frame(t_u32 page, t_u32 f)
 t_page_status_t t_sb_min_start(t_sb_min_t *v, t_page_space_t *space, t_page_entry_t *table,
                                t_u32 pages)
 {
-    static const t_page_ops_t ops = { read_frame, write_frame };
+    static const t_page_ops_t ops = { &read_frame, &write_frame };
     const t_page_ops_t *backend = &T_PAGE_OPS_NONE;
     t_u32 frames = t_page_lane()->frames;
     t_page_status_t st = T_PAGE_ERR_ARG;

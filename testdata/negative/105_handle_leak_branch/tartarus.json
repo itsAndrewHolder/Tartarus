@@ -1,0 +1,34 @@
+{
+  "schema_version": 2,
+  "kind": "executable",
+  "name": "t_hlb",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "CP 8.21a negative: t_hlb_probe leaves its temporary file open on the n > 1 error path. test_hlb_leak.c takes that path and halts with status 0, so every posix lane gate that runs it fails with T-L4-HANDLE-LEAK; L5 finds the path on the posix backend (T-L5-HANDLE-LEAK) and the L1 lint reports it (T-M25-D4-13)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "static",
+  "header": "hlb.h",
+  "sources": [
+    "hlb.c"
+  ],
+  "source_when": {
+    "test_hlb_leak.c": {
+      "os_backend": "posix"
+    }
+  },
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "tests": [
+    "test_hlb.c",
+    "test_hlb_leak.c"
+  ],
+  "formal_harnesses": [
+    "formal_hlb.c"
+  ],
+  "unverified_boundary": "The operating system behind core/t_os, which ends the halting test program; the fixture checks only what its tests print and how each program ends",
+  "max_retries": 10,
+  "max_amendments": 3
+}

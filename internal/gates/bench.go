@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -149,7 +150,7 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 	common = append(common, f64RuntimeFor(sliceSourcePaths(slice, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
 	common = append(common, filepath.Join(includeDir(), benchHarnessFile))
 	candidate := append(slices.Clone(common), sliceSourcePaths(slice, m, lanes.LaneX8664GCC)...)
-	candidate = append(candidate, laneAsmPaths(slice, m, lanes.LaneX8664GCC)...)
+	candidate = append(candidate, withoutPath(laneAsmPaths(slice, m, lanes.LaneX8664GCC), runtimeAsmPath("linux", "x86_64"))...)
 	var samples [2][3]float64
 	compared := false
 	report := BenchReport{Status: diag.StatusPass, Lane: lanes.LaneX8664GCC, CPU: cpu, TickHz: hz, TickSource: "x86_tsc"}
@@ -249,8 +250,100 @@ func compileBench(ctx context.Context, slice, bin string, inputs []string, adapt
 	return nil
 }
 
+// Before each timed program the bench CPU runs a busy loop in bursts of
+// benchWakeSeconds (CP 8.24) until benchWakeSteady bursts in a row end with its
+// clock up (CP 8.33a, Andrew 2026-12-19). benchWakeExtra is how many bursts
+// beyond the first benchWakeSteady one process may spend waiting: 20 s in all,
+// so a CPU that never gets there cannot use up a sandbox's time.
+const (
+	benchWakeSeconds = "0.5"
+	benchWakeSteady  = 2
+)
+
+var benchWakeExtra atomic.Int64
+
+func init() { benchWakeExtra.Store(40) }
+
+// cpufreqDir is where Linux reports each CPU's clock.
+var cpufreqDir = "/sys/devices/system/cpu"
+
+// benchClockUp says whether a CPU runs at 80% or more of the highest clock its
+// power profile allows. A host that does not report its clock counts as up:
+// there is nothing to wait for.
+func benchClockUp(cpu string) bool {
+	var khz [2]int
+	for i, name := range []string{"scaling_cur_freq", "scaling_max_freq"} {
+		raw, err := os.ReadFile(filepath.Join(cpufreqDir, "cpu"+cpu, "cpufreq", name))
+		if err != nil {
+			return true
+		}
+		if khz[i], err = strconv.Atoi(strings.TrimSpace(string(raw))); err != nil || khz[i] <= 0 {
+			return true
+		}
+	}
+	return khz[0] >= khz[1]/5*4
+}
+
+// wakeBurst keeps the bench CPU busy for benchWakeSeconds and returns whether
+// its clock was up at the end, read while the loop still ran: an idle CPU
+// reports no current clock. timeout says 124 when the loop ran its full time.
+func wakeBurst(ctx context.Context, dir, cpu string) (bool, error) {
+	done, last := make(chan struct{}), make(chan bool, 1)
+	go func() {
+		tick := time.NewTicker(50 * time.Millisecond)
+		defer tick.Stop()
+		up := false
+		for {
+			select {
+			case <-done:
+				last <- up
+				return
+			case <-tick.C:
+				up = benchClockUp(cpu)
+			}
+		}
+	}()
+	wake := runCmd(ctx, ArchTimeout, nil, dir, "timeout", benchWakeSeconds, "taskset", "-c", cpu, "sh", "-c", "while :; do :; done")
+	close(done)
+	up := <-last
+	if wake.ExitCode != 124 {
+		return false, fmt.Errorf("wake bench CPU %s: exit %d, want 124 (busy until timeout ended it): %v: %s", cpu, wake.ExitCode, wake.Err, wake.Stderr)
+	}
+	return up, nil
+}
+
+// runOnBenchCPU runs one timed program on the bench CPU once that CPU's clock
+// is up. While a bench compiles, its CPU idles and drops to its lowest clock;
+// on a power-saving profile it climbs back slowly, and the counter ticks at a
+// fixed rate, so the climb read as slower code (identical ringbuf runs 23%
+// apart). On battery the climb took 9 s, the first 6.5 s of it flat at 43%, so
+// the clock itself is read instead of a fixed wait or a steady speed. If the
+// clock is not up when the extra bursts are spent, the program is timed anyway
+// and the A/A ceiling judges the result.
+func runOnBenchCPU(ctx context.Context, dir, cpu string, command ...string) (cmdResult, error) {
+	for steady, n := 0, 1; steady < benchWakeSteady; n++ {
+		if n > benchWakeSteady && benchWakeExtra.Add(-1) < 0 {
+			break
+		}
+		up, err := wakeBurst(ctx, dir, cpu)
+		if err != nil {
+			return cmdResult{}, err
+		}
+		if up {
+			steady++
+		} else {
+			steady = 0
+		}
+	}
+	timed := append([]string{"taskset", "-c", cpu}, command...)
+	return runCmd(ctx, ArchTimeout, nil, dir, timed[0], timed[1:]...), nil
+}
+
 func executeBench(ctx context.Context, slice, program string, hz float64, cpu string, command []string) ([]BenchResult, error) {
-	run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", append([]string{"-c", cpu}, command...)...)
+	run, err := runOnBenchCPU(ctx, slice, cpu, command...)
+	if err != nil {
+		return nil, fmt.Errorf("run bench %s: %w", program, err)
+	}
 	if run.ExitCode != 0 {
 		return nil, fmt.Errorf("run bench %s: %v: %s%s", program, run.Err, run.Stderr, run.Stdout)
 	}
@@ -296,8 +389,11 @@ func compareBench(ctx context.Context, slice, file, tmp, cpu string, hz float64,
 }
 
 // The source form uses the same adapter in two locally scoped shared objects.
-// Loading each object per round resets its static data without changing CPUs
-// or paying process startup costs between the timed workloads.
+// Loading each object per round resets its static data without changing
+// CPUs. CP 8.21k (layout spread): each round runs in a process of its own, so
+// the three rounds sample three memory layouts and a layout regime that lasts
+// a process's whole life cannot decide the ratio; each process first runs a
+// warm-up pair (both sides, in the round's order) and discards it.
 func compareBenchSources(ctx context.Context, slice, file, tmp, cpu string, hz float64, inputs [2][]string, workload BenchResult) ([2][3]float64, error) {
 	var samples [2][3]float64
 	var libraries [2]string
@@ -319,11 +415,13 @@ func compareBenchSources(ctx context.Context, slice, file, tmp, cpu string, hz f
 int main(int argc, char **argv)
 {
     int round;
+    int pass;
     int offset;
-    if (argc != 3) {
+    if (argc != 4 || argv[3][0] < '0' || argv[3][0] > '2' || argv[3][1] != '\0') {
         return 1;
     }
-    for (round = 0; round < 3; ++round) {
+    round = argv[3][0] - '0';
+    for (pass = 0; pass < 2; ++pass) {
         for (offset = 0; offset < 2; ++offset) {
             int side = (round + offset) % 2;
             void *handle = dlopen(argv[side + 1], RTLD_NOW | RTLD_LOCAL);
@@ -338,7 +436,7 @@ int main(int argc, char **argv)
                 return 1;
             }
             memcpy(&workload, &symbol, sizeof(workload));
-            if (printf("T_BENCH_ROUND:%d\n", side) < 0 || fflush(stdout) != 0) {
+            if (printf("%s:%d\n", pass == 0 ? "T_BENCH_WARMUP" : "T_BENCH_ROUND", side) < 0 || fflush(stdout) != 0) {
                 return 1;
             }
             if (workload() != 0 || fflush(stdout) != 0 || dlclose(handle) != 0) {
@@ -357,30 +455,39 @@ int main(int argc, char **argv)
 	if err := compileBench(ctx, slice, bin, []string{"-std=c89", "-O2", "-Wall", "-Wextra", "-Werror"}, src); err != nil {
 		return samples, err
 	}
-	run := runCmd(ctx, ArchTimeout, nil, slice, "taskset", "-c", cpu, bin, libraries[0], libraries[1])
-	if run.ExitCode != 0 {
-		return samples, fmt.Errorf("run benchmark pair %s: %v: %s", file, run.Err, run.Stderr)
-	}
-	rounds := strings.Split(run.Stdout, "T_BENCH_ROUND:")
-	if len(rounds) != 7 {
-		return samples, fmt.Errorf("bench oracle expected six paired runs, got %d", len(rounds)-1)
-	}
-	for i, round := range rounds[1:] {
-		side := (i/2 + i%2) % 2
-		prefix := fmt.Sprintf("%d\n", side)
-		output, ok := strings.CutPrefix(round, prefix)
-		if !ok {
-			return samples, fmt.Errorf("unexpected benchmark round order")
-		}
-		results, err := parseBenchOutput(file, output, hz)
+	for round := 0; round < 3; round++ {
+		run, err := runOnBenchCPU(ctx, slice, cpu, bin, libraries[0], libraries[1], strconv.Itoa(round))
 		if err != nil {
-			return samples, err
+			return samples, fmt.Errorf("run benchmark pair %s round %d: %w", file, round, err)
 		}
-		result, ok := benchWorkload(results, workload.Name)
-		if !ok || result.Bytes != workload.Bytes {
-			return samples, fmt.Errorf("bench oracle workload %q must emit matching names and byte counts", workload.Name)
+		if run.ExitCode != 0 {
+			return samples, fmt.Errorf("run benchmark pair %s round %d: %v: %s", file, round, run.Err, run.Stderr)
 		}
-		samples[side][i/2] = result.MBPerSecond
+		// The warm-up pair's output comes first, in the round's side order,
+		// and is discarded whole.
+		parts := strings.Split(run.Stdout, "T_BENCH_ROUND:")
+		warm := strings.Split(parts[0], "T_BENCH_WARMUP:")
+		if len(parts) != 3 || len(warm) != 3 || !strings.HasPrefix(warm[1], fmt.Sprintf("%d\n", round%2)) ||
+			!strings.HasPrefix(warm[2], fmt.Sprintf("%d\n", (round+1)%2)) {
+			return samples, fmt.Errorf("bench oracle round %d expected a warm-up pair and one paired run, got %d run(s) after %d warm-up(s)",
+				round, len(parts)-1, len(warm)-1)
+		}
+		for offset, part := range parts[1:] {
+			side := (round + offset) % 2
+			output, ok := strings.CutPrefix(part, fmt.Sprintf("%d\n", side))
+			if !ok {
+				return samples, fmt.Errorf("unexpected benchmark round order")
+			}
+			results, err := parseBenchOutput(file, output, hz)
+			if err != nil {
+				return samples, err
+			}
+			result, ok := benchWorkload(results, workload.Name)
+			if !ok || result.Bytes != workload.Bytes {
+				return samples, fmt.Errorf("bench oracle workload %q must emit matching names and byte counts", workload.Name)
+			}
+			samples[side][round] = result.MBPerSecond
+		}
 	}
 	return samples, nil
 }

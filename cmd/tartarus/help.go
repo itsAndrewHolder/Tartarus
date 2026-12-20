@@ -66,6 +66,7 @@ var cliCommands = []cliCommandDoc{
 		Summary: "Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification",
 		Usage: []string{
 			"tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--format text|json|sarif] [--image tartarus:dev] [--json]",
+			"tartarus check <dir> <dir>... [same flags]   (several slices side by side: TARTARUS_CHECK_JOBS, default 2; output per slice, in order)",
 		},
 	},
 	{
@@ -139,10 +140,11 @@ var cliCommands = []cliCommandDoc{
 	},
 	{
 		Name:    "audit",
-		Summary: "Guideline Compliance Summary (--gcs), clean-room audit (--clean-room), or UB ledger (--ub)",
+		Summary: "Guideline Compliance Summary (--gcs), contract-lock report (--locks), clean-room audit (--clean-room), or UB ledger (--ub)",
 		Usage: []string{
 			"tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]",
 			"tartarus audit <dir> --clean-room [--upstream <path>] [--json]",
+			"tartarus audit <path> --locks [--json]",
 			"tartarus audit --ub [--json]",
 		},
 	},
@@ -159,6 +161,14 @@ var cliCommands = []cliCommandDoc{
 		Usage: []string{
 			"tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]",
 		},
+	},
+	{
+		Name:    "repin",
+		Summary: "Re-lock a slice on its dependencies' amended locks (own contract unchanged; no budget spent)",
+		Usage: []string{
+			"tartarus repin <dir> --deps --reason \"<why>\" [--json]",
+		},
+		Note: "Refuses unless the slice's own contract matches its lock byte for byte, every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain. Re-pin bottom-up.",
 	},
 	{
 		Name:    "migrate",
@@ -205,7 +215,7 @@ var cliCommands = []cliCommandDoc{
 		Name:    "cleanup",
 		Summary: "Remove any orphaned ephemeral Tartarus sandbox containers",
 		Usage: []string{
-			"tartarus cleanup [--json]",
+			"tartarus cleanup [--job <job>] [--json]",
 		},
 	},
 	{

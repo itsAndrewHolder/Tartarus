@@ -58,7 +58,7 @@
       "toolchain": "gcc",
       "disassembler": "objdump",
       "cycle_sources": [
-        "native/cycles.x86_64.S"
+        "linux/t_os_sys.x86_64.S"
       ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
@@ -82,7 +82,7 @@
       "asm_arch": "x86_64",
       "toolchain": "clang-20",
       "cycle_sources": [
-        "native/cycles.x86_64.S"
+        "linux/t_os_sys.x86_64.S"
       ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
@@ -106,7 +106,7 @@
       "asm_arch": "x86_64",
       "toolchain": "musl-gcc",
       "cycle_sources": [
-        "native/cycles.x86_64.S"
+        "linux/t_os_sys.x86_64.S"
       ],
       "sync_backend": "pthreads",
       "mutex_size": 40,
@@ -170,7 +170,6 @@
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
       "cycle_sources": [
-        "dos/cycles.asm",
         "dos/cycles.c"
       ],
       "sync_backend": "single",
@@ -195,7 +194,6 @@
       "disassembler": "wdis",
       "emulator": "qemu-system-i386",
       "cycle_sources": [
-        "dos/cycles.asm",
         "dos/cycles.c"
       ],
       "sync_backend": "single",

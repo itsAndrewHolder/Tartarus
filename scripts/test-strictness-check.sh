@@ -1,0 +1,989 @@
+#!/bin/sh
+# scripts/test-strictness-check.sh (CP 8.11a): hermetic test suite for
+# scripts/strictness-check.sh and scripts/sign-loosening.sh over fixture git
+# repositories. Throwaway ed25519 keys are generated per run; no real key is
+# read. Every kind a-i has a detected loosening, a passing tightening and a
+# passing signed entry; kind k and the ledger rules (unsigned, tampered,
+# wrong namespace, wrong key, expired, pinned signers, one item per site)
+# are covered too, and the CP 8.13 free re-pin listing; CP 8.21h adds names
+# held in Go constants (kind g) and sign-loosening's key discovery without
+# --key (temp HOME); CP 8.21c adds kind l (docs/bug-classes.json and
+# docs/asm-budget.json). Ends with
+# "test-strictness-check: all tests passed".
+set -eu
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+CHECK="$SCRIPT_DIR/strictness-check.sh"
+SIGN="$SCRIPT_DIR/sign-loosening.sh"
+
+WORK=$(mktemp -d "${TMPDIR:-/tmp}/strictness-check-test.XXXXXX")
+trap 'rm -rf "$WORK"' EXIT HUP INT TERM
+
+fail() {
+    printf 'test-strictness-check: %s FAILED\n' "$1" >&2
+    if [ -f "$WORK/out" ]; then
+        sed 's/^/    /' "$WORK/out" >&2
+    fi
+    exit 1
+}
+
+# --- 0. Syntax (+ shellcheck -s sh when installed) ---
+sh -n "$CHECK" "$SIGN" "$SCRIPT_DIR/test-strictness-check.sh" || fail "sh -n"
+if command -v shellcheck >/dev/null 2>&1; then
+    shellcheck -s sh "$CHECK" "$SIGN" "$SCRIPT_DIR/test-strictness-check.sh" || fail "shellcheck"
+fi
+command -v ssh-keygen >/dev/null 2>&1 || fail "ssh-keygen missing"
+command -v git >/dev/null 2>&1 || fail "git missing"
+
+# --- Keys: the fixture's "andrew" key and an outsider's key ---
+ssh-keygen -q -t ed25519 -N '' -C fixture-andrew -f "$WORK/key" || fail "keygen"
+ssh-keygen -q -t ed25519 -N '' -C fixture-other -f "$WORK/other" || fail "keygen other"
+
+# subst <file> <old> <new>: replace text that occurs exactly once.
+subst() {
+    python3 -I -c '
+import sys
+p, old, new = sys.argv[1:4]
+s = open(p).read()
+if s.count(old) != 1:
+    sys.exit("subst: %r occurs %d times in %s" % (old, s.count(old), p))
+open(p, "w").write(s.replace(old, new))
+' "$1" "$2" "$3" || fail "subst in $1"
+}
+
+gitc() {
+    gitc_dir=$1
+    shift
+    git -C "$gitc_dir" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false "$@" 2>/dev/null
+}
+
+# stage <id> <kind> [expires_after expires_date]: append an unsigned entry
+# whose paths are every uncovered loosening of <kind> the check reports now.
+stage() {
+    stage_id=$1
+    stage_kind=$2
+    shift 2
+    "$CHECK" --root "$T" --json >"$WORK/json" 2>/dev/null || true
+    python3 -I -c '
+import json, sys
+root, rid, kind = sys.argv[1:4]
+rep = json.load(open(sys.argv[4]))
+paths = ["%s:%d %s" % (x["path"], x["line"], x["detail"]) for x in rep["loosening"] if x["kind"] == kind]
+if not paths and kind != "j":
+    sys.exit("stage: no %s loosening to cover" % kind)
+if kind == "j":
+    paths = ["tools/tartarus-lint/src/x.cpp:1 declared narrowing"]
+p = root + "/docs/loosening-ledger.json"
+try:
+    doc = json.load(open(p))
+except OSError:
+    doc = {"schema": 1, "namespace": "tartarus-loosening", "entries": []}
+e = {"id": rid, "date": "2026-12-14", "checkpoint": "8.11a", "what": "fixture " + kind,
+     "kind": kind, "paths": paths, "reason": "test"}
+if len(sys.argv) > 5:
+    e["expires_after"], e["expires_date"] = sys.argv[5], sys.argv[6]
+doc["entries"].append(e)
+json.dump(doc, open(p, "w"), indent=2)
+' "$T" "$stage_id" "$stage_kind" "$WORK/json" "$@" || fail "stage $stage_id"
+}
+
+sign_all() {
+    "$SIGN" --all --root "$T" --key "$WORK/key" >/dev/null 2>&1 || fail "sign-loosening --all"
+}
+
+expect_fail() { # <name> <grep pattern>
+    if "$CHECK" --root "$T" >"$WORK/out" 2>&1; then
+        fail "$1 (not detected)"
+    fi
+    grep -q -- "$2" "$WORK/out" || fail "$1 (no '$2')"
+}
+
+expect_pass() { # <name> [grep pattern]
+    "$CHECK" --root "$T" >"$WORK/out" 2>&1 || fail "$1 (exit $?)"
+    if [ $# -gt 1 ]; then
+        grep -q -- "$2" "$WORK/out" || fail "$1 (no '$2')"
+    fi
+}
+
+# --- Base fixture repository (branch main) ---
+B="$WORK/base"
+mkdir -p "$B/docs/misra" "$B/docs/v0.4.0/checkpoints" "$B/internal/gates" \
+    "$B/internal/contract" "$B/tools/tartarus-lint/src" "$B/core/t_a"
+cat >"$B/docs/misra/coverage.json" <<'EOF'
+{
+ "schema": 1,
+ "rows": [
+  {
+   "id": "Rule 1.1",
+   "status": "enforced",
+   "enforcing_rule_ids": [
+    "T-A",
+    "T-B"
+   ]
+  },
+  {
+   "id": "Rule 2.2",
+   "status": "partial",
+   "enforcing_rule_ids": []
+  }
+ ]
+}
+EOF
+cat >"$B/docs/misra/grp.json" <<'EOF'
+{
+ "schema": 1,
+ "rules": [
+  {
+   "match": "category=required",
+   "to": "mandatory"
+  }
+ ],
+ "overrides": [
+  {
+   "id": "Rule 19.2",
+   "to": "disapplied",
+   "replaced_by": "T-TAG"
+  }
+ ]
+}
+EOF
+cat >"$B/docs/misra/own-findings.json" <<'EOF'
+{
+ "schema_version": 1,
+ "entries": [
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/a.c",
+   "line": 1,
+   "note": "runtime"
+  },
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/b.c",
+   "line": 2,
+   "note": "runtime"
+  }
+ ]
+}
+EOF
+cat >"$B/internal/gates/flags.go" <<'EOF'
+package gates
+
+var cflags = []string{"-fsanitize=address", "-Wall"}
+
+func run(x bool) Status {
+	if x {
+		return StatusSkipped
+	}
+	return StatusPass
+}
+EOF
+cat >"$B/internal/gates/catalogue.go" <<'EOF'
+package gates
+
+var Catalogue = []string{
+	"L1-gcc",
+	"L4-asan-ubsan",
+	spillGate,
+}
+EOF
+cat >"$B/internal/gates/verify.go" <<'EOF'
+package gates
+
+var VerifyGateNames = []string{
+	"L1-gcc", "L4-asan-ubsan",
+}
+EOF
+cat >"$B/internal/gates/limits.go" <<'EOF'
+package gates
+
+import "time"
+
+const (
+	CompileTimeout = 5 * time.Minute
+	MinRatio       = 0.95
+)
+
+var cacheEntryLimit = 4 << 20
+EOF
+cat >"$B/internal/gates/keyed.go" <<'EOF'
+package gates
+
+func keyed(m *Manifest) bool {
+	if m.Name == "t_a" {
+		return true
+	}
+	return false
+}
+EOF
+cat >"$B/internal/contract/manifest.go" <<'EOF'
+package contract
+
+const HardCeilingQuarantineShellLOC = 400
+EOF
+cat >"$B/tools/tartarus-lint/src/x.cpp" <<'EOF'
+// lint fixture
+static bool calleeCheck(const std::string &name) { return name == "memcpy"; }
+EOF
+cat >"$B/core/t_a/tartarus.json" <<'EOF'
+{
+  "name": "t_a",
+  "triage": "tartarus_core",
+  "memory": "no_alloc",
+  "max_amendments": 3,
+  "size_budget": {
+    "text": 100
+  },
+  "bench_oracle": {
+    "workload": "w",
+    "min_throughput_ratio": 1.0
+  }
+}
+EOF
+cat >"$B/docs/v0.4.0/checkpoints/index.md" <<'EOF'
+| ID | Title | Depends | Decisions | Source | Status |
+| :- | :- | :- | :- | :- | :- |
+| 1.1 | First card | - | - | - | done |
+| 1.2 | Second card | 1.1 | - | - | todo |
+EOF
+cat >"$B/docs/v0.4.0/checkpoints/M1.md" <<'EOF'
+# M1
+
+### CP 1.1: First card
+
+**Verify.**
+```bash
+set -euo pipefail
+# a comment line
+go test ./...   ||   { echo "go test FAILED"; exit 1; }
+scripts/thing.sh --strict
+```
+
+### CP 1.2: Second card
+
+**Verify.**
+```bash
+scripts/other.sh
+```
+EOF
+cat >"$B/docs/bug-classes.json" <<'EOF'
+{
+ "schema": 1,
+ "markers": [
+  "moved",
+  "superseded"
+ ],
+ "stale_phrases": [
+  {
+   "text": "old plan",
+   "decision": "d1"
+  }
+ ],
+ "classes": [
+  {
+   "id": "BYTE-32",
+   "catchers": [
+    {
+     "item": "lane:c3x",
+     "how": "runs it"
+    },
+    {
+     "item": "rule:width",
+     "how": "flags it"
+    }
+   ]
+  },
+  {
+   "id": "MEM-X",
+   "catchers": [],
+   "exception": {
+    "decision": "d2",
+    "why": "ruled"
+   }
+  }
+ ]
+}
+EOF
+cat >"$B/docs/asm-budget.json" <<'EOF'
+{
+ "schema": 1,
+ "hand_written": {
+  "files": 1,
+  "lines": 156
+ },
+ "generated": {
+  "files": 4,
+  "lines": 478
+ }
+}
+EOF
+mkdir -p "$B/docs/bench"
+cat >"$B/docs/runtime-size-budget.json" <<'EOF'
+{
+ "schema": 1,
+ "probe": "testdata/site_assert_bench/t_rtonly",
+ "lanes": {
+  "dos16": {
+   "text": 6083,
+   "rodata": 164,
+   "data": 120,
+   "bss": 106
+  },
+  "leon3-bare": {
+   "text": 12992,
+   "rodata": 280,
+   "data": 0,
+   "bss": 64
+  }
+ }
+}
+EOF
+cat >"$B/docs/bench/assert-baseline.json" <<'EOF'
+{
+ "schema": "assert-baseline/3",
+ "text_size": {
+  "dos16": {
+   "t_json": 17030,
+   "t_sha256": 13276
+  }
+ }
+}
+EOF
+cat >"$B/docs/bench/obj-constants-baseline.json" <<'EOF'
+{
+ "schema": "obj-constants-baseline/2",
+ "text_size": {
+  "leon3-bare": {
+   "ringbuf": 2152,
+   "t_sha256": 13272
+  }
+ }
+}
+EOF
+printf 'andrew %s\n' "$(cut -d' ' -f1,2 "$WORK/key.pub")" >"$B/docs/allowed_signers"
+T="$B"
+gitc "$B" init -q -b main || fail "git init"
+gitc "$B" add -A || fail "git add"
+gitc "$B" commit -qm fixture || fail "git commit"
+# The one name-keyed condition of the base is signed in the base commit.
+stage L-001 g
+sign_all
+gitc "$B" add -A || fail "git add ledger"
+gitc "$B" commit -qm ledger || fail "git commit ledger"
+
+fresh() {
+    rm -rf "$WORK/t"
+    cp -R "$B" "$WORK/t"
+    T="$WORK/t"
+}
+
+# --- 1. Clean tree: the signed base entry covers the base inventory ---
+fresh
+expect_pass "clean tree" "OK: no unsigned loosening"
+
+# --- 2. Usage errors exit 2 ---
+fresh
+set +e
+"$CHECK" --root "$T" --base no-such-commit >"$WORK/out" 2>&1; rc=$?
+[ "$rc" -eq 2 ] || fail "bad --base exit 2 (got $rc)"
+mkdir -p "$WORK/nogit"
+"$CHECK" --root "$WORK/nogit" >"$WORK/out" 2>&1; rc=$?
+[ "$rc" -eq 2 ] || fail "non-git root exit 2 (got $rc)"
+"$CHECK" --root "$T" --bypass >"$WORK/out" 2>&1; rc=$?
+[ "$rc" -eq 2 ] || fail "unknown option exit 2 (got $rc)"
+set -e
+
+# --- 3. Kinds a-i: loosening detected, tightening passes, signed entry passes ---
+# (a) coverage.json
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+expect_fail "kind a status" "LOOSENING a docs/misra/coverage.json:.* Rule 1.1 status enforced -> partial"
+stage L-100 a; sign_all; expect_pass "kind a signed"
+fresh; subst "$T/docs/misra/coverage.json" '    "T-B"' '    "T-C"'
+expect_fail "kind a lost id" "LOOSENING a .*Rule 1.1 enforcing_rule_ids lost T-B"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "partial"' '"status": "enforced"'
+expect_pass "kind a tightening" "TIGHTENED a"
+
+# (b) grp.json
+fresh; subst "$T/docs/misra/grp.json" '"to": "mandatory"' '"to": "advisory"'
+expect_fail "kind b lowered" "LOOSENING b .*rule category=required to mandatory -> advisory"
+stage L-100 b; sign_all; expect_pass "kind b signed"
+fresh; subst "$T/docs/misra/grp.json" '"replaced_by": "T-TAG"
+  }' '"replaced_by": "T-TAG"
+  },
+  {
+   "id": "Rule 8.7",
+   "to": "disapplied"
+  }'
+expect_fail "kind b new override" "LOOSENING b .*new override Rule 8.7"
+fresh; subst "$T/docs/misra/grp.json" '{
+   "id": "Rule 19.2",
+   "to": "disapplied",
+   "replaced_by": "T-TAG"
+  }' ''
+expect_pass "kind b tightening" "TIGHTENED b"
+
+# (c) flag literal removed from internal/gates
+fresh; subst "$T/internal/gates/flags.go" ', "-Wall"' ''
+expect_fail "kind c" 'LOOSENING c internal/gates/flags.go:3 flag "-Wall" removed'
+stage L-100 c; sign_all; expect_pass "kind c signed"
+fresh; subst "$T/internal/gates/flags.go" '"-Wall"' '"-Wall", "-Wextra"'
+expect_pass "kind c tightening" "TIGHTENED c"
+fresh; printf 'package gates\n\nvar t = []string{"-Wshadow"}\n' >"$T/internal/gates/flags_test.go"
+gitc "$T" add internal/gates/flags_test.go
+gitc "$T" commit -qm "test file"
+rm "$T/internal/gates/flags_test.go"
+expect_pass "kind c ignores test files"
+
+# (d) gate registry and skip paths
+fresh; subst "$T/internal/gates/catalogue.go" '	"L4-asan-ubsan",
+' ''
+expect_fail "kind d gate removed" 'LOOSENING d internal/gates/catalogue.go:.* gate "L4-asan-ubsan" removed'
+stage L-100 d; sign_all; expect_pass "kind d signed"
+fresh; subst "$T/internal/gates/verify.go" '"L1-gcc", ' ''
+expect_fail "kind d verify-only gate removed" 'LOOSENING d internal/gates/verify.go'
+fresh; subst "$T/internal/gates/flags.go" '	return StatusPass' '	if !x {
+		return skip("new")
+	}
+	return StatusPass'
+expect_fail "kind d new skip" "LOOSENING d internal/gates/flags.go:.* new skip path: return skip(\"new\")"
+fresh; subst "$T/internal/gates/catalogue.go" '	spillGate,' '	spillGate,
+	"L4-new",'
+expect_pass "kind d tightening" "TIGHTENED d"
+
+# (e) slice manifests
+fresh; subst "$T/core/t_a/tartarus.json" '"max_amendments": 3' '"max_amendments": 4'
+expect_fail "kind e max_amendments" "LOOSENING e core/t_a/tartarus.json:.* max_amendments 3 -> 4"
+stage L-100 e; sign_all; expect_pass "kind e signed"
+fresh; subst "$T/core/t_a/tartarus.json" '"tartarus_core"' '"foreign_quarantine"'
+expect_fail "kind e triage" "LOOSENING e .*triage tartarus_core -> foreign_quarantine"
+fresh; subst "$T/core/t_a/tartarus.json" '"no_alloc"' '"paged"'
+expect_fail "kind e memory" "LOOSENING e .*memory no_alloc -> paged"
+fresh; subst "$T/core/t_a/tartarus.json" '"text": 100' '"text": 120'
+expect_fail "kind e size_budget" "LOOSENING e .*size_budget.text 100 -> 120"
+fresh; subst "$T/core/t_a/tartarus.json" '"min_throughput_ratio": 1.0' '"min_throughput_ratio": 0.9'
+expect_fail "kind e min ratio" "LOOSENING e .*bench_oracle.min_throughput_ratio 1.0 -> 0.9"
+fresh; mkdir -p "$T/core/t_x"; printf '{"name": "t_x", "max_amendments": 9}\n' >"$T/core/t_x/tartarus.json"
+expect_fail "kind e new slice above default" "LOOSENING e core/t_x/tartarus.json:.* max_amendments 3 -> 9"
+fresh; sed 's/"max_amendments": 3/"max_amendments": 7/' "$T/core/t_a/tartarus.json" >"$WORK/looser.json"
+rm "$T/core/t_a/tartarus.json"; ln -s "$WORK/looser.json" "$T/core/t_a/tartarus.json"
+expect_fail "kind e through a symlink" "LOOSENING e core/t_a/tartarus.json:.* max_amendments 3 -> 7"
+fresh; subst "$T/core/t_a/tartarus.json" '"max_amendments": 3' '"max_amendments": 2'
+expect_pass "kind e tightening" "TIGHTENED e"
+fresh; mkdir -p "$T/examples/e_a"; printf '{"name": "e_a", "max_amendments": 5}\n' >"$T/examples/e_a/tartarus.json"
+expect_fail "kind e examples manifest" "LOOSENING e examples/e_a/tartarus.json:.* max_amendments 3 -> 5"
+
+# Free dependency re-pins (CP 8.13): listed by name; a moved pin the
+# dependency did not re-lock to is a loosening.
+repin_base() {
+    fresh; mkdir -p "$T/core/t_b"
+    printf '{"slice": "t_a", "lock_digest": "a1"}\n' >"$T/core/t_a/.tartarus-lock.json"
+    printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a1"}, "lock_digest": "b1"}\n' >"$T/core/t_b/.tartarus-lock.json"
+    gitc "$T" add -A || fail "git add locks"
+    gitc "$T" commit -qm locks || fail "git commit locks"
+}
+repin_base
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a2"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_pass "free re-pin listed" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a)"
+"$CHECK" --root "$T" --json >"$WORK/out" 2>&1 || fail "free re-pin json"
+python3 -I -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["repins"] == [{"path": "core/t_b/.tartarus-lock.json", "slice": "t_b", "moved": ["t_a"]}], r["repins"]
+' "$WORK/out" || fail "free re-pin json shape"
+repin_base
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a9"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_fail "free re-pin off the dependency's lock" "LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin of t_a does not match t_a's current lock"
+repin_base
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a1x"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+printf '{"slice": "t_a", "lock_digest": "a1x"}\n' >"$T/core/t_a/.tartarus-lock.json"
+expect_pass "free re-pin with dependency re-lock" "REPIN t_b"
+repin_base
+# Pins moved, nothing owned changed, no record: still listed.
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a2"}, "lock_digest": "b2"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_pass "pins moved without a record are listed" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a); no dep_refresh record"
+# The record cannot hide a pin that its dependency never re-locked to.
+printf '{"slice": "t_a", "lock_digest": "a1"}\n' >"$T/core/t_a/.tartarus-lock.json"
+expect_fail "unrecorded pin without dependency re-lock" "LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin of t_a does not match t_a's current lock"
+repin_base
+# An amendment (own header changed) that also moves pins is budgeted, not listed.
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "header_hash": "h2", "dep_locks": {"t_a": "a2"}, "lock_digest": "b3"}\n' >"$T/core/t_b/.tartarus-lock.json"
+expect_pass "an amendment is no free re-pin" "OK: no unsigned loosening"
+grep -q '^REPIN' "$WORK/out" && fail "amendment listed as a free re-pin"
+
+# (f) Verify block of a done card
+fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/thing.sh --strict' 'scripts/thing.sh'
+expect_fail "kind f changed line" "LOOSENING f docs/v0.4.0/checkpoints/M1.md:3 CP 1.1 Verify lost: scripts/thing.sh --strict"
+stage L-100 f; sign_all; expect_pass "kind f signed"
+fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'go test ./...   ||   {' 'go test ./... || {'
+subst "$T/docs/v0.4.0/checkpoints/M1.md" '# a comment line
+' ''
+expect_pass "kind f whitespace and comments ignored" "OK: no unsigned loosening"
+fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/thing.sh --strict' 'scripts/thing.sh --strict
+scripts/extra.sh'
+subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/other.sh' 'true'
+expect_pass "kind f added line and todo card" "OK: no unsigned loosening"
+
+# (g) name-keyed conditions (absolute inventory)
+fresh; printf 'static bool probe(const Cfg &Cfg_) { return Cfg_.slice_name == "t_x"; }\n' \
+    >>"$T/tools/tartarus-lint/src/x.cpp"
+expect_fail "kind g slice_name" 'LOOSENING g tools/tartarus-lint/src/x.cpp:3 static bool probe'
+stage L-100 g; sign_all; expect_pass "kind g signed"
+fresh; printf 'func f(p string) bool { return filepath.Base(p) == "t_b_posix.c" }\n' >>"$T/internal/gates/keyed.go"
+expect_fail "kind g file name" "LOOSENING g internal/gates/keyed.go:.*t_b_posix.c"
+fresh; printf 'var probeSlices = []string{"t_a"}\n' >>"$T/internal/contract/manifest.go"
+expect_fail "kind g slice list" 'LOOSENING g internal/contract/manifest.go:.*probeSlices'
+fresh; subst "$T/internal/gates/keyed.go" 'if m.Name == "t_a" {' 'if m.Name == "t_a" || m.Name == "t_b" {'
+expect_fail "kind g widened site is a new site" 'LOOSENING g internal/gates/keyed.go:4'
+fresh; printf 'ignored.go\n' >"$T/internal/gates/.gitignore"
+printf 'package gates\n\nfunc ig(m *Manifest) bool { return m.Name == "t_z" }\n' >"$T/internal/gates/ignored.go"
+expect_fail "kind g in a gitignored file" 'LOOSENING g internal/gates/ignored.go:3'
+fresh; printf 'package gates\n\nfunc k(m *Manifest) bool { return m.Name == "t_z" }\n' >"$T/internal/gates/k_test.go"
+expect_pass "kind g ignores test files"
+fresh; subst "$T/internal/gates/keyed.go" '	if m.Name == "t_a" {
+		return true
+	}
+' ''
+expect_pass "kind g tightening (site removed)" "OK: no loosening"
+
+# (g) names held in Go constants (CP 8.21h). in_base commits the tree with
+# its kind g sites signed, as the base fixture does: the same condition in
+# the base then passes.
+in_base() { # <id>
+    stage "$1" g
+    sign_all
+    gitc "$T" add -A || fail "git add in_base"
+    gitc "$T" commit -qm "in base" || fail "git commit in_base"
+}
+# A const-held slice name compared with ==.
+fresh; printf 'package gates\n\nconst heldSlice = "t_a"\n\nfunc h(s string) bool { return s == heldSlice }\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g const slice name ==" \
+    'LOOSENING g internal/gates/held.go:5 func h(s string) bool { return s == heldSlice } \[held: heldSlice = "t_a"\]'
+grep -q 'LOOSENING g internal/gates/held.go:3 const heldSlice = "t_a"' "$WORK/out" \
+    || fail "kind g slice-name literal on a declaration still a site"
+in_base L-100; expect_pass "kind g const slice name in base" "OK: no unsigned loosening"
+# A const-held path passed to HasPrefix (the declaration itself is no operand).
+fresh; printf 'package gates\n\nimport "strings"\n\nconst (\n\theldDir = `/include/tartarus`\n)\n\nfunc d(p string) bool {\n\treturn strings.HasPrefix(p, heldDir)\n}\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g const path HasPrefix" \
+    'LOOSENING g internal/gates/held.go:10 return strings.HasPrefix(p, heldDir) \[held: heldDir = "/include/tartarus"\]'
+grep -q 'held.go:6' "$WORK/out" && fail "kind g const declaration is not a site"
+in_base L-100; expect_pass "kind g const path in base" "OK: no unsigned loosening"
+# Repointing the signed constant to another path is a new site.
+subst "$T/internal/gates/held.go" '`/include/tartarus`' '`/include/other`'
+expect_fail "kind g const repointed" 'LOOSENING g internal/gates/held.go:10 .*heldDir = "/include/other"'
+# A const in another file of the same package.
+fresh; printf 'package gates\n\nconst heldFile = "t_b_posix.c"\n' >"$T/internal/gates/heldconst.go"
+printf 'package gates\n\nfunc o(p string) bool { return filepath.Base(p) == heldFile }\n' >"$T/internal/gates/helduse.go"
+expect_fail "kind g const in another file" \
+    'LOOSENING g internal/gates/helduse.go:3 .*\[held: heldFile = "t_b_posix.c"\]'
+in_base L-100; expect_pass "kind g const in another file in base" "OK: no unsigned loosening"
+# A const that names no slice, file or path is not a finding.
+fresh; printf 'package gates\n\nconst greeting = "hello"\n\nfunc g(s string) bool { return s == greeting }\n' \
+    >"$T/internal/gates/held.go"
+expect_pass "kind g const naming nothing" "OK: no unsigned loosening"
+# An exported const of another package, named through its import.
+fresh; printf 'module example.invalid/fx\n\ngo 1.24\n' >"$T/go.mod"
+printf 'package contract\n\nconst HeldPrefix = "core/t_a/"\n' >"$T/internal/contract/held.go"
+printf 'package gates\n\nimport (\n\t"strings"\n\n\tc "example.invalid/fx/internal/contract"\n)\n\nfunc q(p string) bool { return strings.HasPrefix(p, c.HeldPrefix) }\n' \
+    >"$T/internal/gates/helduse.go"
+expect_fail "kind g const of an imported package" \
+    'LOOSENING g internal/gates/helduse.go:9 .*\[held: c.HeldPrefix = "core/t_a/"\]'
+in_base L-100; expect_pass "kind g imported const in base" "OK: no unsigned loosening"
+# A package-level var assigned once counts; one assigned again is not a constant.
+fresh; printf 'package gates\n\nvar heldVar = "/include/tartarus"\n\nfunc v(p string) bool { return strings.Contains(p, heldVar) }\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g single-assignment var" 'LOOSENING g internal/gates/held.go:5 .*\[held: heldVar = "/include/tartarus"\]'
+printf 'func init() { heldVar = strings.ToLower(heldVar) }\n' >>"$T/internal/gates/held.go"
+expect_pass "kind g reassigned var" "OK: no unsigned loosening"
+fresh; printf 'package gates\n\nvar heldVar = "/include/tartarus"\n\nfunc v(p string) bool { return strings.Contains(p, heldVar) }\n' \
+    >"$T/internal/gates/held.go"
+printf 'package gates\n\nfunc ptr() *string { return &heldVar }\n' >"$T/internal/gates/heldptr.go"
+expect_pass "kind g var with its address taken in another file" "OK: no unsigned loosening"
+# Several names on one line, a const block's implicit repetition, a const
+# named after another const, and a commented-out block that declares nothing.
+fresh; printf 'package gates\n\nconst heldA, heldB = "hello", "/include/tartarus"\n\nconst (\n\theldC = "/arch/x"\n\theldD\n)\n\nconst heldE = heldC\n\n/*\nconst (\n*/\nfunc m(p string) bool {\n\treturn p == heldB || p == heldD || p == heldE || p == heldA\n}\n' \
+    >"$T/internal/gates/held.go"
+expect_fail "kind g multi-name, repeated and chained consts" \
+    'LOOSENING g internal/gates/held.go:16 .*\[held: heldB = "/include/tartarus"; heldD = "/arch/x"; heldE = "/arch/x"\]'
+
+# (h) own-findings
+fresh; subst "$T/docs/misra/own-findings.json" '  {
+   "guideline": "Rule 8.7",
+   "file": "arch/b.c",' '  {
+   "guideline": "Rule 8.7",
+   "file": "arch/c.c",
+   "line": 3,
+   "note": "runtime"
+  },
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/b.c",'
+expect_fail "kind h new key" "LOOSENING h docs/misra/own-findings.json:.* Rule 8.7 arch/c.c (runtime) #1"
+stage L-100 h; sign_all; expect_pass "kind h signed"
+fresh; subst "$T/docs/misra/own-findings.json" '"file": "arch/b.c",
+   "line": 2,' '"file": "arch/a.c",
+   "line": 2,'
+expect_fail "kind h higher count" "LOOSENING h .*arch/a.c (runtime) #2"
+fresh; subst "$T/docs/misra/own-findings.json" ',
+  {
+   "guideline": "Rule 8.7",
+   "file": "arch/b.c",
+   "line": 2,
+   "note": "runtime"
+  }' ''
+expect_pass "kind h tightening" "TIGHTENED h"
+
+# (i) verdict constants
+fresh; subst "$T/internal/gates/limits.go" '5 * time.Minute' '10 * time.Minute'
+expect_fail "kind i timeout" "LOOSENING i internal/gates/limits.go:6 CompileTimeout 5 \\* time.Minute -> 10 \\* time.Minute"
+stage L-100 i; sign_all; expect_pass "kind i signed"
+fresh; subst "$T/internal/gates/limits.go" '0.95' '0.9'
+expect_fail "kind i min ratio" "LOOSENING i .*MinRatio 0.95 -> 0.9"
+fresh; subst "$T/internal/gates/limits.go" '4 << 20' '8 << 20'
+expect_fail "kind i var limit" "LOOSENING i .*cacheEntryLimit 4 << 20 -> 8 << 20"
+fresh; subst "$T/internal/contract/manifest.go" '= 400' '= 500'
+expect_fail "kind i hard ceiling" "LOOSENING i internal/contract/manifest.go:3 HardCeilingQuarantineShellLOC 400 -> 500"
+fresh; subst "$T/internal/gates/limits.go" '5 * time.Minute' 'otherTimeout'
+expect_fail "kind i not evaluable" "LOOSENING i .*not evaluable"
+fresh; subst "$T/internal/gates/limits.go" '5 * time.Minute' '4 * time.Minute'
+subst "$T/internal/gates/limits.go" '0.95' '0.99'
+expect_pass "kind i tightening" "TIGHTENED i"
+
+# (j) declared narrowing: a signed j entry is valid and covers nothing else
+fresh; stage L-100 j; sign_all; expect_pass "kind j signed entry"
+
+# (k) the guard itself
+fresh; mkdir -p "$T/scripts"; printf '#!/bin/sh\n' >"$T/scripts/strictness-check.sh"
+expect_fail "kind k new guard file" "LOOSENING k scripts/strictness-check.sh:0 sha256="
+stage L-100 k; sign_all; expect_pass "kind k signed"
+printf '# tamper\n' >>"$T/scripts/strictness-check.sh"
+expect_fail "kind k changed after signing" "LOOSENING k scripts/strictness-check.sh:0 sha256="
+fresh; mkdir -p "$T/scripts"; printf 'x\nscripts/strictness-check.sh --root .\n' >"$T/scripts/drift-check.sh"
+expect_fail "kind k call site" "LOOSENING k scripts/drift-check.sh:0 strictness call sites sha256="
+
+# (l) plan tables and budgets (CP 8.21c)
+fresh; subst "$T/docs/bug-classes.json" '"item": "rule:width"' '"item": "rule:other"'
+expect_fail "kind l catcher removed" "LOOSENING l docs/bug-classes.json:.* class BYTE-32 catcher rule:width removed"
+grep -q 'TIGHTENED l .*class BYTE-32 catcher rule:other added' "$WORK/out" || fail "kind l catcher added (no TIGHTENED)"
+stage L-100 l; sign_all; expect_pass "kind l signed"
+fresh; subst "$T/docs/bug-classes.json" '"id": "BYTE-32",' '"id": "BYTE-32", "exception": {"decision": "d9", "why": "agent"},'
+expect_fail "kind l new exception" "LOOSENING l .*class BYTE-32 new exception"
+fresh; subst "$T/docs/bug-classes.json" '"why": "ruled"' '"why": "changed"'
+expect_fail "kind l exception changed" "LOOSENING l .*class MEM-X exception changed"
+fresh; subst "$T/docs/bug-classes.json" '"superseded"' '"superseded", "obsolete"'
+expect_fail "kind l new marker" 'LOOSENING l docs/bug-classes.json:.* new marker "obsolete"'
+fresh; subst "$T/docs/bug-classes.json" '"text": "old plan"' '"text": "older plan"'
+expect_fail "kind l stale phrase removed" 'LOOSENING l .*stale phrase "old plan" removed'
+fresh; subst "$T/docs/bug-classes.json" '"id": "MEM-X"' '"id": "MEM-Y"'
+expect_fail "kind l class removed" "LOOSENING l docs/bug-classes.json:0 class MEM-X removed"
+grep -q 'LOOSENING l .*class MEM-Y new exception' "$WORK/out" || fail "kind l renamed class keeps its exception (no LOOSENING)"
+fresh; rm "$T/docs/bug-classes.json"
+expect_fail "kind l table removed" "LOOSENING l docs/bug-classes.json:0 bug-classes.json removed"
+fresh; printf '{' >"$T/docs/bug-classes.json"
+expect_fail "kind l table unparseable" "LOOSENING l .*bug-classes.json unparseable"
+fresh; subst "$T/docs/bug-classes.json" '"exception": {
+    "decision": "d2",
+    "why": "ruled"
+   }' '"definition": "now caught"'
+subst "$T/docs/bug-classes.json" '"moved",' ''
+expect_pass "kind l tightening" "TIGHTENED l .*class MEM-X exception removed"
+grep -q 'TIGHTENED l .*marker "moved" removed' "$WORK/out" || fail "kind l marker removed (no TIGHTENED)"
+fresh; subst "$T/docs/asm-budget.json" '"lines": 156' '"lines": 160'
+expect_fail "kind l budget raised" "LOOSENING l docs/asm-budget.json:0 hand_written.lines 156 -> 160"
+stage L-100 l; sign_all; expect_pass "kind l budget signed"
+fresh; subst "$T/docs/asm-budget.json" '"lines": 478' '"lines": "478"'
+expect_fail "kind l budget not a number" "LOOSENING l .*generated.lines missing or not a whole number"
+fresh; rm "$T/docs/asm-budget.json"
+expect_fail "kind l budget removed" "LOOSENING l docs/asm-budget.json:0 asm-budget.json removed"
+fresh; subst "$T/docs/asm-budget.json" '"files": 4' '"files": 3'
+expect_pass "kind l budget lowered" "TIGHTENED l docs/asm-budget.json:0 generated.files 4 -> 3"
+
+fresh; subst "$T/docs/runtime-size-budget.json" '"text": 6083' '"text": 6100'
+expect_fail "kind l runtime raised" "LOOSENING l docs/runtime-size-budget.json:.* lane dos16 text 6083 -> 6100"
+stage L-100 l; sign_all; expect_pass "kind l runtime signed"
+fresh; subst "$T/docs/runtime-size-budget.json" '"bss": 64' '"bss": 60'
+expect_pass "kind l runtime lowered" "TIGHTENED l .*lane leon3-bare bss 64 -> 60"
+fresh; subst "$T/docs/runtime-size-budget.json" '"leon3-bare"' '"leon3-other"'
+expect_fail "kind l runtime lane removed" "LOOSENING l docs/runtime-size-budget.json:0 lane leon3-bare removed"
+grep -q 'TIGHTENED l .*lane leon3-other text new budget 12992' "$WORK/out" || fail "kind l runtime new lane (no TIGHTENED)"
+fresh; subst "$T/docs/runtime-size-budget.json" '"rodata": 164' '"rodata": -1'
+expect_fail "kind l runtime negative" "LOOSENING l .*lane dos16 rodata missing or not a whole number"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"t_sha256": 13276' '"t_sha256": 13300'
+expect_fail "kind l baseline raised" "LOOSENING l docs/bench/assert-baseline.json:0 text_size dos16 t_sha256 13276 -> 13300"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"t_json": 17030,' ''
+expect_fail "kind l baseline row removed" "LOOSENING l .*text_size dos16 t_json removed"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"t_json": 17030' '"t_json": 17000'
+expect_pass "kind l baseline lowered" "TIGHTENED l .*text_size dos16 t_json 17030 -> 17000"
+fresh; subst "$T/docs/bench/assert-baseline.json" '"assert-baseline/3"' '"assert-baseline/4"'
+expect_fail "kind l baseline new schema" "LOOSENING l docs/bench/assert-baseline.json:0 schema assert-baseline/3 -> assert-baseline/4"
+stage L-100 l; sign_all; expect_pass "kind l baseline new schema signed"
+fresh; subst "$T/docs/bench/obj-constants-baseline.json" '"ringbuf": 2152' '"ringbuf": 2200'
+expect_fail "kind l objconst raised" "LOOSENING l docs/bench/obj-constants-baseline.json:0 text_size leon3-bare ringbuf 2152 -> 2200"
+fresh; subst "$T/docs/bench/obj-constants-baseline.json" '"ringbuf": 2152' '"ringbuf": 2100'
+expect_pass "kind l objconst lowered" "TIGHTENED l .*obj-constants-baseline.json:0 text_size leon3-bare ringbuf 2152 -> 2100"
+fresh; subst "$T/docs/bench/obj-constants-baseline.json" '"obj-constants-baseline/2"' '"obj-constants-baseline/3"'
+expect_fail "kind l objconst new schema" "LOOSENING l docs/bench/obj-constants-baseline.json:0 schema obj-constants-baseline/2 -> obj-constants-baseline/3"
+
+# --- 3b. Review-found escapes (CP 8.11a DeepSeek review) ---
+fresh; subst "$T/docs/v0.4.0/checkpoints/index.md" '| 1.1 | First card | - | - | - | done |' '| 1.1 | First card | - | - | - | todo |'
+expect_fail "kind f row un-done" "LOOSENING f docs/v0.4.0/checkpoints/index.md:3 CP 1.1 no longer done"
+fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/thing.sh --strict' 'scripts/thing.sh'
+cat >>"$T/docs/v0.4.0/checkpoints/M0.md" <<'CARD'
+### CP 1.1: Shadow copy
+
+**Verify.**
+```bash
+set -euo pipefail
+go test ./... || { echo "go test FAILED"; exit 1; }
+scripts/thing.sh --strict
+```
+CARD
+expect_fail "kind f duplicate card heading" "CP 1.1 card heading appears 2 times"
+fresh; subst "$T/internal/gates/flags.go" 'var cflags = []string{"-fsanitize=address", "-Wall"}' 'var cflags = []string{} // was "-fsanitize=address", "-Wall"'
+expect_fail "kind c flag kept only in a comment" 'flag "-Wall" removed'
+fresh; rm "$T/core/t_a/tartarus.json"
+expect_fail "kind e manifest removed" "LOOSENING e core/t_a/tartarus.json:0 manifest removed"
+fresh; subst "$T/core/t_a/tartarus.json" '"memory": "no_alloc",' '"memory": "no_alloc",
+  "quarantine_caps": {"max_shell_loc": 10},'
+gitc "$T" commit -qam caps
+subst "$T/core/t_a/tartarus.json" '"max_shell_loc": 10' '"max_shell_loc": 20'
+expect_fail "kind e quarantine_caps raised" "LOOSENING e .*quarantine_caps.max_shell_loc 10 -> 20"
+fresh; subst "$T/internal/gates/limits.go" 'CompileTimeout = 5 * time.Minute' 'CompileTimeout = 5 *
+		time.Minute'
+gitc "$T" commit -qam multiline
+subst "$T/internal/gates/limits.go" '		time.Minute' '		time.Hour'
+expect_fail "kind i multi-line constant" "LOOSENING i .*CompileTimeout 5 \\* time.Minute -> 5 \\* time.Hour"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "unenforced"'
+subst "$T/docs/misra/coverage.json" '  {
+   "id": "Rule 2.2",' '  {
+   "id": "Rule 1.1",
+   "status": "enforced",
+   "enforcing_rule_ids": ["T-A", "T-B"]
+  },
+  {
+   "id": "Rule 2.2",'
+expect_fail "kind a duplicate row" "Rule 1.1 duplicate row"
+fresh; subst "$T/docs/misra/coverage.json" ',
+  {
+   "id": "Rule 2.2",
+   "status": "partial",
+   "enforcing_rule_ids": []
+  }' ''
+expect_fail "kind a row removed" "LOOSENING a docs/misra/coverage.json:0 Rule 2.2 row removed"
+fresh; subst "$T/docs/misra/grp.json" '"match": "category=required"' '"match": "category=advisory"'
+expect_fail "kind b rule removed" "LOOSENING b docs/misra/grp.json:0 rule category=required removed"
+
+# --- 4. Ledger rules ---
+# Unsigned entry fails.
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a
+expect_fail "unsigned entry" "UNSIGNED L-100"
+# Tampered "what" and "paths" fail.
+sign_all
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p)); d["entries"][-1]["what"] = "something else"; json.dump(d, open(p, "w"), indent=2)
+' "$T"
+expect_fail "tampered what" "BAD SIGNATURE L-100"
+fresh; printf 'func g(m *Manifest) bool { return m.Name == "t_q" }\n' >>"$T/internal/gates/keyed.go"
+stage L-100 g; sign_all
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p)); d["entries"][-1]["paths"].append("internal/gates/keyed.go:99 widened"); json.dump(d, open(p, "w"), indent=2)
+' "$T"
+expect_fail "tampered paths" "BAD SIGNATURE L-100"
+# Wrong namespace and wrong key fail.
+for variant in namespace key; do
+    fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+    stage L-100 a
+    python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+e = json.load(open(p))["entries"][-1]
+body = dict((k, v) for k, v in e.items() if k != "signature")
+open(sys.argv[2], "wb").write((json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode())
+' "$T" "$WORK/data"
+    rm -f "$WORK/data.sig"
+    if [ "$variant" = namespace ]; then
+        ssh-keygen -q -Y sign -f "$WORK/key" -n other-namespace "$WORK/data" || fail "sign other namespace"
+    else
+        ssh-keygen -q -Y sign -f "$WORK/other" -n tartarus-loosening "$WORK/data" || fail "sign other key"
+    fi
+    python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p)); d["entries"][-1]["signature"] = open(sys.argv[2]).read(); json.dump(d, open(p, "w"), indent=2)
+' "$T" "$WORK/data.sig"
+    expect_fail "wrong $variant" "BAD SIGNATURE L-100"
+done
+# The signer key is pinned by the base: swapping docs/allowed_signers in the
+# tree and signing with the new key fails (and is itself a kind k loosening).
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+printf 'andrew %s\n' "$(cut -d' ' -f1,2 "$WORK/other.pub")" >"$T/docs/allowed_signers"
+stage L-100 a
+"$SIGN" --all --root "$T" --key "$WORK/other" >/dev/null 2>&1 || fail "sign with other key"
+expect_fail "swapped signer key" "BAD SIGNATURE L-100"
+grep -q "LOOSENING k docs/allowed_signers:0 sha256=" "$WORK/out" || fail "swapped signer key is kind k"
+# Expiry: by checkpoint done in index.md, by date; a future expiry passes.
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a 1.1 2999-12-31; sign_all
+expect_fail "expired by checkpoint" "EXPIRED L-100"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a 1.2 2000-01-01; sign_all
+expect_fail "expired by date" "EXPIRED L-100"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a 1.2 2999-12-31; sign_all
+expect_pass "not yet expired" "OK: no unsigned loosening"
+# One item covers one site: an entry for one site does not cover a second
+# identical site, nor a different site in the same file.
+fresh; printf 'func a(m *Manifest) bool { return m.Name == "t_q" }\n' >>"$T/internal/gates/keyed.go"
+stage L-100 g; sign_all
+printf 'func a(m *Manifest) bool { return m.Name == "t_q" }\n' >>"$T/internal/gates/keyed.go"
+expect_fail "second identical site" "LOOSENING g internal/gates/keyed.go:10"
+fresh; printf 'func a(m *Manifest) bool { return m.Name == "t_q" }\n' >>"$T/internal/gates/keyed.go"
+stage L-100 g; sign_all
+printf 'func b(m *Manifest) bool { return m.Name == "t_r" }\n' >>"$T/internal/gates/keyed.go"
+expect_fail "new site in a signed file" "LOOSENING g internal/gates/keyed.go:10"
+# Kind must match: a signed kind-a entry with the same text does not cover g.
+fresh; printf 'func a(m *Manifest) bool { return m.Name == "t_q" }\n' >>"$T/internal/gates/keyed.go"
+stage L-100 g
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p)); d["entries"][-1]["kind"] = "a"; json.dump(d, open(p, "w"), indent=2)
+' "$T"
+sign_all
+expect_fail "kind mismatch" "LOOSENING g internal/gates/keyed.go:9"
+# Malformed ledger entries fail.
+fresh; python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p)); d["entries"].append({"id": "L-1", "kind": "z"}); json.dump(d, open(p, "w"), indent=2)
+' "$T"
+expect_fail "malformed entry" "BAD LEDGER"
+
+# --- 5. sign-loosening refusals ---
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a
+cp "$T/docs/loosening-ledger.json" "$WORK/ledger.before"
+set +e
+"$SIGN" L-100 --root "$T" --key "$WORK/other" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening refuses a key not in allowed_signers (got $rc)"
+grep -q "does not verify" "$WORK/out" || fail "sign-loosening wrong-key message"
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote after a wrong-key signature"
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p)); d["entries"][-1]["signature"] = "caf\u00e9"; json.dump(d, open(p, "w"), indent=2)
+' "$T"
+expect_fail "non-ASCII signature" "BAD SIGNATURE L-100"
+fresh
+set +e
+"$SIGN" L-001 --root "$T" --key "$WORK/key" >"$WORK/out" 2>&1; rc=$?
+[ "$rc" -eq 1 ] || fail "sign-loosening refuses a signed entry (got $rc)"
+grep -q "already signed" "$WORK/out" || fail "sign-loosening already-signed message"
+"$SIGN" L-404 --root "$T" --key "$WORK/key" >"$WORK/out" 2>&1; rc=$?
+[ "$rc" -eq 1 ] || fail "sign-loosening unknown id (got $rc)"
+"$SIGN" --root "$T" --key "$WORK/key" >"$WORK/out" 2>&1; rc=$?
+[ "$rc" -eq 2 ] || fail "sign-loosening needs <id> or --all (got $rc)"
+set -e
+cp "$T/docs/loosening-ledger.json" "$WORK/ledger.before"
+"$SIGN" --all --root "$T" --key "$WORK/key" >"$WORK/out" 2>&1 || fail "sign-loosening --all with nothing to sign"
+grep -q "no unsigned entries" "$WORK/out" || fail "sign-loosening nothing-to-sign message"
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening rewrote an all-signed ledger"
+
+# --- 5a. sign-loosening without --key finds the allowed_signers key (CP 8.21h) ---
+# A temp HOME: the matching key in a subfolder, a non-matching one beside it.
+no_key_material() { # <case>: neither public blob nor a private-key body line in $WORK/out
+    for blob in "$(cut -d' ' -f2 "$WORK/key.pub")" "$(cut -d' ' -f2 "$WORK/other.pub")" \
+        "$(sed -n 2p "$WORK/key")" "$(sed -n 2p "$WORK/other")"; do
+        grep -qF -- "$blob" "$WORK/out" && fail "sign-loosening printed key material ($1)"
+    done
+    return 0
+}
+mkhome() { # <dir>
+    rm -rf "$1"
+    mkdir -p "$1/.ssh/github"
+    chmod 700 "$1/.ssh" "$1/.ssh/github"
+}
+mkhome "$WORK/home"
+cp -p "$WORK/key" "$WORK/home/.ssh/github/id_match" || fail "copy key"
+cp -p "$WORK/key.pub" "$WORK/home/.ssh/github/id_match.pub" || fail "copy key.pub"
+cp -p "$WORK/other" "$WORK/home/.ssh/id_ed25519" || fail "copy other"
+cp -p "$WORK/other.pub" "$WORK/home/.ssh/id_ed25519.pub" || fail "copy other.pub"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1 || fail "sign-loosening picks the allowed_signers key"
+grep -q "signing with $WORK/home/.ssh/github/id_match " "$WORK/out" || fail "sign-loosening names the key it picked"
+no_key_material "picked key"
+expect_pass "signed with the picked key" "OK: no unsigned loosening"
+# No matching key: stops, ledger unchanged.
+mkhome "$WORK/home"
+cp -p "$WORK/other" "$WORK/home/.ssh/id_ed25519" || fail "copy other"
+cp -p "$WORK/other.pub" "$WORK/home/.ssh/id_ed25519.pub" || fail "copy other.pub"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+stage L-100 a
+cp "$T/docs/loosening-ledger.json" "$WORK/ledger.before"
+set +e
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening with no matching key exits 1 (got $rc)"
+grep -q "no key under .* matches the andrew line .*pass --key" "$WORK/out" || fail "sign-loosening no-match message"
+no_key_material "no match"
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote without a key"
+# Only the public half: says so.
+cp -p "$WORK/key.pub" "$WORK/home/.ssh/github/agent.pub" || fail "copy key.pub"
+set +e
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening with a public half only exits 1 (got $rc)"
+grep -q "public half only: $WORK/home/.ssh/github/agent.pub" "$WORK/out" || fail "sign-loosening public-half message"
+# Several matching keys: stops and lists them.
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote with a public half only"
+cp -p "$WORK/key" "$WORK/home/.ssh/github/agent" || fail "copy key"
+cp -p "$WORK/key" "$WORK/home/.ssh/copy" || fail "copy key"
+cp -p "$WORK/key.pub" "$WORK/home/.ssh/copy.pub" || fail "copy key.pub"
+set +e
+HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 1 ] || fail "sign-loosening with several matching keys exits 1 (got $rc)"
+grep -q "several keys under .*; pass --key" "$WORK/out" || fail "sign-loosening several-keys message"
+grep -qF "$WORK/home/.ssh/copy" "$WORK/out" || fail "sign-loosening several-keys lists copy"
+grep -qF "$WORK/home/.ssh/github/agent" "$WORK/out" || fail "sign-loosening several-keys lists agent"
+cmp -s "$T/docs/loosening-ledger.json" "$WORK/ledger.before" || fail "sign-loosening wrote with several keys"
+no_key_material "several keys"
+# A certificate-authority line, or one limited to other namespaces, is no
+# signing key: with both keys in HOME the plain andrew line still decides.
+for opt in cert-authority 'namespaces="git,file"'; do
+    mkhome "$WORK/home"
+    cp -p "$WORK/key" "$WORK/home/.ssh/id_match" || fail "copy key"
+    cp -p "$WORK/key.pub" "$WORK/home/.ssh/id_match.pub" || fail "copy key.pub"
+    cp -p "$WORK/other" "$WORK/home/.ssh/id_other" || fail "copy other"
+    cp -p "$WORK/other.pub" "$WORK/home/.ssh/id_other.pub" || fail "copy other.pub"
+    fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+    printf 'andrew %s %s\n' "$opt" "$(cut -d' ' -f1,2 "$WORK/other.pub")" >>"$T/docs/allowed_signers"
+    stage L-100 a
+    HOME="$WORK/home" "$SIGN" --all --root "$T" >"$WORK/out" 2>&1 || fail "sign-loosening skips an andrew $opt line"
+    grep -q "signing with $WORK/home/.ssh/id_match " "$WORK/out" || fail "sign-loosening picked past $opt"
+done
+
+# --- 6. --json shape ---
+fresh; stage L-100 j
+"$CHECK" --root "$T" --json >"$WORK/out" 2>&1 && fail "json run with unsigned entry should exit 1"
+python3 -I -c '
+import json, sys
+r = json.load(open(sys.argv[1]))
+assert r["ok"] is False, r
+assert r["added_ids"] == ["L-100"], r["added_ids"]
+assert "UNSIGNED L-100" in r["problems"], r["problems"]
+assert r["signers"]["source"] == "base", r["signers"]
+' "$WORK/out" || fail "json shape"
+
+echo "test-strictness-check: all tests passed"

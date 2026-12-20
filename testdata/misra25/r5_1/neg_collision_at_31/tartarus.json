@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r5_1",
+  "purpose": "Check external identifier significance for Rule 5.1",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r5_1.h",
+  "sources": ["r5_1.c"],
+  "tests": ["test_r5_1.c"],
+  "formal_harnesses": []
+}

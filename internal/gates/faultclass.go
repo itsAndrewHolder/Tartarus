@@ -1,6 +1,10 @@
 package gates
 
-import "github.com/itsAndrewHolder/Tartarus/internal/diag"
+import (
+	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+)
 
 // runFaultClass (CP 3.6, D18) classifies a failed host process run from its
 // structured result. Precedence: timeout, then the guest assert marker (the
@@ -19,6 +23,32 @@ func runFaultClass(res cmdResult, sanHit bool) string {
 		return diag.SignalFaultClass(res.Signal)
 	}
 	return ""
+}
+
+// buildFaultClass classes a failed build: a compiler stopped by its time
+// limit rejected nothing (CP 8.30).
+func buildFaultClass(res cmdResult) string {
+	if res.TimedOut {
+		return diag.FaultTimeout
+	}
+	return diag.FaultCompile
+}
+
+// buildDiags turns a failed build into findings: the compiler's own, or one
+// under rule when it printed none or was stopped by its time limit.
+func buildDiags(gate, tool, rule string, res cmdResult) []diag.Diagnostic {
+	ds := diag.ParseCompilerDiagnostics(gate, tool, res.Stderr)
+	if len(ds) > 0 && !res.TimedOut {
+		return ds
+	}
+	d := diag.Diagnostic{
+		Gate: gate, Tool: tool, RuleID: rule,
+		Severity: "error", Message: strings.TrimSpace(res.Stderr),
+	}
+	if res.TimedOut {
+		d.FaultClass = diag.FaultTimeout
+	}
+	return append(ds, d)
 }
 
 // hasAssertMarker reports whether the run printed a TARTARUS_ASSERT site= line.

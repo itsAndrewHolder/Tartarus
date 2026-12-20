@@ -62,8 +62,11 @@ func tartarus040(t *testing.T, root string) string {
 			t.Logf("%s", out)
 			return
 		}
-		if e2eRun.dir != "" {
-			// CP 7.19b: its sandboxes take a slot like the main binary's.
+		if e2eRun.perProc {
+			// CP 7.19b: its sandboxes take a slot like the main binary's. Only
+			// in process mode (CP 8.27b): at container start internal/docker
+			// takes the slot, and a wrapper held a second one, idle, for as
+			// long as the check queued for its own.
 			bin040Wrapped, bin040Err = slotWrapper(bin040Path, "tartarus040")
 		}
 	})

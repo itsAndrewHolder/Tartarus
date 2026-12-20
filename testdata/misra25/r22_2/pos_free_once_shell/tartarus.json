@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r22_2",
+  "purpose": "Release memory once in a quarantine shell",
+  "unverified_boundary": "C library allocator and process id",
+  "mode": "brownfield",
+  "triage": "foreign_quarantine",
+  "foreign_dialect": "gnu11",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "r22_2.h",
+  "sources": [
+    "r22_2.c"
+  ],
+  "tests": [
+    "test_r22_2.c"
+  ],
+  "formal_harnesses": []
+}

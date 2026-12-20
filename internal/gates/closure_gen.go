@@ -6,33 +6,33 @@ package gates
 // other gate name), to the sha256 of its code closure (CP 7.19e; the
 // declarations are in closure_gen.json).
 var gateCodeDigests = map[string]string{
-	"core-lock":      "a9fcba585575805006f433adf6ce8b88fa400f09f8b82e4d811e4f11d07e81c2",
-	"exec-oracle":    "4101c250284135ea33623f1a679c0e05d785f3f627a0f0c67dcfd29ab8a45f39",
-	"layer1":         "62173945200832123df6d0b1205bf2d00b6b2cadede3d058f91ed70921bd6eb6",
-	"layer2":         "5e62da2c8ec009e193dbab71ec325281ba0bc8293663fe2aa61f03f1c7b21e9a",
-	"layer3":         "715bb29c4770ff0ca1693bfa0f98f142cc1ae12ca0e5550a0d874779442221ad",
-	"layer3-kernel":  "98be2b112d522a8d0d9c42c03d7a8ca319293c560070c0137d9d13e0fbbbe394",
-	"layer3-sparc64": "c895d18517dcfc366a10ed2a39ead16b49345432d450ce424fe4009d32bdda4c",
-	"layer4":         "55cc01ccb3db4a0bf3ede19d03b994546d664c859f6602aaf4a5da3d401d7338",
-	"layer5":         "97db66047c7160a087048482f532aed5c0923f4bc7242a8c24a8358835e985ed",
-	"runner":         "74156239660a44c9b59d6a732729c34771f0da5e0cf1c5e2eff8dcb0f893e7c3",
+	"core-lock":      "0c762b4bc3bdd028f49be74973368edf5dd55ea0226b27d02b7a21e5c0229cdb",
+	"exec-oracle":    "f4b898c990f40143cdae83c32337c6264bff0ff5bb3bcbafae151303b906998c",
+	"layer1":         "a84589eed2ddbac059b93c138fc31fb17b872cf99cd624d1fde36719660b93cd",
+	"layer2":         "fbeb055659f03a5ec6333dce9b1640f77c788d52b6c2f57270e5505e04c40c76",
+	"layer3":         "3d71476fe4cc2676de876a2b8055f836788838d1f9df5a6e197054dc46d09257",
+	"layer3-kernel":  "f7a1e2146d12d6d45e524d8134b4c11996f73a251516c8c51cb64acf24488b80",
+	"layer3-sparc64": "54c2683762b5f38711b42b67d0a3be83a5e9f4e6fe290b942acec83a492bdb90",
+	"layer4":         "1810cd0493dbbc94cd39bf3df17b9677952be903778ec17c09df79cc05f36b49",
+	"layer5":         "01b7ab54f23002bc809b73563ea7543e46c61f8a7f390d7042858beb358ca2f0",
+	"runner":         "486198b4b0f28b1248d1d57155ce3bb488ff269e94ea3e2629cbe98cd054e2ad",
 }
 
 // closureSourceDigest is srcdigest.Digest of the sources the table was
 // generated from (a run from the source tree checks it).
-const closureSourceDigest = "def3670f3ad3e8ed65c42e2474712193d4636bad27ed942f7b33cf5f92324f08"
+const closureSourceDigest = "05b38c33ffc218802877b9b4b565a43daf39ff9f3401c825d20ab8da6acc84fb"
 
 // closureEmbedPatterns are the module's //go:embed patterns; the digest
 // covers the files they match.
 var closureEmbedPatterns = []string{
 	"arch/*/os_decls.json",
-	"arch/dos/cycles.asm",
+	"arch/devices.json",
 	"arch/dos/cycles.c",
+	"arch/dos/t_dos_devices.h",
 	"arch/leon3/cycles.c",
 	"arch/leon3/t_leon3_regs.h",
-	"arch/linux/t_os_env.*.S",
-	"arch/linux/t_os_sys_*.S",
-	"arch/native/cycles.x86_64.S",
+	"arch/linux/t_os_sys.*.S",
+	"arch/linux/t_os_sys.x86_64.S",
 	"core/t_f64/*.c",
 	"core/t_f64/*.h",
 	"core/t_f64/tartarus.json",
@@ -52,6 +52,10 @@ var closureEmbedPatterns = []string{
 	"core/t_u64/*.h",
 	"core/t_u64/tartarus.json",
 	"docs/bench/l5-assert-forms.json",
+	"docs/cwe/cwe-ids.json",
+	"docs/cwe/tartarus-cwe.json",
+	"docs/impl/profile.json",
+	"docs/misra/c2025-cwe.json",
 	"docs/misra/c2025-table.json",
 	"docs/misra/coverage.json",
 	"docs/misra/directives.json",

@@ -14,7 +14,7 @@
  * input's ptr. Mismatch counts saturate, they never wrap.
  */
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_str_fuzz_model(t_u32 seed, t_u32 steps);
 
 /* Longest hay the model builds, and the longest needle in t_str_find. */
@@ -767,7 +767,7 @@ t_u32 t_str_fuzz_model(t_u32 seed, t_u32 steps)
     return bad;
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     static t_u8 hay_buf[FZ_HAY_MAX];
     t_u32 n;

@@ -23,14 +23,14 @@
 enum { OPS = 2, SRC = 9 };
 
 /* The capacity of the reference instance. */
-enum { CAP = T_SB_PAGES * T_SB_PER_PAGE };
+enum { CAPACITY = T_SB_PAGES * T_SB_PER_PAGE };
 
 static t_sb_t sb;
 static t_page_space_t space;
 static t_page_entry_t table[T_SB_PAGES];
 
 /* The model: content, length and recorded status. */
-static char m_buf[CAP];
+static char m_buf[CAPACITY];
 static t_u32 m_len;
 static t_u32 m_cap;
 static t_sb_status_t m_st;

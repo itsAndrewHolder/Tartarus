@@ -25,7 +25,7 @@ import (
 )
 
 // FormalVerifier defines a pluggable Layer 5 formal verification engine
-// (CBMC in v1; Zeus, Tartarus's own Tier 0 C89 verifier for memory and lifetime
+// (CBMC in v1; Horkos, Tartarus's own Tier 0 C89 verifier for memory and lifetime
 // proofs behind a Tartarus-owned front end, in v0.5.0; GenMC stays dropped per Q26.)
 type FormalVerifier interface {
 	Name() string
@@ -314,6 +314,11 @@ func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAsse
 		vargs = append(vargs, inputs...)
 		variantArgs = append(variantArgs, slices.Clone(vargs))
 		vargs = append(vargs, harnessIncludes...)
+		if len(osModel) > 0 {
+			// CP 8.21a: the model OS checks resource balance when the
+			// program ends (tartarus_l5_entry, include/tartarus_cbmc_os.c).
+			vargs = append(vargs, l5BalanceArgs...)
+		}
 		backend := l5Backend(variant)
 		if !perHarness {
 			names := make([]string, len(harnesses))
@@ -771,7 +776,8 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 			res = cached
 		} else {
 			var fail *gateOutput
-			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms)
+			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms, isTier0Manifest(m))
+			run.audit(res)
 			if fail != nil {
 				return *fail
 			}
@@ -783,6 +789,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 			res = cached
 		} else {
 			res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+			run.audit(res)
 			pending = run
 		}
 	}
@@ -809,7 +816,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		}
 	}
 	combined := res.Stdout + "\n" + res.Stderr
-	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind())
+	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
 	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)
 	var failures []string
 	for id, property := range properties {
@@ -943,8 +950,9 @@ func cbmcRelFile(path, sliceDir string) string {
 
 // classifyCBMCOutput maps CBMC's exit code and combined output to an honest
 // pass, fail (real property failure with file:line), or skip (frontend crash,
-// invariant violation, parse error, or unsupported construct).
-func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLabel string, unwind int) (string, string, []diag.Diagnostic) {
+// invariant violation, parse error, or unsupported construct). In a Tier 0
+// slice (tier0) a front-end failure is a fail, never a skip (CP 8.11d).
+func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLabel string, unwind int, tier0 bool) (string, string, []diag.Diagnostic) {
 	if exitCode == 0 && strings.Contains(combined, "VERIFICATION SUCCESSFUL") {
 		return diag.StatusPass, fmt.Sprintf("VERIFICATION SUCCESSFUL (%s, unwind=%d)", stdLabel, unwind), nil
 	}
@@ -959,7 +967,7 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 		}
 		if pm := cbmcPropFailRe.FindStringSubmatch(raw); pm != nil {
 			lineNum, _ := strconv.Atoi(pm[2])
-			diags = append(diags, diag.Diagnostic{
+			d := diag.Diagnostic{
 				Gate:     gateName,
 				Tool:     "cbmc",
 				RuleID:   "T-L5-CBMC",
@@ -968,7 +976,13 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 				Line:     lineNum,
 				Message:  fmt.Sprintf("Property %s failed at line %s: %s", pm[1], pm[2], strings.TrimSpace(pm[3])),
 				Hint:     "Inspect invariants, array bounds, or arithmetic preconditions checked by CBMC.",
-			})
+			}
+			// CP 8.21a: the model OS's resource-balance check.
+			if strings.Contains(pm[3], l5HandleLeakRule+":") {
+				d.RuleID = l5HandleLeakRule
+				d.Hint = "Close every handle on every path before the program ends (Dir 4.13); end with t_os_fini and check its status."
+			}
+			diags = append(diags, d)
 		}
 	}
 	if len(diags) > 0 {
@@ -976,6 +990,10 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 	}
 
 	if reason, ok := detectCBMCFrontendSkip(combined, sliceDir, stdLabel); ok {
+		if tier0 {
+			summary, diags := cbmcFrontendFailure(gateName, reason)
+			return diag.StatusFail, summary, diags
+		}
 		return diag.StatusSkipped, reason, nil
 	}
 
@@ -1112,6 +1130,28 @@ func detectCBMCFrontendSkip(combined, sliceDir, stdLabel string) (string, bool) 
 	return fmt.Sprintf("skipped (%s: %s; raw: %s)", stdLabel, construct, rawLine), true
 }
 
+// cbmcFrontendFailure turns a CBMC front-end skip reason into the failure a
+// Tier 0 slice gets instead (CP 8.11d, Andrew 2026-12-14): Tier 0 code is
+// plain C89 that every earlier gate accepted, so a front end that cannot read
+// it leaves the slice without a proof, and that must not pass as a skip. The
+// honest skip stays for the C++ and GNU tiers and adopted code (CP 4.6c).
+func cbmcFrontendFailure(gateName, reason string) (string, []diag.Diagnostic) {
+	detail := strings.TrimSuffix(strings.TrimPrefix(reason, "skipped ("), ")")
+	return "front-end failure (" + detail + ")", []diag.Diagnostic{{
+		Gate:     gateName,
+		Tool:     "cbmc",
+		RuleID:   "T-L5-CBMC-FRONTEND",
+		Severity: "error",
+		Message:  "CBMC could not read this Tier 0 slice, so nothing was proved: " + detail,
+	}}
+}
+
+// isTier0Manifest reports whether m is a Tier 0 (portable) slice; adopted
+// code with no declared tier is not.
+func isTier0Manifest(m *contract.Manifest) bool {
+	return m.EffectiveCompliance() == contract.CompliancePortable
+}
+
 // RunLayer5 executes all configured formal verifiers for the slice.
 func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
 	if m.Triage == "foreign_quarantine" {
@@ -1135,8 +1175,15 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // runCBMCWithAsm runs the CBMC check through goto-cc and goto-instrument so the
 // slice's assembly symbols get havocing bodies (CP 3.4). args is the direct
 // cbmc argument list: front-end flags first, then check flags, then inputs.
-func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string) (cmdResult, *gateOutput) {
-	var front, checks, inputs []string
+// cbmcValueOptions are the cbmc options L5 passes that take a value: the
+// value stays with its option among the check arguments, never an input.
+// CP 8.21a added --function and --unwindset (l5BalanceArgs).
+var cbmcValueOptions = map[string]bool{"--object-bits": true, "--unwind": true, "--unwindset": true, "--function": true}
+
+// splitAsmCBMCArgs splits one L5 program's cbmc arguments for the goto-cc
+// pipeline: the front end's options (language, -D, -I), cbmc's check
+// options, and the input files.
+func splitAsmCBMCArgs(args []string) (front, checks, inputs []string) {
 	for i := 0; i < len(args); i++ {
 		a := args[i]
 		switch {
@@ -1148,7 +1195,7 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 			// goto-cc is already a gcc driver; omit --gcc from cbmc check args.
 		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
 			front = append(front, a)
-		case a == "--object-bits" || a == "--unwind":
+		case cbmcValueOptions[a] && i+1 < len(args):
 			checks = append(checks, a, args[i+1])
 			i++
 		case strings.HasPrefix(a, "--"):
@@ -1157,6 +1204,11 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 			inputs = append(inputs, a)
 		}
 	}
+	return front, checks, inputs
+}
+
+func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string, tier0 bool) (cmdResult, *gateOutput) {
+	front, checks, inputs := splitAsmCBMCArgs(args)
 	setupFail := func(tool string, r cmdResult) *gateOutput {
 		return &gateOutput{
 			Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: tool + " failed"},
@@ -1170,6 +1222,13 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
 	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-cc", ccArgs...); r.ExitCode != 0 {
 		if reason, ok := detectCBMCFrontendSkip(r.Stdout+"\n"+r.Stderr, sliceDir, stdLabel); ok {
+			if tier0 {
+				summary, diags := cbmcFrontendFailure(gate, reason)
+				return r, &gateOutput{
+					Gate:  diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: summary},
+					Diags: diags,
+				}
+			}
 			return r, &gateOutput{
 				Gate: diag.GateResult{Name: gate, Status: diag.StatusSkipped, DurationMs: r.Duration.Milliseconds(), Summary: reason},
 			}
@@ -1224,6 +1283,15 @@ func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
 	}
 	return []string{staged, stagedVerify}, nil
 }
+
+// l5HandleLeakRule is the rule of a failed balance check.
+const l5HandleLeakRule = "T-L5-HANDLE-LEAK"
+
+// l5BalanceArgs start an L5 program that proves against the model OS at
+// the model's tartarus_l5_entry, which runs the program's main (renamed)
+// and then asserts that every file it opened is closed (CP 8.21a). The
+// API-boundary harness keeps its own main.
+var l5BalanceArgs = []string{"-Dmain=tartarus_l5_program", "--function", "tartarus_l5_entry"}
 
 // osModelInputs stages the nondeterministic OS of L5 (CP 7.12,
 // include/tartarus_cbmc_os.c, tartarus_cprover.h injected) for a variant

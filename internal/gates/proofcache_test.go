@@ -307,9 +307,11 @@ func TestProofCacheKey(t *testing.T) {
 		if !hit || got.Stdout != "VERIFICATION SUCCESSFUL\n" || got.ExitCode != 0 {
 			t.Fatalf("no replay of the stored proof: hit=%t %+v", hit, got)
 		}
-		// Another image never sees it.
-		if other := store.Load("sha256:2222222222222222222222222222222222222222222222222222222222222222", "t_s"); other == nil || len(other.Records) != 0 {
-			t.Fatalf("a record crossed images: %+v", other)
+		// CP 8.21e: the store is no longer split by image: another image
+		// loads the record, and its key (the goto program and the tool
+		// identities, or the input key with the image ID) decides a hit.
+		if other := store.Load("sha256:2222222222222222222222222222222222222222222222222222222222222222", "t_s"); other == nil || len(other.Records) != 1 {
+			t.Fatalf("the v2 store hid a record from another image: %+v", other)
 		}
 	})
 

@@ -34,7 +34,8 @@ key at CP 7.19e: the per-gate `Code` covers both.
 `--version` output, the image ID, the formal timeout, the step, the root-tree digests taken
 before any program ran (`Roots`, the generated harness files included), the sites table, the
 normalized argv and extra arguments, and the digest of every file or outside tree the argv
-names (`Files`). Only exit 0 without timeout or signal is stored.
+names (`Files`). Only exit 0 without timeout or signal is stored. CP 8.21e keys proofs on
+the goto program instead and moves the store to `v2/<slice>/` (§5).
 
 ## 2. The runner's place (S.1, CP 7.19d)
 
@@ -130,7 +131,7 @@ generator is `go run ./internal/gates/closuregen`, run first by `make build`):
    sha256 over the sorted id/digest lines, unit indexes, includes), `dynamic` (reflect method
    lookups a root reaches; must stay empty). `internal/gates/closure_gen.go` holds the gate
    digests, the source digest and the `//go:embed` patterns (the walk type-checks a fixed
-   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Zeus's
+   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Horkos's
    per-function verdict cache can read the same format.
 
 **Which table a run trusts.** `gateCodeUsable`: a `make build` binary (runner pinned) was
@@ -171,5 +172,253 @@ reach another only when both run).
 | :- | :- | :- | :- |
 | Declaration closure (chosen) | template and generator edits miss only the gates that reach them | about 1.5 cards (a stdlib type walk) | missed dynamic reference (guarded above) |
 | Package closure, as card 7.19e words it | edits in 5 host-only packages only; every gate shares one closure today | under 1 card | none, but near zero gain |
-| Split `internal/gates` into per-layer packages, then package closure | real per-layer keys | several cards of refactor in Go that v0.6.0 deletes | churn before the port |
+| Split `internal/gates` into per-layer packages, then package closure | real per-layer keys | several cards of refactor in Go that v0.6.0 deletes | churn before the port (reopened 2026-12-16: Go stays until Ambrosia, so CP 8.21e takes it if its timing shows real minutes won) |
 | Creative: key on executed code (coverage profile of a reference run per gate) | the tightest key | about 1 card | an input that takes a path the reference run did not is a wrong cache hit; needs the static walk as a floor anyway |
+
+## 4. One fresh run feeds the rest (CP 8.21d)
+
+**The spine.** `scripts/card-verify.sh <cp>` runs four fixed steps before a card's own
+Verify lines, stopping at the first failure: `scripts/card-preflight.sh <cp>` (the
+five-minute check, below), `make image`, `make build`, then `VERIFY_RUN_KEEP=1 make
+verify-run`. With `VERIFY_RUN_KEEP=1`, `make verify-run` keeps its fresh gate cache
+(`$HOME/.cache/tartarus/runs/run-*`, dogfood and the whole E2E suite on one empty cache)
+and prints `verify-run: kept gate cache <dir>` on exit, pass or fail; without it the
+cache is removed on exit as before. card-verify exports `TARTARUS_CACHE_DIR=<dir>` to the
+card's lines, so every later `check` of the same bytes replays the fresh run's results,
+and removes the directory when it exits (pass, fail or signal). A card line that is
+exactly a spine command (optionally behind `timeout <n>`) prints `card-verify: done by
+the spine: <line>` and is not run again; every other line runs unchanged. The fresh-cache
+rule (CP 7.15a) holds: the first gate run of each slice in a card is on an empty cache.
+
+**Fast close, trailing full run (CP 8.21j, Andrew 2026-12-16, ledger L-052).** The spine
+above is now `card-verify.sh --full`. Both spines start by waiting while a trailing run
+is going (`trailing-verify.sh wait-idle`): its timing step must not share the host with
+the spine, since a busy host fails it as inconclusive and a failed run reopens its card.
+The default spine ends after `make build` with
+`make test-e2e-affected BASE=<base>` on the warm gate cache, where `<base>` is the newest
+commit on HEAD's first-parent line with a trailing pass stamp (the whole suite when none
+has one), then waits again before the card's lines; no cache is kept or exported, and a
+card line `make verify-run` prints `card-verify: deferred to the trailing run`. The
+unchanged fresh-cache `make verify-run` runs after the close commit, on a clean checkout
+of that commit with its own image tag, in the background (`scripts/trailing-verify.sh
+start <commit>`), and writes `<sha> pass|fail <log>` under
+`~/.cache/tartarus/verify-stamps/`. The next close (`checkpoint-close.sh`) and the
+milestone PR, merge and tag (`git-app.sh`) wait for that stamp and refuse a missing or
+failed one; a failed run reopens its card. The fresh-cache rule now holds per commit
+rather than per card: every closed commit's first gate run of each slice is on an empty
+cache, one card later. The run gets none of the caller's `TARTARUS_*`, `GIT_*`, make or
+Go tuning variables, and holds the timing lock (`flock` on `verify-stamps/timing.lock`)
+from start to end; `scripts/run-alone.sh` takes the same lock, so no timing test runs
+beside a trailing run and none starts beside a timing test. Quiet mode (CP 8.21k):
+`scripts/host-bounded.sh` registers every command it runs (a shared `flock` on
+`verify-stamps/host-work.lock`, held by the command and its children until the last of
+them ends), and `run-alone.sh`, holding the timing lock, closes `host-gate.lock` to new
+registrations and waits for the exclusive lock, so a timing step starts on a quiet host and
+new host-bounded work waits until it ends; its own registration (the make recipe around
+it, or a trailing run's `make verify-run`) never counts. `wait-idle` and `check --wait`
+refuse inside registered work while a run is going (its timing step would wait for them).
+Since CP 8.21l the registration is `scripts/host-quiet.sh`, shared by `host-bounded.sh` and
+`scripts/docker-bounded.sh`, and the `tartarus` binary registers the same way before its
+first image pull or container (`internal/docker/hostwork_linux.go`), so every container
+Tartarus starts is seen, whatever started it. A timing step also warns when a movable
+interrupt can land on the bench CPU or its SMT sibling (`scripts/bench-irqs.sh check`),
+and prints what the bench CPU took during the step. A milestone merge commit is a
+close of its own (it flips rows against its first parent): its own trailing run must pass
+before a tag on it and before the next milestone's first close.
+
+**Who owns a trailing run** (CP 8.28a). A pid means nothing in another PID namespace: a
+sandbox that shares the stamp directory used to read a live run as `crashed`. The run now
+holds an exclusive `flock` on `<sha>.<pid>.<starttime>.live`, beside its `.running` record.
+
+1. *Order.* `start` takes `start.lock`, looks, and launches the run, which inherits that
+   lock. The run locks a file with a temporary name, renames it to its `.live` name, writes
+   the `.running` record and only then drops `start.lock`. At the end it writes the stamp,
+   removes the record, cleans up (checkout, script copy, image) and removes the `.live` file
+   last; the lock goes with the process. A run that ends without a verdict leaves the file,
+   unlocked, beside its record: a proven crash.
+2. *Reading.* A final stamp wins, and is read again after the lock was looked at. Then: a
+   held lock is `running`, wherever the reader is; a free one is `crashed`. Readers try a
+   shared lock on a read-only descriptor, so they never disturb the run or each other. The
+   timing lock says nothing about a run: other work takes it too.
+3. *Children.* The run's own shell keeps the descriptor close-on-exec and passes it to
+   nobody, so a step that outlives a killed run holds the timing lock, as before, and not
+   the liveness lock.
+4. *Without a `.live` lock* (a run started by an older script, a damaged record) only the
+   host can tell: it sees every process. Anywhere else, and when a `.live` file cannot be
+   read, the status is `uncertain <log>`. It counts as busy: no start, no sweep, no signal;
+   waiters wait up to `TARTARUS_TRAILING_WAIT` and say what to run outside the sandbox.
+5. *While a verdict is out and the cleanup still runs*, `status` and `check` answer at once;
+   `start` waits for it for at most a minute and then refuses, and `wait-idle` waits.
+6. *Sweeping.* `start` sweeps only when no run is live or uncertain. Outside the host's PID
+   namespace it removes only what a free `.live` lock proves dead, and it signals a process
+   only from the PID namespace the dead run was started in, only in that run's session, and
+   never when the pid belongs to a newer process.
+
+Changing harnesses during a run needs nothing: the run is detached, and the next harness
+reads the same stamp directory. A sandbox must mount that directory itself (a bind mount);
+locks do not cross a copy.
+
+**`check --fast` shares Layer 1 with the full verify.** The full verify's `layer1`
+invocation is `RunLayer1(lockedDir, original)`, the same `runLayer1` on the same unstaged
+tree and manifest that `verify-fast` runs (assertion fixes off). So a `verify-fast` run
+is keyed with the verify mode (`checkCacheInput`, `cmd/tartarus`): its `layer1` entry is
+the full verify's, replayed when clean (`gates.RunVerifyFastWith`) and stored when a new
+run is clean; its report keeps its own gate name (`verify-fast`) and so its own entry,
+and is never stored. `--fast --assert-fixes` and `--no-cache` bypass the cache. On a
+drifted contract `--fast` still runs and caches Layer 1 and fails with the lock finding.
+
+**Counting reuse.** With `TARTARUS_CACHE_LOG=<file>` (card-verify sets it), a `check`
+that went through the cache prints `gate cache: <slice>: <n> of <m> gates reused` and
+appends `{"time", "slice", "cached", "gates"}` to the file; card-verify sums the records
+per Verify line in its timing table (`gate cache` column) and JSON (`cache_hits`,
+`cache_gates`, `cache_checks`), written to
+`~/.cache/tartarus/card-timing/<cp>-<date>.json` with each line's wall time and the CPU
+island's use.
+
+**Amend after Layer 1.** `tartarus amend` refuses with `T-AMEND-REVIEW-STALE` while a
+review attestation is stale against the manifest or sources, then with
+`T-AMEND-L1-FIRST` while the gate cache holds no clean `layer1` entry for the slice's
+current bytes (the full verify's key, which `check --fast` also stores). The review is
+checked first because re-recording it changes the bytes Layer 1 is keyed on. Order: cap,
+review, `check --fast`, amend. No flag skips either guard.
+
+**The preflight** (`scripts/card-preflight.sh <cp> [--base <commit>] [--plan]`): build
+freshness (`closuregen -check`, the osgen outputs, `make build`, `go vet`); drift-check,
+strictness-check, asm-inventory with the card's caps, `make lint-go`, `make lint-docs`;
+`go test` of the packages the diff touches (Go files, embedded files, `testdata/`) and
+their importers; Layer 1 through the cache for every slice whose key inputs the diff
+touches (its files or a dependency's, any image input, or the `layer1` code digest), then
+the L3 lanes for every slice the uncommitted change touches (L3 has no cache, and every
+committed checkpoint ran them all); and `git grep` for every deleted path: any mention
+outside Markdown; in Markdown, link targets `](path)` resolved against the file's folder
+(or the repo root for `/path`), outside code fences (Andrew 2026-12-16, ledger L-046).
+The diff is against the newest commit on HEAD's first-parent line with a trailing
+verify-run pass stamp when it is newer than the milestone base (`git merge-base HEAD
+main`), else against the milestone base (CP 8.21j, Andrew 2026-12-16, ledger L-053:
+everything up to that commit passed the full fresh-cache run), unless `--base` is given;
+the deleted-path step alone always uses the milestone base, so a new mention of a path
+deleted earlier in the milestone is still found. An uncommitted change that touches the image's inputs (the Dockerfile's COPY
+sources for the built target) rebuilds the image before the slices are checked.
+`--plan` prints what the diff touches and why, and runs nothing.
+
+**Slices side by side, Go tests once** (CP 8.27a). The slices step starts several checks
+at once (`scripts/preflight-slices.sh`): Layer 1 two at a time, because the sandbox size
+is part of the gate cache key and dogfood shares those results; the L3 gates three at a
+time, 4 CPUs each, because an `--only` run uses no gate cache. `TARTARUS_CHECK_JOBS` sets
+both. The host-wide ledger (§5) still holds every sandbox inside the island and the memory
+budget. Results are judged in list order, the first failure stops the running checks, and a
+stopped preflight removes its own job's containers. The same (slice, gate) checks run as
+one at a time (`TestPreflightSlices`).
+
+Go replays a package's test result while the files, directories and variables its tests
+read are unchanged; a directory counts with the modification time of each entry. Four
+things changed such an input with no source changed, so a card's `go test ./...` repeated
+what the preflight had just passed: `make build` made a temporary file in `bin/` (it now
+links in `~/.cache/tartarus/build/`), a `git status` behind a build touched `.git`
+(`GIT_OPTIONAL_LOCKS=0` in both card scripts), the E2E paging test checked `core/t_spill`
+in place and wrote its state there (it now checks a copy), and the quiet-mode descriptor
+number was read through `os.Getenv`. Find the next one with `GODEBUG=gocachehash=1 go test <package>`
+before and after, and compare the `testInputs` lines.
+
+**Tests that start a script** (CP 8.27b). Go's test cache sees only what the test process
+itself opens, stats or reads from the environment, never what a script it starts reads: a
+test that just starts a script can replay an old pass although the script changed. So such a
+test runs its script through `internal/scripttest`: `Stage` copies all of `scripts/` and the
+other files the script reads into a fresh directory, and the script runs there. The copy is
+the declaration: the test process opened every file, and a read nobody named is missing. A
+test whose inputs cannot be declared calls `scripttest.NeverReplay`, which adds an input
+that differs in every process, so Go always runs it. `TestReplay` holds both to the
+installed Go. `TestCardPreflight` is the one such test (it depends on the whole repo, on git
+and on the image); it skips inside a preflight and must run after it, so it has its own
+package, `internal/cardpreflight`, and the other `cmd/tartarus` tests replay. Its fixture
+worktrees hang off a scratch mirror, because a worktree added to this repo changes `.git`'s
+modification time and with it every test that walks the repo.
+
+## 5. Keyed by what runs (CP 8.21e, Hecatoncheires)
+
+**Gyges: program runs keyed by the program.** The L2 DOS run, the L3 user and kernel
+lanes, the L3 LEON3 run and every L4 run (profiles, sanitizers, musl, quarantine) go
+through `runExec` (`internal/gates/execcache.go`). The key is the sha256 of the step
+name, the deadline, the working directory, the runner or emulator binary, the argv, the
+whole environment (by value; a path a gate passes itself is keyed by content too), the
+outputs it writes and every file, tree or derived input the argv names. An ELF is keyed
+by `ImageDigest`: its header, program headers and loaded segment bytes with the GNU
+build-id zeroed (so debug info and link-time paths drop out, the code does not), plus
+the shared objects its own loader lists (`<PT_INTERP> --list`, so glibc and musl both
+key their libraries) and the QEMU data tree for `qemu-*`. Gate temp directories have
+fixed-length names (`tartarus-<kind>-x<16 hex>`) and are masked before hashing, so a
+path a sanitizer embeds in `.rodata` keys alike run to run. A kernel boot's random
+token is a word of its own, replaced on replay. Records live on the host in
+`<cache>/exec/v1/<slice>/<key>.json`, a sibling of `gates/` (so a fresh verification
+starts cold), go to the runner on stdin with the proofs and come back as new records;
+only runs whose gate passed, without timeout or signal, are stored. A reused run replays
+its exit code, output and output files, and its gate's report says `reused: identical
+program (<n> of <m> run(s))`. Timing (`L4-bench`, the ratio gates) and size gates never
+go through `runExec`. `TARTARUS_EXEC_CACHE=off` turns it off; `--no-cache` bypasses it.
+
+**Proofs keyed by the goto program.** An L5 program's key is the digest of the goto
+binary that `goto-cc` builds from the front-end arguments and inputs (scratch and root
+paths normalized), plus `goto-cc` and `cbmc` identities and versions, the check options,
+the sites table, the assert form and the formal timeout. Sources, include trees and the
+image ID leave the key: a comment, doc or unrelated header edit, or an image rebuild that
+leaves the tools alone, reuses the proof. Front-end flags that change the program model
+(`--16`/`--32`/`--64`, `--arch`, `--os`, endianness, `--include`, preprocessing modes)
+or any failure of the keying compile fall back to the input key of §1. The store is
+`<proofs>/v2/<slice>/<key>.json`, no longer split by image.
+
+**Sampled audit.** `TARTARUS_CACHE_AUDIT=<percent>` (0-100; default 5 in `make
+verify-run`, 0 elsewhere) re-runs that share of reuse decisions: gate-cache report and
+invocation hits on the host, exec records and proofs in the runner. A re-run whose
+verdict differs fails the check with `T-CACHE-AUDIT` naming the kind, gate and key, and
+the entry is deleted. The fresh-cache run at each card end stays.
+
+**Briareus and Cottus: slices side by side.** Measured first (CP 8.21b/8.21d timing
+files): the island was 9-30% busy in every Verify step, under the card's 60% line, so
+`tartarus check <dir>...` over several slices runs `TARTARUS_CHECK_JOBS` (default 2,
+clamped so each sandbox has at least 4 CPUs and 4 GiB) child checks at once, prints each
+slice's output whole and in order under `=== Checking <dir> ===`, and `make dogfood`
+checks all its slices in one such run. The default sandbox is sized for that split
+(island / jobs CPUs, at most 8; the memory budget less the host scope, / jobs, at most
+8 GiB), the size the E2E run already used, so dogfood and E2E share gate-cache keys.
+Every sandbox container (`RunInSandboxWithDeps`, `RunToolInSandbox`) first takes CPU
+tokens equal to its `--cpus` and reserves its `--memory` in a host-wide ledger
+(`~/.cache/tartarus/tokens/ledger.json` under an flock, `internal/docker/tokens.go`):
+the containers of every Tartarus process together never exceed the island's CPUs or the
+memory budget less the host scope, and a start waits while free memory (`MemAvailable`)
+less its reservation would fall below the RAM guard (`TARTARUS_RAM_GUARD`, default
+2 GiB). A dead owner's entries are dropped by the next reader. Every container carries
+`tartarus.job=<job>` (`TARTARUS_JOB`, default the owner value); a side-by-side check
+stopped by SIGINT or SIGTERM stops its children, then runs `CleanupJobContainers` for its
+own job only, and `tartarus cleanup --job <job>` does the same by hand. Every `tartarus`
+process narrows itself to the island at start (`envcfg.PinToIsland`), however it was
+started. `TestSchedulerHostSafety` (run by name) checks it all with more checks than the
+island holds.
+
+**One tool per CPU inside a sandbox** (CP 8.30). A check starts all its gates at once, so a
+runner used to start over 20 compilers, analyzers and proofs on 6 CPUs, and every tool's
+time limit ran while it shared them. `runCmd` (`internal/gates/executil.go`) now hands out
+one slot per sandbox CPU (`envcfg.ToolSlots`): a tool waits for a slot, and its limit and
+its reported duration start when it has one. No limit changed; the sandbox's own deadline
+still bounds the whole check, waiting included. A tool stopped by its limit says so in its
+diagnostic (`clang-20 timed out after 30s.`), and a build stopped that way has the fault
+class `timeout`, so it no longer counts as the compile error a negative probe expects.
+
+**No per-layer split.** Item 5 of the card (Andrew's Q8: only if timing shows real
+minutes won): `internal/gates` stays one package. The per-gate code keys (§3) already
+confine a gate edit to that gate's cached results, and the exec and proof keys above
+reuse every run and proof whose program is unchanged, so a split could win back only
+the package's own test time on a gate-code edit (132 s, CP 8.21e). Of that, 72 s is
+five slice-library tests (`TestF64Div` 26 s, `TestFixedBoundaries` 17 s,
+`TestRunSpillHost` 12 s, `TestMapStress` 6 s, `TestF64Mul` 5 s) that no per-layer
+split would move; the remainder is spread over hundreds of tests under 4 s each.
+
+**Slice tests apart (CP 8.21i).** The cheaper lever instead: the tests of the C slices
+themselves, which call no gate code, live in their own package, `internal/slicetest`,
+which never imports `internal/gates` (`TestSliceTestNoGates`). A gate-code edit re-runs
+only `internal/gates` and its importers, and the slice tests stay `(cached)`:
+`go test ./internal/gates` went from 128 s to 53 s, and the preflight's go test step
+after a one-line gate edit from 138 s to 58 s. The few gate declarations those tests
+build with (the C standard flag, the float policy flags) are copied there and kept
+equal by `TestSliceTestCopiesMatch` in `internal/gates`. A new test that calls gate
+code goes in `internal/gates`; one that only builds or reads slices goes in
+`internal/slicetest` (sweep and rule: `docs/v0.4.0/research/cp8.21i-slice-tests.md`).

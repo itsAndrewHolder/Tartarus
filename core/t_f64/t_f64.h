@@ -41,12 +41,23 @@
  * the register value the target may return. Zero, infinite and NaN
  * operands also take the reference, which is correct for them. The same
  * argument holds word for word for a quotient: the x87 rounds the exact
- * quotient once to 53 bits with the wider exponent (division by zero
- * stores as an infinity, 0 / 0 as a NaN), so t_f64_div uses the same
- * trigger.
+ * quotient once to 53 bits with the wider exponent, so t_f64_div uses the
+ * same trigger (its operands are finite and its divisor nonzero by its
+ * precondition, so only overflow stores as an infinity).
  *
- * NaN results: any NaN (payloads are never compared, Q35); the reference
- * returns the quiet NaN 7ff8000000000000.
+ * Division has a precondition on every lane (CP 8.11b, Dir 4.15, Andrew
+ * 2026-12-14): a is finite and b is finite and nonzero, checked by an
+ * inline t_assert (a trap on every lane, as for the t_rtmath helpers), so
+ * the native operator never divides by zero or by an infinity or NaN and
+ * never makes an infinity or NaN undetected. On that domain t_f64_div
+ * equals t_f64_div_ref bit for bit (a finite quotient, or an infinity on
+ * overflow, never a NaN). Callers guard the divisor (T-M25-D4-15); a caller
+ * that wants a special quotient on purpose calls t_f64_div_checked, which
+ * takes any input and names the result class.
+ *
+ * NaN results: t_f64_mul_ref, t_f64_div_ref and t_f64_div_checked return
+ * the quiet NaN 7ff8000000000000; t_f64_mul may return any NaN (payloads
+ * are never compared, Q35).
  */
 
 /* Return the high and low 32-bit words of v's binary64 bit pattern (sign,
@@ -67,7 +78,27 @@ double t_f64_mul(double a, double b);
  * by zero gives a signed infinity, 0 / 0 and infinity / infinity a NaN. */
 double t_f64_div_ref(double a, double b);
 
-/* Return a / b correctly rounded (the lane target; equal to t_f64_div_ref). */
+/* Return a / b correctly rounded (the lane target; equal to t_f64_div_ref
+ * bit for bit). Precondition: a is finite, b is finite and nonzero
+ * (checked: a t_assert trap otherwise). Never returns a NaN; an infinity
+ * only when a finite quotient overflows. */
 double t_f64_div(double a, double b);
+
+/* Result class of t_f64_div_checked. */
+typedef enum t_f64_status_e {
+    T_F64_OK = 0,      /* finite quotient (zero included) */
+    T_F64_INF = 1,     /* infinite quotient (overflow or nonzero / zero) */
+    T_F64_NAN = 2,     /* NaN quotient (NaN operand, 0 / 0, inf / inf) */
+    T_F64_ERR_ARG = 3  /* out is NULL: nothing stored */
+} t_f64_status_t;
+
+/* Checked division for any a and b, for callers that want a special
+ * result on purpose: store exactly t_f64_div_ref(a, b)'s bits in *out (so
+ * t_f64_div(a, b)'s wherever its precondition holds; any NaN is
+ * 7ff8000000000000) and return the result's class (T_F64_OK, T_F64_INF or
+ * T_F64_NAN). out must point to a writable double; when it is NULL return
+ * T_F64_ERR_ARG and store nothing. Other callers use t_f64_div and guard
+ * the divisor (Dir 4.15). */
+t_f64_status_t t_f64_div_checked(double a, double b, double *out);
 
 #endif /* T_F64_H */

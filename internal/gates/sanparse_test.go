@@ -138,3 +138,20 @@ SUMMARY: AddressSanitizer: 128 byte(s) leaked in 1 allocation(s).`
 	p, _ := ParseSanitizerTrace(out, "/tmp/tartarus-adopt-san-1")
 	sanWantPrimary(t, p, "test_kv.c", 33, 0)
 }
+
+// TestSanitizerTraceSkipsLLVMRuntimeFrame (CP 8.16): an overflow inside an
+// intercepted memcpy is placed at the slice's call, not in the runtime's
+// relative build path or a reserved-name runtime function.
+func TestSanitizerTraceSkipsLLVMRuntimeFrame(t *testing.T) {
+	out := `==7==ERROR: AddressSanitizer: stack-buffer-overflow on address 0x7bb393c00024
+READ of size 8 at 0x7bb393c00024 thread T0
+    #0 0x55d639d52b5e in __asan_memcpy build-llvm/tools/clang/stage2-bins/runtimes/runtimes-bins/compiler-rt/lib/asan/asan_interceptors_memintrinsics.cpp:63:3
+    #1 0x55d639d8e2a1 in __interceptor_wrap obj/wrap.c:4:1
+    #2 0x55d639d8e2b2 in r21_17_copy /tmp/tartarus-l4-1/r21_17.c:7:11
+    #3 0x55d639d8e3c3 in main /tmp/tartarus-l4-1/test_r21_17.c:8:5`
+	p, rest := ParseSanitizerTrace(out, "/tmp/tartarus-l4-1")
+	sanWantPrimary(t, p, "r21_17.c", 7, 11)
+	if len(rest) == 0 || !strings.Contains(rest[0].File, "compiler-rt") {
+		t.Fatalf("runtime frame must stay in related, got %+v", rest)
+	}
+}

@@ -21,10 +21,15 @@
 #   TARTARUS_BOUNDED_FORCE_FALLBACK  1 = skip BuildKit, use the systemd-run path (tests);
 #                                    refused while TARTARUS_HOST_RESERVE_CPUS is not 0
 #   TARTARUS_HOST_RESERVE_CPUS       CPUs the desktop keeps (default 4; see host-budget.sh)
+#   TARTARUS_STAMP_DIR, TARTARUS_QUIET_WAIT, TARTARUS_QUIET_NOTE
+#                                    quiet mode (CP 8.21l; see host-quiet.sh): every
+#                                    mode but island and help is registered host work
 set -euo pipefail
 
 # shellcheck source=scripts/host-budget.sh
 . "$(dirname "${BASH_SOURCE[0]}")/host-budget.sh"
+# shellcheck source=scripts/host-quiet.sh
+. "$(dirname "${BASH_SOURCE[0]}")/host-quiet.sh"
 
 readonly MODE_TIMEOUT_BUILD=3600
 readonly MODE_TIMEOUT_DEFAULT=900
@@ -247,6 +252,13 @@ main() {
 		;;
 	esac
 
+	# CP 8.21l quiet mode (scripts/host-quiet.sh): a Docker job is registered
+	# host work, so a timing step waits for it and it waits for a timing step.
+	# Inside make or host-bounded.sh it is already covered. The registration
+	# ends with this script: a BuildKit builder left by a failed build, or a
+	# container a timeout orphaned, is the cleanup trap's, not quiet mode's.
+	quiet_register docker-bounded "$mode" "$@"
+
 	trap on_exit EXIT
 
 	case "$mode" in
@@ -259,7 +271,7 @@ main() {
 		# core_pattern ignores a 0 limit; the kernel skips the dump at 1).
 		TIMEOUT="${DOCKER_TIMEOUT:-$MODE_TIMEOUT_DEFAULT}"
 		timeout --kill-after="$KILL_AFTER" "$TIMEOUT" \
-			docker run --init --label tartarus.ephemeral=true --label "tartarus.owner=$OWNER" --cpuset-cpus "$(host_island)" \
+			docker run --init --label tartarus.ephemeral=true --label "tartarus.owner=$OWNER" --label "tartarus.job=$OWNER" --cpuset-cpus "$(host_island)" \
 			--cpus 2 --memory 4g --pids-limit 512 --ulimit core=1:1 "$@"
 		;;
 	pull)

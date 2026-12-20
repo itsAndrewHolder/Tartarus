@@ -13,10 +13,10 @@
 enum { T_DOS_QEMU_EXIT_PORT = 0xF4 };
 enum { T_DOS_QEMU_PASS = 0x10, T_DOS_QEMU_FAIL = 0x11 };
 
-void t_rt_halt(int code)
+void t_rt_halt(t_irt code)
 {
-    t_rt_print_line(1, "T_DOS_EXIT", "", ":", (unsigned long)(unsigned int)code, NULL);
-    t_port_out8((unsigned int)T_DOS_QEMU_EXIT_PORT,
-                (code == 0) ? (unsigned int)T_DOS_QEMU_PASS : (unsigned int)T_DOS_QEMU_FAIL);
+    t_rt_print_line(1, "T_DOS_EXIT", "", ":", (t_usys)(t_urt)code, NULL);
+    t_port_out8((t_urt)T_DOS_QEMU_EXIT_PORT,
+                (code == 0) ? (t_urt)T_DOS_QEMU_PASS : (t_urt)T_DOS_QEMU_FAIL);
     t_dos_exit(code);
 }

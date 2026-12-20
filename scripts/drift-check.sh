@@ -10,6 +10,43 @@
 #   <STATUS> <edge-name>: <detail>
 # where <STATUS> is OK, DRIFT, or UNCHECKED.
 #
+# Edges (and trailing-verify, CP 8.21j; plan-coherence, below): index-cards-state, index-headings,
+# index-narrative-deps,
+# roadmap-decisions, timing-wording, image-budget, manifest-fields,
+# standalone-mirrors and strictness. The strictness edge (CP 8.11a) runs the
+# sibling scripts/strictness-check.sh that sits next to this script:
+#   <this script's dir>/strictness-check.sh --root <root>
+# as an argv list (no shell, stdin /dev/null, 300 s timeout) and prints
+#   OK strictness: <its last stdout line>
+#   DRIFT strictness: <first stdout line> (+<k> more)
+#   DRIFT strictness: cannot run (exit <N or error>)
+# (k = the further LOOSENING, UNSIGNED, BAD and EXPIRED lines; TIGHTENED lines
+# and the final FAIL summary are not counted).
+# No flag or environment variable skips this edge.
+#
+# The trailing-verify edge (CP 8.21j) runs the sibling
+#   <this script's dir>/trailing-verify.sh drift --root <root>
+# the same way (argv list, stdin /dev/null, 60 s timeout) and prints its line:
+#   OK trailing-verify: ... (the previous card's close commit has a pass
+#     stamp, or its trailing run is going, or there is no close yet)
+#   DRIFT trailing-verify: ... (the run failed, stopped, or was never started)
+# No flag or environment variable skips this edge either.
+#
+# The plan-coherence edge (CP 8.21g follow-up, Andrew 2026-12-17) runs the
+# sibling
+#   <this script's dir>/plan-coherence.sh --root <root>
+# the same way (argv list, stdin /dev/null, 120 s timeout) and prints
+#   OK plan-coherence: <its pass line>
+#   DRIFT plan-coherence: <its first FAIL line> (+<k> more)
+#   DRIFT plan-coherence: cannot run (exit <N or error>)
+# so every card catches plan drift (a class without a catcher by v0.4.1, an
+# item with two homes, a stale phrase), not only release closes. No flag or
+# environment variable skips this edge.
+#
+# The verify-globs edge (CP 8.12) reports a card whose fenced Verify block
+# lists core/* or examples/* bare (no trailing slash): since CP 7.19
+# core/embed.go sits beside the slices and such a loop fails on it first.
+#
 # Exit codes:
 #   0  all edges are OK or UNCHECKED (zero DRIFT)
 #   1  one or more edges reported DRIFT
@@ -49,6 +86,7 @@ TOTALS_LINE_RE = re.compile(
     r"^\*\*Totals:\*\* \*\*(\d+) checkpoint rows \((\d+) active, (\d+) superseded, (\d+) moved\)\*\* in (\d+) milestones: ([^.\n]+)\."
 )
 CURRENT_CP_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?) done\b")
+CURRENT_REOPENED_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?) reopened\b")
 CURRENT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) (?:close|closed)\b")
 NEXT_CP_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?):")
 NEXT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) close\b")
@@ -314,7 +352,9 @@ def parse_state_sections(root: Path):
     raw = read_text_exact(root / "docs/v0.4.0/STATE.md")
     lines = raw.splitlines()
     top_rows: dict[str, list[str]] = {}
-    done_log_ids: set[str] = set()
+    # Per card: closes minus "<cp> (reopened)" rows (checkpoint-close.sh
+    # --reopen). 1 is a closed card, 0 a reopened one.
+    done_log: dict[str, int] = {}
     carry_rows: list[list[str]] = []
 
     section = "top"
@@ -339,14 +379,16 @@ def parse_state_sections(root: Path):
                 top_rows.setdefault(cells[0], []).append(cells[1])
         elif section == "done_log":
             cells = split_md_row(ln)
-            if len(cells) >= 2 and CP_ID_RE.match(cells[1]):
-                done_log_ids.add(cells[1])
+            if len(cells) >= 2:
+                cp = cells[1].removesuffix(" (reopened)")
+                if CP_ID_RE.match(cp):
+                    done_log[cp] = done_log.get(cp, 0) + (1 if cp == cells[1] else -1)
         elif section == "carry":
             cells = split_md_row(ln)
             if len(cells) >= 3 and cells[0] not in ("Checkpoint", ":-", "---"):
                 carry_rows.append(cells)
 
-    return top_rows, done_log_ids, carry_rows
+    return top_rows, done_log, carry_rows
 
 
 def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
@@ -442,7 +484,12 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
                 drifts.append(f"deps mismatch on {cid}: index={sorted(parse_dep_ids(r['deps']))} card={sorted(parse_dep_ids(c_deps))}")
 
     # Check STATE.md top metadata table and Done log
-    top_rows, done_log_ids, _ = parse_state_sections(root)
+    top_rows, done_log, _ = parse_state_sections(root)
+    done_log_ids = {cid for cid, n in done_log.items() if n > 0}
+    reopened_ids = {cid for cid, n in done_log.items() if n == 0}
+    unmatched = sorted(cid for cid, n in done_log.items() if n < 0)
+    if unmatched:
+        drifts.append(f"STATE.md Done log reopens without a close: {','.join(unmatched[:5])}")
 
     pr_vals = top_rows.get("Plan revision", [])
     if len(pr_vals) != 1:
@@ -484,7 +531,19 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
     else:
         cur = cur_vals[0]
         cm = CURRENT_CP_RE.search(cur)
-        if cm:
+        rm = CURRENT_REOPENED_RE.search(cur)
+        if rm:
+            # A card its failed trailing run reopened (CP 8.21j): open in the
+            # index, reopened in the Done log, and the next work.
+            cur_cp = rm.group(1)
+            if cur_cp not in rows or rows[cur_cp]["status"] != "todo":
+                drifts.append(f"STATE.md Current says CP {cur_cp} is reopened, index.md does not have it as todo")
+            if cur_cp not in reopened_ids:
+                drifts.append(f"STATE.md Current says CP {cur_cp} is reopened, the Done log does not")
+            nm = NEXT_CP_RE.search(" ".join(top_rows.get("**Next**", [])))
+            if not nm or nm.group(1) != cur_cp:
+                drifts.append(f"STATE.md Current says CP {cur_cp} is reopened, Next is another item")
+        elif cm:
             cur_cp = cm.group(1)
             if cur_cp not in rows or rows[cur_cp]["status"] != "done":
                 drifts.append(f"STATE.md Current CP {cur_cp} is not done in index.md")
@@ -511,6 +570,9 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
     not_done_in_log = sorted(cid for cid in done_log_ids if cid not in rows or rows[cid]["status"] != "done")
     if not_done_in_log:
         drifts.append(f"STATE.md Done log CPs not done in index: {','.join(not_done_in_log[:5])}")
+    done_but_reopened = sorted(cid for cid in reopened_ids if cid in rows and rows[cid]["status"] == "done")
+    if done_but_reopened:
+        drifts.append(f"STATE.md Done log reopened CPs still done in index: {','.join(done_but_reopened[:5])}")
 
     if drifts:
         return "DRIFT", "; ".join(drifts)
@@ -1088,6 +1150,164 @@ def check_standalone_mirrors(root: Path, mirrors_dir: Path) -> tuple[str, str]:
     return "OK", f"{checked_repos} mirror repos, {checked_files} mirrored files hash-identical{extra}"
 
 
+STRICTNESS_TIMEOUT_S = 300
+
+
+def check_verify_globs(root: Path) -> tuple[str, str]:
+    cards_dir = root / "docs/v0.4.0/checkpoints"
+    if not cards_dir.is_dir():
+        return "UNCHECKED", "docs/v0.4.0/checkpoints absent"
+    heading = re.compile(r"^### CP ([0-9A-Za-z.]+):")
+    bare = re.compile(r"(?<![\w/.])(core|examples)/\*(?![/\w.*])")
+    fence = ("```", "~~~")
+
+    def code_part(line: str) -> str:
+        # Drop a shell comment: a '#' at line start or after whitespace,
+        # outside single and double quotes.
+        quote = ""
+        for i, ch in enumerate(line):
+            if quote:
+                if ch == quote:
+                    quote = ""
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "#" and (i == 0 or line[i - 1].isspace()):
+                return line[:i]
+        return line
+
+    bad: list[str] = []
+    blocks = 0
+    for path in sorted(cards_dir.glob("M*.md")):
+        cid, state = None, 0
+        for ln, line in enumerate(read_text_exact(path).splitlines(), 1):
+            m = heading.match(line)
+            if m:
+                cid, state = m.group(1), 0
+                continue
+            if cid is None:
+                continue
+            if state in (0, 3) and line.strip().startswith("**Verify.**"):
+                state = 1
+            elif state == 1 and line.strip().startswith(fence):
+                state = 2
+                blocks += 1
+            elif state == 2:
+                if line.strip().startswith(fence):
+                    state = 3
+                elif bare.search(code_part(line)):
+                    bad.append(f"CP {cid} ({path.name}:{ln})")
+    if bad:
+        return "DRIFT", f"{len(bad)} Verify line(s) list core/* or examples/* without a trailing slash: " + ", ".join(bad[:8]) + (f" (+{len(bad) - 8} more)" if len(bad) > 8 else "")
+    return "OK", f"{blocks} Verify blocks list slice directories only"
+
+
+def check_strictness(root: Path, strictness_sh: Path) -> tuple[str, str]:
+    """Run the sibling scripts/strictness-check.sh against <root> (no shell)."""
+    if not strictness_sh.is_file():
+        return "DRIFT", f"cannot run (missing {strictness_sh})"
+    argv = [str(strictness_sh), "--root", str(root)]
+    if not os.access(strictness_sh, os.X_OK):
+        # No exec bit: use the shebang interpreter directly; still an argv
+        # list with no shell involved.
+        argv = ["/bin/sh", str(strictness_sh), "--root", str(root)]
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=STRICTNESS_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "DRIFT", f"cannot run (timeout after {STRICTNESS_TIMEOUT_S}s)"
+    except OSError as exc:
+        return "DRIFT", f"cannot run ({exc})"
+
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if proc.returncode == 0:
+        if not lines:
+            return "DRIFT", "cannot run (exit 0 with no stdout)"
+        return "OK", lines[-1]
+    if proc.returncode == 1:
+        if not lines:
+            return "DRIFT", "cannot run (exit 1 with no stdout)"
+        # Count failures only: TIGHTENED lines are informational and the
+        # last line is the FAIL summary.
+        bad = [ln for ln in lines if not ln.startswith(("TIGHTENED ", "FAIL", "OK"))]
+        if not bad:
+            return "DRIFT", lines[-1]
+        return "DRIFT", f"{bad[0]} (+{len(bad) - 1} more)"
+    return "DRIFT", f"cannot run (exit {proc.returncode})"
+
+
+TRAILING_TIMEOUT_S = 60
+PLAN_COHERENCE_TIMEOUT_S = 120
+
+
+def check_plan_coherence(root: Path, pc_sh: Path) -> tuple[str, str]:
+    """CP 8.21g follow-up: the bug-class table and the plan files agree."""
+    if not pc_sh.is_file():
+        return "DRIFT", f"cannot run (missing {pc_sh})"
+    argv = ["/bin/bash", str(pc_sh), "--root", str(root)]
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=PLAN_COHERENCE_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "DRIFT", f"cannot run (timeout after {PLAN_COHERENCE_TIMEOUT_S}s)"
+    except OSError as exc:
+        return "DRIFT", f"cannot run ({exc})"
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    prefix = "plan-coherence: "
+    if proc.returncode == 0 and lines and lines[-1].startswith(prefix + "pass"):
+        return "OK", lines[-1][len(prefix):]
+    fails = [ln[len("FAIL "):] for ln in lines if ln.startswith("FAIL ")]
+    # A stale generated view follows most table edits: name the real finding first.
+    fails.sort(key=lambda ln: ln.startswith("md:"))
+    if proc.returncode == 1 and fails:
+        more = f" (+{len(fails) - 1} more)" if len(fails) > 1 else ""
+        return "DRIFT", fails[0] + more
+    err = (proc.stderr.strip().splitlines() or lines[-1:] or ["no output"])[-1]
+    return "DRIFT", f"cannot run (exit {proc.returncode}: {err})"
+
+
+def check_trailing_verify(root: Path, trailing_sh: Path) -> tuple[str, str]:
+    """CP 8.21j: the previous card's close commit has a trailing pass stamp."""
+    if not trailing_sh.is_file():
+        return "DRIFT", f"cannot run (missing {trailing_sh})"
+    argv = ["/bin/bash", str(trailing_sh), "drift", "--root", str(root)]
+    try:
+        proc = subprocess.run(
+            argv,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            errors="replace",
+            timeout=TRAILING_TIMEOUT_S,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return "DRIFT", f"cannot run (timeout after {TRAILING_TIMEOUT_S}s)"
+    except OSError as exc:
+        return "DRIFT", f"cannot run ({exc})"
+    lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
+    if proc.returncode != 0 or len(lines) != 1:
+        err = (proc.stderr.strip().splitlines() or ["no output"])[-1]
+        return "DRIFT", f"cannot run (exit {proc.returncode}: {err})"
+    st, _, msg = lines[0].partition(" ")
+    if st not in ("OK", "DRIFT"):
+        return "DRIFT", f"cannot read its line: {lines[0]}"
+    return st, msg
+
+
 def main() -> int:
     default_root = Path(sys.argv[1]).resolve()
     parser = argparse.ArgumentParser(
@@ -1152,6 +1372,21 @@ def main() -> int:
 
     st, msg = run_edge("standalone-mirrors", lambda: check_standalone_mirrors(root, mirrors_dir))
     results.append((st, "standalone-mirrors", msg))
+
+    st, msg = run_edge("verify-globs", lambda: check_verify_globs(root))
+    results.append((st, "verify-globs", msg))
+
+    strictness_sh = default_root / "scripts" / "strictness-check.sh"
+    st, msg = run_edge("strictness", lambda: check_strictness(root, strictness_sh))
+    results.append((st, "strictness", msg))
+
+    pc_sh = default_root / "scripts" / "plan-coherence.sh"
+    st, msg = run_edge("plan-coherence", lambda: check_plan_coherence(root, pc_sh))
+    results.append((st, "plan-coherence", msg))
+
+    trailing_sh = default_root / "scripts" / "trailing-verify.sh"
+    st, msg = run_edge("trailing-verify", lambda: check_trailing_verify(root, trailing_sh))
+    results.append((st, "trailing-verify", msg))
 
     drift_count = 0
     for st, name, msg in results:

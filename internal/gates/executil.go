@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -94,7 +95,36 @@ func hasCoreBin() bool {
 	return err == nil && !info.IsDir()
 }
 
+// toolSlots (CP 8.30) holds one slot per CPU of this process. runCmd starts a
+// tool only with a slot, so a tool's time limit measures the tool and not the
+// queue for a CPU: a full check of core/t_os once started over 20 tools on 6
+// CPUs, and a compile that needs 11 s of CPU ran into its 30 s limit.
+var toolSlots = make(chan struct{}, envcfg.ToolSlots())
+
+// toolSlotHeld marks a context whose owner already holds a slot.
+type toolSlotHeld struct{}
+
+// holdToolSlot waits for a free slot (or for ctx to end) and returns a
+// context whose runCmd calls use that slot, with the function that frees it.
+func holdToolSlot(ctx context.Context) (context.Context, func()) {
+	if ctx.Value(toolSlotHeld{}) != nil {
+		return ctx, func() {}
+	}
+	slots := toolSlots
+	select {
+	case slots <- struct{}{}:
+		return context.WithValue(ctx, toolSlotHeld{}, true), func() { <-slots }
+	case <-ctx.Done():
+		return ctx, func() {}
+	}
+}
+
+// runCmd runs one tool to its end or to timeout, which starts once the tool
+// has a CPU slot; Duration leaves the wait out. A timed-out tool's Stderr ends
+// with a line saying so, or a caller that prints Stderr would report nothing.
 func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin string, args ...string) cmdResult {
+	ctx, release := holdToolSlot(ctx)
+	defer release()
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
@@ -123,6 +153,12 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 	if errors.Is(cctx.Err(), context.DeadlineExceeded) {
 		res.TimedOut = true
 		res.ExitCode = -1
+		if ctx.Err() == nil {
+			if res.Stderr != "" && !strings.HasSuffix(res.Stderr, "\n") {
+				res.Stderr += "\n"
+			}
+			res.Stderr += fmt.Sprintf("%s timed out after %s.\n", filepath.Base(bin), timeout)
+		}
 		return res
 	}
 	if err != nil {
@@ -553,14 +589,54 @@ func rtHaltRuntimeFor(dir string, fileLists ...[]string) []string {
 }
 
 // runtimeAsmPath is a lane's isolated runtime assembly (CP 3.5): t_rt_write
-// and t_rt_trap. lane is "linux", "leon3" or "dos"; arch names the `.S`
-// variant ("x86_64", "sparc") and is ignored for the DOS `.asm`.
+// and t_rt_trap. lane is "linux" or "leon3"; arch names the `.S` variant
+// ("x86_64", "sparc"). The DOS lanes have none since CP 8.21c (their port
+// kit is C, dosPortKitSourcePath). On Linux it is the CPU's one generated
+// file (CP 8.21b), which also holds t_os's system-call entry and t_host's
+// environment read, so a build that links it and a t_os tree source passes
+// the path through uniquePaths.
 func runtimeAsmPath(lane, arch string) string {
-	if lane == "dos" {
-		return filepath.Join(archDir(), "dos", "t_rt_asm.asm")
+	if lane == "linux" {
+		return filepath.Join(archDir(), osgen.CPUFileRel(arch))
 	}
 	return filepath.Join(archDir(), lane, "t_rt_asm."+arch+".S")
 }
+
+// withoutPath returns paths without any entry equal (cleaned) to drop: an
+// assembly list whose build links drop separately (the Linux per-CPU file
+// as the lane runtime, CP 8.21b).
+func withoutPath(paths []string, drop string) []string {
+	d := filepath.Clean(drop)
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		if filepath.Clean(p) != d {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// uniquePaths returns paths with every repeat of a cleaned path dropped,
+// first occurrence kept (CP 8.21b): the Linux per-CPU file is both the
+// lane runtime and a t_os tree source, and is assembled and linked once.
+func uniquePaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, p := range paths {
+		k := filepath.Clean(p)
+		if seen[k] {
+			continue
+		}
+		seen[k] = true
+		out = append(out, p)
+	}
+	return out
+}
+
+// gcSections is on every link of a Linux lane binary that the size gate
+// measures or the kernel lane boots (CP 8.21b): the per-CPU file keeps each
+// piece in its own section, so a program carries only the pieces it calls.
+const gcSections = "-Wl,--gc-sections"
 
 // hostedRuntimeInputs are the hosted runtime's sources for one Linux arch:
 // they replace runtimeSourcePath() in every build that links and runs a
@@ -575,7 +651,7 @@ func hostedRuntimeInputs(m *contract.Manifest, arch string) []string {
 	case "sparc64":
 		lane = lanes.LaneSPARC64User // CP 7.13e: the lane's own sync backend
 	}
-	return append(inputs, syncBackendInputs(m, lane)...)
+	return uniquePaths(append(inputs, syncBackendInputs(m, lane)...))
 }
 
 // cycleSourcePaths returns the lane's cycle-counter sources (the registry's
@@ -703,7 +779,7 @@ func compileAndLinkDialect(
 		args = append(args, extraC89...)
 		args = append(args, hostedRuntimeInputs(nil, "x86_64")...)
 		args = append(args, f64RuntimeFor(sources, tests, extraC89)...)
-		args = append(args, "-o", outBin)
+		args = append(args, gcSections, "-o", outBin)
 		return runCmd(ctx, CompileTimeout, nil, workDir, cBin, args...), cBin
 	}
 
@@ -805,7 +881,7 @@ func compileAndLinkDialect(
 			linkArgs = append(linkArgs, fl)
 		}
 	}
-	linkArgs = append(linkArgs, "-o", outBin)
+	linkArgs = append(linkArgs, gcSections, "-o", outBin)
 	linkRes := runCmd(ctx, CompileTimeout, nil, workDir, cppBin, linkArgs...)
 	linkRes.Duration += totalDur
 	return linkRes, cppBin

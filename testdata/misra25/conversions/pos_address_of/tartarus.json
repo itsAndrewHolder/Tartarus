@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "conversions",
+  "purpose": "Check function names taken with & for Rule 17.12",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "conversions.h",
+  "sources": [
+    "conversions.c"
+  ],
+  "tests": [
+    "test_conversions.c"
+  ],
+  "formal_harnesses": []
+}

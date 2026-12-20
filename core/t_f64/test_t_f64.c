@@ -16,7 +16,10 @@
  * infinite and zero operands, an x87 hazard found by search (the raw x87
  * quotient differs in the last bit) and its negative, subnormal ties,
  * results just below DBL_MIN, overflow and underflow to zero, and ordinary
- * quotients; checked against t_f64_div and t_f64_div_ref and emitted.
+ * quotients; checked against t_f64_div_checked (bits and result class) and
+ * t_f64_div_ref and emitted. Rows inside t_f64_div's precondition (a
+ * finite, b finite and nonzero; CP 8.11b) are also checked against
+ * t_f64_div; the special rows go only through the checked API.
  */
 enum { T_F64_VEC_ROWS = 22 };
 
@@ -81,6 +84,35 @@ static t_bool vec_is_nan(t_u32 hi, t_u32 lo)
             (((hi & (t_u32)0x000FFFFFUL) | lo) != (t_u32)0U)) ? T_TRUE : T_FALSE;
 }
 
+/* T_TRUE when hi:lo is finite (exponent field not all ones). */
+static t_bool vec_is_finite(t_u32 hi)
+{
+    return (((hi >> 20) & (t_u32)0x7FFU) != (t_u32)0x7FFU) ? T_TRUE : T_FALSE;
+}
+
+/* The t_f64_div_checked class the expected quotient hi:lo must report. */
+static t_f64_status_t vec_status(t_u32 hi, t_u32 lo)
+{
+    t_f64_status_t st = T_F64_OK;
+    if (vec_is_nan(hi, lo) == T_TRUE) {
+        st = T_F64_NAN;
+    } else if (vec_is_finite(hi) == T_FALSE) {
+        st = T_F64_INF;
+    } else {
+        st = T_F64_OK;
+    }
+    return st;
+}
+
+/* T_TRUE when a row's operands meet t_f64_div's precondition: a finite,
+ * b finite and nonzero. */
+static t_bool vec_div_domain(const t_u32 *row)
+{
+    t_bool b_nonzero = (((row[2] & (t_u32)0x7FFFFFFFUL) | row[3]) != (t_u32)0U) ? T_TRUE : T_FALSE;
+    return ((vec_is_finite(row[0]) == T_TRUE) && (vec_is_finite(row[2]) == T_TRUE) &&
+            (b_nonzero == T_TRUE)) ? T_TRUE : T_FALSE;
+}
+
 /* T_TRUE when got equals the expected words (any NaN equals any NaN). */
 static t_bool vec_same(double got, t_u32 want_hi, t_u32 want_lo)
 {
@@ -143,12 +175,28 @@ int main(void)
         const t_u32 *row = f64_div_vec[i];
         double a = t_f64_from_words(row[0], row[1]);
         double b = t_f64_from_words(row[2], row[3]);
-        double got = t_f64_div(a, b);
+        double got = 0.0;
         double ref = t_f64_div_ref(a, b);
+        t_f64_status_t st = t_f64_div_checked(a, b, &got);
+        t_u32 gh;
+        t_u32 gl;
+        t_assert(st == vec_status(row[4], row[5]));
         t_assert(vec_same(got, row[4], row[5]) == T_TRUE);
         t_assert(vec_same(ref, row[4], row[5]) == T_TRUE);
+        /* The checked API stores the reference's bits exactly, NaN too. */
+        t_f64_to_words(got, &gh, &gl);
+        if (st == T_F64_NAN) {
+            t_assert((gh == (t_u32)0x7FF80000UL) && (gl == (t_u32)0U));
+        }
+        if (vec_div_domain(row) == T_TRUE) {
+            t_assert(st != T_F64_NAN);
+            t_assert(vec_same(t_f64_div(a, b), row[4], row[5]) == T_TRUE);
+        }
         t_emit_f64_bits(tags_div[i], got);
         t_emit_f64_bits(tags_dref[i], ref);
     }
+    /* A NULL out is an argument error for special and ordinary operands. */
+    t_assert(t_f64_div_checked(1.0, 0.0, NULL) == T_F64_ERR_ARG);
+    t_assert(t_f64_div_checked(1.0, 2.0, NULL) == T_F64_ERR_ARG);
     return 0;
 }

@@ -13,7 +13,7 @@ static t_u32 rb_advance(t_u32 idx, t_u32 cap)
     return next;
 }
 
-int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
+t_ringbuf_status_t ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
 {
     t_u32 i;
 
@@ -34,7 +34,7 @@ int ringbuf_init(t_ringbuf_t *rb, t_u8 *backing, t_u32 capacity)
     return RINGBUF_OK;
 }
 
-int ringbuf_push(t_ringbuf_t *rb, t_u8 byte)
+t_ringbuf_status_t ringbuf_push(t_ringbuf_t *rb, t_u8 byte)
 {
     if ((rb == NULL) || (rb->storage == NULL) || (rb->capacity == 0U)) {
         return RINGBUF_ERR_ARG;
@@ -52,7 +52,7 @@ int ringbuf_push(t_ringbuf_t *rb, t_u8 byte)
     return RINGBUF_OK;
 }
 
-int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte)
+t_ringbuf_status_t ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte)
 {
     if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
         return RINGBUF_ERR_ARG;
@@ -71,7 +71,7 @@ int ringbuf_pop(t_ringbuf_t *rb, t_u8 *out_byte)
     return RINGBUF_OK;
 }
 
-int ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte)
+t_ringbuf_status_t ringbuf_peek(const t_ringbuf_t *rb, t_u8 *out_byte)
 {
     if ((rb == NULL) || (rb->storage == NULL) || (out_byte == NULL) || (rb->capacity == 0U)) {
         return RINGBUF_ERR_ARG;

@@ -71,13 +71,13 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config fixed_config = {
-        bench_fixed, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)LINE_CHARS)
+        &bench_fixed, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)LINE_CHARS)
     };
     const t_bench_config paged_config = {
-        bench_paged, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)LINE_CHARS)
+        &bench_paged, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)LINE_CHARS)
     };
     t_bench_result result;
-    int rc = 1;
+    t_i32 rc = 1;
 
     if (t_bench_run(&fixed_config, NULL, samples, (t_u32)SAMPLE_COUNT, &result) &&
         t_bench_emit("sb_fixed", &result)) {

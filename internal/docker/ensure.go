@@ -35,6 +35,9 @@ func EnsureImage(ctx context.Context, image string, stderr io.Writer) error {
 			image, LocalDevImage)
 	}
 
+	if err := registerHostWork(ctx); err != nil { // CP 8.21l quiet mode: a pull is host work
+		return err
+	}
 	fmt.Fprintf(stderr, "Pulling Tartarus image %s (about 4 GB, first run only)...\n", image)
 	pullCtx, cancel := context.WithTimeout(ctx, PullTimeout)
 	defer cancel()

@@ -28,7 +28,7 @@ import (
 // summaries and the hot-assert records are recomputed from it exactly as on
 // a cold run. Failures are never stored. The key is engine-neutral: the
 // prover's name and version string are fields, not the key's shape, so a
-// later verifier (Zeus) can reuse the layer.
+// later verifier (Horkos) can reuse the layer.
 //
 // The store lives on the host (the sandbox never gets a writable mount to
 // verification evidence, as for the gate cache): the host sends the slice's
@@ -63,7 +63,8 @@ type ProofRecord struct {
 }
 
 // ProofCacheInput is what the host sends the runner: the image the run is
-// pinned to and the stored records of this slice on that image.
+// pinned to and the stored records of this slice (CP 8.21e: of any image;
+// the key decides what is reused).
 type ProofCacheInput struct {
 	ImageID string        `json:"image_id"`
 	Records []ProofRecord `json:"records"`
@@ -74,6 +75,9 @@ type ProofCacheInput struct {
 type VerifyCacheInput struct {
 	Invocations VerifyInvocations `json:"invocations"`
 	Proofs      *ProofCacheInput  `json:"proofs,omitempty"`
+	// CP 8.21e: the slice's stored program runs and the audit share.
+	Execs *ExecCacheInput `json:"execs,omitempty"`
+	Audit int             `json:"audit,omitempty"`
 }
 
 // DecodeVerifyCacheInput reads either protocol's stdin.
@@ -104,9 +108,12 @@ func DecodeVerifyCacheInput(raw []byte) (VerifyCacheInput, error) {
 var proofKeyRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 var proofNameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,128}$`)
 
-func (r ProofRecord) valid(imageID, slice string) bool {
+// valid checks a record's shape. CP 8.21e: the store is no longer split by
+// image ID; ImageID records the image a proof was made on, and a key that
+// depends on the image (the fallback key) carries the image ID itself.
+func (r ProofRecord) valid(slice string) bool {
 	return r.Schema == proofSchema && proofKeyRe.MatchString(r.Key) && r.Engine != "" && r.EngineVersion != "" &&
-		r.ImageID == imageID && r.Slice == slice && r.Step != ""
+		r.ImageID != "" && r.Slice == slice && r.Step != ""
 }
 
 // ---- runner side ----------------------------------------------------------
@@ -119,6 +126,10 @@ type ProofSession struct {
 	mu      sync.Mutex
 	stored  []ProofRecord
 	hits    []string
+	// CP 8.21e: the share of reused proofs run again (TARTARUS_CACHE_AUDIT)
+	// and what those runs found.
+	audit  int
+	audits []CacheAudit
 }
 
 // NewProofSession returns nil (no proof reuse, every program cold) without
@@ -126,13 +137,20 @@ type ProofSession struct {
 //
 //tartarus:closure shared
 func NewProofSession(in *ProofCacheInput) *ProofSession {
+	return NewProofSessionAudit(in, 0)
+}
+
+// NewProofSessionAudit is NewProofSession with the audit share (CP 8.21e).
+//
+//tartarus:closure shared
+func NewProofSessionAudit(in *ProofCacheInput, auditPercent int) *ProofSession {
 	// Only an immutable image ID keys a proof (a tag could name another image).
 	if in == nil || !proofKeyRe.MatchString(strings.TrimPrefix(in.ImageID, "sha256:")) {
 		return nil
 	}
-	s := &ProofSession{imageID: in.ImageID, records: map[string]ProofRecord{}}
+	s := &ProofSession{imageID: in.ImageID, records: map[string]ProofRecord{}, audit: clampPercent(auditPercent)}
 	for _, r := range in.Records {
-		if r.valid(in.ImageID, r.Slice) {
+		if r.valid(r.Slice) {
 			s.records[r.Key] = r
 		}
 	}
@@ -147,6 +165,16 @@ func (s *ProofSession) Results() ([]ProofRecord, []string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return append([]ProofRecord(nil), s.stored...), append([]string(nil), s.hits...)
+}
+
+// Audits returns the sampled re-runs of reused proofs (CP 8.21e).
+func (s *ProofSession) Audits() []CacheAudit {
+	if s == nil {
+		return nil
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]CacheAudit(nil), s.audits...)
 }
 
 type proofSessionKey struct{}
@@ -406,11 +434,165 @@ type proofKeyInput struct {
 	Files         map[string]string `json:"files"`
 }
 
-// key is the run's proof key: the prover and its version, the image, the
+// gotoKeyInput is the CP 8.21e key: the goto program the prover checks (the
+// C front end's output for exactly the sources, headers and defines the run
+// reads), the tools by version and content, and every prover option. The
+// sources, the include trees and the image ID leave the key: a comment, a
+// doc line or an unrelated header edit, or an image rebuild that does not
+// change the tools, keeps the proof.
+type gotoKeyInput struct {
+	Schema        int               `json:"schema"`
+	Kind          string            `json:"kind"`
+	Engine        string            `json:"engine"`
+	EngineVersion string            `json:"engine_version"`
+	Tools         []string          `json:"tools"`
+	FormalTimeout string            `json:"formal_timeout"`
+	Step          string            `json:"step"`
+	AssertForm    string            `json:"assert_form"`
+	Sites         string            `json:"sites"`
+	Goto          string            `json:"goto"`
+	Front         []string          `json:"front"`
+	Checks        []string          `json:"checks"`
+	Extra         []string          `json:"extra"`
+	Files         map[string]string `json:"files"`
+}
+
+// gotoFrontendFlags are prover options that change how the C is read (data
+// model, target, byte order): with one of them the keying goto-cc run would
+// not see what the prover sees, so the run takes the fallback key.
+var gotoFrontendFlags = []string{
+	"--16", "--32", "--64", "--LP64", "--ILP64", "--LLP64", "--ILP32", "--LP32",
+	"--arch", "--os", "--little-endian", "--big-endian", "--i386-linux", "--i386-macos",
+	"--i386-win32", "--win32", "--winx64", "--ppc-macos", "--include", "--preprocess",
+	"--no-library", "--cpp98", "--cpp03",
+}
+
+// splitCBMCArgs splits a prover argv into the C front end's flags (for
+// goto-cc), the check options and the input files, as runCBMCWithAsm does.
+func splitCBMCArgs(args []string) (front, checks, inputs []string) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		switch {
+		case a == "--c89", a == "--c99", a == "--c11", a == "--c23":
+			front = append(front, "-std="+strings.TrimPrefix(a, "--"))
+		case a == "--cpp11":
+			front = append(front, "-std=c++11")
+		case a == "--gcc":
+		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
+			front = append(front, a)
+		case (a == "--object-bits" || a == "--unwind") && i+1 < len(args):
+			checks = append(checks, a, args[i+1])
+			i++
+		case strings.HasPrefix(a, "--"):
+			checks = append(checks, a)
+		default:
+			inputs = append(inputs, a)
+		}
+	}
+	return front, checks, inputs
+}
+
+// gotoKey compiles the run's C with goto-cc into a scratch file and keys on
+// the result, with every root path named by token. Any failure (a front-end
+// error, an arch flag, a tool missing) returns false: the caller falls back
+// to the input key, never a wrong reuse.
+func (p *proofScope) gotoKey(ctx context.Context, step, engine string, versionBins []string, work string, argv, extra []string) (string, bool) {
+	for _, a := range argv {
+		flag, _, _ := strings.Cut(a, "=")
+		if slices.Contains(gotoFrontendFlags, flag) {
+			return "", false
+		}
+	}
+	front, checks, inputs := splitCBMCArgs(argv)
+	if len(inputs) == 0 {
+		return "", false
+	}
+	scratch, err := os.MkdirTemp(work, ".gotokey-")
+	if err != nil {
+		return "", false
+	}
+	defer os.RemoveAll(scratch)
+	gb := filepath.Join(scratch, "key.gb")
+	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
+	if r := runCmd(ctx, FormalTimeout, nil, work, "goto-cc", ccArgs...); r.ExitCode != 0 {
+		return "", false
+	}
+	raw, err := os.ReadFile(gb)
+	if err != nil {
+		return "", false
+	}
+	norm := strings.ReplaceAll(p.normalize(string(raw)), scratch, "<<scratch>>")
+	gsum := sha256.Sum256([]byte(norm))
+	in := gotoKeyInput{
+		Schema: proofSchema, Kind: "goto", Engine: engine, FormalTimeout: FormalTimeout.String(), Step: step,
+		AssertForm: p.form(), Sites: p.sites, Goto: hex.EncodeToString(gsum[:]), Extra: extra, Files: map[string]string{},
+	}
+	var versions []string
+	for _, b := range append(append([]string{}, versionBins...), "goto-cc") {
+		v := proverVersion(ctx, b)
+		if v == "" {
+			return "", false
+		}
+		versions = append(versions, b+": "+v)
+		path, err := exec.LookPath(b)
+		if err != nil {
+			return "", false
+		}
+		id, ok := (execSpec{}).identity(ctx, path)
+		if !ok {
+			return "", false
+		}
+		in.Tools = append(in.Tools, b+"@"+id)
+	}
+	in.EngineVersion = strings.Join(versions, "\n")
+	for _, a := range front {
+		in.Front = append(in.Front, p.normalize(a))
+	}
+	for _, a := range checks {
+		in.Checks = append(in.Checks, p.normalize(a))
+		// A check option naming a file (none today) is keyed by content.
+		if _, val, ok := strings.Cut(a, "="); ok && filepath.IsAbs(val) {
+			if info, err := os.Stat(val); err == nil && info.Mode().IsRegular() {
+				d, err := p.fileDigest(val)
+				if err != nil {
+					return "", false
+				}
+				in.Files[p.normalize(val)] = d
+			}
+		}
+	}
+	rawKey, err := json.Marshal(in)
+	if err != nil {
+		return "", false
+	}
+	sum := sha256.Sum256(rawKey)
+	return hex.EncodeToString(sum[:]), true
+}
+
+func (p *proofScope) form() string {
+	if p.assertForm == "" {
+		return string(opencode.FormalAssertHalting)
+	}
+	return p.assertForm
+}
+
+// key is the run's proof key: the goto-program key when the run can be
+// compiled for it (CP 8.21e), else the input key below.
+func (p *proofScope) key(ctx context.Context, step, engine string, versionBins []string, work string, argv, extra []string) (string, bool) {
+	if p == nil {
+		return "", false
+	}
+	if k, ok := p.gotoKey(ctx, step, engine, versionBins, work, argv, extra); ok {
+		return k, true
+	}
+	return p.inputKey(ctx, step, engine, versionBins, work, argv, extra)
+}
+
+// inputKey is the CP 7.17a key: the prover and its version, the image, the
 // formal timeout, the step, the argv with every root named by token, the
 // content of every root (taken before the programs ran), every file the argv
 // names (content) and every directory outside the roots it names (content).
-func (p *proofScope) key(ctx context.Context, step, engine string, versionBins []string, work string, argv, extra []string) (string, bool) {
+func (p *proofScope) inputKey(ctx context.Context, step, engine string, versionBins []string, work string, argv, extra []string) (string, bool) {
 	if p == nil {
 		return "", false
 	}
@@ -422,10 +604,7 @@ func (p *proofScope) key(ctx context.Context, step, engine string, versionBins [
 		}
 		versions = append(versions, b+": "+v)
 	}
-	form := p.assertForm
-	if form == "" {
-		form = string(opencode.FormalAssertHalting)
-	}
+	form := p.form()
 	in := proofKeyInput{
 		Schema: proofSchema, Engine: engine, EngineVersion: strings.Join(versions, "\n"),
 		ImageID: p.s.imageID, FormalTimeout: FormalTimeout.String(), Step: step, AssertForm: form,
@@ -479,6 +658,9 @@ type proofRun struct {
 	engine  string
 	version string
 	recheck func() (string, bool)
+	// audited is set when a stored proof of this key was sampled for the
+	// audit (CP 8.21e): the program runs again and audit compares.
+	audited bool
 }
 
 // lookupProof returns the replayed result of an exact key, or a pending run
@@ -488,7 +670,10 @@ func (p *proofScope) lookup(ctx context.Context, step, engine string, versionBin
 	if !ok {
 		return cmdResult{}, false, nil
 	}
-	if r, hit := p.s.records[key]; hit && r.Slice == p.slice && r.Step == step && r.Engine == engine {
+	r, hit := p.s.records[key]
+	hit = hit && r.Slice == p.slice && r.Step == step && r.Engine == engine
+	audited := hit && auditSample(p.s.audit)
+	if hit && !audited {
 		p.s.mu.Lock()
 		if !slices.Contains(p.s.hits, key) {
 			p.s.hits = append(p.s.hits, key)
@@ -503,7 +688,26 @@ func (p *proofScope) lookup(ctx context.Context, step, engine string, versionBin
 	return cmdResult{}, false, &proofRun{
 		scope: p, key: key, step: step, engine: engine, version: strings.Join(versions, "\n"),
 		recheck: func() (string, bool) { return p.key(ctx, step, engine, versionBins, work, argv, extra) },
+		audited: audited,
 	}
+}
+
+// audit records the comparison of a sampled re-run with the stored proof
+// (which passed: exit 0). Call it with every result of a run lookup
+// returned, before any early return; it does nothing for an unsampled run.
+func (r *proofRun) audit(res cmdResult) {
+	if r == nil || !r.audited {
+		return
+	}
+	match := res.ExitCode == 0 && !res.TimedOut && !res.Signaled && res.Err == nil
+	a := CacheAudit{Kind: "proof", Key: r.key, Gate: r.step, Match: match}
+	if !match {
+		a.Detail = fmt.Sprintf("stored exit 0, now exit %d (timeout %t)", res.ExitCode, res.TimedOut)
+	}
+	r.scope.s.mu.Lock()
+	r.scope.s.audits = append(r.scope.s.audits, a)
+	r.scope.s.mu.Unlock()
+	r.audited = false
 }
 
 // commit stores a passing run. Inputs read again must give the same key (an
@@ -531,7 +735,9 @@ func (r *proofRun) commit(res cmdResult) {
 
 // ---- host side ------------------------------------------------------------
 
-// ProofStore is the persistent host store: <dir>/v1/<image>/<slice>/<key>.json.
+// ProofStore is the persistent host store: <dir>/v2/<slice>/<key>.json (CP
+// 8.21e; v1 split the store by image ID, so every image rebuild started
+// cold; its leftover records age out through Sweep).
 type ProofStore struct{ Dir string }
 
 // DefaultProofStore is TARTARUS_PROOF_DIR or ~/.cache/tartarus/proofs, never
@@ -611,11 +817,11 @@ func (s ProofStore) sliceDir(imageID, slice string) (string, bool) {
 	if s.Dir == "" || !proofKeyRe.MatchString(img) || !proofNameRe.MatchString(slice) || slice == "." || slice == ".." {
 		return "", false
 	}
-	return filepath.Join(s.Dir, "v1", img, slice), true
+	return filepath.Join(s.Dir, "v2", slice), true
 }
 
-// Load returns the slice's records on the image, newest first, within the
-// transport budget.
+// Load returns the slice's records, newest first, within the transport
+// budget, for a run on the image (the image ID pins the fallback keys).
 func (s ProofStore) Load(imageID, slice string) *ProofCacheInput {
 	dir, ok := s.sliceDir(imageID, slice)
 	if !ok {
@@ -652,7 +858,7 @@ func (s ProofStore) Load(imageID, slice string) *ProofCacheInput {
 		var f proofFile
 		var rec ProofRecord
 		if json.Unmarshal(raw, &f) != nil || f.Version != proofSchema || sha256.Sum256(f.Record) != f.Digest ||
-			json.Unmarshal(f.Record, &rec) != nil || !rec.valid(imageID, slice) || rec.Key+".json" != c.name {
+			json.Unmarshal(f.Record, &rec) != nil || !rec.valid(slice) || rec.Key+".json" != c.name {
 			continue
 		}
 		if total+len(raw) > proofLoadBudget {
@@ -678,7 +884,7 @@ func (s ProofStore) Save(imageID, slice string, records []ProofRecord, hits []st
 		}
 	}
 	for _, rec := range records {
-		if !rec.valid(imageID, slice) {
+		if !rec.valid(slice) || rec.ImageID != imageID {
 			continue
 		}
 		payload, err := json.Marshal(rec)
@@ -702,15 +908,25 @@ func (s ProofStore) Save(imageID, slice string, records []ProofRecord, hits []st
 	}
 }
 
+// Delete removes one record (an audit mismatch, CP 8.21e).
+func (s ProofStore) Delete(imageID, slice, key string) {
+	if dir, ok := s.sliceDir(imageID, slice); ok && proofKeyRe.MatchString(key) {
+		_ = os.Remove(filepath.Join(dir, key+".json"))
+	}
+}
+
 // Sweep evicts records unread and unwritten for maxAge, then the oldest until
 // the store is within maxBytes, and removes leftover partial writes and empty
-// directories.
+// directories (v1, the per-image layout before CP 8.21e, and v2).
 func (s ProofStore) Sweep(maxAge time.Duration, maxBytes int64, now time.Time) TidyResult {
-	var res TidyResult
 	if s.Dir == "" {
-		return res
+		return TidyResult{}
 	}
-	root := filepath.Join(s.Dir, "v1")
+	return s.sweepTree(s.Dir, ".proof-", maxAge, maxBytes, now)
+}
+
+func (s ProofStore) sweepTree(root, partial string, maxAge time.Duration, maxBytes int64, now time.Time) TidyResult {
+	var res TidyResult
 	type entry struct {
 		path string
 		mod  time.Time
@@ -724,14 +940,14 @@ func (s ProofStore) Sweep(maxAge time.Duration, maxBytes int64, now time.Time) T
 			return nil
 		}
 		name := d.Name()
-		if !(strings.HasSuffix(name, ".json") || strings.HasPrefix(name, ".proof-")) {
+		if !(strings.HasSuffix(name, ".json") || strings.HasPrefix(name, partial)) {
 			return nil
 		}
 		info, err := d.Info()
 		if err != nil || !info.Mode().IsRegular() {
 			return nil
 		}
-		if info.ModTime().Before(cutoff) || (strings.HasPrefix(name, ".proof-") && now.Sub(info.ModTime()) > time.Hour) {
+		if info.ModTime().Before(cutoff) || (strings.HasPrefix(name, partial) && now.Sub(info.ModTime()) > time.Hour) {
 			if os.Remove(path) == nil {
 				res.Removed++
 				res.Bytes += info.Size()

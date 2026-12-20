@@ -283,6 +283,25 @@ static void prove_wait_notify(void)
     }
 }
 
+/*
+ * Out-of-range arguments (CP 8.22): no cast may give an enum or t_bool a
+ * value outside its named constants (Rule 10.5), so the value's bytes are
+ * written into the object at obj (size bytes), in the lane's byte order.
+ */
+static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
+{
+    t_u32 probe = 1U;
+    const t_u8 *first = (const t_u8 *)&probe;
+    const t_bool little = (first[0] == 1U) ? T_TRUE : T_FALSE;
+    t_u32 k;
+
+    t_assert((size > 0U) && (size <= 4U));
+    for (k = 0U; k < size; ++k) {
+        const t_u32 at = (little == T_TRUE) ? k : ((size - 1U) - k);
+        obj[at] = (t_u8)((v >> (8U * k)) & 0xFFU);
+    }
+}
+
 /* Signal calls (CP 7.15) refuse what is not a t_os_signal_t value (PIPE
  * cannot be watched) and a NULL flag before any backend runs; otherwise
  * posix answers OK or ERR_IO and uart and none are UNSUPPORTED. The
@@ -291,13 +310,14 @@ static void prove_signal_calls(void)
 {
     volatile t_u32 word = 0U;
     t_u32 raw = t_nondet_u32();
-    t_os_signal_t sig = (t_os_signal_t)(raw & 15U);
+    t_os_signal_t sig = T_OS_SIG_INT;
     t_u32 op = t_nondet_u32() & 3U;
     t_bool with_flag = t_nondet_bool();
     t_os_backend_t kind = t_os_backend();
     t_bool bad;
     t_os_status_t st;
 
+    raw_store((t_u8 *)&sig, (t_u32)sizeof(sig), raw & 15U);
     if (op == 0U) {
         bad = (((raw & 15U) >= 6U) || (with_flag == T_FALSE)) ? T_TRUE : T_FALSE;
         st = t_os_signal_watch(sig, (with_flag == T_TRUE) ? &word : NULL);
@@ -388,6 +408,8 @@ static void prove_pipe(void)
     } else {
         t_assert(((rd == 7U) && (wr == 7U)) ? T_TRUE : T_FALSE);
     }
+    /* Balanced (CP 8.21a): both ends are closed. */
+    t_assert((t_os_fini(&p) == T_OS_OK) ? T_TRUE : T_FALSE);
 }
 
 /* FP environment calls (CP 7.16) refuse a mode above T_OS_FP_ZERO, a flag
@@ -414,8 +436,11 @@ static void prove_fp_calls(void)
         st = t_os_fp_round_get((with_out == T_TRUE) ? &mode : NULL);
         t_assert(((st == T_OS_OK) || (mode == T_OS_FP_UP)) ? T_TRUE : T_FALSE);
     } else if (op == 1U) {
+        t_os_fp_round_t want = T_OS_FP_NEAREST;
+
+        raw_store((t_u8 *)&want, (t_u32)sizeof(want), raw & 7U);
         bad = ((raw & 7U) > 3U) ? T_TRUE : T_FALSE;
-        st = t_os_fp_round_set((t_os_fp_round_t)(raw & 7U));
+        st = t_os_fp_round_set(want);
     } else if (op == 2U) {
         bad = (with_out == T_FALSE) ? T_TRUE : T_FALSE;
         st = t_os_fp_flags_get((with_out == T_TRUE) ? &mask : NULL);
@@ -425,8 +450,11 @@ static void prove_fp_calls(void)
         bad = (raw > (t_u32)T_OS_FP_ALL) ? T_TRUE : T_FALSE;
         st = t_os_fp_flags_clear(raw);
     } else {
+        t_bool ftz = T_FALSE;
+
+        raw_store((t_u8 *)&ftz, (t_u32)sizeof(ftz), raw & 3U);
         bad = ((raw & 3U) > 1U) ? T_TRUE : T_FALSE;
-        st = t_os_fp_ftz_set((t_bool)(raw & 3U));
+        st = t_os_fp_ftz_set(ftz);
     }
     if (bad == T_TRUE) {
         t_assert((st == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
@@ -532,7 +560,7 @@ static void prove_sockets(void)
     t_u32 done = 9U;
     t_u32 ready = 9U;
     t_u32 i;
-    t_os_status_t code = T_OS_PIPE;
+    t_os_status_t code = T_OS_ERR_BROKEN_PIPE;
     t_os_status_t st;
     t_os_backend_t kind = t_os_backend();
 
@@ -555,8 +583,11 @@ static void prove_sockets(void)
         t_assert(((done <= 2U) && ((st == T_OS_OK) || (done == 0U))) ? T_TRUE : T_FALSE);
         st = t_os_sock_accept(&s, fd, &c, &a);
         t_assert(((st != T_OS_OK) || ((c > (t_u32)T_OS_STDERR) && (c != fd))) ? T_TRUE : T_FALSE);
+        if (st == T_OS_OK) {
+            t_assert((t_os_close(&s, c) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+        }
         st = t_os_sock_error(&s, fd, &code);
-        t_assert(((st == T_OS_OK) || (code == T_OS_PIPE)) ? T_TRUE : T_FALSE);
+        t_assert(((st == T_OS_OK) || (code == T_OS_ERR_BROKEN_PIPE)) ? T_TRUE : T_FALSE);
     } else {
         fd = (t_os_fd_t)T_OS_STDOUT;
     }
@@ -582,6 +613,58 @@ static void prove_sockets(void)
         t_assert((t_os_sock_shutdown(&s, fd, T_OS_SHUT_RDWR) == T_OS_ERR_BADF) ? T_TRUE
                                                                              : T_FALSE);
     }
+    /* Balanced (CP 8.21a): every handle this state opened is closed. */
+    t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+}
+
+/*
+ * t_os_fini and t_os_open_count (CP 8.21a, Dir 4.13) on a fresh os: a
+ * temporary file (opened or refused) is counted, fini closes it and reports
+ * the leak, and the finished os refuses opens until t_os_init.
+ */
+static void prove_fini(void)
+{
+    t_os_t f;
+    t_u8 b[1];
+    t_u32 done = 0U;
+    t_os_fd_t fd = 0U;
+    t_os_fd_t again = 0U;
+    t_os_status_t st;
+
+    b[0] = 0U;
+    t_assert((t_os_init(&f) == T_OS_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(&f) == 0U) ? T_TRUE : T_FALSE);
+    st = t_os_temp_open(&f, &fd);
+    t_assert((t_os_open_count(&f) == ((st == T_OS_OK) ? 1U : 0U)) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&f) == ((st == T_OS_OK) ? T_OS_ERR_LEAK : T_OS_OK)) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(&f) == 0U) ? T_TRUE : T_FALSE);
+    if (st == T_OS_OK) {
+        t_assert((t_os_read(&f, fd, b, 1U, &done) == T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
+    }
+    t_assert((t_os_temp_open(&f, &again) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&f) == T_OS_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(NULL) == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+}
+
+/*
+ * The end of the symbolic run (CP 8.21a): the count equals the handles the
+ * run left open, t_os_fini closes them and reports any, and none is open for
+ * the L5 balance check.
+ */
+static void prove_end(void)
+{
+    t_u32 n = 0U;
+    t_u32 k;
+
+    for (k = 0U; k < (t_u32)PROOF_HANDLES; ++k) {
+        if ((k < g_n_h) && (g_open[k] == T_TRUE)) {
+            n = n + 1U;
+        }
+    }
+    t_assert((t_os_open_count(&g_os) == n) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&g_os) == ((n == 0U) ? T_OS_OK : T_OS_ERR_LEAK)) ? T_TRUE : T_FALSE);
+    t_assert((t_os_open_count(&g_os) == 0U) ? T_TRUE : T_FALSE);
 }
 
 int main(void)
@@ -596,6 +679,7 @@ int main(void)
     prove_flag_take();
     prove_pipe();
     prove_fp_calls();
+    prove_fini();
     t_assert((t_os_init(&g_os) == T_OS_OK) ? T_TRUE : T_FALSE);
     for (step = 0U; step < (t_u32)PROOF_STEPS; ++step) {
         t_u32 op = t_nondet_u32();
@@ -613,5 +697,6 @@ int main(void)
             step_close();
         }
     }
+    prove_end();
     return 0;
 }

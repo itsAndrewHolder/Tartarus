@@ -6,8 +6,8 @@ int main(void)
 {
     pthread_t a, b;
     if (race_init() != 0) { return 1; }
-    pthread_create(&a, NULL, th_a, NULL);
-    pthread_create(&b, NULL, th_b, NULL);
+    pthread_create(&a, NULL, &th_a, NULL);
+    pthread_create(&b, NULL, &th_b, NULL);
     pthread_join(a, NULL);
     pthread_join(b, NULL);
     (void)race_get();

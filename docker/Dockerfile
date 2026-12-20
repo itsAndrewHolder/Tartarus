@@ -77,8 +77,8 @@ RUN cmake -G Ninja -B build \
        /src/core/t_rtmath/t_rtmath.c \
        /src/include/tartarus_runtime.c \
        /src/include/tartarus_rt_assert.c \
-       /src/arch/linux/t_rt_asm.x86_64.S \
-       -o /out/tartarus-core \
+       /src/arch/linux/t_os_sys.x86_64.S \
+       -Wl,--gc-sections -o /out/tartarus-core \
     && printf '#!/bin/sh\nif [ "$1" = "--help" ] || [ "$1" = "-h" ]; then\n  exec /usr/local/bin/tartarus-core --help\nfi\nexec /usr/local/bin/tartarus-core cscan "$@"\n' > /out/tartarus-cscan \
     && chmod +x /out/tartarus-cscan
 
@@ -91,9 +91,12 @@ COPY cmd/ ./cmd/
 COPY internal/ ./internal/
 COPY arch/ ./arch/
 # CP 2.5/2.7: internal/misra embeds the facts-only MISRA tables via docs/misra.
-COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json ./docs/misra/
+COPY docs/misra/embed.go docs/misra/c2025-table.json docs/misra/coverage.json docs/misra/grp.json docs/misra/own-findings.json docs/misra/mechanisms.json docs/misra/ub-ledger.json docs/misra/directives.json docs/misra/c2025-cwe.json ./docs/misra/
+# CP 8.17: internal/cwe embeds the facts-only CWE reference and Tartarus's own claims.
+COPY docs/cwe/embed.go docs/cwe/cwe-ids.json docs/cwe/tartarus-cwe.json ./docs/cwe/
 # CP 7.19g: internal/gates embeds the generated L5 assert-form table via docs/bench.
 COPY docs/bench/embed.go docs/bench/l5-assert-forms.json ./docs/bench/
+COPY docs/impl/embed.go docs/impl/profile.json ./docs/impl/
 # CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.
 COPY core/embed.go ./core/
 COPY core/t_u64/ ./core/t_u64/

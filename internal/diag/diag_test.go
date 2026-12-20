@@ -149,14 +149,52 @@ void f(const char *ptr, int x) {
 
 func TestCleanSlicePathStagedTree(t *testing.T) {
 	for in, want := range map[string]string{
-		"/tmp/tartarus-assert-397741695/tree-0/src/uninit.c": "uninit.c",
-		"/var/tmp/x/tartarus-assert-1/tree-0/slice/sub/a.c":  "sub/a.c",
-		"/tmp/tartarus-assert-1/tree-1/dep/a.c":              "/tmp/tartarus-assert-1/tree-1/dep/a.c",
-		"/workspace/src/a.c":                                 "a.c",
-		"/usr/include/stdio.h":                               "/usr/include/stdio.h",
+		"/tmp/tartarus-assert-397741695/tree-0/src/uninit.c":  "uninit.c",
+		"/var/tmp/x/tartarus-assert-1/tree-0/slice/sub/a.c":   "sub/a.c",
+		"/tmp/tartarus-assert-1/tree-1/dep/a.c":               "/tmp/tartarus-assert-1/tree-1/dep/a.c",
+		"/tmp/tartarus-assert-x0123456789abcdef/tree-0/s/b.c": "b.c",
+		"/workspace/src/a.c":                                  "a.c",
+		"/usr/include/stdio.h":                                "/usr/include/stdio.h",
 	} {
 		if got := CleanSlicePath(in); got != want {
 			t.Errorf("CleanSlicePath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// TestSanitizerFingerprintIgnoresAddresses (CP 8.16): the same ASan failure
+// at different ASLR addresses keeps one fingerprint; other rules keep hex.
+func TestSanitizerFingerprintIgnoresAddresses(t *testing.T) {
+	mk := func(rule, addr string) Diagnostic {
+		return Diagnostic{RuleID: rule, Gate: "L4-asan-ubsan", File: "r.c",
+			Message: "ERROR: AddressSanitizer: stack-buffer-overflow on address " + addr + " at pc " + addr}
+	}
+	a, b := mk("T-L4-ASAN-UBSAN", "0x7bb393c00024"), mk("T-L4-ASAN-UBSAN", "0x7fa1d2e00024")
+	if computeFingerprint(a) != computeFingerprint(b) {
+		t.Fatal("ASan fingerprint must not depend on the address")
+	}
+	if computeFingerprint(mk("T-L1-X", "0xab")) == computeFingerprint(mk("T-L1-X", "0xcd")) {
+		t.Fatal("non-sanitizer fingerprints keep hex letters")
+	}
+}
+
+// TestApplyBudgetAllRelated (CP 8.18): the default budget keeps three related
+// locations per group; ApplyBudgetAllRelated keeps every distinct one.
+func TestApplyBudgetAllRelated(t *testing.T) {
+	mk := func() Report {
+		var r Report
+		for line := 1; line <= 6; line++ {
+			r.Diagnostics = append(r.Diagnostics, Diagnostic{Gate: "g", RuleID: "R", File: "a.c", Line: line, Message: "m"})
+		}
+		return r
+	}
+	capped, all := mk(), mk()
+	capped.ApplyBudget(0)
+	all.ApplyBudgetAllRelated(0)
+	if len(capped.Diagnostics) != 1 || len(capped.Diagnostics[0].Related) != maxRelatedPerGroup {
+		t.Fatalf("default budget: %+v", capped.Diagnostics)
+	}
+	if len(all.Diagnostics) != 1 || len(all.Diagnostics[0].Related) != 5 || all.Diagnostics[0].Occurrences != 6 {
+		t.Fatalf("all-related budget: %+v", all.Diagnostics)
 	}
 }

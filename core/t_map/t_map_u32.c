@@ -72,7 +72,7 @@ typedef struct t_map_u32_probe_s {
 static t_u32 t_map_u32_ncap(const t_map_u32_t *m)
 {
     (void)m;
-    return (t_u32)T_MAP_U32_CAP;
+    return (t_u32)T_MAP_U32_CAPACITY;
 }
 
 static t_u32 t_map_u32_nslots(const t_map_u32_t *m)

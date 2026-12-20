@@ -12,3 +12,9 @@ import (
 func AcquireSlot(ctx context.Context, dir string, n int) (func(), error) {
 	return nil, errors.New("the sandbox slot cap (" + SandboxSlotDirEnv + ") needs Linux flock(2)")
 }
+
+// lockFile needs flock(2): elsewhere the token ledger is not kept (the
+// island and budget caps still bound each sandbox).
+func lockFile(ctx context.Context, path string) (func(), error) {
+	return nil, errors.New("the sandbox token ledger needs Linux flock(2)")
+}

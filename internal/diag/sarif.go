@@ -5,6 +5,8 @@ import (
 	"path"
 	"strconv"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/cwe"
 )
 
 // SARIF 2.1.0 constants (CP 1.4).
@@ -44,10 +46,21 @@ type sarifDriver struct {
 }
 
 type sarifRule struct {
-	ID               string            `json:"id"`
-	ShortDescription sarifText         `json:"shortDescription"`
-	Help             *sarifText        `json:"help,omitempty"`
-	Properties       map[string]string `json:"properties,omitempty"`
+	ID               string               `json:"id"`
+	ShortDescription sarifText            `json:"shortDescription"`
+	Help             *sarifText           `json:"help,omitempty"`
+	Properties       *sarifRuleProperties `json:"properties,omitempty"`
+}
+
+// sarifRuleProperties is a rule descriptor's property bag. Tags carries the
+// conventional external/cwe/cwe-<n> tags code-scanning tools read (CP 8.17);
+// CWEMisra and CWETartarus say where each tag comes from, so a consumer can
+// tell MISRA's published mapping from Tartarus's own fixture-proven claims.
+type sarifRuleProperties struct {
+	Layer       string   `json:"layer,omitempty"`
+	Tags        []string `json:"tags,omitempty"`
+	CWEMisra    []string `json:"cwe-misra-c2025-addendum-5,omitempty"`
+	CWETartarus []string `json:"cwe-tartarus,omitempty"`
 }
 
 type sarifText struct {
@@ -188,6 +201,7 @@ func sarifRuleFor(d Diagnostic, id string) sarifRule {
 	short := strings.TrimSpace(d.Message)
 	hint := strings.TrimSpace(d.Hint)
 	layer := ""
+	var props sarifRuleProperties
 	if doc, ok := LookupRule(id); ok {
 		if s := strings.TrimSpace(doc.Summary); s != "" {
 			short = s
@@ -196,6 +210,15 @@ func sarifRuleFor(d Diagnostic, id string) sarifRule {
 			hint = h
 		}
 		layer = strings.TrimSpace(doc.Layer)
+		for _, c := range doc.CWE {
+			if tag := cwe.SARIFTag(c); tag != "" {
+				props.Tags = append(props.Tags, tag)
+			}
+		}
+		props.CWEMisra = doc.CWEMisra
+		for _, c := range doc.CWETartarus {
+			props.CWETartarus = append(props.CWETartarus, c.CWE)
+		}
 	}
 	rule := sarifRule{
 		ID:               id,
@@ -204,8 +227,9 @@ func sarifRuleFor(d Diagnostic, id string) sarifRule {
 	if hint != "" {
 		rule.Help = &sarifText{Text: hint}
 	}
-	if layer != "" {
-		rule.Properties = map[string]string{"layer": layer}
+	props.Layer = layer
+	if props.Layer != "" || len(props.Tags) > 0 {
+		rule.Properties = &props
 	}
 	return rule
 }

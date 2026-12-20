@@ -1,0 +1,49 @@
+{
+  "schema": 1,
+  "doc": "Runtime size budget (CP 8.21c, Andrew 2026-12-17): the exact .text, .rodata, .data and .bss bytes of each lane's runtime, measured by L4-size on the runtime-only probe testdata/site_assert_bench/t_rtonly (its own code is a few bytes). TestSiteAssertGate checks it whenever TARTARUS_IMAGE is set and fails on any difference: a size above it is a loosening (raise it only with a signed ledger entry; strictness kind l), a size below it means lowering the budget in the same change. The site-assert gate measures slice code apart from this (docs/bench/assert-baseline.json text_size_form).",
+  "probe": "testdata/site_assert_bench/t_rtonly",
+  "lanes": {
+    "dos16": {
+      "text": 6085,
+      "rodata": 174,
+      "data": 120,
+      "bss": 106
+    },
+    "leon3-bare": {
+      "text": 13000,
+      "rodata": 280,
+      "data": 0,
+      "bss": 64
+    },
+    "win-llp64-clang-cl": {
+      "text": 64,
+      "rodata": 0,
+      "data": 0,
+      "bss": 0
+    },
+    "win-llp64-mingw": {
+      "text": 128,
+      "rodata": 80,
+      "data": 0,
+      "bss": 0
+    },
+    "x86_64-clang": {
+      "text": 1776,
+      "rodata": 72,
+      "data": 8,
+      "bss": 80
+    },
+    "x86_64-gcc": {
+      "text": 1699,
+      "rodata": 75,
+      "data": 8,
+      "bss": 96
+    },
+    "x86_64-musl": {
+      "text": 1763,
+      "rodata": 75,
+      "data": 8,
+      "bss": 96
+    }
+  }
+}

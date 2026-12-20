@@ -7,6 +7,14 @@ ENTRY(_start)
 t_leon3_apbuart0 = 0x80000100; /* APBUART0: data, status, control */
 t_leon3_gptimer1 = 0x80000310; /* GPTIMER timer 1: value, reload, control */
 
+/* The C names the compiler calls for a copy, a fill or a compare (CP 8.27).
+ * The C source cannot declare them, since the library owns them (MISRA
+ * C:2025 Rule 5.10), so the linker binds them to the runtime's routines. */
+memcpy = t_leon3_memcpy;
+memset = t_leon3_memset;
+memcmp = t_leon3_memcmp;
+strlen = t_leon3_strlen;
+
 MEMORY
 {
     RAM (rwx) : ORIGIN = 0x40000000, LENGTH = 64M

@@ -118,7 +118,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
 	}
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l2-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l2")
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: err.Error()},
@@ -222,15 +222,16 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	qres := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-i386",
-		"-M", "pc",
-		"-m", "32",
-		"-display", "none",
-		"-no-reboot",
-		"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04",
-		"-serial", "stdio",
-		"-drive", "file="+imgPath+",format=raw,if=floppy",
-	)
+	// CP 8.21e: keyed by the program, the FreeDOS image, the batch file
+	// and mcopy, which build the floppy (its bytes hold copy times).
+	qres := runExec(ctx, execSpec{
+		gate: "L2-dos", step: "l2-dos:" + archTag, timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-i386",
+		args: []string{"-M", "pc", "-m", "32", "-display", "none", "-no-reboot",
+			"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", "-serial", "stdio",
+			"-drive", "file=" + imgPath + ",format=raw,if=floppy"},
+		roots:   []proofRoot{{"work", tmpDir}},
+		derived: map[string][]string{imgPath: {DefaultDOSImage, exePath, autoBat, "mcopy"}},
+	})
 	totalMs := qres.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qres.Stdout, "\r\n", "\n")
 
@@ -322,6 +323,14 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			}},
 		}, trace
 	}
+	// CP 8.21a: judge the t_os_halt handle-leak report on DOS too.
+	if d := handleLeakDiagnostic("L2-dos", "qemu-system-i386", testFileName(prog), serial, prog.openAtHalt); d != nil {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
+		}, trace
+	}
 
 	return gateOutput{
 		Gate: diag.GateResult{
@@ -346,9 +355,9 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	// with wdis); CP 2.4 reads them back with dmpobj to locate a fault.
 	baseFlags := []string{"-ml", "-za", "-wx", "-we", "-zq", "-bt=dos", "-d1"}
 	// CP 6.10c: the runtime reaches the hardware only through the declared
-	// port kit (arch/dos/t_rt_asm.asm), so it compiles with -za (no Watcom
-	// extensions); only the 16-bit fault handler file keeps them
-	// (__interrupt), with faultFlags.
+	// port kit (arch/dos/t_rt_port.c since CP 8.21c), so it compiles with
+	// -za (no Watcom extensions); only the 16-bit fault handler file keeps
+	// them (__interrupt), with faultFlags.
 	rtFlags := []string{"-ml", "-za", "-wx", "-zq", "-bt=dos", "-d1"}
 	faultFlags := []string{"-ml", "-wx", "-zq", "-bt=dos", "-d1"}
 	faultRT := "t_dos_fault16.c"
@@ -450,32 +459,45 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if err := compileOne(filepath.Join(archDir(), "dos", faultRT), "dosflt.obj", nil, faultFlags); err != nil {
 		return err
 	}
-	// CP 6.10c: the registry's cycle sources: assembly below, C here.
-	lane := lanes.LaneDOS16
-	if use32 {
-		lane = lanes.LaneDOS32
+	// CP 8.21c: the port kit in C (formerly assembly), one file for
+	// both lanes.
+	if err := compileOne(dosPortKitSourcePath(), "dosport.obj", nil, dosPortKitFlags(rtFlags)); err != nil {
+		return err
 	}
-	cycleAsm, cycleC := splitAsmC(cycleSourcePaths(lane))
+	// CP 6.10c: the registry's cycle sources (C only since CP 8.21c); the
+	// 16-bit lane reaches the device objects as far data.
+	cycleAsm, cycleC := splitAsmC(cycleSourcePaths(dosLane))
 	for i, src := range cycleC {
-		if err := compileOne(src, fmt.Sprintf("cycles%d.obj", i), nil, rtFlags); err != nil {
+		if err := compileOne(src, fmt.Sprintf("cycles%d.obj", i), nil, dosCycleFlags(rtFlags, use32)); err != nil {
 			return err
 		}
 	}
-	// CP 3.4: isolated `.asm` sources are assembled with Open Watcom wasm.
+	// CP 8.21c: the lane's device object (internal/devmap) places the BIOS
+	// tick word that cycles.c reads.
+	devObj, derr := writeDeviceObject(tmpDir, dosLane)
+	if derr != nil {
+		return &dosCompileErr{
+			DurationMs: totalMs,
+			Message:    derr.Error(),
+			Diag: diag.Diagnostic{
+				Gate: "L2-dos", Tool: "devmap", RuleID: "T-L2-DOS-COMPILE",
+				Severity: "error", Message: derr.Error(),
+			},
+		}
+	}
+	if devObj != "" {
+		objs = append(objs, devObj)
+	}
+	// CP 3.4: isolated `.asm` sources (a slice's, and any cycle assembly a
+	// lane registers) are assembled with Open Watcom wasm.
 	asmFlags := []string{"-ml", "-zq", "-we", "-bt=dos"}
 	if use32 {
 		asmFlags = []string{"-zq", "-we", "-bt=dos"}
 	}
-	// CP 3.5: runtime assembly comes first; the 32-bit lane
-	// selects the flat-model half with -dT_RT_FLAT.
-	runtimeAsm := append([]string{runtimeAsmPath("dos", "")}, cycleAsm...)
-	asmSrcs := append(runtimeAsm, laneAsmPaths(sliceDir, m, dosLane)...)
+	asmSrcs := append(cycleAsm, laneAsmPaths(sliceDir, m, dosLane)...)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
 		args := append([]string{}, asmFlags...)
-		if use32 && i < len(runtimeAsm) {
-			args = append(args, "-dT_RT_FLAT")
-		}
 		args = append(args, "-fo="+objPath, src)
 		res := runCmd(ctx, CompileTimeout, nil, tmpDir, "wasm", args...)
 		totalMs += res.Duration.Milliseconds()

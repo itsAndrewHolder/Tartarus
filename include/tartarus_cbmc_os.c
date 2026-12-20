@@ -12,10 +12,37 @@
  * read at their first byte; _exit ends the path. L5 injects
  * tartarus_cprover.h; this file is never part of a slice, a native build
  * or an export.
+ *
+ * Resource balance (CP 8.21a, Dir 4.13): the model counts the files
+ * open() hands out and close() takes back (a close of a negative descriptor,
+ * or with none counted, takes nothing back). The program's end must find
+ * none open: L5 renames the program's main to tartarus_l5_program and starts
+ * at tartarus_l5_entry, which checks after it returns, and _exit checks
+ * before it ends the path. A count, not a table of descriptors: a table
+ * matched every symbolic close against each entry and put t_os's own proof
+ * past the formal timeout. The count never reports a false leak (more opens
+ * than closes means a file was left open). It can miss one: descriptors made
+ * without open() (pipes and sockets, through kernel thunks with no body
+ * here) are not counted, so closing one can cancel a leaked file; the
+ * run-time T_OS_LEAK marker still sees that leak.
  */
 #include <fcntl.h>
 #include <sys/types.h>
 #include <unistd.h>
+
+/* The files open() handed out that close() has not taken back. */
+static unsigned long tartarus_l5_files_open = 0UL;
+
+/* The program's main, renamed by L5 (-Dmain=tartarus_l5_program). */
+int tartarus_l5_program(void);
+
+/* L5's entry point (--function): the program, then the balance check. */
+void tartarus_l5_entry(void)
+{
+    (void)tartarus_l5_program();
+    __CPROVER_assert(tartarus_l5_files_open == 0UL,
+                     "T-L5-HANDLE-LEAK: a file the program opened is still open when main returns");
+}
 
 int open(const char *path, int flags, ...)
 {
@@ -25,6 +52,9 @@ int open(const char *path, int flags, ...)
     (void)first;
     (void)flags;
     __CPROVER_assume(r >= -1);
+    if (r >= 0) {
+        tartarus_l5_files_open = tartarus_l5_files_open + 1UL;
+    }
     return r;
 }
 
@@ -60,7 +90,10 @@ ssize_t write(int fd, const void *buf, size_t n)
 
 int close(int fd)
 {
-    (void)fd;
+    /* The descriptor is released whatever close reports (as on Linux). */
+    if ((fd >= 0) && (tartarus_l5_files_open > 0UL)) {
+        tartarus_l5_files_open = tartarus_l5_files_open - 1UL;
+    }
     return (nondet_uchar() != 0U) ? 0 : -1;
 }
 
@@ -96,5 +129,7 @@ pid_t getpid(void)
 void _exit(int code)
 {
     (void)code;
+    __CPROVER_assert(tartarus_l5_files_open == 0UL,
+                     "T-L5-HANDLE-LEAK: a file the program opened is still open when it exits");
     __CPROVER_assume(0);
 }

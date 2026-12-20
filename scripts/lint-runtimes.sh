@@ -13,7 +13,7 @@
 # Usage: scripts/lint-runtimes.sh [--dir DIR] [--image IMAGE]
 #   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c
 #                  arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c
-#                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c
+#                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/dos/t_rt_port.c arch/leon3/leon3_runtime.c
 #                  arch/leon3/cycles.c arch/kernel/t_kernel_init.c
 #   --dir DIR      lint every *.c directly under DIR instead (fixtures)
 # A finding is "recorded" when own-findings.json has an entry with the same
@@ -40,7 +40,7 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c arch/kernel/t_kernel_init.c"
+	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/dos/t_rt_port.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c arch/kernel/t_kernel_init.c"
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
 
@@ -56,16 +56,21 @@ for f in $files; do
 	# meant to expand there, not here.
 	# shellcheck disable=SC2016
 	# One file per tartarus-lint run, as a pure/freestanding/no_alloc unit; the
-	# dos.h stub dir only satisfies the DOS fault handler's Watcom include;
+	# stub dir only satisfies the DOS files' Watcom includes (dos.h, conio.h);
 	# -D__interrupt= -D__far= strip the two Watcom keywords for the host parse.
+	# The analysis lane's generated headers come first, as for slice L1 (CP 8.14):
+	# its single sync backend matches tartarus_sync_single.c, which the host
+	# fallback copy (pthreads mutex storage) left unparseable before.
 	DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
 		--network=none --read-only --label tartarus.ephemeral=true \
 		-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
 		res=$(clang-20 -print-resource-dir 2>/dev/null || true)
 		set -- --mode=pure --env=freestanding --memory=no_alloc \
-			--slice-dir=/src --slice-name=t --slice-mode=greenfield "$1" -- -std=c89
+			--slice-dir=/src --slice-name=t --slice-mode=greenfield \
+			--sized-types-header=/src/include/lanes/analysis/tartarus_types.h \
+			--sized-types-header=/src/include/lanes/analysis/tartarus_sys.h "$1" -- -std=c89 -D__NO_CTYPE
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
-		exec tartarus-lint "$@" -I/src/include -I/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
+		exec tartarus-lint "$@" -I/src/include/lanes/analysis -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
 		>"$tmp/out.json" 2>"$tmp/err" || true
 	if ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp/out.json" 2>/dev/null &&
 		[ -s "$tmp/out.json" ]; then
@@ -88,7 +93,9 @@ for d in json.load(open(sys.argv[1])) or []:
 done
 
 # Cppcheck MISRA addon (CP 2.12): same flags as runL1Cppcheck, one file per
-# run; the misra-findings subcommand applies the gate's own parser (rekeying,
+# run, with the header directories of every slice the CLI files include
+# (CP 8.21: without them each call into t_json, t_host and the others read
+# as an implicit declaration, Rule 17.3); the misra-findings subcommand applies the gate's own parser (rekeying,
 # GRP Disapplication, 8.7 scoped to include/tartarus.h exports) and judges
 # Rule 2.3 on a type a public header declares against the whole tree: each
 # run sees one translation unit, and the slices use types no runtime does.
@@ -104,8 +111,10 @@ if [ -z "$dir" ]; then
 			b=$(mktemp -d)
 			cppcheck --cppcheck-build-dir="$b" --std=c89 \
 				--enable=warning,style,performance,portability --addon=misra \
-				--xml --xml-version=2 -I/src/include -I/src/testdata/runtime_stubs \
-				-I/src/core/t_cscan -D__interrupt= -D__far= "$1" 2>&1 >/dev/null' sh "$f" \
+				--xml --xml-version=2 -I/src/include/lanes/analysis -I/src/include -I/src/testdata/runtime_stubs \
+				-I/src/core/t_cscan -I/src/core/t_json -I/src/core/t_host -I/src/core/t_os \
+				-I/src/core/t_u64 -I/src/core/t_f64 -I/src/core/t_sha256 -I/src/core/t_diff -I/src/core/t_lock \
+				-D__interrupt= -D__far= "$1" 2>&1 >/dev/null' sh "$f" \
 			>"$tmp/cppcheck.xml" || true
 		if ! grep -q '<results' "$tmp/cppcheck.xml"; then
 			printf 'lint-runtimes: %s: cppcheck did not return XML\n' "$f" >&2

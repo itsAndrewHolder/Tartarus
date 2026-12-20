@@ -1,0 +1,266 @@
+# CP 8.21f layout diagnostic (2026-12-16, CPU 10 offline): x86_64-gcc, case sha timed in six fresh processes, 5 rounds each,
+# run.sh x86_64-gcc time 5 sha sha sha sha sha sha on CPU 11. Driver output lines A/U/S/Q/R, verbatim, in process order.
+A sha 1018490
+U sha cycles
+S sha twin 0 738.422
+S sha o3 0 727.375
+S sha v3 0 731.500
+S sha asm 0 601.172
+S sha ni 0 146.418
+S sha proto 0 762.312
+S sha gen 0 618.859
+S sha twin 1 737.406
+S sha o3 1 727.375
+S sha v3 1 731.500
+S sha asm 1 600.859
+S sha ni 1 146.410
+S sha proto 1 762.281
+S sha gen 1 618.844
+S sha twin 2 738.422
+S sha o3 2 727.375
+S sha v3 2 731.109
+S sha asm 2 599.828
+S sha ni 2 146.410
+S sha proto 2 762.328
+S sha gen 2 618.875
+S sha twin 3 738.391
+S sha o3 3 727.375
+S sha v3 3 731.109
+S sha asm 3 599.703
+S sha ni 3 146.406
+S sha proto 3 762.469
+S sha gen 3 618.906
+S sha twin 4 738.422
+S sha o3 4 726.797
+S sha v3 4 731.203
+S sha asm 4 599.281
+S sha ni 4 146.410
+S sha proto 4 762.281
+S sha gen 4 618.875
+Q sha 2
+R sha o3 7296
+R sha v3 7296
+R sha asm 7296
+R sha ni 29184
+R sha proto 7296
+R sha gen 7296
+A sha 1000190
+U sha cycles
+S sha twin 0 735.406
+S sha o3 0 732.461
+S sha v3 0 732.930
+S sha asm 0 596.836
+S sha ni 0 146.199
+S sha proto 0 758.445
+S sha gen 0 615.039
+S sha twin 1 735.367
+S sha o3 1 735.578
+S sha v3 1 732.930
+S sha asm 1 596.828
+S sha ni 1 146.203
+S sha proto 1 758.430
+S sha gen 1 615.039
+S sha twin 2 735.148
+S sha o3 2 732.742
+S sha v3 2 732.922
+S sha asm 2 596.977
+S sha ni 2 146.199
+S sha proto 2 758.445
+S sha gen 2 615.031
+S sha twin 3 728.086
+S sha o3 3 732.078
+S sha v3 3 731.203
+S sha asm 3 597.281
+S sha ni 3 146.203
+S sha proto 3 758.461
+S sha gen 3 615.031
+S sha twin 4 728.031
+S sha o3 4 732.445
+S sha v3 4 727.062
+S sha asm 4 596.891
+S sha ni 4 146.203
+S sha proto 4 758.445
+S sha gen 4 615.031
+Q sha 1
+R sha o3 12544
+R sha v3 12544
+R sha asm 12544
+R sha ni 50176
+R sha proto 12544
+R sha gen 12544
+A sha 1000192
+U sha cycles
+S sha twin 0 727.375
+S sha o3 0 725.688
+S sha v3 0 732.242
+S sha asm 0 597.664
+S sha ni 0 146.197
+S sha proto 0 758.445
+S sha gen 0 615.023
+S sha twin 1 734.602
+S sha o3 1 728.156
+S sha v3 1 732.250
+S sha asm 1 596.789
+S sha ni 1 146.201
+S sha proto 1 758.523
+S sha gen 1 615.188
+S sha twin 2 734.602
+S sha o3 2 728.156
+S sha v3 2 733.789
+S sha asm 2 596.781
+S sha ni 2 146.207
+S sha proto 2 765.258
+S sha gen 2 615.047
+S sha twin 3 729.109
+S sha o3 3 728.156
+S sha v3 3 730.062
+S sha asm 3 596.727
+S sha ni 3 146.199
+S sha proto 3 765.258
+S sha gen 3 615.031
+S sha twin 4 734.742
+S sha o3 4 728.156
+S sha v3 4 730.109
+S sha asm 4 596.391
+S sha ni 4 146.209
+S sha proto 4 765.258
+S sha gen 4 615.039
+Q sha 1
+R sha o3 12544
+R sha v3 12544
+R sha asm 12544
+R sha ni 50176
+R sha proto 12544
+R sha gen 12544
+A sha 1000189
+U sha cycles
+S sha twin 0 728.273
+S sha o3 0 725.414
+S sha v3 0 729.977
+S sha asm 0 596.742
+S sha ni 0 146.207
+S sha proto 0 763.789
+S sha gen 0 615.023
+S sha twin 1 728.875
+S sha o3 1 726.219
+S sha v3 1 730.570
+S sha asm 1 596.617
+S sha ni 1 146.215
+S sha proto 1 764.172
+S sha gen 1 615.062
+S sha twin 2 725.914
+S sha o3 2 731.352
+S sha v3 2 730.172
+S sha asm 2 596.445
+S sha ni 2 146.211
+S sha proto 2 760.211
+S sha gen 2 615.062
+S sha twin 3 726.305
+S sha o3 3 725.516
+S sha v3 3 730.234
+S sha asm 3 596.703
+S sha ni 3 146.211
+S sha proto 3 760.039
+S sha gen 3 615.039
+S sha twin 4 736.586
+S sha o3 4 734.844
+S sha v3 4 730.125
+S sha asm 4 596.398
+S sha ni 4 146.205
+S sha proto 4 760.109
+S sha gen 4 615.031
+Q sha 0
+R sha o3 10496
+R sha v3 10496
+R sha asm 10496
+R sha ni 41984
+R sha proto 10496
+R sha gen 10496
+A sha 1000164
+U sha cycles
+S sha twin 0 731.797
+S sha o3 0 729.500
+S sha v3 0 732.344
+S sha asm 0 596.586
+S sha ni 0 146.219
+S sha proto 0 758.203
+S sha gen 0 615.164
+S sha twin 1 728.250
+S sha o3 1 730.797
+S sha v3 1 728.984
+S sha asm 1 596.367
+S sha ni 1 146.217
+S sha proto 1 755.484
+S sha gen 1 615.031
+S sha twin 2 726.109
+S sha o3 2 739.133
+S sha v3 2 732.812
+S sha asm 2 596.625
+S sha ni 2 146.197
+S sha proto 2 758.312
+S sha gen 2 615.031
+S sha twin 3 728.453
+S sha o3 3 735.125
+S sha v3 3 729.930
+S sha asm 3 596.211
+S sha ni 3 146.209
+S sha proto 3 758.430
+S sha gen 3 614.984
+S sha twin 4 732.477
+S sha o3 4 728.945
+S sha v3 4 730.227
+S sha asm 4 596.727
+S sha ni 4 146.213
+S sha proto 4 758.453
+S sha gen 4 614.922
+Q sha 1
+R sha o3 12544
+R sha v3 12544
+R sha asm 12544
+R sha ni 50176
+R sha proto 12544
+R sha gen 12544
+A sha 1000161
+U sha cycles
+S sha twin 0 726.930
+S sha o3 0 725.773
+S sha v3 0 730.586
+S sha asm 0 597.539
+S sha ni 0 146.209
+S sha proto 0 761.227
+S sha gen 0 621.633
+S sha twin 1 726.758
+S sha o3 1 728.195
+S sha v3 1 730.227
+S sha asm 1 597.266
+S sha ni 1 146.217
+S sha proto 1 759.695
+S sha gen 1 621.500
+S sha twin 2 731.328
+S sha o3 2 734.453
+S sha v3 2 732.805
+S sha asm 2 596.609
+S sha ni 2 146.205
+S sha proto 2 759.516
+S sha gen 2 621.500
+S sha twin 3 726.688
+S sha o3 3 725.789
+S sha v3 3 730.625
+S sha asm 3 597.250
+S sha ni 3 146.207
+S sha proto 3 759.641
+S sha gen 3 621.477
+S sha twin 4 726.578
+S sha o3 4 737.719
+S sha v3 4 730.375
+S sha asm 4 596.398
+S sha ni 4 146.211
+S sha proto 4 764.133
+S sha gen 4 621.469
+Q sha 0
+R sha o3 10496
+R sha v3 10496
+R sha asm 10496
+R sha ni 41984
+R sha proto 10496
+R sha gen 10496

@@ -3,7 +3,7 @@
 
 /*
  * CBMC proof of the string builder in fixed mode (CP 7.11). A builder over
- * the first cap chars (cap symbolic, 1..CAP_MAX) of a STORE-char array
+ * the first cap chars (cap symbolic, 1..CAP_MAX) of a STORE_BYTES-char array
  * runs OPS symbolic appends, each a symbolic choice of append_bytes (a
  * NULL source included), append_char and append_str (a NUL anywhere, or
  * none within the room), with fresh symbolic arguments per call, and then
@@ -22,10 +22,10 @@
  */
 
 /* Store size, largest capacity, appends and source chars per append. */
-enum { STORE = 10, CAP_MAX = 8, OPS = 3, SRC = 4 };
+enum { STORE_BYTES = 10, CAP_MAX = 8, OPS = 3, SRC = 4 };
 
-static char store[STORE];
-static char before[STORE];
+static char store[STORE_BYTES];
+static char before[STORE_BYTES];
 static t_sb_t sb;
 static t_u32 cap;
 
@@ -73,7 +73,7 @@ static void check_state(t_sb_status_t got)
     t_assert((got == m_st) ? T_TRUE : T_FALSE);
     t_assert((t_sb_status(&sb) == m_st) ? T_TRUE : T_FALSE);
     t_assert(((t_sb_len(&sb) == m_len) && (m_len <= cap)) ? T_TRUE : T_FALSE);
-    for (k = 0U; k < (t_u32)STORE; ++k) {
+    for (k = 0U; k < (t_u32)STORE_BYTES; ++k) {
         if (k < m_len) {
             t_assert((store[k] == m_buf[k]) ? T_TRUE : T_FALSE);
         } else if (k >= cap) {
@@ -194,7 +194,7 @@ int main(void)
 
     cap = t_nondet_u32();
     t_assume(((cap >= 1U) && (cap <= (t_u32)CAP_MAX)) ? T_TRUE : T_FALSE);
-    for (k = 0U; k < (t_u32)STORE; ++k) {
+    for (k = 0U; k < (t_u32)STORE_BYTES; ++k) {
         store[k] = sym_char();
         before[k] = store[k];
     }

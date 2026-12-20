@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d4_8",
+  "purpose": "Check struct hiding for Dir 4.8",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "d4_8.h",
+  "sources": ["d4_8_box.c", "d4_8.c"],
+  "tests": ["test_d4_8.c"],
+  "formal_harnesses": []
+}

@@ -27,7 +27,7 @@
   "cbmc_unwind": 10,
   "unverified_boundary": "File contents, short transfers, OS errors and the runtime probe are tested outside CBMC. The proof covers invalid geometry and transfer bounds.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "deps": [
     "../t_page_policy"
   ],

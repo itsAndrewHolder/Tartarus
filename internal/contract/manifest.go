@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 	"os"
 	"path"
@@ -361,12 +362,17 @@ type Manifest struct {
 	// that the slice links on the lanes its source_when predicate selects.
 	// Every entry needs a predicate; the lock pins each file's bytes
 	// (tree_source_hashes) and the export copies the selected ones.
-	TreeSources     []string         `json:"tree_sources,omitempty"`
-	Generated       []GeneratedEntry `json:"generated,omitempty"`
-	Tests           []string         `json:"tests"`
-	TestExit        map[string]int   `json:"test_exit,omitempty"`
+	TreeSources []string         `json:"tree_sources,omitempty"`
+	Generated   []GeneratedEntry `json:"generated,omitempty"`
+	Tests       []string         `json:"tests"`
+	TestExit    map[string]int   `json:"test_exit,omitempty"`
+	// CP 8.21a: open_at_halt declares, per test program, how many t_os
+	// handles the program leaves open on purpose at t_os_halt (1..13). A
+	// run whose t_os_halt report disagrees is T-L4-HANDLE-LEAK.
+	OpenAtHalt      map[string]int   `json:"open_at_halt,omitempty"`
 	BenchOracle     *BenchOracle     `json:"bench_oracle,omitempty"`
 	Benches         []string         `json:"benches,omitempty"`
+	TaintSanitizers SanitizerNames   `json:"taint_sanitizers,omitempty"`
 	Deps            []string         `json:"deps,omitempty"`
 	FormalHarnesses []string         `json:"formal_harnesses,omitempty"`
 	StaticChecks    []StaticCheck    `json:"static_checks,omitempty"`
@@ -469,7 +475,7 @@ func LoadManifestInSandbox(sliceDir string) (*Manifest, error) {
 	return loadManifest(sliceDir, false, false)
 }
 
-func loadManifest(sliceDir string, resolveCleanRoom, legacyMemory bool) (*Manifest, error) {
+func loadManifest(sliceDir string, resolveHostPaths, legacyMemory bool) (*Manifest, error) {
 	path := filepath.Join(sliceDir, ManifestFilename)
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -494,7 +500,10 @@ func loadManifest(sliceDir string, resolveCleanRoom, legacyMemory bool) (*Manife
 			m.Memory = next
 		}
 	}
-	if err := m.validate(sliceDir, resolveCleanRoom); err != nil {
+	if err := m.validate(sliceDir, resolveHostPaths); err != nil {
+		return nil, err
+	}
+	if err := checkManifestFlagFields(data, m.EffectiveCompliance()); err != nil {
 		return nil, err
 	}
 	m.Memory = declared
@@ -580,8 +589,8 @@ func (m *Manifest) Validate(sliceDir string) error {
 	return m.validate(sliceDir, true)
 }
 
-func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
-	if err := m.validateSourceWhen(); err != nil {
+func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
+	if err := m.validateSourceWhenAt(sliceDir); err != nil {
 		return err
 	}
 	for i, check := range m.StaticChecks {
@@ -607,6 +616,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			name string
 			set  bool
 		}{
+			{"taint_sanitizers", m.TaintSanitizers != nil},
 			{"compliance", m.Compliance != ""},
 			{"compliance_reason", m.ComplianceReason != ""},
 			{"kind", m.Kind != ""},
@@ -622,6 +632,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 			{"size_budget", m.SizeBudget != nil},
 			{"source_when", len(m.SourceWhen) > 0},
 			{"test_exit", len(m.TestExit) > 0},
+			{"open_at_halt", len(m.OpenAtHalt) > 0},
 			{"tree_sources", len(m.TreeSources) > 0},
 			{"spill", m.Spill != nil},
 		}
@@ -630,6 +641,9 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 				return fmt.Errorf("field %q requires schema_version 2 (manifest declares schema_version %d)", f.name, m.SchemaVersion)
 			}
 		}
+	}
+	if err := m.validateSanitizers(sliceDir, resolveHostPaths); err != nil {
+		return err
 	}
 	if strings.TrimSpace(m.Name) == "" {
 		return fmt.Errorf("manifest 'name' is required")
@@ -643,7 +657,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		if len(m.Benches) > 0 || m.BenchOracle != nil {
 			return fmt.Errorf("benches require a contract-locked slice")
 		}
-		return m.validateAdopted(sliceDir, resolveCleanRoom)
+		return m.validateAdopted(sliceDir, resolveHostPaths)
 	}
 	if m.Adopted != nil {
 		return fmt.Errorf("adopted config is only allowed when mode is 'adopted'")
@@ -758,6 +772,11 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 				return fmt.Errorf("legacy_oracle include_dir: %w", err)
 			}
 		}
+		if compliance == CompliancePortable {
+			if macro, _, ok := FindFeatureTestMacroInFlags(m.LegacyOracle.CFlags); ok {
+				return &FeatureMacroError{Macro: macro, Where: "legacy_oracle.cflags"}
+			}
+		}
 		for _, cf := range m.LegacyOracle.CFlags {
 			if !isAllowedOracleCFlag(cf) {
 				return fmt.Errorf("legacy_oracle cflag %q is not allowlisted", cf)
@@ -770,7 +789,7 @@ func (m *Manifest) validate(sliceDir string, resolveCleanRoom bool) error {
 		}
 	}
 	if m.CleanRoom != nil {
-		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveHostPaths); err != nil {
 			return err
 		}
 	}
@@ -986,7 +1005,7 @@ func (m *Manifest) EffectiveCompliance() string {
 // adopted projects never receive a compliance tier or MISRA claim, require an
 // adopted config with test_cmd and either compdb or build_cmd, and may omit
 // single-slice header/sources/tests (their TUs come from compile_commands.json).
-func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error {
+func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error {
 	if m.Triage != "" && m.Triage != "adopted" {
 		return fmt.Errorf("invalid triage %q for mode 'adopted' (expected empty or 'adopted')", m.Triage)
 	}
@@ -1038,7 +1057,7 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveCleanRoom bool) error
 		return fmt.Errorf("size_budget requires a contract-locked slice")
 	}
 	if m.CleanRoom != nil {
-		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveCleanRoom); err != nil {
+		if err := validateCleanRoomConfig(sliceDir, m.CleanRoom, resolveHostPaths); err != nil {
 			return err
 		}
 	}
@@ -1188,6 +1207,9 @@ func validateDefine(def string, portable bool) error {
 		}
 	}
 	if portable {
+		if macro, ok := FeatureTestMacroFromDefine(def); ok {
+			return &FeatureMacroError{Macro: macro, Where: "manifest defines"}
+		}
 		return fmt.Errorf("define %q: portable (Tier 0) slices take no defines; write the constant as an enum or a typed const (T-L1-OBJ-MACRO-ENUM)", def)
 	}
 	return nil
@@ -1622,7 +1644,11 @@ func (m *Manifest) AllSources() []string {
 // at least one executing lane (a predicate no lane matches would silently
 // drop the file; for assembly the predicate is checked as SourceInLaneSet
 // does, so assembly for an arch no lane has yet may still be conditional).
-func (m *Manifest) validateSourceWhen() error {
+func (m *Manifest) validateSourceWhen() error { return m.validateSourceWhenAt(m.Dir) }
+
+// validateSourceWhenAt is validateSourceWhen with the slice directory the
+// sources are read from (for seamBinding).
+func (m *Manifest) validateSourceWhenAt(sliceDir string) error {
 	allowed := map[string]bool{}
 	for _, k := range lanes.SelectionFactKeys() {
 		allowed[k] = true
@@ -1685,8 +1711,16 @@ func (m *Manifest) validateSourceWhen() error {
 		// otherwise never match. Their values are checked above. A slice
 		// source or test keeps the whole predicate (review B4), so one that
 		// only a profile could select is still refused.
+		//
+		// CP 8.21b (Andrew 2026-12-15, signed ledger entry): the C binding
+		// that replaced a thunk gets the same exemption, keyed to the table
+		// and not to a name: only a source byte-identical to the binding
+		// osgen generates for that seam function, with exactly its
+		// predicate (seamBinding). Sunset: delete this when a libc-free
+		// Linux lane selects every binding on a shipped lane; B4 then
+		// applies in full.
 		probeWhen := when
-		if inTree[key] {
+		if inTree[key] || m.seamBinding(sliceDir, key, when) {
 			probeWhen = withoutOSDecl(when)
 		}
 		probe := &Manifest{SourceWhen: map[string]map[string]string{src: probeWhen}}
@@ -1702,6 +1736,30 @@ func (m *Manifest) validateSourceWhen() error {
 		}
 	}
 	return nil
+}
+
+// seamBinding reports whether src, in sliceDir, is osgen's C binding of a
+// seam function (CP 8.21b) in the slice osgen writes to (by manifest name:
+// the sandbox mounts the slice under another directory name): its content
+// is exactly what osgen generates for
+// that function at this manifest's tartarus_version, and when is exactly
+// {os_backend: posix, os_decl.<fn>: thunk}. A hand-written or edited file,
+// or any other predicate, does not qualify.
+func (m *Manifest) seamBinding(sliceDir, src string, when map[string]string) bool {
+	if sliceDir == "" || m.TartarusVersion == "" || m.Name != path.Base(osgen.SliceDir) {
+		return false
+	}
+	for _, f := range osgen.Funcs {
+		if src != path.Base(f.BindingPath()) {
+			continue
+		}
+		if len(when) != 2 || when["os_backend"] != lanes.OSPosix || when[lanes.OSDeclFactPrefix+f.Decl] != lanes.OSDeclThunk {
+			return false
+		}
+		got, err := os.ReadFile(filepath.Join(sliceDir, src))
+		return err == nil && bytes.Equal(got, osgen.Binding(m.TartarusVersion, f))
+	}
+	return false
 }
 
 // withoutOSDecl is a predicate without its os_decl.<fn> terms.

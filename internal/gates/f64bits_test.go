@@ -215,7 +215,7 @@ func TestFpContractPerLane(t *testing.T) {
 				`tsanArgs := append(cStdArgs(m), fpContractOff,`,
 				`mgwArgs := append(cStdArgs(m), fpContractOff,`,
 				`"/clang:" + fpContractOff`,
-				`clMsvcArgs = append(clMsvcArgs, fpContractOff,`,
+				`args = append(args, fpContractOff,`, // winMSVCSyntaxArgs (CP 8.11c)
 				`compArgs := append(cStdArgs(m), fpContractOff, "-O0"`,
 			},
 			"internal/gates/build.go":  {`flags = append(flags, fpContractOff, "-Wall"`},

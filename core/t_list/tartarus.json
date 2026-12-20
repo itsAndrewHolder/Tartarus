@@ -42,7 +42,7 @@
   "cbmc_unwind": 6,
   "unverified_boundary": "Caller owns the page table and space and pins or unpins list pages only through t_list calls (one release per successful get_read/get_write, before any mutating call). CBMC covers lists of up to 3 nodes on a resident T_LIST_PAGES space (handles, push/pop/insert_after, remove, move_to_front, arbitrary stale/null handles, iteration); larger lists, LRU capacity-8 100-access workloads, short-space FULL, foreign-frame PAGE_FAULT, EPOCH_LIMIT, undo rollback and multi-page spill fault recovery are covered by unit tests, differential fuzzing and L4-spill.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "spill": {
     "workload": "spill_t_list.c",
     "generated": [

@@ -11,8 +11,8 @@ static void ringbuf_bench_transfer(void *ctx, t_u32 count)
     t_u8 value;
     t_assert(rb != NULL);
     for (i = 0U; i < count; ++i) {
-        int pushed = ringbuf_push(rb, (t_u8)(i % 256U));
-        int popped = ringbuf_pop(rb, &value);
+        t_ringbuf_status_t pushed = ringbuf_push(rb, (t_u8)(i % 256U));
+        t_ringbuf_status_t popped = ringbuf_pop(rb, &value);
         t_assert(pushed == RINGBUF_OK && popped == RINGBUF_OK && value == (t_u8)(i % 256U));
     }
 }
@@ -25,7 +25,7 @@ int main(void)
     t_ringbuf_t rb;
     t_bench_result result;
     const t_bench_config config = {
-        ringbuf_bench_transfer, (t_u32)2000000UL, (t_u32)4U, (t_u32)2000000UL
+        &ringbuf_bench_transfer, (t_u32)2000000UL, (t_u32)4U, (t_u32)2000000UL
     };
     if (ringbuf_init(&rb, backing, (t_u32)RINGBUF_BENCH_CAPACITY) != RINGBUF_OK) {
         return 1;

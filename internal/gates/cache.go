@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"slices"
+	"sort"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -278,6 +280,8 @@ var keyedSkipReasons = func() map[string]bool {
 		sparc64FreestandingReason:                                                     true,
 		reasonMuslNoCxxDriver:                                                         true,
 		kernelNoOSReason:                                                              true,
+		spillMemorySkipReason(contract.MemoryNoAlloc):                                 true,
+		spillMemorySkipReason(contract.MemoryStatic):                                  true,
 	}
 	tierReason := func(reason string) {
 		set[reason] = true
@@ -348,6 +352,13 @@ func cacheableReport(r diag.Report) bool {
 		}
 	}
 	return true
+}
+
+// HasCleanLayer1 reports whether the cache holds a clean layer1 invocation
+// for the slice input (CP 8.21d: `tartarus amend` requires one, T-AMEND-L1-FIRST).
+func (c GateCache) HasCleanLayer1(slice CacheInput) bool {
+	var invocation VerifyInvocation
+	return c.read(Key(slice, verifyInvocationNames[cacheLayer1]), &invocation) && invocation.cacheable()
 }
 
 func (c GateCache) read(key string, dest any) bool {
@@ -486,6 +497,11 @@ type VerifyCacheResponse struct {
 	// CP 7.17a: the L5 proofs this run stored and the keys it reused.
 	ProofRecords []ProofRecord `json:"proof_records,omitempty"`
 	ProofHits    []string      `json:"proof_hits,omitempty"`
+	// CP 8.21e: the program runs this run stored and reused, and the
+	// sampled re-runs of reused results (exec and proof).
+	ExecRecords []ExecRecord `json:"exec_records,omitempty"`
+	ExecHits    []string     `json:"exec_hits,omitempty"`
+	Audits      []CacheAudit `json:"cache_audits,omitempty"`
 }
 
 // RunVerifyCached reuses clean results and checks inputs again before
@@ -506,19 +522,40 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 		return response.Report, err
 	}
 	key := Key(before, gate)
+	// CP 8.21e: the sampled audit runs a share of reused results again.
+	audit := envcfg.CacheAuditPercent()
+	var auditedReport *diag.Report
 	if report, ok := c.Get(key); ok {
-		return report, nil
+		if !auditSample(audit) {
+			return report, nil
+		}
+		auditedReport = &report
 	}
 	inputs := make(VerifyInvocations)
+	audited := map[string]VerifyInvocation{}
 	for _, name := range verifyInvocationNames {
 		var invocation VerifyInvocation
 		if c.read(Key(before, name), &invocation) && invocation.cacheable() {
+			if auditSample(audit) {
+				audited[name] = invocation
+				continue
+			}
 			inputs[name] = invocation
 		}
 	}
 	response, err := run(inputs)
+	if err == nil && ctx.Err() == nil {
+		response.Audits = append(response.Audits, auditGateCache(before, key, auditedReport, audited, response)...)
+		for _, a := range response.Audits {
+			if !a.Match && a.Kind == "gate" {
+				_ = os.Remove(filepath.Join(c.Dir, a.Key+".json"))
+			}
+		}
+		failOnAuditMismatch(&response)
+	}
 	storeReport := !response.Uncacheable && cacheableReport(response.Report)
-	proofs := commit != nil && (len(response.ProofRecords) > 0 || len(response.ProofHits) > 0)
+	proofs := commit != nil && (len(response.ProofRecords) > 0 || len(response.ProofHits) > 0 ||
+		len(response.ExecRecords) > 0 || len(response.ExecHits) > 0 || len(response.Audits) > 0)
 	if err == nil && ctx.Err() == nil && (storeReport || len(response.Invocations) > 0 || proofs) {
 		if after, inputErr := input(); inputErr == nil && Key(after, gate) == key {
 			if proofs {
@@ -535,6 +572,68 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 		}
 	}
 	return response.Report, err
+}
+
+// auditGateCache compares the audited gate-cache entries with the fresh run:
+// a reused report by its gate statuses, an invocation by the statuses of its
+// gates in the fresh run's cacheable invocation (a fresh run that is no
+// longer clean is a mismatch). An audited invocation whose layer the fresh
+// run did not run at all (no invocation and none of its gates in the report,
+// as when check --fast stops after L1) has nothing to compare with: it is
+// neither compared nor deleted (CP 8.21h, Andrew 2026-12-16).
+func auditGateCache(in CacheInput, reportKey string, report *diag.Report, audited map[string]VerifyInvocation, response VerifyCacheResponse) []CacheAudit {
+	statuses := func(gs []diag.GateResult) string {
+		var parts []string
+		for _, g := range gs {
+			parts = append(parts, g.Name+"="+g.Status)
+		}
+		sort.Strings(parts)
+		return strings.Join(parts, " ")
+	}
+	var out []CacheAudit
+	if report != nil {
+		was, now := report.Status+": "+statuses(report.Gates), response.Report.Status+": "+statuses(response.Report.Gates)
+		was = strings.ReplaceAll(was, " (cached)", "")
+		out = append(out, CacheAudit{Kind: "gate", Key: reportKey, Gate: "report", Match: was == now, Detail: auditDetail(was, now)})
+	}
+	names := make([]string, 0, len(audited))
+	for name := range audited {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	reported := map[string]bool{}
+	for _, g := range response.Report.Gates {
+		reported[g.Name] = true
+	}
+	for _, name := range names {
+		was := statuses(audited[name].Gates)
+		fresh, ok := response.Invocations[name]
+		if !ok && !slices.ContainsFunc(audited[name].Gates, func(g diag.GateResult) bool { return reported[g.Name] }) {
+			continue // the fresh run never ran this layer
+		}
+		now := "(not clean)"
+		if ok && fresh.cacheable() {
+			now = statuses(fresh.Gates)
+		}
+		out = append(out, CacheAudit{Kind: "gate", Key: Key(in, name), Gate: name, Match: was == now, Detail: auditDetail(was, now)})
+	}
+	return out
+}
+
+// failOnAuditMismatch fails the report on any audit mismatch, naming the
+// key (T-CACHE-AUDIT); such a run is never stored.
+func failOnAuditMismatch(response *VerifyCacheResponse) {
+	for _, a := range response.Audits {
+		if a.Match {
+			continue
+		}
+		response.Report.Status = diag.StatusFail
+		response.Uncacheable = true
+		response.Report.Diagnostics = append(response.Report.Diagnostics, diag.Diagnostic{
+			Gate: a.Gate, Tool: "tartarus", RuleID: "T-CACHE-AUDIT", Severity: "error",
+			Message: fmt.Sprintf("cache audit: reused %s result %s (%s) differs from a fresh run: %s; the entry was deleted", a.Kind, a.Key, a.Gate, a.Detail),
+		})
+	}
 }
 
 // cacheInterruption records tool deadline/cancellation independently of the

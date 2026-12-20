@@ -72,9 +72,18 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 // files, or `.sparc64.S` on the 64-bit lane) with the SPARC driver and the
 // lane's machine flags into objects under tmpDir. A failure is reported as
 // T-L3-SPARC-ASM.
-func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, lane string, machine []string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
+func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, lane, cpu string, machine []string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
 	var objs []string
-	for i, src := range laneAsmPaths(sliceDir, m, lane) {
+	// CP 8.21b: a Linux SPARC lane assembles its own CPU's file here, with
+	// -fno-pie like every SPARC tree source, never as a C-driver input of
+	// the (position-independent) link: the 32-bit file addresses its flag
+	// table and environ absolutely, which the assembler would otherwise
+	// turn into GOT offsets. LEON3 (cpu "") links neither file.
+	asmSrcs := withoutPath(withoutPath(laneAsmPaths(sliceDir, m, lane), runtimeAsmPath("linux", "sparc")), runtimeAsmPath("linux", "sparc64"))
+	if cpu != "" {
+		asmSrcs = append([]string{runtimeAsmPath("linux", cpu)}, asmSrcs...)
+	}
+	for i, src := range asmSrcs {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("asm%d.o", i))
 		args := append(slices.Clone(machine), "-fno-pie", "-c", src, "-o", obj)
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -96,7 +105,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	const gateName = "L3-sparc-leon3"
 	const archName = "sparc32-leon3"
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l3-leon3-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l3-leon3")
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()},
@@ -156,7 +165,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	args = append(args, prog.tests...)
 	args = append(args, depSourcePaths(m, lanes.LaneLeon3Bare)...)
 	args = append(args, rtMathSourcePath(m)...)
-	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneLeon3Bare, []string{"-m32", "-mcpu=v8"}, m)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneLeon3Bare, "", []string{"-m32", "-mcpu=v8"}, m)
 	if asmFail != nil {
 		return *asmFail, asmTr
 	}
@@ -185,13 +194,11 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 
 	sizes.elf(lanes.LaneLeon3Bare, elfPath, mapPath)
 
-	qRes := runCmd(ctx, ArchTimeout, nil, tmpDir, "qemu-system-sparc",
-		"-M", "leon3_generic",
-		"-m", "64M",
-		"-nographic",
-		"-no-reboot",
-		"-kernel", elfPath,
-	)
+	qRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+		gate: gateName, step: "l3-leon3", timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-sparc",
+		args:  []string{"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", elfPath},
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+	})
 	totalMs := compRes.Duration.Milliseconds() + qRes.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qRes.Stdout, "\r\n", "\n")
 
@@ -267,6 +274,16 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 				Gate: gateName, Tool: "qemu-system-sparc", RuleID: "T-L3-SPARC-RUNTIME",
 				Severity: "error", Message: fmt.Sprintf("LEON3 test returned non-zero code %d.", rc),
 			}},
+		}, trace
+	}
+
+	// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report
+	// from the serial console (serial lines may end in \r).
+	if d := handleLeakDiagnostic(gateName, "qemu-system-sparc", testFileName(prog), serial+"\n"+qRes.Stderr, prog.openAtHalt); d != nil {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
 		}, trace
 	}
 
@@ -367,7 +384,7 @@ func runSPARC64User(ctx context.Context, sliceDir string, m *contract.Manifest, 
 func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
 	gateName, archName := t.gate, t.arch
 
-	tmpDir, err := os.MkdirTemp("", "tartarus-l3-user-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l3-user")
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()},
@@ -387,14 +404,14 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 	args = append(args, prog.tests...)
 	args = append(args, depSourcePaths(m, t.lane)...)
 	args = append(args, rtMathSourcePath(m)...)
-	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, t.lane, t.machine, m)
+	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, t.lane, t.asmArch, t.machine, m)
 	if asmFail != nil {
 		return *asmFail, asmTr
 	}
 	args = append(args, asmObjs...)
-	args = append(args, hostedRuntimeInputs(m, t.asmArch)...)
+	args = append(args, withoutPath(hostedRuntimeInputs(m, t.asmArch), runtimeAsmPath("linux", t.asmArch))...)
 	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, t.lane), prog.tests, depSourcePaths(m, t.lane))...)
-	args = append(args, "-o", binPath)
+	args = append(args, gcSections, "-o", binPath)
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 	if compRes.ExitCode != 0 {
@@ -413,7 +430,11 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 
 	sizes.elf(t.lane, binPath, "")
 
-	rRes := runCmd(ctx, ArchTimeout, nil, tmpDir, t.emulator, "-L", t.sysroot, binPath)
+	rRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+		gate: gateName, step: "l3-user", timeout: ArchTimeout, dir: tmpDir, bin: t.emulator,
+		args:  []string{"-L", t.sysroot, binPath},
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+	})
 	totalMs := compRes.Duration.Milliseconds() + rRes.Duration.Milliseconds()
 	if rRes.TimedOut {
 		return gateOutput{
@@ -459,6 +480,15 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 		return gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("exited %d", rRes.ExitCode)},
 			Diags: []diag.Diagnostic{d},
+		}, trace
+	}
+
+	// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report.
+	if d := handleLeakDiagnostic(gateName, t.emulator, testFileName(prog), rRes.Stdout+"\n"+rRes.Stderr, prog.openAtHalt); d != nil {
+		return gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
 		}, trace
 	}
 

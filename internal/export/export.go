@@ -690,6 +690,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	stripHeaders := map[string]bool{
 		"tartarus.h":            true,
 		"tartarus_types.h":      true,
+		"tartarus_sys.h":        true,
 		"tartarus_sync.h":       true,
 		"tartarus_wire.h":       true,
 		filepath.Base(m.Header): true,
@@ -764,6 +765,13 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	tb.WriteString("#ifndef TARTARUS_TYPES_H\n#define TARTARUS_TYPES_H\n")
 	tb.WriteString(typesBody)
 	tb.WriteString("\n#endif /* TARTARUS_TYPES_H */\n\n")
+	sysBody, err := laneSysBody(opts.Lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	tb.WriteString("#ifndef TARTARUS_SYS_H\n#define TARTARUS_SYS_H\n")
+	tb.WriteString(sysBody)
+	tb.WriteString("\n#endif /* TARTARUS_SYS_H */\n\n")
 	for _, d := range deps {
 		if !embeddedDepInHeader[d.Name] {
 			continue
@@ -1044,6 +1052,14 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 	if err := writeFile("tartarus_types.h", typesH); err != nil {
 		return nil, nil, err
 	}
+	// CP 8.13: the OS seam's system-call words (Dir 4.6) for the same lane.
+	sysH, err := laneSysHeader(opts.Lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := writeFile("tartarus_sys.h", sysH); err != nil {
+		return nil, nil, err
+	}
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
 		return nil, nil, err
 	}
@@ -1086,6 +1102,7 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		cFiles = append(cFiles, "t_rtmath.c")
 	}
 
+	treeSeen := make(map[string]bool)
 	copySliceFiles := func(dir string, sm *contract.Manifest) error {
 		hdrName := filepath.Base(sm.Header)
 		hRaw, err := opts.readSource(dir, sm.Name, sm.Header)
@@ -1110,6 +1127,12 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 		// arch tree built into Tartarus, beside the slice's own files.
 		for _, t := range sm.TreeSourcesForLaneFacts(lanes.Facts(opts.Lane)) {
 			tName := filepath.Base(t)
+			// CP 8.21b: one arch file may serve several slices (the Linux
+			// per-CPU file); it is written and compiled once.
+			if treeSeen[tName] {
+				continue
+			}
+			treeSeen[tName] = true
 			tRaw, err := contract.TreeSourceBytes(t)
 			if err != nil {
 				return &ExportError{RuleID: "T-EXPORT-IO", Err: err}
@@ -1259,6 +1282,27 @@ func laneTypesHeader(lane string) (string, error) {
 func laneTypesBody(lane string) (string, error) {
 	l, _ := lanes.Get(lane)
 	text, err := gen.LaneTypesBody(l)
+	if err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
+	}
+	return text, nil
+}
+
+// laneSysHeader is the generated tartarus_sys.h of the export's lane (CP 8.13).
+func laneSysHeader(lane string) (string, error) {
+	l, _ := lanes.Get(lane)
+	text, err := gen.LaneSysHeader(l)
+	if err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
+	}
+	return text, nil
+}
+
+// laneSysBody is the guarded body of the lane's tartarus_sys.h, for the
+// amalgamated header.
+func laneSysBody(lane string) (string, error) {
+	l, _ := lanes.Get(lane)
+	text, err := gen.LaneSysBody(l)
 	if err != nil {
 		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
 	}

@@ -148,7 +148,7 @@ static t_u32 test_args(void)
     f += v_is("a_cap0", t_map_cap(NULL), 0U);
     f += v_is("a_x", x, 7U);
     f += v_is("a_len", t_map_len(&m), 0U);
-    f += v_is("a_cap", t_map_cap(&m), (t_u32)T_MAP_CAP);
+    f += v_is("a_cap", t_map_cap(&m), (t_u32)T_MAP_CAPACITY);
     f += v_is("a_pins", pins(table), 0U);
     return f;
 }
@@ -165,7 +165,7 @@ static t_u32 test_put_get(void)
     t_u32 f = 0U;
 
     f += start(&m, &sp, table);
-    f += v_is("p_cap", t_map_cap(&m), (t_u32)T_MAP_CAP);
+    f += v_is("p_cap", t_map_cap(&m), (t_u32)T_MAP_CAPACITY);
     f += m_is("p_pa", t_map_put(&m, map_view(k_a, 1U), &a), 0U);
     f += m_is("p_pb", t_map_put(&m, map_view(k_b, 1U), &b), 0U);
     f += v_is("p_len2", t_map_len(&m), 2U);
@@ -230,14 +230,14 @@ static t_u32 test_full(void)
         big[i] = (t_u8)(i & 0xFFU);
     }
     f += start(&m, &sp, table);
-    for (i = 0U; i < (t_u32)T_MAP_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_CAPACITY; ++i) {
         kb[0] = (t_u8)(i + 1U);
         x = i + 1U;
         f += m_is("u_put", t_map_put(&m, map_view(kb, 1U), &x), 0U);
     }
-    f += v_is("u_len", t_map_len(&m), (t_u32)T_MAP_CAP);
+    f += v_is("u_len", t_map_len(&m), (t_u32)T_MAP_CAPACITY);
     f += m_is("u_full", t_map_put(&m, map_view(k_z, 1U), &x), 1U);
-    f += v_is("u_len2", t_map_len(&m), (t_u32)T_MAP_CAP);
+    f += v_is("u_len2", t_map_len(&m), (t_u32)T_MAP_CAPACITY);
     kb[0] = 1U;
     x = 77U;
     f += m_is("u_over", t_map_put(&m, map_view(kb, 1U), &x), 0U);
@@ -258,7 +258,7 @@ static t_u32 test_full(void)
     f += v_is("k_len", t_map_len(&m), 2U);
     f += v_is("k_pins", pins(table), 0U);
     f += start_u(&mu, &spu, table_u);
-    for (i = 0U; i < (t_u32)T_MAP_U32_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_U32_CAPACITY; ++i) {
         x = i + 1U;
         f += u_is("u_put32", t_map_u32_put(&mu, i, &x), 0U);
     }
@@ -288,36 +288,36 @@ static t_u32 test_churn(void)
     t_u32 f = 0U;
 
     f += start(&m, &sp, table);
-    for (i = 0U; i < (t_u32)T_MAP_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_CAPACITY; ++i) {
         kb[0] = (t_u8)(i + 1U);
         x = i + 1U;
         f += m_is("c_put", t_map_put(&m, map_view(kb, 1U), &x), 0U);
     }
-    for (i = 0U; i < (t_u32)T_MAP_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_CAPACITY; ++i) {
         kb[0] = (t_u8)(i + 1U);
         f += m_is("c_del", t_map_del(&m, map_view(kb, 1U)), 0U);
         kb[0] = (t_u8)(i + 100U);
         x = i + 100U;
         f += m_is("c_re", t_map_put(&m, map_view(kb, 1U), &x), 0U);
     }
-    f += v_is("c_len", t_map_len(&m), (t_u32)T_MAP_CAP);
-    for (i = 0U; i < (t_u32)T_MAP_CAP; ++i) {
+    f += v_is("c_len", t_map_len(&m), (t_u32)T_MAP_CAPACITY);
+    for (i = 0U; i < (t_u32)T_MAP_CAPACITY; ++i) {
         kb[0] = (t_u8)(i + 100U);
         o = 0U;
         good += ((t_map_get(&m, map_view(kb, 1U), &o) == T_MAP_OK) && (o == (i + 100U))) ? 1U : 0U;
         kb[0] = (t_u8)(i + 1U);
         good += (t_map_get(&m, map_view(kb, 1U), &o) == T_MAP_NOT_FOUND) ? 1U : 0U;
     }
-    f += v_is("c_good", good, 2U * (t_u32)T_MAP_CAP);
+    f += v_is("c_good", good, 2U * (t_u32)T_MAP_CAPACITY);
     good = 0U;
     f += m_is("c_ib", t_map_iter_begin(&m, &it), 0U);
-    for (i = 0U; i < (t_u32)T_MAP_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_CAPACITY; ++i) {
         good += ((t_map_iter_next(&m, &it, k, 8U, &kl, &o) == T_MAP_OK) && (kl == 1U) &&
                  (k[0] == (t_u8)(i + 100U)) && (o == (i + 100U)))
                     ? 1U
                     : 0U;
     }
-    f += v_is("c_order", good, (t_u32)T_MAP_CAP);
+    f += v_is("c_order", good, (t_u32)T_MAP_CAPACITY);
     f += m_is("c_end", t_map_iter_next(&m, &it, k, 8U, &kl, &o), 4U);
     f += v_is("c_pins", pins(table), 0U);
     return f;
@@ -446,7 +446,7 @@ static t_u32 test_u32(void)
     f += v_is("w_len1", t_map_u32_len(&m), 1U);
     f += u_is("w_cl", t_map_u32_clear(&m), 0U);
     f += v_is("w_len0", t_map_u32_len(&m), 0U);
-    f += v_is("w_cap", t_map_u32_cap(&m), (t_u32)T_MAP_U32_CAP);
+    f += v_is("w_cap", t_map_u32_cap(&m), (t_u32)T_MAP_U32_CAPACITY);
     f += v_is("w_cap0", t_map_u32_cap(NULL), 0U);
     f += v_is("w_h0", t_map_u32_hash(0U), (t_u32)0xCAA3CAA3UL);
     f += v_is("w_h1", t_map_u32_hash(1U), (t_u32)0x12D60BF6UL);
@@ -469,25 +469,25 @@ static t_u32 test_u32_churn(void)
     t_u32 f = 0U;
 
     f += start_u(&m, &sp, table);
-    for (i = 0U; i < (t_u32)T_MAP_U32_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_U32_CAPACITY; ++i) {
         good += (t_map_u32_put(&m, i + 1000U, &i) == T_MAP_U32_OK) ? 1U : 0U;
     }
-    for (i = 0U; i < (t_u32)T_MAP_U32_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_U32_CAPACITY; ++i) {
         good += (t_map_u32_del(&m, i + 1000U) == T_MAP_U32_OK) ? 1U : 0U;
         good += (t_map_u32_put(&m, i + 2000U, &i) == T_MAP_U32_OK) ? 1U : 0U;
     }
-    f += v_is("wc_ops", good, 3U * (t_u32)T_MAP_U32_CAP);
+    f += v_is("wc_ops", good, 3U * (t_u32)T_MAP_U32_CAPACITY);
     good = 0U;
     f += u_is("wc_ib", t_map_u32_iter_begin(&m, &it), 0U);
-    for (i = 0U; i < (t_u32)T_MAP_U32_CAP; ++i) {
+    for (i = 0U; i < (t_u32)T_MAP_U32_CAPACITY; ++i) {
         good += ((t_map_u32_iter_next(&m, &it, &k, &o) == T_MAP_U32_OK) && (k == (i + 2000U)) &&
                  (o == i))
                     ? 1U
                     : 0U;
         good += (t_map_u32_get(&m, i + 1000U, &o) == T_MAP_U32_NOT_FOUND) ? 1U : 0U;
     }
-    f += v_is("wc_order", good, 2U * (t_u32)T_MAP_U32_CAP);
-    f += v_is("wc_len", t_map_u32_len(&m), (t_u32)T_MAP_U32_CAP);
+    f += v_is("wc_order", good, 2U * (t_u32)T_MAP_U32_CAPACITY);
+    f += v_is("wc_len", t_map_u32_len(&m), (t_u32)T_MAP_U32_CAPACITY);
     f += v_is("wc_pins", pins_u(table), 0U);
     return f;
 }

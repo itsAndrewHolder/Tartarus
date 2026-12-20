@@ -60,8 +60,10 @@ private:
 
     // Shared variables and lock order graph for T-L1-CONCURRENT-LOCK
     std::set<const clang::VarDecl *> SharedVars_;
+    std::set<const clang::DeclRefExpr *> DirectCallees_;
     std::map<std::string, std::set<std::string>> LockOrderEdges_;
 
+    void noteAllocator(const std::string &name, clang::SourceLocation loc);
     void noteBooleanAssertArgument(clang::SourceLocation loc, const clang::Expr *arg,
                                    llvm::StringRef macro);
     bool locInSlice(clang::SourceLocation Loc, bool skipTestFiles = false) const;

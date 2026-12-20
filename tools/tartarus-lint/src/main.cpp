@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "checks_misra25.h"
 #include "checks_pp.h"
 #include "json_out.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
@@ -65,6 +66,11 @@ llvm::cl::list<std::string> OptOwnedRoots(
     llvm::cl::desc("Root of Tartarus-owned C and headers"),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::list<std::string> OptSizedTypesHeaders(
+    "sized-types-header",
+    llvm::cl::desc("Generated sized-type header Dir 4.6 skips (exact path, repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::opt<std::string> OptSliceName(
     "slice-name",
     llvm::cl::desc("Slice name for API prefix validation"),
@@ -121,10 +127,42 @@ llvm::cl::opt<unsigned> OptMaxComplexity(
 
 llvm::cl::opt<std::string> OptCompliance(
     "compliance",
-    llvm::cl::desc("Compliance tier of a schema_version 2 manifest (CP 3.8): enables the"
-                   " schema=2 provenance stamp checks"),
+    llvm::cl::desc("Compliance tier: tier0|tier1|tier2|tier3 (default tier0) or a"
+                   " schema_version 2 compliance profile (e.g. portable, c89_lp64, c23_strict)"),
     llvm::cl::init(""),
     llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptTaintSanitizers(
+    "taint-sanitizer", llvm::cl::desc("Validated input function (repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<unsigned> OptExtIdentLimit(
+    "ext-ident-limit", llvm::cl::desc("Significant characters in external identifiers"),
+    llvm::cl::init(31), llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptExtIdentHeaders(
+    "ext-ident-header", llvm::cl::desc("Dependency public header for Rule 5.1 (repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptTaintHeaders(
+    "taint-header", llvm::cl::desc("Resolved t_os or t_host dependency header"),
+    llvm::cl::cat(TartarusLintCat));
+
+// CP 8.21a: Dir 4.13 resource pairs, from @tartarus-resource declarations.
+llvm::cl::list<std::string> OptResourceAcquire(
+    "resource-acquire",
+    llvm::cl::desc("Dir 4.13: function that hands out a handle through an out-parameter"),
+    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptResourceRelease(
+    "resource-release",
+    llvm::cl::desc("Dir 4.13: function that takes back the handle it is given"),
+    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptResourceReleaseAll(
+    "resource-release-all",
+    llvm::cl::desc("Dir 4.13: function that takes back every handle at once"),
+    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
 
 llvm::cl::list<std::string> OptGeneratedFiles(
     "generated-file",
@@ -136,39 +174,52 @@ public:
     TartarusASTConsumer(clang::ASTContext &Ctx,
                         const tartarus::LintConfig &Cfg,
                         std::vector<tartarus::LintDiagnostic> &Diags,
-                        tartarus::CrossTUState &CrossTU)
-        : Visitor_(Ctx, Cfg, Diags, CrossTU) {}
+                        tartarus::CrossTUState &CrossTU,
+                        std::shared_ptr<tartarus::Misra25PPState> M25PPState)
+        : Visitor_(Ctx, Cfg, Diags, CrossTU),
+          M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         Visitor_.finalizeTranslationUnit();
+        M25Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
+        M25Visitor_.runRules();
     }
 
 private:
     tartarus::TartarusASTVisitor Visitor_;
+    tartarus::Misra25Visitor M25Visitor_;
 };
 
 class TartarusLintAction : public clang::ASTFrontendAction {
 public:
     TartarusLintAction(const tartarus::LintConfig &Cfg,
                        std::vector<tartarus::LintDiagnostic> &Diags,
-                       tartarus::CrossTUState &CrossTU)
-        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
+                       tartarus::CrossTUState &CrossTU,
+                       tartarus::Misra25Diagnostics &Diagnostics)
+        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU), Diagnostics_(Diagnostics) {}
 
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
         clang::CompilerInstance &CI, llvm::StringRef InFile) override {
         (void)InFile;
+        auto m25PPState = std::make_shared<tartarus::Misra25PPState>();
+        Diagnostics_.state = m25PPState;
+        tartarus::pinJudgedDiagnostics(CI.getDiagnostics(), clang::SourceLocation());
         CI.getPreprocessor().addPPCallbacks(
             std::make_unique<tartarus::TartarusPPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_));
+        CI.getPreprocessor().addPPCallbacks(
+            std::make_unique<tartarus::Misra25PPCallbacks>(
+                CI.getPreprocessor(), Cfg_, Diags_, m25PPState));
         return std::make_unique<TartarusASTConsumer>(
-            CI.getASTContext(), Cfg_, Diags_, CrossTU_);
+            CI.getASTContext(), Cfg_, Diags_, CrossTU_, std::move(m25PPState));
     }
 
 private:
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
     tartarus::CrossTUState &CrossTU_;
+    tartarus::Misra25Diagnostics &Diagnostics_;
 };
 
 class TartarusActionFactory : public clang::tooling::FrontendActionFactory {
@@ -178,8 +229,10 @@ public:
                           tartarus::CrossTUState &CrossTU)
         : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
 
+    tartarus::Misra25Diagnostics diagnostics;
+
     std::unique_ptr<clang::FrontendAction> create() override {
-        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_);
+        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_, diagnostics);
     }
 
 private:
@@ -708,7 +761,16 @@ int main(int argc, const char **argv) {
     cfg.env = OptEnv;
     cfg.memory = OptMemory;
     cfg.slice_dir = OptSliceDir;
+    if (!OptExtIdentLimit) {
+        llvm::errs() << "--ext-ident-limit must be positive\n";
+        return 2;
+    }
+    cfg.ext_ident_limit = OptExtIdentLimit;
+    for (const auto &header : OptExtIdentHeaders) {
+        cfg.ext_ident_headers.insert(tartarus::makeRelativeFile(header, cfg));
+    }
     cfg.owned_roots.assign(OptOwnedRoots.begin(), OptOwnedRoots.end());
+    cfg.sized_types_headers.assign(OptSizedTypesHeaders.begin(), OptSizedTypesHeaders.end());
     cfg.slice_name = OptSliceName;
     cfg.slice_mode = OptSliceMode;
     cfg.header_file = OptHeaderFile;
@@ -718,6 +780,11 @@ int main(int argc, const char **argv) {
     cfg.max_func_lines = OptMaxFuncLines;
     cfg.max_complexity = OptMaxComplexity;
     cfg.compliance = OptCompliance;
+    cfg.taint_sanitizers.insert(OptTaintSanitizers.begin(), OptTaintSanitizers.end());
+    cfg.taint_headers.insert(OptTaintHeaders.begin(), OptTaintHeaders.end());
+    cfg.resource_acquirers.insert(OptResourceAcquire.begin(), OptResourceAcquire.end());
+    cfg.resource_releasers.insert(OptResourceRelease.begin(), OptResourceRelease.end());
+    cfg.resource_release_all.insert(OptResourceReleaseAll.begin(), OptResourceReleaseAll.end());
     cfg.assert_fixes = OptAssertFixes;
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);
@@ -789,15 +856,32 @@ int main(int argc, const char **argv) {
         }
     }
 
-    clang::tooling::ClangTool Tool(
-        OptionsParser.getCompilations(),
-        OptionsParser.getSourcePathList());
-
-    // Suppress Clang's stderr diagnostics during AST linting so stdout remains clean JSON
-    // (Clang compilation errors are reported separately by the L1-clang gate).
     tartarus::CrossTUState crossTU;
     TartarusActionFactory Factory(cfg, diags, crossTU);
+
+    // L1-clang checks the sources, but a dependency may never be included.
+    // Parse its public header independently and fail if we cannot index it.
+    if (!OptExtIdentHeaders.empty()) {
+        const std::vector<std::string> headers(OptExtIdentHeaders.begin(), OptExtIdentHeaders.end());
+        clang::tooling::ClangTool dependencies(OptionsParser.getCompilations(), headers);
+        dependencies.setDiagnosticConsumer(&Factory.diagnostics);
+        if (dependencies.run(&Factory) != 0) {
+            tartarus::LintDiagnostic d;
+            d.line = 0;
+            d.column = 0;
+            d.rule_id = "T-LINT-ERROR";
+            d.severity = "error";
+            d.message = "Cannot index dependency headers for external identifier checks.";
+            d.hint = "Check that each public header compiles on the analysis include path.";
+            diags.push_back(std::move(d));
+        }
+    }
+
+    clang::tooling::ClangTool Tool(OptionsParser.getCompilations(),
+                                   OptionsParser.getSourcePathList());
+    Tool.setDiagnosticConsumer(&Factory.diagnostics);
     Tool.run(&Factory);
+    tartarus::reportUnusedObjects(crossTU.objects, diags);
 
     if (!cfg.quarantine && !cfg.test_files.empty()) {
         for (const auto &kv : crossTU.exported_header_funcs) {

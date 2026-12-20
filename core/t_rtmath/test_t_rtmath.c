@@ -184,8 +184,8 @@ static void test_vec_ops(void)
 /* T_TRUE when a and b have the same binary64 bit pattern (no float ==). */
 static t_bool sum_same_bits(double a, double b)
 {
-    const unsigned char *pa = (const unsigned char *)&a;
-    const unsigned char *pb = (const unsigned char *)&b;
+    const t_u8 *pa = (const t_u8 *)&a;
+    const t_u8 *pb = (const t_u8 *)&b;
     t_u32 i;
     t_bool same = T_TRUE;
     for (i = (t_u32)0U; i < (t_u32)sizeof(double); ++i) {

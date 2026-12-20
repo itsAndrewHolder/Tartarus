@@ -1,0 +1,1001 @@
+{
+  "schema": 1,
+  "namespace": "tartarus-loosening",
+  "entries": [
+    {
+      "id": "L-000",
+      "date": "2026-12-14",
+      "checkpoint": "8.11a",
+      "kind": "k",
+      "what": "The strictness guard as committed by CP 8.11a: strictness-check.sh, sign-loosening.sh, test-strictness-check.sh, allowed_signers (Andrew's key) and the strictness call sites in checkpoint-close.sh, drift-check.sh and report-figures.sh",
+      "paths": [
+        "docs/allowed_signers:0 sha256=216c3cf9bc5c4aa0036e61d9dcdf96655e3dcb9ed3b6372392cb4cf0acdc69f7",
+        "scripts/checkpoint-close.sh:0 strictness call sites sha256=4a54b8c0add4b21627c40bf9ee05ce9cb0b8fd42ed91223f542f83a0b8afc7ad",
+        "scripts/drift-check.sh:0 strictness call sites sha256=b7ec3d8f3b5cf693fe0118accf1a9215bf76258170200e256929b38a2b40f77b",
+        "scripts/report-figures.sh:0 strictness call sites sha256=f43cb928be6c1e72e656bc425617619fcc20d5e40dc4ae23d72e5f0dffeb7e98",
+        "scripts/sign-loosening.sh:0 sha256=39fedee81ca5b2c010c4b7adc268eefd7e74af3bbb973aad5e5c6608af12dead",
+        "scripts/strictness-check.sh:0 sha256=3ad2b632c7575266d21025ba971e09ca216b45a7105da19fb4172d329e9504b2",
+        "scripts/test-strictness-check.sh:0 sha256=de53870cac7427c1dc91f5d4878bf77b3f47ecd36e1eb5bc2347894b3cf8a54c"
+      ],
+      "reason": "base case of kind k (card CP 8.11a Do step 1 (k)): any later change to these files changes a digest and needs a new signed entry",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQNZXOrmNaZv7iQPgwHncbRW8sDBTqMbbzx2qdTFaO4Xnaf\ngIoh+bbdOY9OywXhYdkuqlrERji8RhpMdz1VpDlAw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-001",
+      "date": "2026-12-14",
+      "checkpoint": "8.11",
+      "what": "Dir 4.14 taint: masking (& c) or remaindering (% c) by a nonzero integer constant counts as validation; an all-ones mask such as x & 0xFFFFFFFFU also counts as bounded",
+      "kind": "j",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:6914 if (bin->getOpcode() == BO_And && (literal(bin->getLHS()) || literal(bin->getRHS())))",
+        "tools/tartarus-lint/src/checks_misra25.cpp:6916 if (bin->getOpcode() == BO_Rem && literal(bin->getRHS())) return {};"
+      ],
+      "reason": "Andrew's ruling 2026-12-14 (CP 8.11): a value masked or remaindered by a nonzero constant is bounded by that constant; the all-ones mask edge was named by the final DeepSeek review (STATE.md 'Found during CP 8.11')",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIaZEAdskpfpV5IMIcLsQrk3QBEEY6mX4YYP04oRcb/CLH\ncKENlUcNQuzEtoclGloUfBF62Bx+WAaGsiSu0MCw4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-003",
+      "date": "2026-12-14",
+      "checkpoint": "6.6",
+      "what": "Self-exemptions of Tartarus representation rules: T-L1-U64-OPAQUE skips core/t_u64 and T-L1-F64-OP skips core/t_f64",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_ast.cpp:1146 return Cfg_.slice_name != \"t_u64\" && Loc.isValid() && locInSlice(Loc, false);",
+        "tools/tartarus-lint/src/checks_ast.cpp:1184 if (Cfg_.quarantine || Cfg_.slice_name == \"t_f64\" ||"
+      ],
+      "reason": "an implementing slice must touch its own representation (integrity audit item 5, 2026-12-14); Tartarus rules, not MISRA guidelines; T-L1-U64-OPAQUE from CP 6.6, T-L1-F64-OP from CP 6.10b",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOPksiVaGdABLNiBGVW7YdkBIUn6BM5Ne/PHB7eM6NCJxE\nPHofT038DRf671GF0tChHgYnd0x+nQN4XLGYFRUgk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-004",
+      "date": "2026-12-14",
+      "checkpoint": "8.11",
+      "what": "Dir 4.14 boundary headers: lint gets --taint-header for dependencies named t_os and t_host",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer1.go:457 if dep.Name == \"t_os\" || dep.Name == \"t_host\" {"
+      ],
+      "reason": "CP 8.11 card: taint starts at the t_os_*/t_host_* boundary calls declared by those two slices' headers; this adds checks, it exempts nothing",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFzVwONSyvhsHhRFKWcwVqDgBusihHXsY89hR8jZ6JMFXc\nVYIVPli1e2F2QMAhIiUY9I8AIyDN7DRRHBIw4IRwA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-005",
+      "date": "2026-12-14",
+      "checkpoint": "v0.3.0",
+      "what": "Runtime math: every slice links include/t_rtmath.c except core/t_rtmath itself",
+      "kind": "g",
+      "paths": [
+        "internal/gates/executil.go:201 if m != nil && m.Name == \"t_rtmath\" {"
+      ],
+      "reason": "core/t_rtmath implements the runtime math, so linking the runtime copy into it would define the functions twice; no check is skipped",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDF6HVQXOtWe8DczLOb5xDCyPVSwWy7QNqY8SyqSRAsNqE\nS1zBvZ58dukw2Fp7JmrxDSmfoNPeunqSAoktz8SwA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-006",
+      "date": "2026-12-14",
+      "checkpoint": "7.12",
+      "what": "L5 OS model: CBMC gets the OS model inputs only when a posix lane's inputs include t_os_posix.c",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer5.go:1240 return filepath.Base(p) == \"t_os_posix.c\""
+      ],
+      "reason": "the posix backend file is the code the model stands in for; every other variant keeps CBMC's own library models",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFfarqancNRv9SvMUs5xAYkyCaeQGNcUp2rcm84xRWGdHq\naCSdvY00ARfMMt8m2nm3iJG2VCNn+Jz9CcsM1LWQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-007",
+      "date": "2026-12-14",
+      "checkpoint": "7.19",
+      "what": "doc-spill probe: built from the embedded slices t_u64, t_f64, t_os, t_page, t_page_policy, t_spill, with t_os's sources not fault-renamed",
+      "kind": "g",
+      "paths": [
+        "internal/gates/spill.go:144 units = append(units, unit{src: s, rename: faultFile != \"\" && d.Manifest.Name != \"t_os\"})",
+        "internal/gates/spill.go:380 var spillProbeSlices = []string{\"t_u64\", \"t_f64\", \"t_os\", \"t_page\", \"t_page_policy\", \"t_spill\"}"
+      ],
+      "reason": "CP 7.19 spill gate: the probe is one page through t_spill and t_os; t_os is the real OS layer the fault file stands in front of",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQGHc4XQIbI3J42fT07NEUiCqoza1XdGir+wzIiZuSKQKHx\nUxTjGsk8uLDzH1vD4TrbKNT9eLQARuqac7VJtCXwk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-008",
+      "date": "2026-12-14",
+      "checkpoint": "7.20",
+      "what": "Pure-core rule: only t_host, t_spill and t_page_policy may depend on t_os, and nothing but executables on t_host",
+      "kind": "g",
+      "paths": [
+        "internal/contract/manifest.go:1958 case \"t_os\":",
+        "internal/contract/manifest.go:1960 case \"t_host\", \"t_spill\", \"t_page_policy\":",
+        "internal/contract/manifest.go:1963 case \"t_host\":"
+      ],
+      "reason": "CP 7.20 confinement rule: the names list who may cross the OS boundary; everything else is refused (a restriction, not an exemption)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQO34TtwlCbiZwj8gdAvaBxbcq5JmNw7eHUkUIibk8czZBk\ncp3J9j1LjYUc0SBqzahK8ZhEVhkA7ce7rE341YJQs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-009",
+      "date": "2026-12-14",
+      "checkpoint": "v0.1.0",
+      "what": "Lint and probe decisions keyed on standard or Tartarus header names: signal.h (T-L1-NO-SIGNAL), assert.h (T-L1-ASSERT-FORM), /include/tartarus (runtime declarations), time.h (OS declaration probe)",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_pp.cpp:383 if (!Cfg_.quarantine && file.size() >= 8 && file.substr(file.size() - 8) == \"signal.h\") {",
+        "tools/tartarus-lint/src/checks_pp.cpp:397 llvm::StringRef(file).ends_with(\"/assert.h\")) {",
+        "tools/tartarus-lint/src/checks_ast.cpp:608 if (rfile.find(\"/include/tartarus\") != std::string::npos) {",
+        "internal/gates/osdecls.go:78 if header == \"time.h\" {"
+      ],
+      "reason": "these name the headers a rule is about (two bans, the runtime-declaration test, a probe needing struct timespec); recorded so every path-keyed decision is visible; origins: signal.h v0.1.0, /include/tartarus v0.3.0, assert.h CP 5.8, time.h CP 7.14",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMbr+cQUi4nTWOe8UGGSJCTCLpKro4+GxnrDsr+Z0kfeKJ\nC+Zyuf4Fqz5WlSBk8T82HhOJUT/IRQHF6SapYhdwg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-011",
+      "date": "2026-12-14",
+      "checkpoint": "6.6",
+      "what": "Type-name detections whose literal equals the slice name t_u64: the opaque t_u64 type in checks_ast.cpp and the C type list in migrate.go",
+      "kind": "g",
+      "paths": [
+        "tools/tartarus-lint/src/checks_ast.cpp:243 if (TT->getDecl()->getName() == \"t_u64\") {",
+        "tools/tartarus-lint/src/checks_ast.cpp:257 return TD && TD->getName() == \"t_u64\";",
+        "internal/gates/migrate.go:384 \"t_u8\", \"t_u16\", \"t_u32\", \"t_u64\", \"t_i8\", \"t_i16\", \"t_i32\", \"t_i64\","
+      ],
+      "reason": "detection by type name, out of scope for kind g by the card, listed because the literal is also a slice name; signing keeps the inventory exact; checks_ast.cpp from CP 6.6, migrate.go from CP 4.12",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQId4D5mZa/RILs1xuYAkdbGlUlanIQC5cjh/ZrfIe8HIob\n3MsWBxUJr999bJsQmYkfwzt2ZXjmoMljJ+h85jzAw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-012",
+      "date": "2026-12-14",
+      "checkpoint": "8.4",
+      "what": "Coverage rows Rule 11.4 and 17.7: the legacy cppcheck ids T-MISRA-11.4 and T-MISRA-17.7 were replaced by the native T-M25-R11-4 and T-M25-R17-7",
+      "kind": "a",
+      "paths": [
+        "docs/misra/coverage.json:1022 Rule 11.4 enforcing_rule_ids lost T-MISRA-11.4",
+        "docs/misra/coverage.json:1534 Rule 17.7 enforcing_rule_ids lost T-MISRA-17.7"
+      ],
+      "reason": "CP 8.4 and CP 8.7 moved both rules to the native engine with negative fixtures (status partial -> enforced); the addon id left the row",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQB1PoIhByLXaTPMqp/ZIydzh+0XWhMaqxECW8bZEczezIA\nP690eP3pYq7jHAyOIbjRokAiTUUz9VeXDQU89nqQw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-013",
+      "date": "2026-12-14",
+      "checkpoint": "8.6",
+      "what": "Coverage row Rule 19.2: status unenforced -> disapplied (replaced by T-L1-TAGGED-UNION)",
+      "kind": "a",
+      "paths": [
+        "docs/misra/coverage.json:1691 Rule 19.2 status unenforced -> disapplied"
+      ],
+      "reason": "GRP override since CP 2.9 (Q5/Q39); CP 8.6 added the stricter tagged-union rule and recorded the disapplication in the coverage row",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQGBjVVe/NUbfs9A4dhmuTCS7b7/k2EAkD4LtwrH4f+q+YS\n6ehRHbRM+LTQRMfDb0+9VNSqNdEIu2c7v9GekkbQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-014",
+      "date": "2026-12-14",
+      "checkpoint": "8.6",
+      "what": "GRP override Rule 19.2: replaced_by text -> the rule id T-L1-TAGGED-UNION",
+      "kind": "b",
+      "paths": [
+        "docs/misra/grp.json:21 override Rule 19.2 changed (to disapplied -> disapplied)"
+      ],
+      "reason": "CP 8.6 named the replacing rule by id; the disapplication itself is unchanged since base",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHbRMt0O0ugXZ/dMDnHWa0ci9FUBXW8qa8ImihV7hvXVg5\nP0Ga0Fl4llVxg2SQEucj2cm/CkD4Rog+33fFA2xQc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-015",
+      "date": "2026-12-14",
+      "checkpoint": "8.2",
+      "what": "M8 Verify loops for done cards 8.2-8.11: core/* -> core/*/ (and --no-cache added in 8.5 and 8.7-8.11)",
+      "kind": "f",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:75 CP 8.2 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:124 CP 8.3 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:175 CP 8.4 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:225 CP 8.5 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:273 CP 8.6 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:328 CP 8.7 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:381 CP 8.8 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:432 CP 8.9 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:484 CP 8.10 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:536 CP 8.11 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done"
+      ],
+      "reason": "glob fix so the loop visits slice directories only, plus --no-cache (integrity audit 2026-12-14: these Verify edits fix globs or add checks)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFKeTegGuPU8CNYbluguCzSq+lSR9eXxt4szWnJ4rctCVt\n5AMb2sO8Dc/g6+OMI4sS9zehM4jvMNSAKgqsafAw4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-016",
+      "date": "2026-12-14",
+      "checkpoint": "8.10",
+      "what": "CP 8.10 and 8.11 Verify: make image runs only when TARTARUS_CP8xx_BUILT_ID does not vouch for an already-built image",
+      "kind": "f",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:484 CP 8.10 Verify lost: make image # Makefile target runs scripts/docker-bounded.sh build (CP 0.2)",
+        "docs/v0.4.0/checkpoints/M8.md:536 CP 8.11 Verify lost: make image # Makefile target runs scripts/docker-bounded.sh build (CP 0.2)"
+      ],
+      "reason": "a Verify skip path: the image ID proves which image, not that it matches the tree (STATE.md 'Found during CP 8.11', image input digest proposal, Andrew to place)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLnCX6ijTMKpf+8jvn78epyq9kTaj9ZVjoUiZfE1gKxZqg\neCr2S/OwSTVA1bidkRwl/N/SAavIKi3i5ZwXKJmwU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-017",
+      "date": "2026-12-14",
+      "checkpoint": "8.11c",
+      "what": "L4-win-llp64 drops only diagnostics located in a mingw-w64 header (non-fatal, no .. path), counted in the gate summary; exec-oracle path scrubbing skips /tmp (carried over from L-010, which this replaces)",
+      "kind": "g",
+      "paths": [
+        "internal/gates/layer4.go:705 if strings.HasPrefix(line, \"/usr/x86_64-w64-mingw32/include/\") &&",
+        "internal/gates/execoracle.go:576 if tmpDir := strings.TrimRight(os.TempDir(), \"/\"); tmpDir != \"\" && tmpDir != \"/tmp\" {"
+      ],
+      "reason": "CP 8.11c (Andrew 2026-12-14, fix card for L-010): the default public image stands the mingw-w64 headers in for the MSVC SDK and some do not parse under the MSVC target (process.h via unistd.h); the slice's own diagnostics, fatal errors and unlocated errors are always kept. L-010 is deleted so its signed item cannot re-approve the old whole-failure drop. The /tmp test (CP 4.11) only decides which temp prefix is scrubbed from oracle output.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQP8PrPz4C74uSINd2of7movq+Zzxs/TAmSFV5TuA8TgnUX\n7L4ZNvE4z74Ng4WJ2bzhTmErTyquaSw4czEHZX0gI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-018",
+      "date": "2026-12-14",
+      "checkpoint": "8.12",
+      "what": "t_json max_amendments 4 -> 5 (one extra amendment for the Dir 4.5 rename in its locked test)",
+      "kind": "e",
+      "paths": [
+        "core/t_json/tartarus.json:26 max_amendments 4 -> 5"
+      ],
+      "reason": "CP 8.12 (Andrew 2026-12-14, option 1): Dir 4.5 renames the typographically ambiguous test count TV_TOKS to TV_TOKEN_COUNT in core/t_json/test_t_json.c; the test's hash enters the dependency digest t_lock pins, so t_json and t_lock each need one more amendment after spending 4 of 4. Raised for these two slices only; no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEfZxQVGac68K3WTFZgVRSWZ8cjYys5ysIXBUDf1WB5U07\nqgaupC6K1mjGHPKgoU6qE6VZ3sdys6q/Dc1KzEag0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-019",
+      "date": "2026-12-14",
+      "checkpoint": "8.12",
+      "what": "t_lock max_amendments 4 -> 5 (one extra amendment to re-pin the t_json dependency digest after the Dir 4.5 rename)",
+      "kind": "e",
+      "paths": [
+        "core/t_lock/tartarus.json:30 max_amendments 4 -> 5"
+      ],
+      "reason": "CP 8.12 (Andrew 2026-12-14, option 1): Dir 4.5 renames the typographically ambiguous test count TV_TOKS to TV_TOKEN_COUNT in core/t_json/test_t_json.c; the test's hash enters the dependency digest t_lock pins, so t_json and t_lock each need one more amendment after spending 4 of 4. Raised for these two slices only; no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKQxi7uvv9SPKXU7gyLaqsCSO+mMXGNG6SfLZEf1UMFn4W\nJ/t4bBflfvFIWVDIx4wP0cyoY7tndDsubFQt7qHww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-020",
+      "date": "2026-12-14",
+      "checkpoint": "8.12",
+      "what": "CP 8.12 Verify loop over core/* becomes core/*/ (directories only), the same 28 slices",
+      "kind": "f",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:852 CP 8.12 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done"
+      ],
+      "reason": "CP 8.12: the card's loop 'for s in core/*' also matched core/embed.go (a Go file since CP 7.19) and failed with T-L0-MANIFEST before any slice ran; every other M8 card already loops over core/*/. The set of slices checked is unchanged; no check, flag or slice is dropped.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPzetRI/J6ShQuSbZxsrLtMn6NdEKJt++G8X9smSPUQB3i\n1ebpEajje1DKSpV3kcIyfVn33xVgANzD03EDP2iAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-021",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_cscan max_amendments 6 -> 7 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_cscan/tartarus.json:25 max_amendments 6 -> 7"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its test (test_t_cscan.c) are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPHQNpGBr0S4A8IctDHGyTjKJ0ARXEY1q+DS2oTtBNCzGy\n6lirkyl0mum929ctRidcT7ohB6i2zd3JiTJZdGVgk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-022",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_map max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_map/tartarus.json:57 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its bench and spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAlB4EBL70YquNeXUheWE1wglqcm3SYB3Z6ku06p0uxv76\naVkG0A5lP023yysxE9j3HzQaev9gI939bG0uEhjgU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-023",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_pool max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_pool/tartarus.json:42 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEheYvx37xNTqf4s/UzG6zioi2RqeHZ5RCzkRQ6p1BJj3/\nckF+rt3gRrTCINlz0b+oqqbD9K5yLUYDPr0ug+Kwc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-024",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_rtmath max_amendments 7 -> 8 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_rtmath/tartarus.json:27 max_amendments 7 -> 8"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its formal harness and test are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJCIeK7w1rA2k54LYnkaDA+yWHOatcqFFlwAZSjUngM33y\nZIli6b6R77vOhOJTdpKIFfYBu5XavwyWF051qa/Qo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-025",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_sb max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_sb/tartarus.json:44 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its bench and spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEG6mBFtC5Ie6wG4K+I5lfVbPozq479pExo+4GM7+wgNqO\nT6Fiuec7+2h3/F3A4vMSGGIeVLxlCS60FGlmmjnAs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-026",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "t_vec max_amendments 3 -> 4 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "core/t_vec/tartarus.json:42 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its bench and spill workload are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDHHHilSXdIKbVdOiPPWx6UHB7Zs4Mymj0YpoP8Fh6XNBz\nHGJ8Tic5vHBFJLCiU+K3WzMNM7uWljG6kA5Tb4VQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-027",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "what": "ringbuf max_amendments 6 -> 7 (one extra amendment for the Dir 4.6 sized-typedef migration of its locked files)",
+      "kind": "e",
+      "paths": [
+        "examples/ringbuf/tartarus.json:18 max_amendments 6 -> 7"
+      ],
+      "reason": "CP 8.13 (Andrew 2026-12-14, ruling (3) 'approve all four'): Dir 4.6 replaces basic integer types (int, long, unsigned ...) with sized typedefs across core, examples and runtimes; its header and bench are locked and the slice had spent its amendment budget, so it gets exactly one more amendment for the Dir 4.6 migration. Raised for the seven slices named in the ruling only (t_cscan, t_map, t_pool, t_rtmath, t_sb, t_vec, examples/ringbuf); no other cap changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQERglTKBhN1+N+bjo4J8eXClGawJ9h/YDNEgiyow48Jv/e\nsklWUDmCGkz0e/pF1SsPe6njzcuBpaVGtKKINvZAY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-028",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "kind": "j",
+      "what": "Free dependency re-pin: tartarus repin <dir> --deps re-locks a slice on its dependencies' amended locks without spending its own max_amendments",
+      "paths": [
+        "internal/contract/repin.go:351 func RepinDeps(dir, reason string) (*Lockfile, []string, error) {"
+      ],
+      "reason": "Andrew 2026-12-14 (CP 8.13): 'Free re-pin (Recommended)', then 'Make it airtight with your guard suggestions'. Allowed only when the slice's own contract matches its lock byte for byte (only dep_locks move), every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain; logged mechanical + dep_refresh, recorded in the lock's dep_refresh, listed by strictness-check (REPIN) and on the report's Loosening line; a pin its dependency did not re-lock to is a kind e loosening. The slice is re-verified in full on the new dependency.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFLQQJygzhFGftYEi2ozVZ9F7vy9gDqrmr/7h4S6Cp4IXO\nBVA/oF6uQDCNDpb3HyO1Ci7AssaS24ILc+Q+ik+wE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-029",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "kind": "j",
+      "what": "Dir 4.6 (T-M25-D4-6) skips the generated sized-type headers, only when the caller names the exact file with --sized-types-header (real-path match, never by file name)",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:7449 if (isSizedTypesHeader(sm, loc, ctx_.cfg)) return;"
+      ],
+      "reason": "Card CP 8.13 requires skipping include/tartarus_types.h (the typedefs that define the sized types; Dir 4.6's own exception). Only scripts/lint-runtimes.sh and scripts/rule-inventory.sh pass include/tartarus_types.h and include/tartarus_sys.h; slice L1 never needs it (the headers sit outside the slice). A slice-shipped tartarus_types.h is still reported (E2E checkSizedTypesHeaderSkip).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFZlrk8Tg8VI7Nm/Dm9eRcXhyXkHhwKURCUQhJzXaTRdMx\n3Km4nOMttnjiOG4j/K7WyRc/U5PEzRAPU1rOvCfw8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-030",
+      "date": "2026-12-14",
+      "checkpoint": "8.13",
+      "kind": "k",
+      "what": "Strictness guard change: strictness-check.sh lists free dependency re-pins (REPIN, json repins) and flags a re-pin whose dependency did not re-lock (kind e), and checks examples/*/tartarus.json manifests too; test-strictness-check.sh covers both",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=a6c4b9b7beb2d1d81e107deb33ad388b7656e2e6606ed2bae9d2ebd22838d4a8",
+        "scripts/test-strictness-check.sh:0 sha256=e82e135806f554a3cd8ad8869f19f78f61119febe5b3075035e03318d037c864"
+      ],
+      "reason": "Andrew 2026-12-14 (CP 8.13): guard 2 of the free re-pin ('each checkpoint report lists every free re-pin'); the examples manifest coverage closes the gap where the examples/ringbuf cap raise (L-027) went undetected. Tightening only: no check removed.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOTZ213gIZ5H/IT2/0jSth4jLOsL39sXGSlbRUbID07ZSr\nYeZUD8XWDhIw5TcN2bK/MfR70IA2/wENNvM7XCcw8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-031",
+      "date": "2026-12-15",
+      "checkpoint": "8.13",
+      "kind": "f",
+      "what": "Verify loops over core/* become core/*/ (directories only, the same 28 slices) in the remaining M8 cards 8.13-8.38, recorded once so no later close needs its own entry",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.13 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.14 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.15 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.20 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.21 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.22 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.23 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.24 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.25 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.26 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.27 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.28 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.29 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.30 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.31 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.33 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.34 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.35 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.36 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.37 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done",
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.38 Verify lost: for s in core/*; do timeout 600 ./bin/tartarus check \"$s\" --fast --image tartarus:dev; done"
+      ],
+      "reason": "Same fix as L-020 (CP 8.12): 'for s in core/*' also matches core/embed.go and fails with T-L0-MANIFEST before any slice runs. Every listed card already reads core/*/ in the tree; the guard flags each one only when its row turns done. The set of slices checked is unchanged; no check, flag or slice is dropped.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHm29O705cpXQAqyzj8wswX/eQzc19E/+I4lNBBThZlCcO\nyF+z9FzmSSuD/Bbb+bUuHnuc0W9eFOoX/lECp+Iwk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-032",
+      "date": "2026-12-16",
+      "checkpoint": "8.17",
+      "kind": "j",
+      "what": "The repo's own verification (Makefile dogfood/test-e2e/verify-run and scripts/card-verify.sh) defaults TARTARUS_FORMAL_TIMEOUT to 120 s when unset, instead of tartarus check's 30 s default; the L5 per-program budget (half the timeout) follows",
+      "paths": [
+        "Makefile:0 TARTARUS_FORMAL_TIMEOUT ?= 120 (exported)",
+        "scripts/card-verify.sh:0 : \"${TARTARUS_FORMAL_TIMEOUT:=120}\""
+      ],
+      "reason": "Andrew 2026-12-16 (CP 8.17): 'You can raise the timeout if you want.' Matches nightly.yml (120 s) and every full verification since M3, which already ran at 120 s by hand; a forgotten variable cost two reruns (CP 8.14, 8.17). tartarus check's own 30 s default, used by everyone else, is unchanged; a caller-set value still wins.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEYBpADu1jQeGLuDPMPYvf0VUylCBjuGWkVbwuC12f1IIP\nW7VLPCQ7h/2zt7Y9HRsV6BdSY75j2jd0JpmhOmdwk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-033",
+      "date": "2026-12-15",
+      "checkpoint": "8.21",
+      "kind": "f",
+      "what": "CP 8.21's text search for <stdio.h>/<time.h> includes is replaced by scripts/check-banned-includes.sh: a lexical pass over every #include directive (active or inside #if 0; spaced, trigraph, digraph and line-split forms) after comments are removed, plus a preprocessor pass (gcc -M -MG) for the includes in effect, computed ones included; with a self-test of 15 cases",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 CP 8.21 Verify lost: ! rg -n 'include <(stdio|time)\\.h>' core include examples || false"
+      ],
+      "reason": "Andrew 2026-12-15 (CP 8.21): 'Recommended solution works best.' The text search matched t_cscan's locked test data, the string \"#include <stdio.h>\\n\" the scanner must classify (t_cscan is out of amendments), and missed spaced, trigraph, digraph, line-split and computed includes. The new check finds every form the text search finds in a directive, plus those, and ignores the header name only inside strings and comments; it fails closed on no files or any unreadable file.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMQljifbRKLWRrt1yGPxtDh98WAWPSmNm4nSVKoovRPoQw\nzHJgc+p3IDjVNCi5CVRG7X7sAUZbCYYMnfqN35sAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-034",
+      "date": "2026-12-15",
+      "checkpoint": "8.21",
+      "kind": "g",
+      "what": "T-M25-OS-CONFINE names its headers and its one slice: stdio.h and time.h are banned in every Tier 0 file (t_os included); sys/*, unistd.h, fcntl.h, errno.h, dirent.h and windows.h (case ignored) only in the slice named t_os; a header counts as sys/* only when it sits directly in a sys directory",
+      "paths": [
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (header == \"stdio.h\" || header == \"time.h\") {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (header.compare(0, 4, \"sys/\") == 0 || header == \"unistd.h\" || header == \"fcntl.h\" ||",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 header == \"errno.h\" || header == \"dirent.h\" || header == \"windows.h\") {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (slash != std::string::npos && slash >= 4U && path.compare(slash - 4U, 4U, \"/sys\") == 0) {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (cls == OSConfineClass::NONE || (cls == OSConfineClass::OS && ctx.cfg.slice_name == \"t_os\")) {",
+        "tools/tartarus-lint/src/checks_misra25.cpp:0 if (osConfineClassOf(ev.header) == OSConfineClass::OS && ctx.cfg.slice_name != \"t_os\") {"
+      ],
+      "reason": "CP 8.21 card, step 1: 'OS-header list ... unless the slice name is \"t_os\"'; its Do-not list forbids exempting t_os from the stdio.h/time.h ban and adding any other slice name, both kept. The header comparisons are the banned list itself (they widen the ban), the t_os comparisons are the single allowance the card prescribes, matched on the manifest name like L-008.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJe59lEBI/foY+END5WKyMyBMHLWfsXpi+4UKLq9tuO0+e\nqgRTmFjoaHefBtU4+IqVY88HG+bzeI2itfG/MrKAU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-035",
+      "date": "2026-12-15",
+      "checkpoint": "8.21",
+      "kind": "j",
+      "what": "TestNoC2012InUserFacingText (CP 2.8) removes SHA-256 digests (exactly 64 lowercase hex digits between word boundaries) from Go source files before looking for \"2012\"; rule texts, translated Cppcheck output and docs/rules.md keep the plain check. TestMentions2012IgnoresOnlyDigests proves a 64-digit digest passes while 63- and 65-digit, upper-case, misra-c2012 and MISRA C:2012 forms still fail",
+      "paths": [
+        "internal/diag/misra_map_test.go:0 var sha256Token = regexp.MustCompile(`\\b[0-9a-f]{64}\\b`)",
+        "internal/diag/misra_map_test.go:0 return bytes.Contains(sha256Token.ReplaceAll(b, nil), []byte(\"2012\"))"
+      ],
+      "reason": "The generated closure table (internal/gates/closure_gen.go) holds SHA-256 digests that change with every build; one built at CP 8.21 contains ...20d2012cf..., so the test failed by chance and would again at random. A digest is never prose. Andrew 2026-12-15: \"Skip digests only (Recommended)\".",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJPa0i/c6gHNQqOlSp8bCrTQGqWfO2FZBoP8Ju9HHnfIUC\nJu1JGd2S6i1LY5KyuiGODGPQcA4UKxl/4tyCmcQgk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-036",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 16 -> 17 (one amendment for CP 8.21b's one system-call entry per CPU)",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 17"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-15, '+1 each, signed (Recommended)'): the per-function thunks, handler, regop and signal-table files become one generated arch/linux/t_os_sys.<cpu>.S per CPU plus generated C bindings core/t_os/t_os_sys_<fn>_sys.c, so t_os's tree sources, sources and source_when change; t_os had spent its 16 amendments. t_os.c, t_os_posix.c, t_os.h and every test stay byte-identical. No other cap changes except t_host's (L-037).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAboThfH8NcXd0o32/rtsaVKJJ9V5OZp7npeYa7FU/YkNA\nSdkz8m7TbpXmh2Gdmi3rHsllLSRS2Zl7TTzI4WQgg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-037",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_host max_amendments 3 -> 4 (one amendment: its four t_os_env.<cpu>.S tree sources move into t_os's per-CPU file)",
+      "paths": [
+        "core/t_host/tartarus.json:31 max_amendments 3 -> 4"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-15, '+1 each, signed (Recommended)'; 'Keep a tiny accessor'): t_host_env_entry stays assembly but moves into arch/linux/t_os_sys.<cpu>.S, which t_os owns; t_host drops its tree_sources and gets the accessor through its pinned dependency on t_os, so a later seam change never spends t_host's budget. t_host's C, header and tests stay byte-identical.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMLeykhDOgP9U0uIHt/J7GXuzCBvcJabXDuyRoUmt4/Z3V\nrL4AGaw0u1Txr1iKIxZ4KMwd9rXCOzUFWYLD+0bQ4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-038",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "The manifest check's review-B4 rule (a source that only a lane profile can select is refused) exempts the os_decl.<fn> term of a C source that is byte-identical to osgen's generated binding of that seam function and whose predicate is exactly {os_backend: posix, os_decl.<fn>: thunk}; the per-function .S thunks it replaces had the same exemption as tree sources",
+      "paths": [
+        "internal/contract/manifest.go:0 if inTree[key] || m.seamBinding(sliceDir, key, when) {",
+        "internal/contract/manifest.go:0 func (m *Manifest) seamBinding(sliceDir, src string, when map[string]string) bool {"
+      ],
+      "reason": "Andrew 2026-12-15 (CP 8.21b): 'Table-keyed + sunset (Recommended)'. The 9 calls every shipped lane takes from libc (open, read, write, close, lseek, unlink, getpid, _exit, fcntl) keep their system-call path for lane profiles (lane_nodecl_write, all-thunk); dropping their bindings would lose that capability. Keyed to the generator's exact bytes and predicate, not to a name: a hand-written or edited file is refused (TestSeamBindingExemption). Sunset: delete the exemption when a libc-free Linux lane selects every binding on a shipped lane, so B4 applies in full.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMMNud9HSU64WelbmZJjMjAp4LrXjTtbnZF8vawAuy9KVx\nfgJCdnNEU+3KreQwSWOWLYBCoqLN4NiYCTPf+tbgg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-039",
+      "date": "2026-12-15",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "CP 8.21b's card was rewritten before work began (split from 8.21c): its Verify runs scripts/asm-inventory.sh --max-files 7 --max-lines 900 for the Linux files and leaves DOS and LEON3 to CP 8.21c, whose Verify gate is --max-files 5 --max-lines 450",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 scripts/asm-inventory.sh --max-files 7 --max-lines 900"
+      ],
+      "reason": "Andrew 2026-12-15: 'Split in two (Recommended)' and 'Approve (Recommended)' for the card edits. Nothing is dropped: the DOS and LEON3 assembly moves to the new CP 8.21c with a tighter gate; 8.21b's gate counts the whole tree, so DOS and LEON3 count against it too.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLfXlnKsID1e9Xe8fxsQ7my0bz1neFdqv/L2DDQ0FdFxz8\nOa0rdjGREfI17DvjmmgYC9HN2tG+bftoa0NSpYngw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-040",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 17 -> 18 (16 -> 18 against the branch base, with L-036): one more amendment to lock t_os's re-recorded Dir 4.2 assembly review",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 18"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Raise cap 17 -> 18, signed', chosen over undoing the uncommitted amendment): the agent amended t_os (17/17) before re-recording the Dir 4.2 review of the new per-CPU assembly files; the lock pins .tartarus-review.json, so the new review needs one more relock. The order should have been review, then amend (as CP 8.19 did). No code, gate or check changes with this entry; L-036 records the first point of the raise.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLVJiffb05MZUiUZX5804z+oTJmXlLhrEea6VPc35+o84h\ntQ/SjsQu7xl//+ujEBwu47g+E54txKkY6a4XKbhA8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-041",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 18 -> 19 (16 -> 19 against the branch base, with L-036 and L-040): the review record pins the manifest fingerprint, and the L-040 raise changed the manifest after the review was recorded",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 19"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Raise cap 18 -> 19, signed', chosen over undoing the uncommitted amendments): the Dir 4.2 review covers the manifest hash, so raising the cap after recording it made it stale again. Order this time: cap, then review, then one amendment. No code, gate or check changes with this entry.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKA9kIbeHIvRYtcd/fpd0q8JJrOz3Eqn8YOY5s0AzwUxRQ\nrit3lTlUI8PZ+dy/Np+M6acIQ0cRF49EEZt645Mg4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-042",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 19 -> 20 (16 -> 20 against the branch base, with L-036, L-040 and L-041): one amendment to lock the per-CPU files with a section per piece",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 16 -> 20"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Drop unused code at link (Recommended)' and 'Yes, both raises (Recommended)'): the L4-size gate failed for t_lock on x86_64-clang (.text 21928 -> 22070, +142) because a Linux build linked the whole CPU file. Each piece of arch/linux/t_os_sys.<cpu>.S now has its own section and the measured and kernel-lane links use --gc-sections, so a program carries only what it calls; the files are t_os's tree source, so the lock moves once more. The size baseline is unchanged.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQGUdaVXd4PDZ8d7c4sFnql9VZKBnZiFM06TVIPoCedaRjI\nnClkL5IQDeq4mWRW3s2BMK2vyMEd+7TDN+AxO/OQ8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-043",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "CP 8.21b's Verify assembly cap 900 -> 920 lines (scripts/asm-inventory.sh --max-files 7 --max-lines 920)",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:0 scripts/asm-inventory.sh --max-files 7 --max-lines 920"
+      ],
+      "reason": "Andrew 2026-12-16, 'Drop unused code at link (Recommended)' with 'Yes, both raises (Recommended)': 19 directive lines (a .section per piece: 4 on x86_64, 3 on i386, 3 each on sparc and sparc64 plus the .align 4 a new SPARC section needs) let --gc-sections drop unused pieces instead of raising the t_lock size baseline. No instruction is added; the count was 895 before. Second point (Andrew 2026-12-16, the shared-tail section, after a measured 1 ns jump on a 236 ns getpid): the entry shared its section with t_rt_write, so every asserting program kept the 25-byte system-call entry (t_rtmath +3 to +5 bytes on x86_64, obj-constants baseline). The trap and its return move into a .text.t_rt section with t_rt_write and t_rt_trap; the entry jumps to it (SPARC: its last load fills the branch delay slot). 6 lines (one section line per CPU, an .align 4 on each SPARC, one jump per CPU, less the four jumps t_rt_write no longer needs); one trap instruction per CPU stays, and an asserting-only program links the same bytes as before the card.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPm1Ka22Ni/Wt4qsNm/uIK7rwKuNn9FKerMiMCLKDM05Zt\nFRzSTj/XWYHX7mFIHRvQXfTNMRCi4qMPoUIjRtRgE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-044",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "e",
+      "what": "t_os max_amendments 20 -> 22 (16 -> 22 against the branch base, with L-036, L-040, L-041, L-042): one amendment moves the per-CPU files from t_os's tree sources to the lane runtime; one more because I amended before running t_os's lint, which then flagged the generated rt_sigaction binding (13 logical lines without an assertion; the fix is one branch instead of two, same behaviour)",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 22"
+      ],
+      "reason": "CP 8.21b (Andrew 2026-12-16, 'Path A'): as t_os's tree source the per-CPU file's 44 globals had to be declared in a t_os header (T-L1-ASM-UNDECLARED), where the API rules (T-L1-API-TESTED, -PREFIX, -PUBLIC-DOC, -PARAMS) cannot hold for the typed labels (number + 6 words), the generic entry and the runtime, t_host and kernel-init entries. The file is the platform layer under t_os, so it becomes lane runtime, declared in include/tartarus_os_sys.h; no rule changes. Second point (Andrew 2026-12-16, 'Fold into L-044, 22'): my ordering mistake; the rule is unchanged and the binding now meets it.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQILLJ7YCuGcy8ZbmBK4J2QrZ/j2fuBWLNBW3AAZ2ljIvTN\nYYxxhcRjVbYjyH2LzzbFlZz13xbRlPJ4If2akidwI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-045",
+      "date": "2026-12-16",
+      "checkpoint": "8.21b",
+      "kind": "j",
+      "what": "t_os's lock no longer fingerprints the Linux system-call instructions (tree_source_hashes for arch/linux/t_os_sys.<cpu>.S leave it); an edit to those files no longer spends a t_os amendment",
+      "paths": [
+        "core/t_os/tartarus.json:0 tree_sources removed (arch/linux/t_os_sys.x86_64.S, .i386.S, .sparc.S, .sparc64.S)"
+      ],
+      "reason": "Andrew 2026-12-16, 'Path A' after the capability audit. What covers the instructions instead: every gate's cache key includes the files (internal/gates/closure_gen.go), so any edit re-runs every slice's gates; TestCPUFiles requires byte-exact regeneration from arch/os/*.tbl; TestRuntimeAsmIsolation, the asm-inventory cap, the doctor probes, the L3-kernel boots on i386, sparc and sparc64 and the trace-equality tests. Same trust model as include/tartarus_runtime.c. No capability changes: all 59 symbols the old assembly exported remain.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQN4GTEtJ26K+TdxpWso2/E6i/sYZtq9pwJk4BhB4wg4RDg\nNOWIvgHE9/JpGQgr2dgTZdHFlnSr8Ge2AdKVS+yQw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-046",
+      "date": "2026-12-16",
+      "checkpoint": "8.21d",
+      "kind": "j",
+      "what": "the card preflight's deleted-path search reads Markdown only for link targets: a retired path named in Markdown prose or a code fence (plan history, done logs) is not a finding; any mention in every other file type, and a Markdown link to it (resolved against the file's folder), is",
+      "paths": [
+        "scripts/card-preflight.sh:453 git grep of deleted paths excludes *.md",
+        "scripts/card-preflight.sh:458 *.md checked for link targets only (outside code fences)"
+      ],
+      "reason": "Andrew 2026-12-16 (links-only in Markdown, after asking what is best for the long-term plans). The plan pack and STATE.md name files that existed then, by design (14 such mentions in docs/v0.4.0 today); a link to a deleted file is a live broken reference and still fails. Build inputs, tests, scripts, JSON and CMake files are searched for any mention (the CP 8.21b CMakeLists class). One rule for every future plan pack, nothing keyed on a version folder. A new check: nothing that ran before is weakened.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQATprVUa13URxTN/Aa0SJ7BapvGWGwJyFmejp5tukn3bxg\n+IMytshguMX2xbwvAg+vTfOSlke0pe4VHsIZ/uBQc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-047",
+      "date": "2026-12-16",
+      "checkpoint": "8.21h",
+      "kind": "g",
+      "what": "Three conditions older than base that compare through a Go constant, first seen by the CP 8.21h const-resolving kind g: tree sources must start with arch/ (TreeSourcePrefix), the L5 assert-form table schema must be l5-assert-forms/1 (assertFormTableSchema), and migrate recognises its own file stamp /* @tartarus-file (fix.StampPrefix)",
+      "paths": [
+        "internal/contract/treesources.go:56 if !strings.HasPrefix(t, TreeSourcePrefix) || strings.Contains(t, \"..\") { [held: TreeSourcePrefix = \"arch/\"]",
+        "internal/gates/assertform.go:51 if t.Schema != assertFormTableSchema { [held: assertFormTableSchema = \"l5-assert-forms/1\"]",
+        "internal/gates/migrate.go:1131 if strings.HasPrefix(content, fix.StampPrefix) { [held: fix.StampPrefix = \"/* @tartarus-file\"]"
+      ],
+      "reason": "CP 8.21h card, step 1 (Andrew 2026-12-16, Go until Ambrosia Q7): kind g now sees names held in constants. These sites are not new loosenings (CP 7.13, 7.19g and 4.12 wrote them, all in base 6d9d586); the guard could not see them before. Only TreeSourcePrefix is path identity (a path-safety allowance confining tree sources to arch/); the schema version and the comment stamp contain a slash, so they match the existing named-path rule exactly as their literals would. Signing inventories them; any change to a constant's value is a new site.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMEf6rLEvFBmthy3i/MASK2jMQQHOiUoGHKO+HDN/CDCSw\nIthCu3QZ8BXgExOoLlYRdKwqRPitMJydmK+wfiSQg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-048",
+      "date": "2026-12-16",
+      "checkpoint": "8.21h",
+      "kind": "k",
+      "what": "Strictness guard change: kind g resolves Go string constants (const at any scope, package-level var assigned once, several names per line, a const block's implicit repetition, a const named after another, exported constants through imports) and judges the comparison as if the literal stood there, the detail ending [held: NAME = \"value\"]; sign-loosening.sh without --key picks the one ~/.ssh key matching the andrew line of docs/allowed_signers (skipping cert-authority and other-namespace lines) and refuses none or several; test-strictness-check.sh covers both",
+      "paths": [
+        "scripts/sign-loosening.sh:0 sha256=54ba2cc1cb8df9ab3b802d58bd2f6399009f3f868034eb543fc4f69be505399b",
+        "scripts/strictness-check.sh:0 sha256=76748f3caa30da4bca9d84ef75b5f226d3de2aa7b30bfb728bb946d5ea5aec4e",
+        "scripts/test-strictness-check.sh:0 sha256=ff2a7f5242fb6dea157f04e6dd39412303f901862776704a8f1dc05fe784dfe3"
+      ],
+      "reason": "CP 8.21h card, steps 1-4 (Andrew 2026-12-16, Go until Ambrosia Q7, and the 2026-12-16 housekeeping after the first L-046 signing attempt failed on the default key). Tightening only: every earlier kind g pattern and fixture is unchanged and passes; a key is never printed or copied, and a supplied --key behaves as before.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLjiDE2XZecHKkEVqiusYA8OzCI2Rs6/6M0YOMZj0xsL2C\nQdoK3KpBTV9bg+AY4YhT1X4p52gP1wuNo5FVpZwAs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-049",
+      "date": "2026-12-16",
+      "checkpoint": "8.21h",
+      "kind": "j",
+      "what": "The sampled gate-cache audit (T-CACHE-AUDIT, CP 8.21e) no longer compares an audited per-layer result that the fresh run did not run at all (no invocation for that layer and none of its stored gate names in the fresh report, as when check --fast stops after L1); such an entry is neither compared nor deleted. Every layer the fresh run does run is audited as before, including a reported gate with no clean invocation",
+      "paths": [
+        "internal/gates/cache.go:612 auditGateCache skips an audited layer the fresh run never ran"
+      ],
+      "reason": "Andrew 2026-12-16 (CP 8.21h, option 'Fix now'): card-verify 8.21h failed TestFixApplyUnlockedE2E on a false alarm: fix --apply's fast reverify had layer3 and layer3-kernel entries set aside by the 5% sample, never ran L3, and the empty fresh side read as a mismatch. Narrowing named by the DeepSeek review: a full run that silently drops a whole layer without reporting any of its gates is no longer flagged by this audit (a crash still fails the check, and a run that reports the layer's gates is still compared). Stricter alternative not taken: pass the run's layer set from cmd/tartarus to the audit so it samples only layers the mode executes. Regression test: TestCacheAudit/gate_cache_layer_not_run.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCT16WVCpDk08DFmc62gRSof5e7Ay31XyRhcoW4jnqY8xi\nBsNQYQgl1M9TiWyRtHALn2et6clCChCsHB/PO7mQo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-050",
+      "date": "2026-12-16",
+      "checkpoint": "8.21f",
+      "kind": "j",
+      "what": "TestNearAsmExperiment (the CP 8.21f near-assembly experiment) no longer fails on an implementation whose A/A spread stays above the 5% ceiling after its one retry: it logs it and lists it under held_after_retry in results.json and in a line of tables.md, and the report draws no conclusion from it (its ratio keeps the paired rule's mark: '?', or '*' when the gap is wider than even that noise). The ceiling (timing.AASpreadCeiling), timing.Judge, the one retry and every other check (diff-exec against the twins, replay of every timed input stream, the APERF check, the rounds-redone line, the sample counts) are unchanged and still fail the test",
+      "paths": [
+        "internal/timing/nearasm_test.go:572 judge logs an A/A spread above the ceiling after the retry instead of failing the test"
+      ],
+      "reason": "Andrew 2026-12-16 (CP 8.21f, option 'Close + re-measure later'). Two measured runs: SMT on held 8 cells, CPU 10 offline held 10, only 2 in both, so the held set is this host's noise floor on 10-30-cycle routines (one-cycle state flips, a slow first round, memory-speed changes at 1 MiB), not particular routines. The second run also found a per-process layout regime the A/A rounds cannot see (x86_64 generated SHA 763 cycles in one process, 615-622 in seven others). The card closes with its held cells reported; the 5% ceiling is not loosened. Re-running this experiment is the acceptance test of the timing-harness layout fix and the deterministic short-routine verdict CP 8.21g plans (Andrew, 'Both items'); that card decides how held cells are judged from then on. Narrowing: a run whose cells stay noisy after the retry now passes this test (it still cannot pass without CHECK ok and a replay of every timed stream).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJRHJnOcXrkV8di3NJPlee/hKI58Q2V0Ej7paJsbHgdox3\n8zTMMxZVPd+pcil+QD6SGuIevlHozGx3jf+dphLQs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-051",
+      "date": "2026-12-16",
+      "checkpoint": "8.21j",
+      "kind": "f",
+      "what": "CP 8.21f's Verify block (a done card) no longer re-measures the near-assembly experiment (TestNearAsmExperiment, about 10 minutes, the timing part of the card): it checks the saved results instead (TestNearAsmSavedResults: results.json decodes strictly, rounds 21, every lane and case present with every implementation, 21 positive samples per implementation, a replay of every timed input stream beside the twin, a diff-exec count per lane, the paired rule re-applied to the saved samples gives exactly the saved verdicts, tables.md is the judge's rendering, held cells listed) and runs a smoke run (TestNearAsmSmoke, alone under the timing lock: per lane it builds every implementation, passes the driver check, whose diff-exec case count must equal the saved one, and times 3 rounds of add8 with its replay)",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M8.md:1655 CP 8.21f Verify lost: scripts/host-bounded.sh go test ./internal/timing -run 'TestNearAsmExperiment' -count=1 -timeout 60m   # the measurement takes ~10.2 min; go test's default is 10"
+      ],
+      "reason": "CP 8.21j Do step 5 (Andrew 2026-12-16, the card): a done card's Verify block is rerun by every later card that reaches it and by milestone close; a 10-minute measurement there costs every rerun and its verdict on this host is noise-bound (L-050: held cells are this host's noise floor). Narrowing: a later change that alters only the timing of the near-assembly routines (not their diff-exec results or build) is no longer caught by CP 8.21f's Verify line. Not lost: the full re-measurement is CP 8.21k's acceptance test (Andrew, 'Both items'; moved there from CP 8.21g by Andrew's CP 8.21g ruling P8, 2026-12-17, and this text re-worded on his go-ahead the same day), and its command stays documented in internal/timing/nearasm_test.go and docs/research/near-asm-experiment.md (through scripts/run-alone.sh).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHq8MHGMcpIqtxYqZY5+fdAr5cmVtFAOOUIyIhQht5cwC+\nv3g+z5R+sFqXsXtUOjuCfyIVkuvzZ6MK5Rg1NA5g0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-052",
+      "date": "2026-12-16",
+      "checkpoint": "8.21j",
+      "kind": "j",
+      "what": "A card closes on a fast check: scripts/card-verify.sh's default spine (preflight, make image, make build, then make test-e2e-affected BASE=<newest commit with a trailing pass stamp> on the warm gate cache, or the whole make test-e2e when none has one) runs no fresh-cache make verify-run before the close; the unchanged make verify-run (dogfood and the whole E2E suite on one fresh gate cache, timing part alone) runs after the close commit, on a clean checkout of that exact commit (scripts/trailing-verify.sh start <commit>), and stamps <sha> pass|fail <log>. A card line `make verify-run` is deferred to that trailing run, and a card line `make test-e2e` is done by the spine's affected run. card-verify.sh --full keeps the old spine",
+      "paths": [
+        "scripts/card-verify.sh:465 fast spine: a card line make test-e2e is done by the spine's affected run",
+        "scripts/card-verify.sh:466 fast spine: a card line make verify-run is deferred to the trailing run",
+        "scripts/card-verify.sh:476 build_spine: the default spine runs test-e2e-affected on the warm cache, no fresh-cache verify-run"
+      ],
+      "reason": "Andrew 2026-12-16 (ruling recorded in CP 8.21j: close no longer waits for the full run). Every closed commit still gets the full fresh run; only its order changes, and nothing downstream passes without it: checkpoint-close.sh refuses the next close while the previous close commit's stamp is missing or failed (and waits while it runs), git-app.sh refuses a PR, merge or tag of an unstamped commit (and a merge whose head is behind its base), drift-check prints DRIFT trailing-verify for a missing, crashed or failed stamp, a failed run reopens its card (never rerun for a pass), and the run holds the timing lock so no timing test runs beside it. Narrowing: between a close and its trailing verdict (about 16 minutes) the closed card counts as done, and the next card's work starts on a commit whose full run has not finished; a failure found then reopens the card one card later instead of blocking its own close; a card's own E2E line runs only the tests its change reaches at close time (the whole suite runs in the trailing run).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQN+NHcfXNFTxhUHUFv67ZjfN1eCfRvM0MsfL4GEy8PDr5N\nM75+EykmF4R+0PpjviNqp1BsiermbMwvJtK5Nrqwg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-053",
+      "date": "2026-12-16",
+      "checkpoint": "8.21j",
+      "kind": "j",
+      "what": "scripts/card-preflight.sh's default diff base moves from the milestone base (git merge-base HEAD main) to the newest commit on HEAD's first-parent line with a trailing verify-run pass stamp, when that commit is newer than the milestone base (else the milestone base, as before). The Go packages, the Layer 1 slices (by their files, dependencies, image inputs and the layer1 code digest) and the image rebuild are chosen from the diff against that commit; the deleted-path step (5) keeps the milestone base; --base still overrides both",
+      "paths": [
+        "scripts/card-preflight.sh:111 default base: the newest trailing pass stamp when it is newer than the milestone base"
+      ],
+      "reason": "Andrew 2026-12-16 ('I approve the fix', during CP 8.21j): against the milestone base every M8 card checked all 28 slices for the rest of the milestone (image inputs changed early in M8: 422 paths), so the five-minute check ran 460 s and grew with the milestone. Everything up to a pass-stamped commit passed the unchanged full fresh-cache make verify-run (dogfood of every slice, the whole E2E suite) and its card's own go test ./..., so the preflight need not repeat it. Narrowing: a slice or Go package changed only before the newest trailing pass, and not reached by any change since it (its files, dependencies, image inputs, gate code digest), is no longer rechecked by the preflight; the card's own Verify lines and the next trailing run still cover it. Regression test: scripts/test-card-preflight.sh base (a pass stamp on HEAD moves the base; no stamp, a fail stamp or a stamp older than the milestone base does not; deleted paths keep the milestone base).",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHCh6DocHtnbSs+pnqj/oyQ2ithL9D/zoOXzqG0K4SDwnO\nexSCHU9q5Vlk1rJ8mRUtaS9Fm58I66qhxE5jQ4mwg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-054",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "j",
+      "what": "The site-assert gate (TestSiteAssertGate) measures slice code: each core's linked .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly) on the same lane, against docs/bench/assert-baseline.json converted at bd01253c42f7 (every HEAD verdict preserved). The runtime gets its own exact, shrink-only per-lane budget, docs/runtime-size-budget.json (text, rodata, data, bss per lane), accepted at its CP 8.21c sizes: against HEAD the DOS port kit in C grew dos16 text +727, data +20, bss +4 bytes (Watcom's intdos/segread/intdosx library modules replace hand-written INT 21h), and the smaller LEON3 crt0 left leon3-bare text +16",
+      "paths": [
+        "internal/gates/siteassert_test.go:144 checkRuntimeSizeBudget: the t_rtonly probe matches docs/runtime-size-budget.json exactly per lane and section",
+        "internal/gates/siteassert_test.go:202 checkSiteAssertCore: a core's text minus the lane's runtime text is compared with the baseline",
+        "docs/runtime-size-budget.json:0 new budget at the CP 8.21c sizes (dos16 text 6083, leon3-bare text 12992)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Split it now', judged against Ambrosia and OlympOS, during CP 8.21c): the gate guards the cost of site asserts in slice code; with the runtime in the same number, removing DOS assembly read as +690 bytes of t_sha256 on dos16. The runtime's size now has a budget of its own, so neither half can grow unseen",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQOXm7wwmMa+xPtn+VngZXsCvjE7RxxTQxXSfiGkUp/xzob\n/LHk7+KZ/X+HBXddG/ANR4RPxLZ0MLEqYn04LfCgc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-055",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "l",
+      "what": "docs/bench/assert-baseline.json moves from schema assert-baseline/2 (whole linked binary) to assert-baseline/3 (slice code only, L-054): every text_size row lowered by its lane's runtime text at bd01253c42f7 (runtime_text_at_conversion), t_rtmath/dos16 held at 0; rows are not comparable across the change of form",
+      "paths": [
+        "docs/bench/assert-baseline.json:0 schema assert-baseline/2 -> assert-baseline/3 (rows not comparable across a change of form)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Split it now', CP 8.21c); the conversion is the measurement change of L-054, not a raise",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJBtN48RaycPWaIMBrbwjRZu5ERhbL3W0YnKDLnT/Tm5/J\nAqInISyhe+a+/H0luUwRNDbPjRYiVk647yk92zOA8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-056",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "e",
+      "what": "t_os max_amendments 22 -> 23 (16 -> 23 against the branch base, with L-036, L-040, L-041, L-042, L-044): one amendment for a comment-only change. t_os_uart.c's comment named the deleted DOS assembly port kit file, which fails the preflight's deleted-path step; it now names arch/dos/t_rt_port.c. The Dir 4.2 review (it hashes every t_os source) was re-recorded and re-pinned; t_host, t_page_policy, t_opt, t_spill and examples/host_cat re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 23"
+      ],
+      "reason": "Andrew 2026-12-17 ('Raise 22 to 23', CP 8.21c), after the explanation that the comment maps the OS seam OlympOS replaces and that locked reviews are Ambrosia's provenance chain; later t_os cards each need their own raise",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHgCLJlhalp98VenWCVcB/zwpJlgijmi7u2GJRJxbSBcn4\n7FxpsagxcQr1nlhqAkaPr3OTtrCrW1sFd/mgYklwY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-057",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "l",
+      "what": "Starting point for the new bug-classes guard (kind l, docs/bug-classes.json): the 20 plan-coherence markers and the 3 class exceptions (MEM-HARVARD, MEM-LOCALSTORE, PTR-CAP-RVY, decision cp821g-P6a) recorded at CP 8.21g, after the branch base; from here a new marker, a new or widened exception or a removed class needs a signed entry",
+      "paths": [
+        "docs/bug-classes.json:55 new marker \"moved\"",
+        "docs/bug-classes.json:56 new marker \"Moved\"",
+        "docs/bug-classes.json:57 new marker \"returned\"",
+        "docs/bug-classes.json:58 new marker \"Returned\"",
+        "docs/bug-classes.json:59 new marker \"superseded\"",
+        "docs/bug-classes.json:60 new marker \"Superseded\"",
+        "docs/bug-classes.json:61 new marker \"Changed\"",
+        "docs/bug-classes.json:62 new marker \"Dropped\"",
+        "docs/bug-classes.json:63 new marker \"Kept\"",
+        "docs/bug-classes.json:64 new marker \"kept\"",
+        "docs/bug-classes.json:65 new marker \"record\"",
+        "docs/bug-classes.json:66 new marker \"replaced\"",
+        "docs/bug-classes.json:67 new marker \"Replaced\"",
+        "docs/bug-classes.json:68 new marker \"formerly\"",
+        "docs/bug-classes.json:69 new marker \"reopen\"",
+        "docs/bug-classes.json:70 new marker \"instead of\"",
+        "docs/bug-classes.json:71 new marker \"Decided\"",
+        "docs/bug-classes.json:72 new marker \"Go until Ambrosia\"",
+        "docs/bug-classes.json:73 new marker \"Ascension\"",
+        "docs/bug-classes.json:74 new marker \"there is no\"",
+        "docs/bug-classes.json:2288 class MEM-HARVARD new exception {\"decision\": \"cp821g-P6a\", \"why\": \"constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system\"}",
+        "docs/bug-classes.json:2321 class MEM-LOCALSTORE new exception {\"decision\": \"cp821g-P6a\", \"why\": \"Tier 0 keeps one flat memory; Ambrosia makes memory spaces part of its type system\"}",
+        "docs/bug-classes.json:2813 class PTR-CAP-RVY new exception {\"decision\": \"cp821g-P6a\", \"reopen\": \"the RISC-V CHERI standard is ratified\", \"why\": \"the CHERI ruling takes frozen specifications only; CHERIoT and Morello cover capability semantics\"}"
+      ],
+      "reason": "Andrew 2026-12-17 ('I want your extra protection for the bug classes'); the CP 8.21g rulings themselves were signed off at that close",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBEZjryNuT6bpqFw6xljoC3abArpfPZl6dchfnTQqSQyJ2\nEMhKvhpRJTvAvx7WG/aoOU2LqzFW8/gTqniBNyZQU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-058",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "k",
+      "what": "The strictness guard gains kind l (plan tables and budgets): docs/bug-classes.json (markers, classes, exceptions), docs/asm-budget.json (hand-written and generated assembly counts), docs/runtime-size-budget.json (per-lane runtime sections) and docs/bench/assert-baseline.json (text_size rows; a schema change needs a signed entry); a new budget or row is a tightening, a raise, removal or non-number is a loosening; sign-loosening.sh accepts kind l; the guard suite covers each",
+      "paths": [
+        "scripts/sign-loosening.sh:0 sha256=b5b5f81f8279fb9b518c5666850b4d0a7a8c1522b8569d49d5c0e91ab1e84b32",
+        "scripts/strictness-check.sh:0 sha256=82e473326d32ce60ef28ad49b2213d96d4a8106cf649ae222d4e32fd78d4d212",
+        "scripts/test-strictness-check.sh:0 sha256=f9313fdaddd9d172754107b80cd07bc8da78be6a772df15fa2149597b6fe1532"
+      ],
+      "reason": "Andrew 2026-12-17: 'I want your extra protection for the bug classes' and 'Shrink-only budget file (Recommended)' (CP 8.21c)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKR6qpz6nk6CPwC58VAkEVTwMe5n85uTA6ubOZ3SVlNgb8\ns8iIe3bYjYDymPEiz44Mr8zXRTncizT3ReL9/m3QQ=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-059",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "j",
+      "what": "TestObjConstZeroCostE2E/size_calls_misra compares slice code: each core's L4-size .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly, measured in the same run) on the same lane, against docs/bench/obj-constants-baseline.json converted to slice code at bd01253c42f7 (each row minus that lane's runtime_text_at_conversion, the assert baseline's figures; every verdict at that commit unchanged). The whole-binary form read the DOS port kit's runtime growth as t_sha256/dos16 19332 > 18640",
+      "paths": [
+        "internal/e2e/objconst_test.go:186 size_calls_misra: slice text (core minus runtime probe) against the baseline",
+        "docs/bench/obj-constants-baseline.json:0 text_size rows converted to slice code (schema obj-constants-baseline/2)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Extend the split', CP 8.21c): the same measurement change as L-054 for the second size baseline; the runtime keeps its own exact budget (docs/runtime-size-budget.json)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCgJ7WH2OBW2kjnQgAlXgEiUJ8uwogBm8hGsJinbxjPvrE\nkpUJmLMfiOWH9WSjZ+joQ9E51NNECkZIchvY1U5QE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-060",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "l",
+      "what": "docs/bench/obj-constants-baseline.json moves from schema obj-constants-baseline/1 (whole linked binary) to /2 (slice code only, L-059); rows are not comparable across the change of form",
+      "paths": [
+        "docs/bench/obj-constants-baseline.json:0 schema obj-constants-baseline/1 -> obj-constants-baseline/2 (rows not comparable across a change of form)"
+      ],
+      "reason": "Andrew 2026-12-17 ('Extend the split', CP 8.21c)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEjiDPpxIrowCLpAO0LxK8FQ7i6ikx4iSBui30dk2DoqyB\nTmr05oHUruEsPVTD0LbXGXmjJtasRCngzyzDiD9QE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-061",
+      "date": "2026-12-17",
+      "checkpoint": "8.21c",
+      "kind": "k",
+      "what": "The kind-l guard also covers docs/bench/obj-constants-baseline.json with the assert baseline's rules (a raised, removed or non-number text_size row or a schema change is a loosening; a lowered or new row a tightening); the guard suite tests each",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=eccb5919d5bdaacf9ca9c84ee9033184d60c59cbd30410c4bbd3a6d862aff326",
+        "scripts/test-strictness-check.sh:0 sha256=3b797b6a4b1c2f417dc55fd2ea61218e2185804f85a0e8cb381157101bad9326"
+      ],
+      "reason": "Andrew 2026-12-17: 'I want your extra protection for the bug classes'; the converted baseline (L-059) must not drift unguarded",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIpDE+q0m1fuZaFoakWQqzq9jZE1VUg9UdmCqH2/UtloKE\nLd2U5ENdlXkTBlF21J5G0XuqassQmDFRNlpN8pNQE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-062",
+      "date": "2026-12-17",
+      "checkpoint": "8.21a",
+      "kind": "e",
+      "what": "t_os max_amendments 23 -> 24 (16 -> 24 against the branch base, with L-036, L-040, L-041, L-042, L-044, L-056): one amendment for resource balance (Dir 4.13). t_os gains t_os_open_count and t_os_fini (T_OS_ERR_LEAK = 15, a finished state refuses every open until t_os_init), t_os_halt prints T_OS_LEAK:<n> when it has to close n handles, and t_os.h carries the @tartarus-resource line the L1 lint reads; the test and formal harness prove and test both calls. The Dir 4.2 review (it hashes every t_os source) is re-recorded and its dependents re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 24"
+      ],
+      "reason": "Andrew 2026-12-17 ('Raise 23 to 24', CP 8.21a): the handle-leak gate needs t_os to report open handles; only t_os declares a resource pair ('t_os only + record the rest')",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQP1KaGdiivl5hq1Ue8UtHRxcb+TRPY9gBEzRpquu5ZkS06\nfxHhsTHJXrBmnHRlx49pu7/ooogFztBvcHtM7boww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-063",
+      "date": "2026-12-17",
+      "checkpoint": "8.21a",
+      "kind": "e",
+      "what": "t_os max_amendments 24 -> 25 (16 -> 25 against the branch base, with L-036, L-040, L-041, L-042, L-044, L-056, L-062): one more amendment because the first CP 8.21a amendment locked a formal harness whose L5 proof failed. t_rt_print_line had no L5 body (a stub now sits in include/tartarus_runtime_verify.c), and prove_fini's per-handle read loop on the symbolic run's state took L5 to 29.2 s against the 30 s formal timeout. The harness now proves fini on a fresh os (prove_fini) and ends the symbolic run with fini alone (prove_end); L5 takes 23.0 s. The Dir 4.2 review was re-recorded and the dependents re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 25"
+      ],
+      "reason": "Andrew 2026-12-17 ('Well, if you want to amend again, I allow it', CP 8.21a), after undoing the uncommitted first amendment in the local amendment counter was refused as editing a budget counter; same route as L-041 (a raise chosen over undoing uncommitted amendments) and L-044 (+1 for an agent ordering mistake). No gate, check or other cap changes with this entry.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHwZ6V5tUo2gCCnGouSc9RCOJzg3IgXVyBokCLLN1XS+lk\nlqf9mLNoqpVGv4t8otpVarw3ccEYoHptZvveWNUAc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-064",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "e",
+      "what": "t_os max_amendments 25 -> 26 (16 -> 26 against the branch base, with L-036, L-040, L-041, L-042, L-044, L-056, L-062, L-063): one amendment for the CP 8.22 essential-type rules. test_t_os.c traces Booleans with bool_is instead of casting them to t_u32 (12 lines) and builds its out-of-range whence, signal, rounding, family, socket-type and shutdown arguments with a byte store (raw_store) instead of a cast into the enum (11 lines); test_t_os_trace.c prints digits from a table instead of '0' + n; formal_t_os.c builds its nondeterministic signal, rounding mode and t_bool the same byte-wise way (3 lines). Same values on every lane; the Dir 4.2 review is re-recorded and the dependents re-pinned mechanically",
+      "paths": [
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 26"
+      ],
+      "reason": "Andrew 2026-12-17 ('Amend all three (Recommended)', CP 8.22): the native essential-type checks (T-M25-R10-2, T-M25-R10-5) flag locked test and formal-harness lines; each slice is amended once so every robustness case stays and no file or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCURRmzCWcjRx1s2RmRWrUaNz6bdWgJBA19q/henpGKQwV\nmmGjwGfdmhSmBzCmGB20p6yxNTnSctuy0WCekTzww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-065",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "e",
+      "what": "t_sb max_amendments 4 -> 5 (3 -> 5 against the branch base, with L-025): one amendment for the CP 8.22 essential-type rules. test_t_sb.c writes the out-of-range builder status 7 byte by byte (raw_store) instead of casting 7 into t_sb_status_t; the check it feeds (t_sb_status refuses a corrupt builder) is unchanged",
+      "paths": [
+        "core/t_sb/tartarus.json:44 max_amendments 3 -> 5"
+      ],
+      "reason": "Andrew 2026-12-17 ('Amend all three (Recommended)', CP 8.22): the native essential-type checks (T-M25-R10-2, T-M25-R10-5) flag locked test and formal-harness lines; each slice is amended once so every robustness case stays and no file or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBvUj9Jtr3BcF6SmQmwACklR7ZI+Sy6xyaFQxaRkR1O3s7\nl71JkOapwAd2Pd/1LOpysVFFWZPV190/p/r/Sd6w4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-066",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "e",
+      "what": "t_str max_amendments 3 -> 4: one amendment for the CP 8.22 essential-type rules. test_t_str.c's bool_is traces a Boolean as 0 (T_FALSE), 1 (T_TRUE) or 2 (neither) instead of casting it to t_u32; the traced values for every correct result are unchanged",
+      "paths": [
+        "core/t_str/tartarus.json:36 max_amendments 3 -> 4"
+      ],
+      "reason": "Andrew 2026-12-17 ('Amend all three (Recommended)', CP 8.22): the native essential-type checks (T-M25-R10-2, T-M25-R10-5) flag locked test and formal-harness lines; each slice is amended once so every robustness case stays and no file or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAeLvnB+zJPqQZS9Dii4BcHDjpESpal2Y6lgPW05aAG5kL\n+m4Oal1T0FD0G8/KkJMQ+8NsQ9lEKhIN46bQpAOg4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-067",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "l",
+      "what": "Runtime size budget raised for the CP 8.22 character rule (T-M25-R10-2 kept as strict as the card): the DOS and LEON3 decimal printers (com1_put_u32, uart_put_u32) pick each digit from \"0123456789\" instead of computing (char)('0' + v % 10U). dos16 .text 6083 -> 6085 and .rodata 164 -> 174; leon3-bare .text 12992 -> 13000 (.rodata unchanged at 280); every other lane and field unchanged. The two recorded Cppcheck Rule 10.8 runtime findings on the old lines are gone (own-findings.json shrinks by two)",
+      "paths": [
+        "docs/runtime-size-budget.json:6 lane dos16 text 6083 -> 6085",
+        "docs/runtime-size-budget.json:6 lane dos16 rodata 164 -> 174",
+        "docs/runtime-size-budget.json:12 lane leon3-bare text 12992 -> 13000"
+      ],
+      "reason": "Andrew 2026-12-17 (CP 8.22, ruling 2): 'Is raising the better path forward on the path to Ambrosia? ... I don't mind raising it. Keep a positive attitude and try and maintain strictness wherever possible.' The strict 10.2 rule stays; a digit table works on every character set. The budget file is new on this milestone (CP 8.21c), so strictness-check reads it as a new budget and sees no loosening; this entry records the raise TestSiteAssertGate names",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQL54f/ioJ1CZoYN8ieGqhuIwUKgYFclSqn1afVedyh0ooA\n1rNEEsBuCX42Ewb6R4gwS64KD8sY+Wkk2iJx/LyAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-068",
+      "date": "2026-12-17",
+      "checkpoint": "8.22",
+      "kind": "l",
+      "what": "Slice text baselines raised for the CP 8.22 cast-free kind lookups (TestObjConstZeroCostE2E, docs/bench/obj-constants-baseline.json): t_lock and t_pcheck no longer cast a t_u32 into their kind enums; a block-scope table of each enum's own constants, read after a range check, gives the kind. t_lock dos16 23085 -> 23095, win-llp64-clang-cl 6768 -> 6784, win-llp64-mingw 9024 -> 9056; t_pcheck win-llp64-clang-cl 7392 -> 7408, win-llp64-mingw 9888 -> 9920 (the Windows steps look like 16-byte function alignment over a few bytes, not confirmed); every other lane and core keeps its baseline. The negative fixture 33_size_budget is recalibrated after L-067's leon3-bare runtime growth so it still fails by exactly one byte (budget 12987 -> 12995, actual 12996); no gate or check is weakened",
+      "paths": [
+        "docs/bench/obj-constants-baseline.json:81 text_size dos16 t_lock 23085 -> 23095",
+        "docs/bench/obj-constants-baseline.json:101 text_size win-llp64-clang-cl t_lock 6768 -> 6784",
+        "docs/bench/obj-constants-baseline.json:111 text_size win-llp64-mingw t_lock 9024 -> 9056",
+        "docs/bench/obj-constants-baseline.json:102 text_size win-llp64-clang-cl t_pcheck 7392 -> 7408",
+        "docs/bench/obj-constants-baseline.json:112 text_size win-llp64-mingw t_pcheck 9888 -> 9920",
+        "testdata/negative/33_size_budget/tartarus.json:14 size_budget text 12987 -> 12995"
+      ],
+      "reason": "Andrew 2026-12-17 ('Sign a raise (Recommended)', CP 8.22): a value-to-enum step without a cast needs a check and a load; the old cast let an out-of-range kind depend on the enum's size. The baseline file is not a strictness-check detector, so this entry is declared",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLgnjpaJx9zjKC18VF6cNExMhtcnpEq5MZ5nQBUZ0alGky\nbu0WjMxWcvNBJ85hgPb0e83Tjs6BgrghQkNewO3wg=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-069",
+      "date": "2026-12-17",
+      "checkpoint": "8.23",
+      "kind": "e",
+      "what": "max_amendments +1 for the 14 slices at their cap (t_f64 3 -> 4, t_host 4 -> 5, t_json 5 -> 6, t_lock 5 -> 6, t_map 4 -> 5, t_opt 3 -> 4, t_os 26 -> 27, t_pool 4 -> 5, t_sb 5 -> 6, t_sha256 4 -> 5, t_spill 3 -> 4, t_str 4 -> 5, t_vec 4 -> 5, ringbuf 7 -> 8): one amendment each for the CP 8.23 Rule 17.12 sweep. Every locked bench, spill, test and formal file now names a function only with & or in a call (initializers and tables, a t_os test comparison); & gives the same pointer and the same compiled code. The nine other amended slices (t_arena, t_fmt, t_list, t_page, t_page_policy, t_prng, t_ring, t_sort, t_topo) have budget left, and examples/concurrent_counter is not locked; t_os's Dir 4.2 review is re-recorded and the dependents re-pinned mechanically",
+      "paths": [
+        "core/t_f64/tartarus.json:57 max_amendments 3 -> 4",
+        "core/t_host/tartarus.json:31 max_amendments 3 -> 5",
+        "core/t_json/tartarus.json:26 max_amendments 4 -> 6",
+        "core/t_lock/tartarus.json:30 max_amendments 4 -> 6",
+        "core/t_map/tartarus.json:57 max_amendments 3 -> 5",
+        "core/t_opt/tartarus.json:29 max_amendments 3 -> 4",
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 27",
+        "core/t_pool/tartarus.json:42 max_amendments 3 -> 5",
+        "core/t_sb/tartarus.json:44 max_amendments 3 -> 6",
+        "core/t_sha256/tartarus.json:26 max_amendments 4 -> 5",
+        "core/t_spill/tartarus.json:30 max_amendments 3 -> 4",
+        "core/t_str/tartarus.json:36 max_amendments 3 -> 5",
+        "core/t_vec/tartarus.json:42 max_amendments 3 -> 5",
+        "examples/ringbuf/tartarus.json:18 max_amendments 6 -> 8"
+      ],
+      "reason": "Andrew 2026-12-17 ('Strict now (Recommended)', CP 8.23): T-M25-R17-12 follows the rule with no initializer exemption (the card had one), so 17.12 is enforced in fact; every bare function name in core and examples gets &, and each slice whose locked files hold one is amended once; no file, slice or rule is exempted",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPu1FEp4DCZxKakdsfAUMieRNuuuo+FNWIjQVkz9TeyZrG\nuI404YVuQre+SZHgERVvPJUOEP/1LGwjzPBbol9gs=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-070",
+      "date": "2026-12-18",
+      "checkpoint": "8.28",
+      "kind": "e",
+      "what": "t_list max_amendments 3 -> 4: one amendment so that formal_t_list_remove.c proves its six (list length, removed position) cases one after another with both numbers concrete, instead of one case with both symbolic. Same domain (lengths 1 to 3, every position, symbolic payloads), same assertions, every case shown reachable; the proof takes 9 s instead of 125 s on the power-saver profile against the 120 s limit",
+      "paths": [
+        "core/t_list/tartarus.json:45 max_amendments 3 -> 4"
+      ],
+      "reason": "Andrew 2026-12-18 ('Split the proof (Recommended)', CP 8.28 repair): the trailing run of 94d7bfc failed when the cache audit re-proved this harness and it timed out; splitting the proof fixes the cause, raising the project-wide proof limit would have loosened it for every slice",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAKajDeMi0xgtRAE0DMkHfxacTL5HrRUv4maehcIfxeTrO\nko4rhOQboqZLNpCilHOmfSnWlpwBCU3qKP052uaw4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-071",
+      "date": "2026-12-18",
+      "checkpoint": "8.28b",
+      "kind": "j",
+      "what": "The repo's own verification (Makefile dogfood/test-e2e/verify-run, scripts/card-verify.sh, scripts/card-preflight.sh, scripts/measure-assert-forms.sh and the replacement-hint E2E test) defaults TARTARUS_FORMAL_TIMEOUT to 210 s when unset instead of 120 s, so a proof step may run up to 210 s before it fails as a timeout; a sandbox's whole deadline follows (270 s to 360 s). Supersedes the 120 s of L-032. The slow-proof note stays at about 60 s (TARTARUS_L5_BUDGET_SHARE 28 instead of 50 in these runs)",
+      "paths": [
+        "Makefile:0 TARTARUS_FORMAL_TIMEOUT ?= 120 -> 210",
+        "scripts/card-verify.sh:0 TARTARUS_FORMAL_TIMEOUT:=120 -> 210",
+        "scripts/card-preflight.sh:0 TARTARUS_FORMAL_TIMEOUT:=120 -> 210",
+        "scripts/measure-assert-forms.sh:0 TARTARUS_FORMAL_TIMEOUT:-120 -> 210",
+        "internal/diag/replacement_test.go:0 TARTARUS_FORMAL_TIMEOUT=120 -> 210"
+      ],
+      "reason": "Andrew 2026-12-18 (after CP 8.28a): 'Since I'm on power saver mode now, the 120s limit doesn't make sense' and 'Just to be safe make it 210s' (over the proposed 180 s). The one proof with times from before and after the switch went from 87.7 s to 124.8 s (the profile is the likely cause, not measured by itself), and formal_t_sb_paged.c took 119.8 s cold on 2026-12-18. Assertions, bounds and unwinding do not change and a timeout still fails; tartarus check's own 30 s default, used by everyone else, is unchanged; a caller-set value still wins",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMkwvdECOubGPnqRIHnOWm//za/1VNTIk7njjRYuM/Tak6\n7sOlqCT7DsmNRdkCobhg2A8XMCNajCNa1DZsgHOw0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-072",
+      "date": "2026-12-18",
+      "checkpoint": "8.28b",
+      "kind": "j",
+      "what": "Go tests run through scripts/host-bounded.sh (every make step) and scripts/card-verify.sh may take 20 minutes per package before go stops them as hung, instead of go's own default of 10 minutes; a -timeout on the command line or in the caller's GOFLAGS still wins",
+      "paths": [
+        "scripts/host-bounded.sh:0 GOFLAGS -timeout 10m (go's default) -> 20m",
+        "scripts/card-verify.sh:0 GOFLAGS -timeout 10m (go's default) -> 20m"
+      ],
+      "reason": "Andrew 2026-12-18 (CP 8.28b): 'Increase the Go test limit to a clean, rounded number, similar to the increase we just did for the 210s limit.' With an empty proof store internal/diag took 543.7 s of the 600 s on the power-saver profile, because its replacement check proves every replacement slice. 10 minutes times the same 1.75 is 17.5, rounded to 20. No test is skipped or changed and a test that hangs still fails",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIypiVftdAuzS9mP7acVOdZ4xtkTCO6FxyE0stmBcoMw39\nTr37P7q2xm0Y5cW81KZoCL0ieM58EqO0FGYUztOA0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-073",
+      "date": "2026-12-19",
+      "checkpoint": "8.30",
+      "kind": "e",
+      "what": "Raise max_amendments once per slice, from 6 to 7 for t_json and from 27 to 28 for t_os. The paths show the cumulative changes since the milestone base.",
+      "paths": [
+        "core/t_json/tartarus.json:26 max_amendments 4 -> 7",
+        "core/t_os/tartarus.json:221 max_amendments 16 -> 28"
+      ],
+      "reason": "Andrew approved both increases on 2026-12-19 for CP 8.30. Split numeric escapes from following text in locked JSON and OS test literals while preserving the input bytes and all assertions. Both slices have spent their amendment budgets. Rule 4.1 stays active on all tests.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDdmGVBkLAUZTOo4JMrFGbIYoStw942zGYeCXjBzuOCkWh\nSied65h+brnaG9Cmal7X0eaHMjNPM41P4BVIFkQgI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-074",
+      "date": "2026-12-19",
+      "checkpoint": "8.36",
+      "kind": "j",
+      "what": "The replacement invariant (CP 7.27) accepts a second kind of row for exactly three banned names, setlocale, localeconv and strerror: a mechanism listed in docs/misra/mechanisms.json with a running, verified Tier 0 example, instead of a function declared in core/. Every other banned name still needs its core/ symbol or an existing gap row, and replacement_gaps.json does not change.",
+      "paths": [
+        "internal/diag/replacement_test.go:0 validateReplacementTable accepts a mechanism row for setlocale, localeconv and strerror only",
+        "internal/diag/replacements.go:0 Replacement rows may name a mechanism and an example instead of a core/ symbol"
+      ],
+      "reason": "Andrew approved this on 2026-12-19 (\"Yes, for these three\"). Axiom 11 asks for a compliant mechanism that exists and is tested, and no single core/ function stands for these three. The test fails on a fourth name, on a missing mechanism or example, and on an example that fails tartarus check. The same card adds the Tier 0 bans, so Tier 0 accepts less code than before.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBKLNz09Ce1NurgOF9E8c85of9zgspLTCJoH3dUNlK+wJY\npLaikHg+kMyBrki10kdMBpn3E39zeqeMr7o1UVWQw=\n-----END SSH SIGNATURE-----\n"
+    }
+  ]
+}

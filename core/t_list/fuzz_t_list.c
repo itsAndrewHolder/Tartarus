@@ -21,7 +21,7 @@ typedef struct fuzz_model_s {
     t_u32 stale_pos;
 } fuzz_model_t;
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_list_fuzz_model(t_u32 seed, t_u32 steps);
 
 static void record_stale(fuzz_model_t *m, t_u32 h)
@@ -346,7 +346,7 @@ t_u32 t_list_fuzz_model(t_u32 seed, t_u32 steps)
     return bad;
 }
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     static t_list_t l;
     static t_page_space_t sp;

@@ -99,6 +99,12 @@ func TestMapTemplate(t *testing.T) {
 					t.Fatalf("RenderFiles %s/%d: %v", key, cap, err)
 				}
 				for _, f := range files {
+					if f.RelPath == name+".h" {
+						if !strings.Contains(f.Content, strings.ToUpper(name)+"_CAPACITY =") ||
+							!strings.Contains(f.Content, name+"_cap(") {
+							t.Errorf("%s: expected distinct capacity constant and query", f.RelPath)
+						}
+					}
 					for i, ln := range strings.Split(f.Content, "\n") {
 						if len(ln) > mapLineLimit {
 							t.Errorf("%s/%d %s:%d has %d columns", key, cap, f.RelPath, i+1, len(ln))

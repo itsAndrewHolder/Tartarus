@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -192,4 +193,179 @@ func TestGateForC23Forward(t *testing.T) {
 	if g := gateFor("T-C23-FORWARD"); g != "L1-c23-forward" {
 		t.Fatalf("gateFor(T-C23-FORWARD) = %q", g)
 	}
+}
+
+// TestGCSDisappliedReplacedBy (CP 8.6): Rule 19.2 reports disapplied-by-GRP
+// with replacement rule T-L1-TAGGED-UNION in both JSON and text output.
+func TestGCSDisappliedReplacedBy(t *testing.T) {
+	tb, err := misra.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	cov, err := misra.LoadCoverage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tier0, err := misra.Tier0()
+	if err != nil {
+		t.Fatal(err)
+	}
+	g := Build(Inputs{Slice: "examples/ringbuf", Table: tb, Coverage: cov, Tier0: tier0, Report: &diag.Report{}})
+	var found *Row
+	for i := range g.Rows {
+		if g.Rows[i].ID == "Rule 19.2" {
+			found = &g.Rows[i]
+			break
+		}
+	}
+	if found == nil {
+		t.Fatal("Rule 19.2 row missing from GCS")
+	}
+	if found.Status != StatusDisapplied || found.ReplacedBy != "T-L1-TAGGED-UNION" {
+		t.Fatalf("Rule 19.2 row = %+v, want status=%q replaced_by=T-L1-TAGGED-UNION", *found, StatusDisapplied)
+	}
+	if len(found.Evidence) != 1 || found.Evidence[0] != "GRP: Disapplied (replaced by T-L1-TAGGED-UNION)" {
+		t.Fatalf("Rule 19.2 evidence = %v", found.Evidence)
+	}
+	var buf strings.Builder
+	g.WriteText(&buf)
+	matchedLine := false
+	for _, line := range strings.Split(buf.String(), "\n") {
+		if strings.HasPrefix(line, "Rule 19.2") {
+			if !strings.Contains(line, StatusDisapplied) || !strings.Contains(line, "(replaced by T-L1-TAGGED-UNION)") {
+				t.Fatalf("Rule 19.2 text line missing disapplied replacement: %q", line)
+			}
+			matchedLine = true
+			break
+		}
+	}
+	if !matchedLine {
+		t.Fatalf("WriteText missing Rule 19.2 row:\n%s", buf.String())
+	}
+}
+
+func TestGCSIdentifierCoverage(t *testing.T) {
+	in := Inputs{Report: &diag.Report{}}
+	var err error
+	if in.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Directives, err = misra.LoadDirectives(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string) {
+		t.Helper()
+		r := reviewTestRow(t, Build(in), "Dir 4.5")
+		if r.Status != status || r.OwnerCheckpoint != "8.12" || !strings.Contains(strings.Join(r.Evidence, " "), "enforced by T-M25-D4-5") {
+			t.Fatalf("want %s with Dir 4.5 coverage and owner, got %+v", status, r)
+		}
+	}
+	check(StatusUnenforced)
+	in.Report.Gates = []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusPass}}
+	check(StatusCompliant)
+	in.Report.Gates[0].Status = diag.StatusFail
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-M25-D4-5", File: "names.c", Line: 3}}
+	check(StatusFinding)
+}
+
+// TestGCSSizedTypedefCoverage (CP 8.13): Dir 4.6 is enforced by T-M25-D4-6,
+// owner 8.13, and reads unenforced, compliant or finding by the L1 result.
+func TestGCSSizedTypedefCoverage(t *testing.T) {
+	in := Inputs{Report: &diag.Report{}}
+	var err error
+	if in.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Directives, err = misra.LoadDirectives(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string) {
+		t.Helper()
+		r := reviewTestRow(t, Build(in), "Dir 4.6")
+		if r.Status != status || r.OwnerCheckpoint != "8.13" || !strings.Contains(strings.Join(r.Evidence, " "), "enforced by T-M25-D4-6") {
+			t.Fatalf("want %s with Dir 4.6 coverage and owner, got %+v", status, r)
+		}
+	}
+	check(StatusUnenforced)
+	in.Report.Gates = []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusPass}}
+	check(StatusCompliant)
+	in.Report.Gates[0].Status = diag.StatusFail
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-M25-D4-6", File: "count.c", Line: 4}}
+	check(StatusFinding)
+}
+
+// TestGCSStructHidingCoverage (CP 8.14): Dir 4.8 is enforced by T-M25-D4-8,
+// owner 8.14, and reads unenforced, compliant or finding by the L1 result.
+func TestGCSStructHidingCoverage(t *testing.T) {
+	in := Inputs{Report: &diag.Report{}}
+	var err error
+	if in.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Directives, err = misra.LoadDirectives(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string) {
+		t.Helper()
+		r := reviewTestRow(t, Build(in), "Dir 4.8")
+		if r.Status != status || r.OwnerCheckpoint != "8.14" || !strings.Contains(strings.Join(r.Evidence, " "), "enforced by T-M25-D4-8") {
+			t.Fatalf("want %s with Dir 4.8 coverage and owner, got %+v", status, r)
+		}
+	}
+	check(StatusUnenforced)
+	in.Report.Gates = []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusPass}}
+	check(StatusCompliant)
+	in.Report.Gates[0].Status = diag.StatusFail
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-M25-D4-8", File: "use.c", Line: 4}}
+	check(StatusFinding)
+}
+
+// TestGCSFnMacroCoverage (CP 8.15): Dir 4.9 is enforced by T-L1-NO-FN-MACRO,
+// owner 8.15, and reads unenforced, compliant or finding by the L1 result.
+func TestGCSFnMacroCoverage(t *testing.T) {
+	in := Inputs{Report: &diag.Report{}}
+	var err error
+	if in.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Directives, err = misra.LoadDirectives(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(status string) {
+		t.Helper()
+		r := reviewTestRow(t, Build(in), "Dir 4.9")
+		if r.Status != status || r.OwnerCheckpoint != "8.15" || !strings.Contains(strings.Join(r.Evidence, " "), "enforced by T-L1-NO-FN-MACRO") {
+			t.Fatalf("want %s with Dir 4.9 coverage and owner, got %+v", status, r)
+		}
+	}
+	check(StatusUnenforced)
+	in.Report.Gates = []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusPass}}
+	check(StatusCompliant)
+	in.Report.Gates[0].Status = diag.StatusFail
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-L1-NO-FN-MACRO", File: "macro.c", Line: 4}}
+	check(StatusFinding)
 }

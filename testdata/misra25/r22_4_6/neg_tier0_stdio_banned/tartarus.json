@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r22_4_6",
+  "purpose": "Use EOF from <stdio.h> in Tier 0 (CP 8.21)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "r22_4_6.h",
+  "sources": [
+    "r22_4_6.c"
+  ],
+  "tests": [
+    "test_r22_4_6.c"
+  ],
+  "formal_harnesses": []
+}

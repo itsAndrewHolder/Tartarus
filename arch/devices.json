@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "doc": "Fixed-address device objects for lanes whose linker has no script language (CP 8.21c, Andrew 2026-12-17). Each row is an extern volatile object that C names and the linker places; internal/devmap writes, per lane, a linker object that only declares each symbol at its address (Open Watcom: an absolute OMF public). C never turns an integer into a pointer (docs/misra/mechanisms.md, mech-mmio-windows). LEON3's devices are placed by arch/leon3/leon3.ld; they join this table with the v0.4.1 bare lanes.",
+  "devices": [
+    {
+      "name": "t_bios_tick",
+      "c_type": "t_u16",
+      "header": "dos/t_dos_devices.h",
+      "doc": "BIOS timer tick count, low word, in the BIOS data area (IRQ0 increments it about 18.2 times a second).",
+      "at": {
+        "dos16": {"frame": "0x0040", "offset": "0x006C"},
+        "dos32": {"frame": "0x0000", "offset": "0x046C"}
+      }
+    }
+  ]
+}

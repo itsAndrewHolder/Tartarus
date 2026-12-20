@@ -34,6 +34,17 @@
     "formal_t_f64_mul.c",
     "formal_t_f64_div.c"
   ],
+  "benches": [
+    "bench_t_f64.c"
+  ],
+  "bench_oracle": {
+    "sources": [
+      "bench_oracle_t_f64.c",
+      "t_f64_ref.c"
+    ],
+    "workload": "f64-div",
+    "min_throughput_ratio": 1.0
+  },
   "static_checks": [
     {
       "expr": "sizeof(double) == 8U",
@@ -43,5 +54,5 @@
   "cbmc_unwind": 66,
   "unverified_boundary": "none",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 4
 }

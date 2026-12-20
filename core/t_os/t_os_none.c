@@ -8,13 +8,13 @@
  */
 
 /* The program end of a lane without one: it returns. */
-static void os_none_exit(int code)
+static void os_none_exit(t_i32 code)
 {
     (void)code;
 }
 
 /* The program end: returns, so t_os_halt traps. */
-void (*const t_os_be_exit)(int code) = os_none_exit;
+void (*const t_os_be_exit)(t_i32 code) = &os_none_exit;
 
 /* An UNSUPPORTED result. */
 static t_os_be_res_t os_none_unsupported(void)

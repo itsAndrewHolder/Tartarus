@@ -4,7 +4,7 @@
 
 #include "t_host.h"
 
-/* Copy one file to stdout, or print the guest banner on UART. */
-int host_cat_run(int argc, char *const argv[], t_bytes_mut_t buf);
+/* Copy one file to stdout, or print the guest banner on UART; returns the exit code. */
+t_u8 host_cat_run(t_i32 argc, char *const argv[], t_bytes_mut_t buf);
 
 #endif

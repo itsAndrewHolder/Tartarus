@@ -9,8 +9,14 @@ docs
 !docs/misra/mechanisms.json
 !docs/misra/ub-ledger.json
 !docs/misra/directives.json
+!docs/misra/c2025-cwe.json
+!docs/cwe/embed.go
+!docs/cwe/cwe-ids.json
+!docs/cwe/tartarus-cwe.json
 !docs/bench/embed.go
 !docs/bench/l5-assert-forms.json
+!docs/impl/embed.go
+!docs/impl/profile.json
 examples
 testdata
 skills

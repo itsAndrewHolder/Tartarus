@@ -20,6 +20,6 @@ static void __interrupt __far t_dos_div0(union INTPACK r)
 
 void t_dos_fault_install(void)
 {
-    void (__interrupt __far *const handler)(union INTPACK) = t_dos_div0;
+    void (__interrupt __far *const handler)(union INTPACK) = &t_dos_div0;
     t_dos_set_vector(0U, FP_SEG(handler), FP_OFF(handler));
 }

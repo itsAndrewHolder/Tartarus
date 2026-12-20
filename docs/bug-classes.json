@@ -1,0 +1,3203 @@
+{
+  "schema": 1,
+  "comment": "CP 8.21g bug-class table. Source of docs/bug-classes.md (scripts/plan-coherence.sh --write-md). Checked by scripts/plan-coherence.sh. Ids, facts and own words only: no MISRA or CWE text.",
+  "gate_release": "v0.4.1",
+  "releases": [
+    "v0.4.0",
+    "v0.4.1",
+    "v0.5.0",
+    "v0.5.1",
+    "v0.6.0",
+    "v0.6.x",
+    "v0.7.0",
+    "v0.8.0",
+    "v1.0",
+    "c-mastery-gate",
+    "ambrosia-stage1",
+    "stage2",
+    "stage3-lock",
+    "stage4"
+  ],
+  "release_tokens": {
+    "wave 1": "v0.4.1",
+    "wave 2": "v0.6.x",
+    "wave 3": "c-mastery-gate",
+    "v0.6.1": "v0.6.x",
+    "v0.6.2": "v0.6.x",
+    "v0.7.1": "v0.7.0"
+  },
+  "spine": {
+    "source": "docs/research/path-to-ambrosia_decisions.md",
+    "rows": [
+      "v0.7.0 \"Crucible\", v0.7.1",
+      "v0.8.0 \"Firewall\"",
+      "v1.0",
+      "Ambrosia Stage 1",
+      "Owned C89 compiler",
+      "C89 libraries and backends",
+      "Tier -1",
+      "Stage 2",
+      "Hardening release",
+      "Stage 3: the lock",
+      "Stage 4"
+    ]
+  },
+  "plan_files": [
+    "docs/roadmap.md",
+    "docs/v0.4.1/draft.md",
+    "docs/v0.4.1/details.md",
+    "docs/v0.5.0/draft.md",
+    "docs/v0.5.1/draft.md",
+    "docs/v0.6.0/draft.md",
+    "docs/v0.6.1/draft.md",
+    "docs/v0.7.0/draft.md"
+  ],
+  "markers": [
+    "moved",
+    "Moved",
+    "returned",
+    "Returned",
+    "superseded",
+    "Superseded",
+    "Changed",
+    "Dropped",
+    "Kept",
+    "kept",
+    "record",
+    "replaced",
+    "Replaced",
+    "formerly",
+    "reopen",
+    "instead of",
+    "Decided",
+    "Go until Ambrosia",
+    "Ascension",
+    "there is no"
+  ],
+  "stale_phrases": [
+    {
+      "text": "after Go retirement",
+      "decision": "gua-Q2"
+    },
+    {
+      "text": "after the Go retirement",
+      "decision": "gua-Q2"
+    },
+    {
+      "text": "new-gate hold",
+      "decision": "gua-Q2"
+    },
+    {
+      "text": "zero throwaway Go",
+      "decision": "gua-Q2"
+    },
+    {
+      "text": "C89 host port",
+      "decision": "gua-Q2"
+    },
+    {
+      "text": "v0.6.0 deletes Go",
+      "decision": "gua-Q4"
+    },
+    {
+      "text": "the host port",
+      "decision": "gua-Q2"
+    },
+    {
+      "text": "port-kit crt0",
+      "decision": "asm-A3"
+    },
+    {
+      "text": "crt0.S precedent",
+      "decision": "asm-A3"
+    }
+  ],
+  "axes": {
+    "byte-width": "the width of char, int, long and size_t",
+    "int-repr": "how integers are represented: sign scheme, padding bits, char signedness",
+    "pointer": "pointer shape and provenance: width, capability, null representation, word addressing",
+    "endian": "byte order of multi-byte types",
+    "align": "what misaligned access does, and padding",
+    "ordering": "memory ordering between threads",
+    "eval-order": "unspecified evaluation order",
+    "float": "floating-point format, evaluation width and environment",
+    "abi": "calling convention, symbols, stack and start-up",
+    "memspace": "address spaces and memory size",
+    "os-seam": "the boundary with the operating system",
+    "toolchain": "compiler lineage, optimiser and host",
+    "charset": "the execution character set",
+    "limits": "C89 translation limits",
+    "timing": "secret-dependent timing",
+    "ub-core": "core undefined behaviour on any machine",
+    "resource": "resource exhaustion",
+    "harness": "Tartarus's own checks: a verdict that is wrong or missing"
+  },
+  "decisions": [
+    {
+      "id": "rev83-Q8",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "| Q8 | **v0.4.1 lanes: one executed lane per bug class",
+      "summary": "v0.4.1 keeps one executed lane (C3x); the other wave-1 lanes move to wave 2",
+      "superseded_by": "cp821g-P3"
+    },
+    {
+      "id": "rev83-Q2",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "| Q2 | **Move 18 breadth cards to wave 2",
+      "summary": "18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2"
+    },
+    {
+      "id": "v041-B1",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B1 |",
+      "summary": "Tier 0 integer types minimum-width in storage, exact in value"
+    },
+    {
+      "id": "v041-B2-amended",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B2 (amended) |",
+      "summary": "byte-width lint rule and core-slice audit in v0.4.1"
+    },
+    {
+      "id": "v041-B3",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B3 |",
+      "summary": "L3-avr to wave 1 (later moved to wave 2 by Rev 8.3 Q8)",
+      "superseded_by": "cp821g-P3"
+    },
+    {
+      "id": "v041-B4",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B4 |",
+      "summary": "L2-x86-bare32 in v0.4.1 (later moved to wave 2 by Rev 8.3 Q8)",
+      "superseded_by": "cp821g-P3"
+    },
+    {
+      "id": "v041-B2a",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B2a (new) |",
+      "summary": "opt-in cl2000 compile lane (later moved to wave 2 by Rev 8.3 Q8)",
+      "superseded_by": "cp821g-P3"
+    },
+    {
+      "id": "v041-B2b",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B2b (new) |",
+      "summary": "executed C28x (later moved to wave 2 by Rev 8.3 Q8)",
+      "superseded_by": "cp821g-P3"
+    },
+    {
+      "id": "v041-B5",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B5 |",
+      "summary": "lane tiers inner|full"
+    },
+    {
+      "id": "v041-B6",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B6 |",
+      "summary": "crt0, trap table and linker script are port-kit files"
+    },
+    {
+      "id": "v041-B8-leon3",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B8 (LEON3 traps) |",
+      "summary": "port-kit startup rule: no trap handler before static storage is initialised"
+    },
+    {
+      "id": "v041-B9",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B9 |",
+      "summary": "32-bit-byte gate: the C3x lane (kept by Rev 8.3 Q8)"
+    },
+    {
+      "id": "v041-B9-sharc",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B9 (SHARC, second change) |",
+      "summary": "SHARC gen-1 lane (moved to wave 2 by Rev 8.3 Q8)",
+      "superseded_by": "cp821g-P3"
+    },
+    {
+      "id": "v041-B10",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B10 |",
+      "summary": "Tier 0 assumes an ASCII-compatible execution character set",
+      "superseded_by": "cp821g-P6a"
+    },
+    {
+      "id": "v041-B11",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B11 |",
+      "summary": "no small independent compiler lane; a different lineage arrives with the owned compiler",
+      "superseded_by": "cp821g-P6b"
+    },
+    {
+      "id": "v041-B12",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B12 |",
+      "summary": "capability-hardware lane, CHERIoT first (moved to wave 2 by Q8, returned 2026-12-16)",
+      "superseded_by": "cheri-2026-12-16"
+    },
+    {
+      "id": "v041-B13",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B13 |",
+      "summary": "C89 translation limits 31/509/15 in v0.4.1; the 6-character external limit is a recorded gap"
+    },
+    {
+      "id": "v041-B14",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B14 |",
+      "summary": "no separate flush-to-zero rerun: the C3x lane executes a float format without subnormals"
+    },
+    {
+      "id": "v041-B15",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| B15 |",
+      "summary": "constant-time gate in v0.4.1"
+    },
+    {
+      "id": "v041-A13",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| A13 |",
+      "summary": "vacuity gate for every assertion in v0.4.1"
+    },
+    {
+      "id": "gua-Q2",
+      "source": "docs/research/go-until-ambrosia_decisions.md",
+      "anchor": "| Q2 |",
+      "summary": "Go until Ambrosia: the after-Go-retirement gate hold is lifted; gates land in Go once their prerequisite exists"
+    },
+    {
+      "id": "gua-Q4",
+      "source": "docs/research/go-until-ambrosia_decisions.md",
+      "anchor": "| Q4 |",
+      "summary": "Go until Ambrosia: v0.6.0 Tempering; microkernel PoC and weak memory to v0.6.x"
+    },
+    {
+      "id": "rev9-R1",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "| R1 |",
+      "summary": "Ambrosia Stage 1 entry: the C mastery gate, Firewall and the readiness set"
+    },
+    {
+      "id": "rev9-v041",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "**v0.4.1**",
+      "summary": "Rev 9 v0.4.1 placements: kept-in-v0.6.x items with covering catchers; additions"
+    },
+    {
+      "id": "cheri-2026-12-16",
+      "source": "docs/v0.4.1/details.md",
+      "anchor": "## CHERI lanes (Andrew, 2026-12-16",
+      "summary": "CHERIoT and Morello, full tier, in v0.4.1"
+    },
+    {
+      "id": "contortion-2026-12-16",
+      "source": "docs/v0.4.1/details.md",
+      "anchor": "## Every bug class caught: the contortion scope (Andrew, 2026-12-16)",
+      "summary": "every remaining bug class caught by gates and lanes in v0.4.1; Kampe, contortion gates, litmus lane"
+    },
+    {
+      "id": "closure-gates-2026-12-13",
+      "source": "docs/roadmap.md",
+      "anchor": "### Bug-class closure gates (Andrew, 2026-12-13",
+      "summary": "bug-class closure gates table"
+    },
+    {
+      "id": "mcu-rulings-2026-12-10",
+      "source": "docs/roadmap.md",
+      "anchor": "**Rulings on MCU lanes (Andrew, 2026-12-10).**",
+      "summary": "MCU lane rulings: AVR constants in RAM, MSP430 dropped"
+    },
+    {
+      "id": "rev82-plan",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "Rev 8.2 (Rev 8.1 + enforced clean-room",
+      "summary": "the v0.4.0 plan pack (cards in docs/v0.4.0/checkpoints)"
+    },
+    {
+      "id": "cp821h-layer-skip",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21e cache-audit false alarm (fixed here, Andrew 2026-12-16 \"Fix now\"):**",
+      "summary": "layer-skip class carried to CP 8.21g; mode-aware audit sampling proposed"
+    },
+    {
+      "id": "cp821f-timing",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "Timing items for 8.21g: **both**",
+      "summary": "both timing-method items placed and costed at CP 8.21g"
+    },
+    {
+      "id": "kampe-profiles-2026-12-16",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "### Kampe profiles for the CP 8.21g decision pack (Andrew, 2026-12-16)",
+      "summary": "Kampe profiles chosen by pairwise coverage; CHAR_BIT 24 a costed candidate"
+    },
+    {
+      "id": "cp821g-P1",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P1 |",
+      "summary": "Kampe as a Tier 0 slice on the owned front end; static representation rules; Horkos symbolic machine model"
+    },
+    {
+      "id": "cp821g-P2a",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P2a |",
+      "summary": "Kampe byte widths 8, 9, 16, 24, 32, 36"
+    },
+    {
+      "id": "cp821g-P2b",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P2b |",
+      "summary": "Kampe coverage: pairwise every run, three-way at close, growing seeded set"
+    },
+    {
+      "id": "cp821g-P3",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P3 |",
+      "summary": "the five Q8 wave-2 lanes return to v0.4.1"
+    },
+    {
+      "id": "cp821g-G1",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| G1 |",
+      "summary": "forge-agnostic: no GitHub-only catcher"
+    },
+    {
+      "id": "cp821g-P4",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P4 |",
+      "summary": "macOS the Wine way: Darling oracle, static Mach-O checks, remote --ssh"
+    },
+    {
+      "id": "cp821g-P4b",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P4b |",
+      "summary": "macOS a supported target in v0.4.1; Kampe OS side"
+    },
+    {
+      "id": "cp821g-P5",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P5 |",
+      "summary": "no long double; ppc64 BE and ARMv5 lanes in v0.4.1"
+    },
+    {
+      "id": "cp821g-P6a",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P6a |",
+      "summary": "exceptions: Harvard, Cell local store, unratified RISC-V CHERI; EBCDIC and 6-char names caught by Kampe"
+    },
+    {
+      "id": "cp821g-P6b",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P6b |",
+      "summary": "TinyCC diff-exec lane and mixed-compiler link gate"
+    },
+    {
+      "id": "cp821g-P7",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P7 |",
+      "summary": "per-run layer-skip catcher in v0.4.1 m1"
+    },
+    {
+      "id": "cp821g-P8",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P8 |",
+      "summary": "timing: layout spread and quiet mode in CP 8.21k; pipeline model in v0.4.1 m4"
+    },
+    {
+      "id": "cp821g-P9",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P9 |",
+      "summary": "full-source bootstrap rung before the Stage 3 lock, one ISA"
+    },
+    {
+      "id": "cp821g-P10",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P10 |",
+      "summary": "S5 unverified-path rule, S7 Kampe-tax test, R1 owned compiler role, R2 caller preconditions"
+    },
+    {
+      "id": "cp821g-P11",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P11 |",
+      "summary": "proof-latency homes and owners of the four latency cliffs"
+    },
+    {
+      "id": "cp821g-I1",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| I1 |",
+      "summary": "two layered images: base and dev-ext"
+    },
+    {
+      "id": "cp821g-D1a",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| D1a |",
+      "summary": "image diet through Ambrosia tools"
+    },
+    {
+      "id": "cp821g-P12",
+      "source": "docs/research/cp8.21g-plan-coherence_decisions.md",
+      "anchor": "| P12 |",
+      "summary": "L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document)"
+    },
+    {
+      "id": "cp821a-R4",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21a ruling 4 (pairs):**",
+      "summary": "only t_os declares a resource pair now; arena marks, pool handles and pool page pins wait for Horkos contracts (v0.5.0)"
+    },
+    {
+      "id": "cp821a-R3",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21a ruling 3 (L5 design):**",
+      "summary": "program-level resource balance in L5's model OS now; per-function proofs in Horkos"
+    },
+    {
+      "id": "cp821a-R5",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 8.21a ruling 5 (memory pairs before the stress test):**",
+      "summary": "memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test"
+    },
+    {
+      "id": "asm-A1",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A1 (CP 9.5 atomics):**",
+      "summary": "CP 9.5 atomics generated from an arch/ machine-operations table; DOS through intrinsics; twin diff on every lane; litmus inputs from the same rows"
+    },
+    {
+      "id": "asm-A2",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A2 (CP 9.14 t_ctx):**",
+      "summary": "CP 9.14 stack switch generated per ABI from an arch/ ABI table, DOS as a generated .asm; generated register-clobber test; L5 save/restore model"
+    },
+    {
+      "id": "asm-A3",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A3 (startup generator):**",
+      "summary": "one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane"
+    },
+    {
+      "id": "asm-A4",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**Assembly ruling A4 (memory maps and stack bounds):**",
+      "summary": "whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region"
+    },
+    {
+      "id": "v041-A19",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| A19 |",
+      "summary": "work per input size, half-updated state and call order each get a catcher in v0.4.1"
+    }
+  ],
+  "items": [
+    {
+      "id": "lane:x86_64-gcc",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:x86_64-clang",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:x86_64-musl",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:i386-gcc",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:win-llp64-mingw",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:win-llp64-clang-cl",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:dos16",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:dos32",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:leon3-bare",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:sparc-user",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:sparc64-user",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:i386-kernel",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:sparc-kernel",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "lane:sparc64-kernel",
+      "kind": "lane",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "arch/lanes.json"
+    },
+    {
+      "id": "gate:L4-asan-ubsan",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-msan",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-tysan",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-tsan",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-diff-exec",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-gcc-O2",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-clang-O2",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L5-cbmc",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L1-gcc",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L1-clang",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L1-cppcheck-misra",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L1-asm-isolation",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-negprobe",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L0-amend-nonvacuous",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-size",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "gate:L4-asm-check",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/asmhot.go"
+    },
+    {
+      "id": "gate:L3-kernel",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/layer3.go"
+    },
+    {
+      "id": "audit:T-CACHE-AUDIT",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/cache.go"
+    },
+    {
+      "id": "test:selection-golden",
+      "kind": "test",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/selection_golden_test.go"
+    },
+    {
+      "id": "test:e2e-gate-counts",
+      "kind": "test",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/e2e/e2e_test.go"
+    },
+    {
+      "id": "audit:gcs-missing-evidence",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/audit/gcs.go"
+    },
+    {
+      "id": "rule:T-L1-NO-MEMCMP-STRUCT",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-STACK-FRAME",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-NO-MALLOC",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-KERNEL-NO-FLOAT",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-NO-RECURSION",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-MISRA-18.3",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/misra/coverage.json",
+      "note": "relational pointer compare across objects"
+    },
+    {
+      "id": "rule:T-MISRA-11.4",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/misra/coverage.json",
+      "note": "pointer/integer conversion"
+    },
+    {
+      "id": "rule:T-MISRA-17.1",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/misra/coverage.json",
+      "note": "no stdarg"
+    },
+    {
+      "id": "rule:T-MISRA-9.1",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/misra/coverage.json",
+      "note": "read before set"
+    },
+    {
+      "id": "rule:T-MISRA-5.1",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/misra/coverage.json",
+      "note": "31 significant characters (fixture CP 8.28)"
+    },
+    {
+      "id": "flag:fp-contract-off",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/executil.go",
+      "note": "-ffp-contract=off on every lane; Dir 1.1 profile records it"
+    },
+    {
+      "id": "check:reproducible-build",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/v0.4.0/checkpoints/M4.md",
+      "note": "CP 4.13 reproducibility checks"
+    },
+    {
+      "id": "card:8.23",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "rev82-plan",
+      "note": "pointer conversions (11.1, 11.2, 17.12, 18.9)"
+    },
+    {
+      "id": "card:8.28",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "rev82-plan",
+      "note": "external identifiers at 31 characters (5.1)"
+    },
+    {
+      "id": "card:8.32",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "rev82-plan",
+      "note": "evaluation order (13.2) with dynamic evidence"
+    },
+    {
+      "id": "card:9.5",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "asm-A1",
+      "note": "t_atomic_u32 generated from the arch/ machine-operations table, t_ring acquire/release"
+    },
+    {
+      "id": "card:9.6",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "static atomic-ordering rules"
+    },
+    {
+      "id": "card:9.10",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "cumulative stack call graph, checked against each lane stack size (asm-A4)"
+    },
+    {
+      "id": "card:9.14",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "asm-A2",
+      "note": "t_ctx stack switch generated per ABI from the arch/ ABI table; register-clobber test; L5 switch model"
+    },
+    {
+      "id": "card:9.17",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "T-L1-PADDING-LEAK"
+    },
+    {
+      "id": "card:9.19",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "T-L1-DIV-INT-MIN"
+    },
+    {
+      "id": "card:12.8",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M12.md",
+      "decision": "rev82-plan",
+      "note": "L4-win-exec Wine lane, msvcrt-only imports"
+    },
+    {
+      "id": "card:12.9",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M12.md",
+      "decision": "rev82-plan",
+      "note": "Win32 t_os/t_host backend"
+    },
+    {
+      "id": "card:12.13",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M12.md",
+      "decision": "rev82-plan",
+      "note": "native Windows CI"
+    },
+    {
+      "id": "card:12.19",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M12.md",
+      "decision": "rev82-plan",
+      "note": "L3-armv6m strict-alignment lane"
+    },
+    {
+      "id": "card:12.20",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M12.md",
+      "decision": "rev82-plan",
+      "note": "L3-riscv64-virt bare lane"
+    },
+    {
+      "id": "lane:c3x",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-B9",
+      "names": [
+        "C3x lane"
+      ],
+      "note": "CHAR_BIT 32, TI non-IEEE float, own simulator",
+      "after": [
+        "card:arch-facts"
+      ]
+    },
+    {
+      "id": "lane:cheriot",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cheri-2026-12-16",
+      "names": [
+        "CHERIoT"
+      ],
+      "after": [
+        "card:arch-facts"
+      ]
+    },
+    {
+      "id": "lane:morello",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cheri-2026-12-16",
+      "names": [
+        "Morello"
+      ]
+    },
+    {
+      "id": "lane:kampe",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P1",
+      "after": [
+        "doc:semantics",
+        "fe:stage1",
+        "test:kampe-tax"
+      ],
+      "note": "Tier 0 C89 transform on the owned front end; widths 8/9/16/24/32/36; 21 pairwise per run, 72 three-way at close, growing seeded set"
+    },
+    {
+      "id": "doc:semantics",
+      "kind": "doc",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/research/path-to-ambrosia_decisions.md",
+      "decision": "rev9-v041",
+      "note": "one semantics document, root of Kampe"
+    },
+    {
+      "id": "lane:litmus",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "contortion-2026-12-16",
+      "names": [
+        "herdtools7"
+      ],
+      "note": "memory-model lane: x86-TSO, ARMv8, RVWMO, POWER; inputs include the CP 9.5 atomics generated from the ops table (asm-A1)"
+    },
+    {
+      "id": "gate:dos-model-matrix",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "contortion-2026-12-16",
+      "names": [
+        "memory-model matrix"
+      ],
+      "note": "Open Watcom tiny..huge"
+    },
+    {
+      "id": "gate:hostile-os-seam",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "contortion-2026-12-16",
+      "names": [
+        "hostile OS seam"
+      ]
+    },
+    {
+      "id": "gate:poison-fill",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "contortion-2026-12-16",
+      "names": [
+        "poison-fill"
+      ]
+    },
+    {
+      "id": "gate:repro-contortion",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "contortion-2026-12-16",
+      "names": [
+        "reproducibility contortion"
+      ]
+    },
+    {
+      "id": "lib:total-numeric",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "contortion-2026-12-16",
+      "note": "checked division, total shifts, checked float-to-integer"
+    },
+    {
+      "id": "rule:byte-width-lint",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-B2-amended",
+      "note": "byte-width lint rule and core-slice audit"
+    },
+    {
+      "id": "types:min-width",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-B1",
+      "note": "minimum-width Tier 0 integer types"
+    },
+    {
+      "id": "rule:c89-limits",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-B13",
+      "note": "string literal over 509, nesting over 15"
+    },
+    {
+      "id": "gate:constant-time",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-B15"
+    },
+    {
+      "id": "gate:vacuity",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A13"
+    },
+    {
+      "id": "rule:port-kit-startup",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-B8-leon3"
+    },
+    {
+      "id": "gate:L4-unsigned-char",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "decision": "closure-gates-2026-12-13",
+      "names": [
+        "L4-unsigned-char"
+      ]
+    },
+    {
+      "id": "rule:T-L1-MEMSET-NONZERO-REP",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "decision": "closure-gates-2026-12-13",
+      "names": [
+        "T-L1-MEMSET-NONZERO-REP"
+      ]
+    },
+    {
+      "id": "gate:L4-fp-modes",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "decision": "closure-gates-2026-12-13",
+      "names": [
+        "L4-fp-modes"
+      ]
+    },
+    {
+      "id": "gate:L5-weak-mm",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev9-v041",
+      "names": [
+        "L5-weak-mm"
+      ]
+    },
+    {
+      "id": "gate:L4-eval-order-diff",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P12",
+      "names": [
+        "L4-eval-order-diff"
+      ],
+      "after": [
+        "fe:stage1",
+        "doc:semantics"
+      ],
+      "note": "C89 interpreter in Tier 0 C89, the runnable semantics document; Kampe settings as parameters"
+    },
+    {
+      "id": "gate:L3-kernel-y2038",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev9-v041",
+      "names": [
+        "L3-kernel-y2038"
+      ]
+    },
+    {
+      "id": "gate:L4-objequiv",
+      "kind": "gate",
+      "release": "v0.7.0",
+      "status": "planned",
+      "home": "docs/v0.7.0/draft.md",
+      "names": [
+        "L4-objequiv"
+      ]
+    },
+    {
+      "id": "lane:L3-avr",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P3",
+      "names": [
+        "L3-avr"
+      ],
+      "note": "16-bit int and pointers, 32-bit double, Harvard",
+      "after": [
+        "card:arch-facts"
+      ]
+    },
+    {
+      "id": "lane:L2-x86-bare32",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P3",
+      "names": [
+        "L2-x86-bare32"
+      ],
+      "after": [
+        "card:arch-facts"
+      ]
+    },
+    {
+      "id": "lane:cl2000",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P3",
+      "names": [
+        "cl2000"
+      ],
+      "note": "C2000 spike and opt-in compile lane"
+    },
+    {
+      "id": "lane:c28x",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P3",
+      "note": "executed C28x on our own simulator, opt-in",
+      "after": [
+        "card:arch-facts"
+      ]
+    },
+    {
+      "id": "lane:sharc",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P3",
+      "names": [
+        "SHARC gen 1"
+      ],
+      "note": "g21k spike, our own assembler, linker and simulator"
+    },
+    {
+      "id": "lane:L3-aarch64be-bare",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "names": [
+        "L3-aarch64be-bare"
+      ]
+    },
+    {
+      "id": "lane:L3-armv8m",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "names": [
+        "L3-armv8m"
+      ]
+    },
+    {
+      "id": "lane:L3-riscv32-bare",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "names": [
+        "L3-riscv32-bare"
+      ]
+    },
+    {
+      "id": "lane:L3-xtensa",
+      "kind": "lane",
+      "release": "c-mastery-gate",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "names": [
+        "L3-xtensa"
+      ]
+    },
+    {
+      "id": "fe:stage1",
+      "kind": "tool",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P1",
+      "note": "owned front end stage 1, moved from v0.5.0 m2, Tier 0 C89"
+    },
+    {
+      "id": "test:kampe-tax",
+      "kind": "test",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P10",
+      "note": "S7: Kampe-hard vs current forms on GCC and Watcom lanes, first step of the Kampe card"
+    },
+    {
+      "id": "rule:repr-reliance",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P1",
+      "note": "no reads of an object's bytes outside a plain copy; no bitwise ops on possibly negative signed values"
+    },
+    {
+      "id": "kampe:os-side",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "after": [
+        "lane:kampe"
+      ],
+      "note": "macOS-, Windows-, DOS-like personalities: 12 pairwise, 40 three-way profiles"
+    },
+    {
+      "id": "kampe:charset",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P6a",
+      "after": [
+        "lane:kampe"
+      ],
+      "note": "EBCDIC character-set trait"
+    },
+    {
+      "id": "kampe:ext6",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P6a",
+      "after": [
+        "lane:kampe"
+      ],
+      "note": "generated 6-character single-case external-name map, proven to link"
+    },
+    {
+      "id": "horkos:symbolic-model",
+      "kind": "tool",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "decision": "cp821g-P1",
+      "note": "byte width, integer widths and representation as carrier parameters"
+    },
+    {
+      "id": "lane:ppc64be",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P5",
+      "note": "ppc64 big-endian: double-double long double, function descriptors"
+    },
+    {
+      "id": "lane:armv5",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P5",
+      "note": "ARMv5 bare: misaligned loads rotate; opens with a fidelity probe"
+    },
+    {
+      "id": "rule:no-long-double",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P5"
+    },
+    {
+      "id": "images:split",
+      "kind": "infra",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-I1",
+      "note": "tartarus:dev base plus tartarus:dev-ext FROM it"
+    },
+    {
+      "id": "probe:darling",
+      "kind": "card",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "after": [
+        "images:split"
+      ],
+      "note": "runs our Mach-O? no --privileged? no host sysctl? measured size"
+    },
+    {
+      "id": "os:t_os-macos",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "note": "t_os macOS backend on libSystem"
+    },
+    {
+      "id": "rt:macho",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "note": "Mach-O assembly runtime, x86_64 and arm64"
+    },
+    {
+      "id": "lane:darling",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "after": [
+        "probe:darling",
+        "os:t_os-macos",
+        "rt:macho"
+      ],
+      "note": "Darling oracle lane in tartarus:dev-ext"
+    },
+    {
+      "id": "check:macho-static",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "note": "libSystem-only imports, no system-call instruction, valid arm64 signature, no x18"
+    },
+    {
+      "id": "remote:macos-ssh",
+      "kind": "tool",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P4b",
+      "note": "off by default, the user's own Mac"
+    },
+    {
+      "id": "lane:tinycc",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P6b",
+      "note": "TinyCC diff-exec lane"
+    },
+    {
+      "id": "gate:mixed-link",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P6b",
+      "note": "GCC/Clang and clang-cl/MinGW cross-linked builds, outputs diffed"
+    },
+    {
+      "id": "audit:mode-aware",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P7",
+      "note": "per-run: the audit samples the layers the run's mode executes; L-049 skip removed"
+    },
+    {
+      "id": "card:8.21k",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "cp821g-P8",
+      "note": "layout spread and quiet mode"
+    },
+    {
+      "id": "gate:pipeline-model",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P8",
+      "note": "short-routine verdicts from instruction counts plus a static pipeline model"
+    },
+    {
+      "id": "rule:gap-ledger",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821g-P10",
+      "note": "S5: gap rows with owner, release, containment; stale rows fail"
+    },
+    {
+      "id": "check:refinement",
+      "kind": "gate",
+      "release": "v0.5.1",
+      "status": "planned",
+      "home": "docs/v0.5.1/draft.md",
+      "decision": "cp821g-P10",
+      "note": "S5(d): refinement-only contract changes from the freeze"
+    },
+    {
+      "id": "cache:per-function",
+      "kind": "tool",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "decision": "cp821g-P11",
+      "note": "per-function verdict cache keyed by abstract, body and callee abstracts; settings in a per-run key"
+    },
+    {
+      "id": "horkos:z2-canonical",
+      "kind": "tool",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "decision": "cp821g-P11",
+      "note": "contract digests over a canonical form"
+    },
+    {
+      "id": "horkos:certificates",
+      "kind": "tool",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "decision": "cp821g-P11",
+      "note": "proof certificates checked by a small kernel (Q20b)"
+    },
+    {
+      "id": "bootstrap:rung",
+      "kind": "tool",
+      "release": "stage2",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "decision": "cp821g-P9",
+      "note": "full-source bootstrap rung on one ISA"
+    },
+    {
+      "id": "lock:stage3",
+      "kind": "milestone",
+      "release": "stage3-lock",
+      "status": "planned",
+      "home": "docs/research/path-to-ambrosia_decisions.md",
+      "decision": "rev9-R1",
+      "after": [
+        "bootstrap:rung"
+      ],
+      "note": "the Ambrosia Stage 3 seed lock"
+    },
+    {
+      "id": "omphalos",
+      "kind": "tool",
+      "release": "ambrosia-stage1",
+      "status": "planned",
+      "home": "docs/research/path-to-ambrosia_decisions.md",
+      "note": "the seed's C89 proof core"
+    },
+    {
+      "id": "pilot:msvcrt",
+      "kind": "pilot",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "note": "Windows C runtime (msvcrt.dll) stress test"
+    },
+    {
+      "id": "card:8.21a",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "cp821a-R3",
+      "note": "t_os handle balance: T_OS_LEAK marker, L5 model OS balance, Dir 4.13 lint"
+    },
+    {
+      "id": "horkos:resource-contracts",
+      "kind": "tool",
+      "release": "v0.5.0",
+      "status": "planned",
+      "home": "docs/v0.5.0/draft.md",
+      "decision": "cp821a-R3",
+      "note": "per-function acquire/release proofs from @tartarus-resource and contract pairs"
+    },
+    {
+      "id": "card:mem-resource-pairs",
+      "kind": "card",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "cp821a-R5",
+      "names": [
+        "memory resource pairs"
+      ],
+      "after": [
+        "card:8.21a"
+      ],
+      "note": "t_pool handles and page pins, t_arena marks through the Dir 4.13 lint"
+    },
+    {
+      "id": "card:arch-facts",
+      "kind": "card",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "asm-A3",
+      "names": [
+        "Arch facts: startup and memory map"
+      ],
+      "note": "startup generator for every lane (LEON3 crt0 regenerated), whole memory maps, generated linker scripts, LEON3 guard region (asm-A3, asm-A4)"
+    },
+    {
+      "id": "card:8.34",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M8.md",
+      "decision": "rev82-plan",
+      "note": "overlapping copies and assignments (19.1), static plus CBMC"
+    },
+    {
+      "id": "card:9.21",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "secret wipe rule"
+    },
+    {
+      "id": "card:10.12",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M10.md",
+      "decision": "rev82-plan",
+      "note": "full mutation audit"
+    },
+    {
+      "id": "card:10.13",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M10.md",
+      "decision": "rev82-plan",
+      "note": "mutate changed functions on every verify"
+    },
+    {
+      "id": "gate:work-growth",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A19",
+      "note": "work counted against input size, hostile inputs included, on slices that take outside data"
+    },
+    {
+      "id": "gate:state-on-failure",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A19",
+      "note": "a failed call leaves the object unchanged or in the state its header names"
+    },
+    {
+      "id": "gate:call-order",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-A19",
+      "note": "declared init, use and close order, broken on purpose"
+    }
+  ],
+  "classes": [
+    {
+      "id": "BYTE-32",
+      "axis": "byte-width",
+      "definition": "code assumes an 8-bit byte where CHAR_BIT is 32 and char is as wide as int",
+      "catchers": [
+        {
+          "item": "lane:c3x",
+          "how": "executes every slice with CHAR_BIT 32"
+        },
+        {
+          "item": "lane:sharc",
+          "how": "32-bit bytes with IEEE single floats"
+        },
+        {
+          "item": "rule:byte-width-lint",
+          "how": "flags unmasked byte arithmetic"
+        },
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "BYTE-16",
+      "axis": "byte-width",
+      "definition": "code assumes an 8-bit byte where CHAR_BIT is 16 (char and int both 16 bits)",
+      "catchers": [
+        {
+          "item": "lane:c28x",
+          "how": "C28x executes 16-bit bytes"
+        },
+        {
+          "item": "rule:byte-width-lint",
+          "how": "flags unmasked byte arithmetic"
+        },
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        }
+      ]
+    },
+    {
+      "id": "BYTE-ODD",
+      "axis": "byte-width",
+      "definition": "code assumes a power-of-two byte (CHAR_BIT 9, 24 or 36)",
+      "catchers": [
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "horkos:symbolic-model",
+          "how": "proved for every legal machine shape"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "BYTE-MASK",
+      "axis": "byte-width",
+      "definition": "an 8-bit wrap is relied on without an explicit 0xFF mask",
+      "catchers": [
+        {
+          "item": "rule:byte-width-lint",
+          "how": "flags the unmasked wrap"
+        },
+        {
+          "item": "lane:c3x",
+          "how": "executes it with 32-bit chars"
+        }
+      ]
+    },
+    {
+      "id": "INT-16",
+      "axis": "byte-width",
+      "definition": "int or size_t assumed wider than 16 bits",
+      "catchers": [
+        {
+          "item": "lane:dos16",
+          "how": "16-bit int"
+        },
+        {
+          "item": "lane:L3-avr",
+          "how": "16-bit int and size_t"
+        },
+        {
+          "item": "gate:dos-model-matrix",
+          "how": "16-bit size_t in the small models"
+        }
+      ]
+    },
+    {
+      "id": "INT-LLP64",
+      "axis": "byte-width",
+      "definition": "long assumed as wide as a pointer",
+      "catchers": [
+        {
+          "item": "lane:win-llp64-mingw",
+          "how": "32-bit long, 64-bit pointers"
+        },
+        {
+          "item": "lane:win-llp64-clang-cl",
+          "how": "same with clang-cl"
+        }
+      ]
+    },
+    {
+      "id": "INT-NOEXACT",
+      "axis": "byte-width",
+      "definition": "an exact-width 32-bit (or 16-bit) integer type is assumed to exist",
+      "catchers": [
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "types:min-width",
+          "how": "makes Tier 0 buildable without exact types"
+        },
+        {
+          "item": "horkos:symbolic-model",
+          "how": "proved for every legal machine shape"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "INT-MINRANGE",
+      "axis": "int-repr",
+      "definition": "int or long assumed to hold more than its minimum C89 range",
+      "catchers": [
+        {
+          "item": "lane:dos16",
+          "how": "int at 16 bits"
+        },
+        {
+          "item": "lane:i386-gcc",
+          "how": "long at 32 bits"
+        },
+        {
+          "item": "lane:win-llp64-mingw",
+          "how": "long at 32 bits on a 64-bit CPU"
+        },
+        {
+          "item": "horkos:symbolic-model",
+          "how": "proved for every legal machine shape"
+        }
+      ]
+    },
+    {
+      "id": "INT-ONES",
+      "axis": "int-repr",
+      "definition": "two's complement assumed (ones' complement and sign-magnitude are legal C89)",
+      "catchers": [
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "rule:repr-reliance",
+          "how": "no bitwise operations on possibly negative signed values"
+        },
+        {
+          "item": "horkos:symbolic-model",
+          "how": "proved for every legal machine shape"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "INT-PAD",
+      "axis": "int-repr",
+      "definition": "integer types assumed to have no padding bits or trap representations",
+      "catchers": [
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "rule:repr-reliance",
+          "how": "no reads of an object's bytes outside a plain copy"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "CHAR-SIGN",
+      "axis": "int-repr",
+      "definition": "plain char signedness assumed",
+      "catchers": [
+        {
+          "item": "lane:dos16",
+          "how": "unsigned plain char (Open Watcom)"
+        },
+        {
+          "item": "lane:dos32",
+          "how": "unsigned plain char"
+        },
+        {
+          "item": "gate:L4-unsigned-char",
+          "how": "-funsigned-char build and diff-exec on x86_64"
+        }
+      ]
+    },
+    {
+      "id": "PTR-CAP",
+      "axis": "pointer",
+      "definition": "a pointer assumed no wider than size_t or long, or free of bounds",
+      "catchers": [
+        {
+          "item": "lane:cheriot",
+          "how": "64-bit capability over a 32-bit address"
+        },
+        {
+          "item": "lane:morello",
+          "how": "128-bit capability over a 64-bit address"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "PTR-PROV",
+      "axis": "pointer",
+      "definition": "a pointer rebuilt from an integer (provenance laundered)",
+      "catchers": [
+        {
+          "item": "rule:T-MISRA-11.4",
+          "how": "pointer/integer conversion banned"
+        },
+        {
+          "item": "lane:cheriot",
+          "how": "the rebuilt pointer has no tag and traps"
+        },
+        {
+          "item": "lane:morello",
+          "how": "same at 64 bits"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "PTR-BYTECOPY",
+      "axis": "pointer",
+      "definition": "a pointer copied byte by byte and then used",
+      "catchers": [
+        {
+          "item": "lane:cheriot",
+          "how": "the byte copy loses the tag and traps"
+        },
+        {
+          "item": "lane:morello",
+          "how": "same at 64 bits"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "PTR-NULLREP",
+      "axis": "pointer",
+      "definition": "a null pointer assumed all-bits-zero (memset or calloc of pointer fields)",
+      "catchers": [
+        {
+          "item": "rule:T-L1-MEMSET-NONZERO-REP",
+          "how": "static ban on zero-filling aggregates with pointer or float fields"
+        },
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "PTR-16",
+      "axis": "pointer",
+      "definition": "data pointers assumed wider than 16 bits",
+      "catchers": [
+        {
+          "item": "gate:dos-model-matrix",
+          "how": "Open Watcom small and medium models: 16-bit near data pointers"
+        },
+        {
+          "item": "lane:L3-avr",
+          "how": "16-bit pointers"
+        }
+      ]
+    },
+    {
+      "id": "PTR-FNWIDTH",
+      "axis": "pointer",
+      "definition": "function and data pointers assumed to have the same width",
+      "catchers": [
+        {
+          "item": "gate:dos-model-matrix",
+          "how": "medium and compact models make them differ"
+        }
+      ]
+    },
+    {
+      "id": "OBJ-64K",
+      "axis": "pointer",
+      "definition": "objects assumed addressable beyond 64 KiB, or size_t as wide as a pointer",
+      "catchers": [
+        {
+          "item": "gate:dos-model-matrix",
+          "how": "compact, large and huge models"
+        }
+      ]
+    },
+    {
+      "id": "PTR-FUNCDESC",
+      "axis": "pointer",
+      "definition": "a function pointer assumed to be a code address (function descriptors)",
+      "catchers": [
+        {
+          "item": "card:8.23",
+          "how": "Rule 11.1: no function pointer conversions"
+        },
+        {
+          "item": "lane:ppc64be",
+          "how": "ELFv1 descriptors executed"
+        }
+      ]
+    },
+    {
+      "id": "PTR-CMP",
+      "axis": "pointer",
+      "definition": "pointers to different objects compared or subtracted",
+      "catchers": [
+        {
+          "item": "rule:T-MISRA-18.3",
+          "how": "relational compare across objects banned"
+        },
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        }
+      ]
+    },
+    {
+      "id": "PTR-WORDADDR",
+      "axis": "pointer",
+      "definition": "char pointers assumed to share the representation of word pointers",
+      "catchers": [
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        }
+      ]
+    },
+    {
+      "id": "END-BE32",
+      "axis": "endian",
+      "definition": "little-endian byte order assumed (32-bit)",
+      "catchers": [
+        {
+          "item": "lane:leon3-bare",
+          "how": "big-endian SPARC V8"
+        },
+        {
+          "item": "lane:sparc-user",
+          "how": "big-endian SPARC V8 user mode"
+        }
+      ]
+    },
+    {
+      "id": "END-BE64",
+      "axis": "endian",
+      "definition": "little-endian byte order assumed (64-bit)",
+      "catchers": [
+        {
+          "item": "lane:sparc64-user",
+          "how": "big-endian SPARC V9, LP64"
+        },
+        {
+          "item": "lane:ppc64be",
+          "how": "big-endian POWER, LP64"
+        }
+      ]
+    },
+    {
+      "id": "END-MIDDLE",
+      "axis": "endian",
+      "definition": "multi-byte types assumed little- or big-endian (middle-endian is legal)",
+      "catchers": [
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "rule:repr-reliance",
+          "how": "no reads of an object's bytes outside a plain copy"
+        }
+      ]
+    },
+    {
+      "id": "ALIGN-TRAP",
+      "axis": "align",
+      "definition": "misaligned access assumed to work",
+      "catchers": [
+        {
+          "item": "lane:leon3-bare",
+          "how": "traps on misaligned access"
+        },
+        {
+          "item": "lane:sparc-user",
+          "how": "traps"
+        },
+        {
+          "item": "card:12.19",
+          "how": "Cortex-M0 strict alignment"
+        }
+      ]
+    },
+    {
+      "id": "ALIGN-SILENT",
+      "axis": "align",
+      "definition": "misaligned access that silently returns wrong data (ARMv5 rotate)",
+      "catchers": [
+        {
+          "item": "lane:armv5",
+          "how": "executes the rotate"
+        },
+        {
+          "item": "lane:leon3-bare",
+          "how": "the same access traps here"
+        },
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "UBSan alignment check on every executed path"
+        }
+      ]
+    },
+    {
+      "id": "STRUCT-PAD",
+      "axis": "align",
+      "definition": "struct padding bytes compared, hashed or leaked",
+      "catchers": [
+        {
+          "item": "rule:T-L1-NO-MEMCMP-STRUCT",
+          "how": "no memcmp on structs"
+        },
+        {
+          "item": "card:9.17",
+          "how": "T-L1-PADDING-LEAK"
+        }
+      ]
+    },
+    {
+      "id": "ORD-WEAK",
+      "axis": "ordering",
+      "definition": "sequentially consistent or TSO ordering assumed (ARM, RISC-V)",
+      "catchers": [
+        {
+          "item": "lane:litmus",
+          "how": "litmus tests against the ARMv8 and RVWMO models"
+        },
+        {
+          "item": "card:9.6",
+          "how": "static atomic-ordering rules"
+        }
+      ]
+    },
+    {
+      "id": "ORD-NMCA",
+      "axis": "ordering",
+      "definition": "multi-copy atomicity assumed (POWER, IRIW)",
+      "catchers": [
+        {
+          "item": "lane:litmus",
+          "how": "litmus tests against the POWER model"
+        }
+      ]
+    },
+    {
+      "id": "ORD-RACE",
+      "axis": "ordering",
+      "definition": "data race",
+      "catchers": [
+        {
+          "item": "gate:L4-tsan",
+          "how": "ThreadSanitizer"
+        }
+      ]
+    },
+    {
+      "id": "EVAL-ORDER",
+      "axis": "eval-order",
+      "definition": "a result depends on an unspecified evaluation order",
+      "catchers": [
+        {
+          "item": "card:8.32",
+          "how": "Rule 13.2 with dynamic evidence"
+        },
+        {
+          "item": "lane:kampe",
+          "how": "a Kampe machine profile executes it"
+        },
+        {
+          "item": "gate:L4-eval-order-diff",
+          "how": "the interpreter flags read/write conflicts between unordered operands, naming the expression"
+        }
+      ]
+    },
+    {
+      "id": "FLT-X87",
+      "axis": "float",
+      "definition": "results assume no excess precision (FLT_EVAL_METHOD 2, double rounding)",
+      "catchers": [
+        {
+          "item": "lane:dos16",
+          "how": "x87 evaluation"
+        },
+        {
+          "item": "lane:dos32",
+          "how": "x87 evaluation"
+        },
+        {
+          "item": "gate:L4-fp-modes",
+          "how": "i386 -mfpmath=387 rerun"
+        }
+      ]
+    },
+    {
+      "id": "FLT-NONIEEE",
+      "axis": "float",
+      "definition": "IEEE 754 formats assumed",
+      "catchers": [
+        {
+          "item": "lane:c3x",
+          "how": "TI's own float format"
+        }
+      ]
+    },
+    {
+      "id": "FLT-DBL32",
+      "axis": "float",
+      "definition": "double assumed wider than binary32",
+      "catchers": [
+        {
+          "item": "lane:L3-avr",
+          "how": "avr-gcc's 32-bit double"
+        }
+      ]
+    },
+    {
+      "id": "FLT-FTZ",
+      "axis": "float",
+      "definition": "subnormals assumed present",
+      "catchers": [
+        {
+          "item": "lane:c3x",
+          "how": "a float format with no subnormals (B14)"
+        }
+      ]
+    },
+    {
+      "id": "FLT-FMA",
+      "axis": "float",
+      "definition": "results depend on whether a*b+c is contracted",
+      "catchers": [
+        {
+          "item": "flag:fp-contract-off",
+          "how": "contraction off on every lane, recorded in the profile"
+        }
+      ]
+    },
+    {
+      "id": "FLT-ROUND",
+      "axis": "float",
+      "definition": "round-to-nearest assumed",
+      "catchers": [
+        {
+          "item": "gate:L4-fp-modes",
+          "how": "all four rounding modes"
+        }
+      ]
+    },
+    {
+      "id": "FLT-LDBL-DD",
+      "axis": "float",
+      "definition": "long double assumed IEEE (IBM double-double)",
+      "catchers": [
+        {
+          "item": "rule:no-long-double",
+          "how": "Tier 0 uses no long double"
+        },
+        {
+          "item": "lane:ppc64be",
+          "how": "double-double executed"
+        }
+      ]
+    },
+    {
+      "id": "FLT-TOINT",
+      "axis": "float",
+      "definition": "a float converted to an integer type out of range",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "float-cast-overflow on executed paths"
+        },
+        {
+          "item": "lib:total-numeric",
+          "how": "checked float-to-integer conversion"
+        }
+      ]
+    },
+    {
+      "id": "ABI-ASM",
+      "axis": "abi",
+      "definition": "hand assembly breaks the calling convention or clobbers state",
+      "catchers": [
+        {
+          "item": "gate:L4-asm-check",
+          "how": "assembly checks"
+        },
+        {
+          "item": "gate:L1-asm-isolation",
+          "how": "isolated .S only"
+        },
+        {
+          "item": "gate:L4-diff-exec",
+          "how": "outputs equal across lanes"
+        },
+        {
+          "item": "card:9.14",
+          "how": "generated register-clobber test per ABI row"
+        }
+      ]
+    },
+    {
+      "id": "ABI-SYMNAME",
+      "axis": "abi",
+      "definition": "assembly symbols assume one name decoration",
+      "catchers": [
+        {
+          "item": "lane:dos16",
+          "how": "Watcom trailing underscore"
+        },
+        {
+          "item": "lane:win-llp64-mingw",
+          "how": "PE/COFF names"
+        },
+        {
+          "item": "check:macho-static",
+          "how": "Mach-O leading underscore"
+        }
+      ]
+    },
+    {
+      "id": "ABI-REGWIN",
+      "axis": "abi",
+      "definition": "flat register file assumed (register windows)",
+      "catchers": [
+        {
+          "item": "lane:leon3-bare",
+          "how": "SPARC register windows"
+        },
+        {
+          "item": "lane:sparc64-user",
+          "how": "SPARC V9 windows"
+        },
+        {
+          "item": "card:9.14",
+          "how": "SPARC window-flush row in the ABI table, clobber test on SPARC"
+        }
+      ]
+    },
+    {
+      "id": "ABI-RESERVEDREG",
+      "axis": "abi",
+      "definition": "hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64)",
+      "catchers": [
+        {
+          "item": "check:macho-static",
+          "how": "no x18 in arm64 assembly"
+        }
+      ]
+    },
+    {
+      "id": "ABI-MIXEDCOMP",
+      "axis": "abi",
+      "definition": "a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width)",
+      "catchers": [
+        {
+          "item": "gate:mixed-link",
+          "how": "cross-linked builds, outputs diffed"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "ABI-STACK",
+      "axis": "abi",
+      "definition": "stack depth exceeds the target's stack",
+      "catchers": [
+        {
+          "item": "rule:T-L1-STACK-FRAME",
+          "how": "frame size cap"
+        },
+        {
+          "item": "card:9.10",
+          "how": "cumulative call graph"
+        },
+        {
+          "item": "rule:T-L1-NO-RECURSION",
+          "how": "no recursion"
+        },
+        {
+          "item": "card:arch-facts",
+          "how": "bound against each lane real stack from the memory-map table; LEON3 guard region"
+        }
+      ]
+    },
+    {
+      "id": "TRAP-BEFORE-INIT",
+      "axis": "abi",
+      "definition": "a trap handler runs before static storage is initialised",
+      "catchers": [
+        {
+          "item": "rule:port-kit-startup",
+          "how": "port-kit startup rule, checked per lane"
+        },
+        {
+          "item": "card:arch-facts",
+          "how": "trap order as a startup-generator invariant, generated self-test per lane"
+        }
+      ]
+    },
+    {
+      "id": "KERNEL-FLOAT",
+      "axis": "abi",
+      "definition": "floating point used in kernel context",
+      "catchers": [
+        {
+          "item": "rule:T-L1-KERNEL-NO-FLOAT",
+          "how": "kernel slices use no float"
+        }
+      ]
+    },
+    {
+      "id": "MEM-HARVARD",
+      "axis": "memspace",
+      "definition": "constant data assumed in the data address space",
+      "catchers": [],
+      "exception": {
+        "decision": "cp821g-P6a",
+        "why": "constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system"
+      }
+    },
+    {
+      "id": "MEM-TINY",
+      "axis": "memspace",
+      "definition": "more RAM or a larger segment assumed than the target has",
+      "catchers": [
+        {
+          "item": "lane:dos16",
+          "how": "64 KiB segments"
+        },
+        {
+          "item": "lane:L3-avr",
+          "how": "a few KiB of SRAM"
+        },
+        {
+          "item": "gate:L4-size",
+          "how": "size budget per lane"
+        },
+        {
+          "item": "rule:T-L1-NO-MALLOC",
+          "how": "no heap in Tier 0"
+        }
+      ]
+    },
+    {
+      "id": "MEM-LOCALSTORE",
+      "axis": "memspace",
+      "definition": "one flat memory assumed (local store with explicit transfers, Cell SPU)",
+      "catchers": [],
+      "exception": {
+        "decision": "cp821g-P6a",
+        "why": "Tier 0 keeps one flat memory; Ambrosia makes memory spaces part of its type system"
+      }
+    },
+    {
+      "id": "OS-SYSCALL",
+      "axis": "os-seam",
+      "definition": "system-call ABI differences per kernel",
+      "catchers": [
+        {
+          "item": "gate:L3-kernel",
+          "how": "real kernels on i386, sparc and sparc64"
+        }
+      ]
+    },
+    {
+      "id": "OS-WIN-CRT",
+      "axis": "os-seam",
+      "definition": "Windows imports beyond kernel32 and msvcrt",
+      "catchers": [
+        {
+          "item": "card:12.8",
+          "how": "PE import check under Wine"
+        },
+        {
+          "item": "card:12.13",
+          "how": "native Windows"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "OS-FAULTS",
+      "axis": "os-seam",
+      "definition": "system calls assumed to succeed whole (EINTR, short reads and writes, ENOSPC, EAGAIN)",
+      "catchers": [
+        {
+          "item": "gate:hostile-os-seam",
+          "how": "every call fails once, short I/O"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "OS-Y2038",
+      "axis": "os-seam",
+      "definition": "a 32-bit time_t or a monotonic clock assumed",
+      "catchers": [
+        {
+          "item": "gate:hostile-os-seam",
+          "how": "a clock past 2038 and one going backwards"
+        }
+      ]
+    },
+    {
+      "id": "OS-MACOS",
+      "axis": "os-seam",
+      "definition": "Linux and Windows assumed to be the only hosts (Mach-O, libSystem-only system calls, signing)",
+      "catchers": [
+        {
+          "item": "lane:darling",
+          "how": "executes the shipped Mach-O artefact and libSystem backend"
+        },
+        {
+          "item": "check:macho-static",
+          "how": "imports, system calls, signature"
+        },
+        {
+          "item": "kampe:os-side",
+          "how": "macOS-like personality"
+        }
+      ]
+    },
+    {
+      "id": "OS-FSNAMES",
+      "axis": "os-seam",
+      "definition": "file names assumed case-sensitive and unrestricted (case-insensitive, reserved names, 8.3, path limits)",
+      "catchers": [
+        {
+          "item": "kampe:os-side",
+          "how": "macOS-, Windows- and DOS-like name rules"
+        },
+        {
+          "item": "card:12.8",
+          "how": "Wine's case-insensitive names"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "OS-PAGESIZE",
+      "axis": "os-seam",
+      "definition": "a 4096-byte page assumed",
+      "catchers": [
+        {
+          "item": "kampe:os-side",
+          "how": "16 KiB and 64 KiB pages"
+        }
+      ]
+    },
+    {
+      "id": "OS-TEXTMODE",
+      "axis": "os-seam",
+      "definition": "LF line ends assumed for text I/O (CRLF translation)",
+      "catchers": [
+        {
+          "item": "kampe:os-side",
+          "how": "CRLF personalities"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "TC-LINEAGE",
+      "axis": "toolchain",
+      "definition": "a construct every GCC, Clang and Open Watcom accepts beyond C89, or a behaviour they share by accident",
+      "catchers": [
+        {
+          "item": "gate:L1-gcc",
+          "how": "strict C89 compile"
+        },
+        {
+          "item": "gate:L1-clang",
+          "how": "strict C89 compile"
+        },
+        {
+          "item": "lane:tinycc",
+          "how": "a fourth lineage executes every slice"
+        }
+      ]
+    },
+    {
+      "id": "TC-UBOPT",
+      "axis": "toolchain",
+      "definition": "the optimiser exploits undefined behaviour",
+      "catchers": [
+        {
+          "item": "gate:L4-gcc-O2",
+          "how": "optimised build"
+        },
+        {
+          "item": "gate:L4-clang-O2",
+          "how": "optimised build"
+        },
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "UB on executed paths"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "all inputs"
+        }
+      ]
+    },
+    {
+      "id": "TC-OPTEQUIV",
+      "axis": "toolchain",
+      "definition": "behaviour changes between optimisation levels",
+      "catchers": [
+        {
+          "item": "gate:L4-diff-exec",
+          "how": "O0 and O2 outputs equal"
+        }
+      ]
+    },
+    {
+      "id": "TC-HOSTENV",
+      "axis": "toolchain",
+      "definition": "a verdict depends on the host (locale, time zone, paths, directory order, CPU count)",
+      "catchers": [
+        {
+          "item": "check:reproducible-build",
+          "how": "reproducible builds"
+        },
+        {
+          "item": "gate:repro-contortion",
+          "how": "verdicts bit-identical across host settings"
+        }
+      ]
+    },
+    {
+      "id": "CS-EBCDIC",
+      "axis": "charset",
+      "definition": "an ASCII execution character set assumed",
+      "catchers": [
+        {
+          "item": "kampe:charset",
+          "how": "literals re-encoded to EBCDIC, output compared after converting back"
+        }
+      ]
+    },
+    {
+      "id": "LIM-C89",
+      "axis": "limits",
+      "definition": "identifiers, literals or nesting beyond C89's 31/509/15 limits",
+      "catchers": [
+        {
+          "item": "rule:T-MISRA-5.1",
+          "how": "31 significant characters"
+        },
+        {
+          "item": "card:8.28",
+          "how": "Rule 5.1 fixture"
+        },
+        {
+          "item": "rule:c89-limits",
+          "how": "509 and 15"
+        }
+      ]
+    },
+    {
+      "id": "LIM-EXT6",
+      "axis": "limits",
+      "definition": "external names distinct beyond 6 case-insensitive characters",
+      "catchers": [
+        {
+          "item": "kampe:ext6",
+          "how": "a generated 6-character map, proven to link"
+        }
+      ]
+    },
+    {
+      "id": "TIME-CT",
+      "axis": "timing",
+      "definition": "secret-dependent branch or index",
+      "catchers": [
+        {
+          "item": "gate:constant-time",
+          "how": "constant-time gate"
+        }
+      ]
+    },
+    {
+      "id": "UB-SIGNED-OVF",
+      "axis": "ub-core",
+      "definition": "signed overflow",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "UBSan"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--signed-overflow-check"
+        }
+      ]
+    },
+    {
+      "id": "UB-SHIFT",
+      "axis": "ub-core",
+      "definition": "shift by the width or more, or by a negative count",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "UBSan"
+        },
+        {
+          "item": "lib:total-numeric",
+          "how": "total shifts"
+        }
+      ]
+    },
+    {
+      "id": "UB-UNINIT",
+      "axis": "ub-core",
+      "definition": "read of uninitialised storage",
+      "catchers": [
+        {
+          "item": "gate:L4-msan",
+          "how": "MemorySanitizer"
+        },
+        {
+          "item": "rule:T-MISRA-9.1",
+          "how": "read before set"
+        },
+        {
+          "item": "gate:poison-fill",
+          "how": "poison-fill diff-exec on every lane"
+        }
+      ]
+    },
+    {
+      "id": "UB-TEMPORAL",
+      "axis": "ub-core",
+      "definition": "use after free or after the object's lifetime",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "AddressSanitizer"
+        },
+        {
+          "item": "rule:T-L1-NO-MALLOC",
+          "how": "no heap in Tier 0"
+        }
+      ]
+    },
+    {
+      "id": "UB-UNSEQ",
+      "axis": "ub-core",
+      "definition": "a scalar modified twice, or modified and read for another purpose, between sequence points",
+      "catchers": [
+        {
+          "item": "card:8.32",
+          "how": "Rule 13.2 static detector"
+        },
+        {
+          "item": "gate:L4-eval-order-diff",
+          "how": "the interpreter tracks accesses between sequence points"
+        }
+      ]
+    },
+    {
+      "id": "UB-ALIAS",
+      "axis": "ub-core",
+      "definition": "access through an incompatible type (effective type)",
+      "catchers": [
+        {
+          "item": "gate:L4-tysan",
+          "how": "TypeSanitizer"
+        }
+      ]
+    },
+    {
+      "id": "UB-OOB",
+      "axis": "ub-core",
+      "definition": "out-of-bounds access",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "AddressSanitizer"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--bounds-check, --pointer-check"
+        },
+        {
+          "item": "lane:cheriot",
+          "how": "bounds trap"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "UB-DIV0",
+      "axis": "ub-core",
+      "definition": "division by zero, or INT_MIN / -1",
+      "catchers": [
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--div-by-zero-check"
+        },
+        {
+          "item": "card:9.19",
+          "how": "T-L1-DIV-INT-MIN"
+        },
+        {
+          "item": "lib:total-numeric",
+          "how": "checked division"
+        }
+      ]
+    },
+    {
+      "id": "RES-EXHAUST",
+      "axis": "resource",
+      "definition": "resources assumed available",
+      "catchers": [
+        {
+          "item": "rule:T-L1-NO-MALLOC",
+          "how": "no heap in Tier 0"
+        },
+        {
+          "item": "gate:hostile-os-seam",
+          "how": "ENOSPC and allocation failure from the OS"
+        }
+      ]
+    },
+    {
+      "id": "HARN-LAYERSKIP",
+      "axis": "harness",
+      "definition": "a check silently skips a whole layer",
+      "catchers": [
+        {
+          "item": "test:selection-golden",
+          "how": "frozen gate selection"
+        },
+        {
+          "item": "test:e2e-gate-counts",
+          "how": "gate counts per run in E2E"
+        },
+        {
+          "item": "audit:gcs-missing-evidence",
+          "how": "tartarus audit: missing gate evidence"
+        },
+        {
+          "item": "audit:mode-aware",
+          "how": "per run: the audit samples the layers the run's mode executes"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "HARN-VACUOUS",
+      "axis": "harness",
+      "definition": "a proof or test passes vacuously (unreachable site, killed prover, empty test)",
+      "catchers": [
+        {
+          "item": "gate:L0-amend-nonvacuous",
+          "how": "vacuous amendments refused"
+        },
+        {
+          "item": "gate:L4-negprobe",
+          "how": "negative probes"
+        },
+        {
+          "item": "gate:vacuity",
+          "how": "unreachable sites report not_checked"
+        }
+      ]
+    },
+    {
+      "id": "HARN-CACHE",
+      "axis": "harness",
+      "definition": "a cached verdict is replayed for changed inputs",
+      "catchers": [
+        {
+          "item": "audit:T-CACHE-AUDIT",
+          "how": "sampled re-runs of reuse decisions"
+        }
+      ]
+    },
+    {
+      "id": "HARN-UNPROVEN-GROWTH",
+      "axis": "harness",
+      "definition": "validated-but-unproven code grows silently, or a known gap rots",
+      "catchers": [
+        {
+          "item": "rule:gap-ledger",
+          "how": "counted per component, grows only through the signed ledger; stale gap rows fail"
+        }
+      ]
+    },
+    {
+      "id": "HARN-TIMING-LAYOUT",
+      "axis": "harness",
+      "definition": "a per-process code or stack layout regime decides a timing verdict",
+      "catchers": [
+        {
+          "item": "card:8.21k",
+          "how": "rounds in fresh processes with a warm-up round"
+        }
+      ]
+    },
+    {
+      "id": "HARN-TIMING-SHORT",
+      "axis": "harness",
+      "definition": "a 10-30-cycle routine flips between speed states, so its measured verdict is noise",
+      "catchers": [
+        {
+          "item": "gate:pipeline-model",
+          "how": "instruction counts plus a static pipeline model"
+        }
+      ]
+    },
+    {
+      "id": "HARN-TIMING-BUSYHOST",
+      "axis": "harness",
+      "definition": "a timing step shares the host with other work and fails as inconclusive",
+      "catchers": [
+        {
+          "item": "card:8.21k",
+          "how": "exclusive quiet mode"
+        }
+      ]
+    },
+    {
+      "id": "PTR-CAP-RVY",
+      "axis": "pointer",
+      "definition": "behaviour specific to the unratified RISC-V CHERI standard's encoding",
+      "catchers": [],
+      "exception": {
+        "decision": "cp821g-P6a",
+        "why": "the CHERI ruling takes frozen specifications only; CHERIoT and Morello cover capability semantics",
+        "reopen": "the RISC-V CHERI standard is ratified"
+      }
+    },
+    {
+      "id": "RES-HANDLE-LEAK",
+      "axis": "resource",
+      "definition": "an OS handle is still open when its program ends",
+      "catchers": [
+        {
+          "item": "card:8.21a",
+          "how": "t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint"
+        }
+      ]
+    },
+    {
+      "id": "RES-PAIR-MEM",
+      "axis": "resource",
+      "definition": "an arena mark, pool handle or pool page pin is not released on some path",
+      "catchers": [
+        {
+          "item": "card:mem-resource-pairs",
+          "how": "Dir 4.13 lint on declared t_pool and t_arena pairs"
+        },
+        {
+          "item": "horkos:resource-contracts",
+          "how": "per-function proof of each declared pair"
+        }
+      ],
+      "needed_by": [
+        "pilot:msvcrt"
+      ]
+    },
+    {
+      "id": "UB-NULL",
+      "axis": "ub-core",
+      "definition": "a null pointer is dereferenced, or a null result is used unchecked",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "UBSan and the fault report"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--pointer-check"
+        }
+      ]
+    },
+    {
+      "id": "INT-NARROW",
+      "axis": "int-repr",
+      "definition": "a conversion loses value or changes sign",
+      "catchers": [
+        {
+          "item": "gate:L1-gcc",
+          "how": "-Wconversion, -Wsign-conversion"
+        },
+        {
+          "item": "gate:L1-clang",
+          "how": "-Wconversion, -Wsign-conversion"
+        }
+      ]
+    },
+    {
+      "id": "INT-WRAP",
+      "axis": "int-repr",
+      "definition": "unsigned arithmetic wraps where it was not meant to",
+      "catchers": [
+        {
+          "item": "gate:L4-asan-ubsan",
+          "how": "unsigned-integer-overflow"
+        },
+        {
+          "item": "gate:L5-cbmc",
+          "how": "--unsigned-overflow-check"
+        }
+      ]
+    },
+    {
+      "id": "UB-OVERLAP",
+      "axis": "ub-core",
+      "definition": "an object is copied or assigned onto an overlapping object",
+      "catchers": [
+        {
+          "item": "card:8.34",
+          "how": "static overlap rule plus CBMC evidence"
+        }
+      ]
+    },
+    {
+      "id": "RES-SECRET-WIPE",
+      "axis": "resource",
+      "definition": "a secret is left in memory on some exit path, or its wipe is optimised away",
+      "catchers": [
+        {
+          "item": "card:9.21",
+          "how": "T-L1-SECRET-WIPE"
+        }
+      ]
+    },
+    {
+      "id": "HARN-WEAK-TEST",
+      "axis": "harness",
+      "definition": "the tests pass on code that computes a wrong result",
+      "catchers": [
+        {
+          "item": "card:10.12",
+          "how": "full mutation audit"
+        },
+        {
+          "item": "card:10.13",
+          "how": "changed functions mutated on every verify"
+        }
+      ]
+    },
+    {
+      "id": "RES-WORK-GROWTH",
+      "axis": "resource",
+      "definition": "chosen input makes the work grow far faster than its size (colliding map keys, worst-case sort)",
+      "catchers": [
+        {
+          "item": "gate:work-growth",
+          "how": "counted work against a declared bound"
+        }
+      ]
+    },
+    {
+      "id": "STATE-PARTIAL",
+      "axis": "resource",
+      "definition": "a failed call leaves caller-visible state half-updated",
+      "catchers": [
+        {
+          "item": "gate:state-on-failure",
+          "how": "each failure path checked by test and CBMC"
+        }
+      ]
+    },
+    {
+      "id": "STATE-ORDER",
+      "axis": "resource",
+      "definition": "calls made in the wrong order: use before init, use after close, close twice",
+      "catchers": [
+        {
+          "item": "gate:call-order",
+          "how": "each forbidden order must be refused"
+        }
+      ]
+    }
+  ],
+  "risks": [
+    {
+      "id": "CLIFF-ALIAS-KEY",
+      "definition": "a module-wide alias summary inside a function's proof key: any edit re-proves every function",
+      "owner": "cache:per-function",
+      "by": "ambrosia-stage1",
+      "decision": "cp821g-P11"
+    },
+    {
+      "id": "CLIFF-CONTRACT-TEXT",
+      "definition": "contract digests over raw text: reformatting a contract re-proves every caller",
+      "owner": "horkos:z2-canonical",
+      "by": "ambrosia-stage1",
+      "decision": "cp821g-P11"
+    },
+    {
+      "id": "CLIFF-SOLVER",
+      "definition": "solver-encoding instability: a trivially different encoding turns a fast proof into a timeout",
+      "owner": "horkos:certificates",
+      "by": "ambrosia-stage1",
+      "decision": "cp821g-P11"
+    },
+    {
+      "id": "CLIFF-GLOBAL-KEY",
+      "definition": "global settings (image ID, timeout) inside a per-function key: every image rebuild re-proves everything",
+      "owner": "cache:per-function",
+      "by": "ambrosia-stage1",
+      "decision": "cp821g-P11"
+    }
+  ]
+}

@@ -190,6 +190,6 @@ t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms);
  * returns (none). It is an object, not a function of the slice, because
  * no test can run a call that ends the program and still report.
  */
-extern void (*const t_os_be_exit)(int code);
+extern void (*const t_os_be_exit)(t_i32 code);
 
 #endif /* T_OS_BACKEND_H */

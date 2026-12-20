@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -45,7 +46,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	if m.Triage == "foreign_quarantine" {
 		return runQuarantineLayer4(ctx, sliceDir, m, sizes)
 	}
-	tmpDir, err := os.MkdirTemp("", "tartarus-l4-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l4")
 	if err != nil {
 		res := []diag.GateResult{{
 			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
@@ -120,16 +121,11 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}
 
 	if m.Concurrency == "concurrent" {
-		tsanArgs := append(cStdArgs(m), fpContractOff,
-			"-O1", "-g", "-fno-omit-frame-pointer",
-			"-fsanitize=thread",
-		)
-		tsanArgs = append(tsanArgs, "-pthread")
 		profiles = append(profiles, buildProfile{
 			Gate:        "L4-tsan",
 			Compiler:    driverForCompliance("clang", m.EffectiveCompliance()),
 			RuleID:      "T-L4-TSAN",
-			CompileArgs: tsanArgs,
+			CompileArgs: tsanArgsFor(m),
 			RunEnv: []string{
 				"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1",
 			},
@@ -212,7 +208,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	go func() {
 		defer wg.Done()
 		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, progs, func(p testProgram) []string {
-			return append(append(append(inputsFor(p), runtimeAsmPath("linux", "x86_64")), cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...)
+			return append(inputsFor(p), uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...))...)
 		})
 	}()
 	wg.Wait()
@@ -284,8 +280,13 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	// _raw name behind the generated hook wrapper (thunksan.go); every other
 	// profile links the thunk as assembled.
 	var wrappedThunks, unwrappedThunks []string
-	fixedAsm := append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...)
-	for i, src := range append(fixedAsm, p.AsmInputs...) {
+	fixedAsm := uniquePaths(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...))
+	// CP 8.21b: the CPU file is always linked as the lane runtime; it goes
+	// behind the hooks when the build also links a generated binding
+	// (core/t_os/t_os_sys_<stem>_sys.c), the C that calls the system-call
+	// entries.
+	wrapRuntime := linksSysBinding(cInputs)
+	for i, src := range append(fixedAsm, withoutPath(p.AsmInputs, runtimeAsmPath("linux", "x86_64"))...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("%s%s-asm%d.o", p.Gate, p.BinSuffix, i))
 		ares := runCmd(ctx, CompileTimeout, nil, sliceDir, asmCompiler, "-c", src, "-o", obj)
 		asmMs += ares.Duration.Milliseconds()
@@ -301,11 +302,11 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}
 		asmObjs = append(asmObjs, obj)
 		w, isThunk := thunkSanWrap(src)
-		if i < len(fixedAsm) || !isThunk || p.Sanitizer == "" {
+		if !isThunk || p.Sanitizer == "" || !wrapRuntime {
 			continue
 		}
 		if !thunkHookSanitizers[p.Sanitizer] {
-			unwrappedThunks = append(unwrappedThunks, w.Decl)
+			unwrappedThunks = append(unwrappedThunks, w.Decls...)
 			continue
 		}
 		wobj, wres, failed := wrapThunkObject(ctx, sliceDir, obj, w, asmCompiler, p.CompileArgs, incArgs)
@@ -321,7 +322,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, wobj)
-		wrappedThunks = append(wrappedThunks, w.Decl)
+		wrappedThunks = append(wrappedThunks, w.Decls...)
 	}
 	thunkNote := thunkWrapNote(p.Sanitizer, wrappedThunks, unwrappedThunks)
 
@@ -360,7 +361,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 					linkArgs = append(linkArgs, fl)
 				}
 			}
-			linkArgs = append(linkArgs, "-o", binPath)
+			linkArgs = append(linkArgs, gcSections, "-o", binPath)
 			compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, linkArgs...)
 			compRes.Duration += totalDur
 		}
@@ -370,20 +371,11 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		args = append(args, incArgs...)
 		args = append(args, cInputs...)
 		args = append(args, asmObjs...)
-		args = append(args, "-o", binPath)
+		args = append(args, gcSections, "-o", binPath)
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
 	}
 	if compRes.ExitCode != 0 {
-		ds := diag.ParseCompilerDiagnostics(p.Gate, p.Compiler, compRes.Stderr)
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate:     p.Gate,
-				Tool:     p.Compiler,
-				RuleID:   p.RuleID + "-COMPILE",
-				Severity: "error",
-				Message:  strings.TrimSpace(compRes.Stderr),
-			}}
-		}
+		ds := buildDiags(p.Gate, p.Compiler, p.RuleID+"-COMPILE", compRes)
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:       p.Gate,
@@ -392,7 +384,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Summary:    "compile failed",
 			},
 			Diags:    ds,
-			RunClass: diag.FaultCompile,
+			RunClass: buildFaultClass(compRes),
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
@@ -402,7 +394,10 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if p.Sanitizer != "" {
 		runEnv = withSymbolizer(runEnv)
 	}
-	runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
+	runRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+		gate: p.Gate, step: "l4-run", timeout: TestRunTimeout, env: runEnv, dir: tmpDir, bin: binPath,
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+	})
 	totalMs := asmMs + compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 
 	var tr TraceResult
@@ -472,7 +467,24 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, tr
 	}
 
-	passSummary := ""
+	// CP 8.21a: the exit matched and no sanitizer fired, so the t_os_halt
+	// handle-leak report is the only witness left.
+	if d := handleLeakDiagnostic(p.Gate, p.Compiler, testFileName(p.Program), combinedOut, p.Program.openAtHalt); d != nil {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:       p.Gate,
+				Status:     diag.StatusFail,
+				DurationMs: totalMs,
+				Summary:    "t_os handles left open at halt",
+			},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
+		}, tr
+	}
+
+	// CP 8.21b (Path A): the runtime CPU file's wrapping is reported even
+	// when the slice has no assembly of its own.
+	passSummary := thunkNote
 	if len(p.AsmInputs) > 0 {
 		passSummary = joinNote(fmt.Sprintf("assembled %d x86_64 .S file(s) with %s -c and linked", len(p.AsmInputs), p.Compiler), thunkNote)
 	}
@@ -609,38 +621,17 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	} else {
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
+		mingwDropped := 0
 		for _, src := range sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL) {
-			clMsvcArgs := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
-			clMsvcArgs = append(clMsvcArgs, fpContractOff,
-				"-Wall", "-Wextra", "-Werror",
-				"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
-				"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
-			)
-			clMsvcArgs = append(clMsvcArgs, depIncs...)
-			clMsvcArgs = append(clMsvcArgs,
-				"-isystem", "/usr/x86_64-w64-mingw32/include",
-				"-fsyntax-only", src,
-			)
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", clMsvcArgs...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", winMSVCSyntaxArgs(m, sliceDir, depIncs, src)...)
 			totalMs += res.Duration.Milliseconds()
 			if res.ExitCode != 0 {
-				// Ignore only mingw-specific header incompatibilities under MSVC target if any;
-				// all real user warnings/errors are preserved.
-				if !strings.Contains(res.Stderr, "/usr/x86_64-w64-mingw32/include/") {
-					ds := diag.ParseCompilerDiagnostics(gateName, "clang-msvc", res.Stderr)
-					for k := range ds {
-						ds[k].RuleID = "T-L4-WIN-LLP64"
-					}
-					if len(ds) == 0 {
-						ds = []diag.Diagnostic{{
-							Gate: gateName, Tool: "clang-msvc", RuleID: "T-L4-WIN-LLP64",
-							Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
-						}}
-					}
-					diags = append(diags, ds...)
-				}
+				ds, dropped := winMSVCDiagnostics(gateName, filepath.Base(src), res.Stderr)
+				mingwDropped += dropped
+				diags = append(diags, ds...)
 			}
 		}
+		summary = winMSVCSummary(summary, mingwDropped)
 	}
 
 	if len(diags) > 0 {
@@ -664,8 +655,89 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	}
 }
 
+// winMSVCErrorLimit replaces clang's default limit of 20 errors on the
+// clang-msvc syntax check (CP 8.11c): mingw header errors (five from
+// process.h) must not use up the limit before the slice's own errors are
+// printed. When the limit is reached clang prints an unlocated "fatal error:
+// too many errors emitted", which fails the gate.
+const winMSVCErrorLimit = "-ferror-limit=200"
+
+// winMSVCSyntaxArgs is the clang-20 command line of the default public
+// image's LLP64 syntax check: the MSVC target with the mingw-w64 headers
+// standing in for the MSVC SDK.
+func winMSVCSyntaxArgs(m *contract.Manifest, sliceDir string, depIncs []string, src string) []string {
+	args := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
+	args = append(args, fpContractOff,
+		"-Wall", "-Wextra", "-Werror",
+		"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
+		"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
+	)
+	args = append(args, depIncs...)
+	return append(args,
+		"-isystem", "/usr/x86_64-w64-mingw32/include",
+		winMSVCErrorLimit, "-fsyntax-only", src,
+	)
+}
+
+// winMSVCSummary names the mingw header diagnostics dropped, so a drop is
+// never silent.
+func winMSVCSummary(base string, dropped int) string {
+	if dropped == 0 {
+		return base
+	}
+	return fmt.Sprintf("%s; %d mingw header diagnostic(s) dropped", base, dropped)
+}
+
+// winUnlocatedErrorRe matches a compiler or driver error printed without a
+// file location ("clang-20: error: ...", "fatal error: too many errors
+// emitted"), never a source excerpt that happens to contain "error:".
+var winUnlocatedErrorRe = regexp.MustCompile(`^(?:[^\s:]+: )?(?:fatal )?error:`)
+
+// winMSVCDiagnostics turns a failed clang-msvc syntax check on the default
+// public image into the gate's diagnostics (CP 8.11c, Andrew 2026-12-14,
+// ledger L-017). That path stands the mingw-w64 headers in for the MSVC SDK,
+// and some of them do not parse under the MSVC target (process.h, reached
+// from unistd.h), so a diagnostic located in a mingw header is dropped and
+// counted. Everything else is kept: every diagnostic located elsewhere, a
+// fatal error or a path with a ".." component wherever it is located, and
+// every error printed with no location. Until CP 8.11c the whole failure was
+// dropped whenever stderr mentioned the mingw include directory, which hid
+// the slice's own errors printed beside it. A failure that leaves nothing
+// kept and drops nothing is reported whole.
+func winMSVCDiagnostics(gateName, srcBase, stderr string) ([]diag.Diagnostic, int) {
+	var kept []diag.Diagnostic
+	dropped := 0
+	for _, raw := range strings.Split(stderr, "\n") {
+		line := strings.TrimSpace(raw)
+		ds := diag.ParseCompilerDiagnostics(gateName, "clang-msvc", line)
+		if len(ds) == 0 {
+			if winUnlocatedErrorRe.MatchString(line) {
+				kept = append(kept, diag.Diagnostic{
+					Gate: gateName, Tool: "clang-msvc", Severity: "error", File: srcBase, Message: line,
+				})
+			}
+			continue
+		}
+		if strings.HasPrefix(line, "/usr/x86_64-w64-mingw32/include/") &&
+			!strings.Contains(line, "/../") && !strings.Contains(line, "fatal error:") {
+			dropped += len(ds)
+			continue
+		}
+		kept = append(kept, ds...)
+	}
+	if len(kept) == 0 && dropped == 0 {
+		kept = []diag.Diagnostic{{
+			Gate: gateName, Tool: "clang-msvc", Severity: "error", File: srcBase, Message: strings.TrimSpace(stderr),
+		}}
+	}
+	for k := range kept {
+		kept[k].RuleID = "T-L4-WIN-LLP64"
+	}
+	return kept, dropped
+}
+
 func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
-	tmpDir, err := os.MkdirTemp("", "tartarus-l4q-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l4q")
 	if err != nil {
 		res := []diag.GateResult{{
 			Name: "L4-setup", Status: diag.StatusFail, Summary: err.Error(),
@@ -684,6 +756,11 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	extraC89 := append(depSourcePaths(m, lanes.LaneX8664GCC), rtMathSourcePath(m)...)
 	extraC89 = append(extraC89, syncBackendInputs(m, lanes.LaneX8664GCC)...)
 	dialect := m.EffectiveForeignDialect()
+	// One program holds every test; a single test names it.
+	quarantineProgram := "tests"
+	if len(tests) == 1 {
+		quarantineProgram = filepath.Base(tests[0])
+	}
 
 	type qProfile struct {
 		Gate      string
@@ -705,7 +782,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			Sanitizer: "asan_ubsan",
 			Flags: []string{
 				fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				asanUBSanFlagFor(m),
 				"-fno-sanitize-recover=all",
 			},
 			RunEnv: []string{
@@ -720,7 +797,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			Family:    "clang",
 			RuleID:    "T-L4-TSAN",
 			Sanitizer: "tsan",
-			Flags:     []string{fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", "-fsanitize=thread"},
+			Flags:     []string{fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", tsanSanitizer},
 			RunEnv:    []string{"TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1"},
 		})
 	}
@@ -761,7 +838,10 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			if p.Sanitizer != "" {
 				runEnv = withSymbolizer(runEnv)
 			}
-			runRes := runCmd(ctx, TestRunTimeout, runEnv, tmpDir, binPath)
+			runRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+				gate: p.Gate, step: "l4-run", timeout: TestRunTimeout, env: runEnv, dir: tmpDir, bin: binPath,
+				roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+			})
 			totalMs := compRes.Duration.Milliseconds() + runRes.Duration.Milliseconds()
 			combinedOut := runRes.Stdout + "\n" + runRes.Stderr
 			sanHit := strings.Contains(combinedOut, "ERROR: AddressSanitizer") ||
@@ -787,6 +867,17 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 					},
 					Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, compTool, p.RuleID,
 						runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, m.AssertSites), runFaultClass(runRes, sanHit))},
+				}
+				return
+			}
+			// CP 8.21a: exit 0 and no sanitizer hit; judge the t_os_halt
+			// handle-leak report. A quarantine slice runs its tests as one
+			// program and cannot declare open_at_halt (schema v2 only).
+			if d := handleLeakDiagnostic(p.Gate, compTool, quarantineProgram, combinedOut, 0); d != nil {
+				outputs[idx] = gateOutput{
+					Gate:     diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+					Diags:    []diag.Diagnostic{*d},
+					RunClass: diag.FaultTestFailure,
 				}
 				return
 			}
@@ -993,13 +1084,7 @@ func coverageProgram(ctx context.Context, sliceDir, covTmp string, m *contract.M
 	}
 	totalMs := compRes.Duration.Milliseconds()
 	if compRes.ExitCode != 0 {
-		ds := diag.ParseCompilerDiagnostics(gateName, covCompiler, compRes.Stderr)
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate: gateName, Tool: covCompiler, RuleID: "T-L4-COVERAGE-COMPILE",
-				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
-			}}
-		}
+		ds := buildDiags(gateName, covCompiler, "T-L4-COVERAGE-COMPILE", compRes)
 		return binPath, gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "compile failed"},
 			Diags: ds,
@@ -1039,6 +1124,15 @@ func coverageProgram(ctx context.Context, sliceDir, covTmp string, m *contract.M
 		return binPath, gateOutput{
 			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: fmt.Sprintf("failed (exit %d%s)", runRes.ExitCode, signalSuffix(runRes))},
 			Diags: []diag.Diagnostic{d},
+		}, totalMs, false
+	}
+
+	// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report.
+	if d := handleLeakDiagnostic(gateName, covCompiler, testFileName(p), runRes.Stdout+"\n"+runRes.Stderr, p.openAtHalt); d != nil {
+		return binPath, gateOutput{
+			Gate:     diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "t_os handles left open at halt"},
+			Diags:    []diag.Diagnostic{*d},
+			RunClass: diag.FaultTestFailure,
 		}, totalMs, false
 	}
 
@@ -1209,6 +1303,24 @@ func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest
 	return gateOutput{Gate: g, Diags: allDiags}
 }
 
+const tsanSanitizer = "-fsanitize=thread"
+
+func tsanArgsFor(m *contract.Manifest) []string {
+	tsanArgs := append(cStdArgs(m), fpContractOff, "-O1", "-g", "-fno-omit-frame-pointer", tsanSanitizer)
+	return append(tsanArgs, "-pthread")
+}
+
+// asanUBSanFlagFor returns the clang -fsanitize=... argument for L4-asan-ubsan
+// (CP 8.10, Dir 4.15). Clang's -fsanitize=undefined already includes
+// float-cast-overflow, while float-divide-by-zero must be enabled explicitly.
+// It is the same for every slice (CP 8.11b): core/t_f64's division has a
+// finite, nonzero divisor precondition, and its special-value vectors go
+// through t_f64_div_checked, which never divides natively by zero.
+func asanUBSanFlagFor(_ *contract.Manifest) string {
+	const base = "-fsanitize=address,undefined,unsigned-integer-overflow"
+	return base + ",float-divide-by-zero"
+}
+
 func layer4Profiles() []buildProfile {
 	return layer4ProfilesFor(nil)
 }
@@ -1264,7 +1376,7 @@ func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
 			RuleID:   "T-L4-ASAN-UBSAN",
 			CompileArgs: withStd(
 				"-O1", "-g", "-fno-omit-frame-pointer",
-				"-fsanitize=address,undefined,unsigned-integer-overflow",
+				asanUBSanFlagFor(m),
 				"-fno-sanitize-recover=all",
 			),
 			RunEnv: []string{

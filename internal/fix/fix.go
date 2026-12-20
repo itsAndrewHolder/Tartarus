@@ -196,21 +196,47 @@ type Edit struct {
 	Fix    diag.Fix
 }
 
-// Plan is the outcome of a dry run: the edits that would be applied, the fixes
+// Plan is the outcome of a dry run: the machine edits that would be applied,
+// suggested edits listed for review only (never applied automatically), fixes
 // refused because they touch L0-locked files, and human-readable reasons for
 // every fix that was dropped.
 type Plan struct {
-	Edits   []Edit
-	Locked  []diag.Diagnostic
-	Skipped []string
+	Edits     []Edit
+	Suggested []Edit
+	Locked    []diag.Diagnostic
+	Skipped   []string
+	// NoMechanical lists occurrences that carry a fix of applicability none
+	// with a reason, among them every occurrence a producer declined (CP 8.18).
+	NoMechanical []NoFix
 }
 
-// Build selects the machine-applicable fixes of rep. Fixes on locked files are
-// refused with a T-FIX-LOCKED diagnostic; a fix that overlaps an earlier
-// accepted fix in the same file is skipped, so report order always wins.
+// NoFix is one occurrence left for a person: no edit is unambiguous.
+type NoFix struct {
+	File   string `json:"file"`
+	RuleID string `json:"rule_id"`
+	Line   int    `json:"line"`
+	Reason string `json:"reason"`
+}
+
+// Build selects the machine-applicable fixes of rep into Plan.Edits and
+// suggested fixes into Plan.Suggested (dry-run review only; never applied by
+// Apply). Machine fixes on locked files are refused with a T-FIX-LOCKED
+// diagnostic; an overlapping fix in the same file is skipped so report order
+// always wins. The fix producers (producers.go) run first, over a copy of
+// rep, for rules whose findings come without a fix of their own.
 func Build(rep diag.Report, dir string, locked map[string]bool) Plan {
 	plan := Plan{}
+	attachProducerFixes(&rep, dir)
+	for _, d := range rep.Diagnostics {
+		for _, f := range d.Fixes {
+			if f.Applicability == diag.ApplicabilityNone && f.NoMechanicalFixReason != "" {
+				plan.NoMechanical = append(plan.NoMechanical, NoFix{File: RelPath(dir, d.File), RuleID: d.RuleID,
+					Line: f.Range.StartLine, Reason: f.NoMechanicalFixReason})
+			}
+		}
+	}
 	accepted := make(map[string][]diag.Range, 8)
+	acceptedSuggested := make(map[string][]diag.Range, 8)
 	for _, d := range rep.Diagnostics {
 		for _, f := range d.Fixes {
 			if f.Applicability != diag.ApplicabilityMachine {
@@ -245,24 +271,66 @@ func Build(rep diag.Report, dir string, locked map[string]bool) Plan {
 			plan.Edits = append(plan.Edits, Edit{File: rel, RuleID: d.RuleID, Fix: f})
 		}
 	}
-	sort.SliceStable(plan.Edits, func(i, j int) bool {
-		if plan.Edits[i].File != plan.Edits[j].File {
-			return plan.Edits[i].File < plan.Edits[j].File
+	for _, d := range rep.Diagnostics {
+		for _, f := range d.Fixes {
+			if f.Applicability != diag.ApplicabilitySuggested {
+				continue
+			}
+			rel := RelPath(dir, d.File)
+			if rel == "" || rel == "." {
+				plan.Skipped = append(plan.Skipped, fmt.Sprintf(
+					"suggested fix %s for %s: diagnostic has no resolvable file", f.ID, d.RuleID))
+				continue
+			}
+			if prior, clash := firstOverlap(accepted[rel], f.Range); clash {
+				plan.Skipped = append(plan.Skipped, fmt.Sprintf(
+					"suggested fix %s for %s in %s: range overlaps an earlier machine fix at %d:%d",
+					f.ID, d.RuleID, rel, prior.StartLine, prior.StartCol))
+				continue
+			}
+			if prior, clash := firstOverlap(acceptedSuggested[rel], f.Range); clash {
+				plan.Skipped = append(plan.Skipped, fmt.Sprintf(
+					"suggested fix %s for %s in %s: range overlaps an earlier suggested fix at %d:%d",
+					f.ID, d.RuleID, rel, prior.StartLine, prior.StartCol))
+				continue
+			}
+			acceptedSuggested[rel] = append(acceptedSuggested[rel], f.Range)
+			plan.Suggested = append(plan.Suggested, Edit{File: rel, RuleID: d.RuleID, Fix: f})
 		}
-		si, ei := rangeBounds(plan.Edits[i].Fix.Range)
-		sj, ej := rangeBounds(plan.Edits[j].Fix.Range)
+	}
+	sortEdits(plan.Edits)
+	sortEdits(plan.Suggested)
+	return plan
+}
+
+func sortEdits(edits []Edit) {
+	sort.SliceStable(edits, func(i, j int) bool {
+		if edits[i].File != edits[j].File {
+			return edits[i].File < edits[j].File
+		}
+		si, ei := rangeBounds(edits[i].Fix.Range)
+		sj, ej := rangeBounds(edits[j].Fix.Range)
 		if si != sj {
 			return si.less(sj)
 		}
 		return ei.less(ej)
 	})
-	return plan
 }
 
 // Diff renders a unified diff of what Apply would write, computed in memory.
-// It returns "" when the plan has no edits and never touches the workspace.
+// It returns "" when the plan has no machine edits and never touches the workspace.
 func (p Plan) Diff(dir string) (string, error) {
-	names, byFile := p.grouped()
+	return diffEdits(dir, p.Edits)
+}
+
+// SuggestedDiff renders a unified diff of suggested (non-machine) fixes in
+// memory for dry-run review. Apply never writes these edits to disk.
+func (p Plan) SuggestedDiff(dir string) (string, error) {
+	return diffEdits(dir, p.Suggested)
+}
+
+func diffEdits(dir string, edits []Edit) (string, error) {
+	names, byFile := groupEdits(edits)
 	if len(names) == 0 {
 		return "", nil
 	}
@@ -305,9 +373,13 @@ func (p Plan) Apply(dir string) error {
 
 // grouped returns the edited files in sorted order with their fixes.
 func (p Plan) grouped() ([]string, map[string][]diag.Fix) {
-	byFile := make(map[string][]diag.Fix, len(p.Edits))
+	return groupEdits(p.Edits)
+}
+
+func groupEdits(edits []Edit) ([]string, map[string][]diag.Fix) {
+	byFile := make(map[string][]diag.Fix, len(edits))
 	var names []string
-	for _, e := range p.Edits {
+	for _, e := range edits {
 		if _, seen := byFile[e.File]; !seen {
 			names = append(names, e.File)
 		}

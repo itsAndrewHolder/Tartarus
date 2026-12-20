@@ -4,8 +4,11 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -56,6 +59,15 @@ func kernelDir() string {
 // kernelInitSource is the guest init, harness code under the arch directory.
 func kernelInitSource() string {
 	return filepath.Join(archDir(), "kernel", "t_kernel_init.c")
+}
+
+// kernelSysStub is the init's one system-call stub for the row's CPU
+// (CP 8.21): the init calls the kernel through it, with no C library or OS
+// header, by the numbers of the lane's t_kernel_abi.h. Since CP 8.21b it is
+// the CPU's one generated Linux file, whose t_kernel_sys_* labels sit at
+// the generic system-call entry.
+func kernelSysStub(row lanes.Lane) string {
+	return runtimeAsmPath("linux", row.AsmArch)
 }
 
 // kernelBootBudget bounds one boot of the row, the programs included.
@@ -224,7 +236,7 @@ func runKernelRow(ctx context.Context, sliceDir string, m *contract.Manifest, ro
 	if len(progs) == 0 {
 		return mergeProgramOutputs(kernelGate, progs, nil), []TraceResult{{Gate: kernelGate, Arch: arch, Skipped: true}}
 	}
-	tmpDir, err := os.MkdirTemp("", "tartarus-l3-kernel-*")
+	tmpDir, err := mkdirTempFixed("tartarus-l3-kernel")
 	if err != nil {
 		return fail(0, err.Error(), diag.Diagnostic{
 			Gate: kernelGate, Tool: "tartarus-runner", RuleID: "T-L3-SETUP", Severity: "error", Message: err.Error(),
@@ -293,7 +305,12 @@ func kernelProgPrefix(progs []testProgram, i int) string {
 // thunks) with the row's compiler and ABI flags.
 func assembleKernelRow(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, row lanes.Lane) ([]string, *diag.Diagnostic) {
 	var objs []string
-	for i, src := range laneAsmPaths(sliceDir, m, row.Name) {
+	// CP 8.21b: the row's per-CPU Linux file is assembled here too, with
+	// -fno-pie (the 32-bit SPARC file addresses its flag table and environ
+	// absolutely; as a C-driver input the assembler would turn those into
+	// GOT offsets), once, ahead of the slice's own assembly.
+	cpuFile := runtimeAsmPath("linux", row.AsmArch)
+	for i, src := range append([]string{cpuFile}, withoutPath(laneAsmPaths(sliceDir, m, row.Name), cpuFile)...) {
 		obj := filepath.Join(tmpDir, fmt.Sprintf("asm%d.o", i))
 		args := append(append([]string{}, row.Kernel.CFlags...), "-fno-pie", "-c", src, "-o", obj)
 		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, row.Toolchain, args...); res.ExitCode != 0 {
@@ -307,11 +324,12 @@ func assembleKernelRow(ctx context.Context, sliceDir, tmpDir string, m *contract
 	return objs, nil
 }
 
-// kernelRuntimeInputs are the hosted runtime's sources for a row: the
-// shared runtime and assert printer, the Linux runtime assembly of the
-// row's CPU and, for a concurrent slice, the row's sync backend.
+// kernelRuntimeInputs are the hosted runtime's C sources for a row: the
+// shared runtime and assert printer and, for a concurrent slice, the row's
+// sync backend. The row's Linux assembly comes assembled from
+// assembleKernelRow (CP 8.21b).
 func kernelRuntimeInputs(m *contract.Manifest, row lanes.Lane) []string {
-	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath(), runtimeAsmPath("linux", row.AsmArch)}
+	inputs := []string{runtimeSourcePath(), runtimeAssertSourcePath()}
 	return append(inputs, syncBackendInputs(m, row.Name)...)
 }
 
@@ -329,7 +347,7 @@ func buildKernelProgram(ctx context.Context, sliceDir string, m *contract.Manife
 	args = append(args, asmObjs...)
 	args = append(args, kernelRuntimeInputs(m, row)...)
 	args = append(args, f64RuntimeFor(srcs, prog.tests, deps)...)
-	args = append(args, "-o", bin)
+	args = append(args, gcSections, "-o", bin)
 	res := runCmd(ctx, CompileTimeout, nil, sliceDir, row.Toolchain, args...)
 	if res.ExitCode == 0 {
 		return nil
@@ -359,6 +377,9 @@ type kernelRun struct {
 	output  string
 	console string
 	qemu    cmdResult
+	// guest is what watchKernelBoot read from a boot near the end of its
+	// budget ("" for one that ended before that).
+	guest string
 }
 
 // kernelSerialMinor returns the minor number of a serial device node
@@ -384,6 +405,29 @@ func kernelSharedConsole(row lanes.Lane) bool {
 // second serial port, absent on a shared console), the programs and an
 // empty /tmp to run in.
 func kernelInitramfs(row lanes.Lane, initBin []byte, progs []kernelProgram) ([]byte, error) {
+	return kernelInitramfsWith(row, initBin, progs, os.ReadFile)
+}
+
+// kernelInitramfsKey is the exec-cache identity of a boot's initramfs (CP
+// 8.21e): the same archive with the init and each program replaced by the
+// digest of its loaded image, so a rebuild that leaves every loaded image
+// equal keys equal.
+func kernelInitramfsKey(row lanes.Lane, initBin []byte, progs []kernelProgram) (string, error) {
+	archive, err := kernelInitramfsWith(row, []byte(ImageDigest(maskTempDirs(initBin))), progs, func(path string) ([]byte, error) {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return []byte(ImageDigest(maskTempDirs(raw))), nil
+	})
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(archive)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+func kernelInitramfsWith(row lanes.Lane, initBin []byte, progs []kernelProgram, read func(string) ([]byte, error)) ([]byte, error) {
 	entries := []cpioEntry{
 		{Name: "dev", Mode: cpioDir | 0o755},
 		{Name: "dev/console", Mode: cpioChar | 0o600, Major: 5, Minor: 1},
@@ -402,7 +446,7 @@ func kernelInitramfs(row lanes.Lane, initBin []byte, progs []kernelProgram) ([]b
 		cpioEntry{Name: strings.TrimPrefix(kernelGuestDir, "/"), Mode: cpioDir | 0o755},
 	)
 	for _, p := range progs {
-		data, err := os.ReadFile(p.bin)
+		data, err := read(p.bin)
 		if err != nil {
 			return nil, err
 		}
@@ -433,11 +477,104 @@ func kernelQEMUArgs(row lanes.Lane, kernel, initrd, consoleLog, outputLog, token
 	args := append([]string{}, row.Kernel.Machine...)
 	args = append(args,
 		"-accel", "tcg", "-display", "none", "-monitor", "none", "-nic", "none", "-no-reboot",
-		"-serial", "file:"+consoleLog)
+		"-qmp", "unix:"+kernelControlSocket+",server=on,wait=off", "-serial", "file:"+consoleLog)
 	if !kernelSharedConsole(row) {
 		args = append(args, "-serial", "file:"+outputLog)
 	}
 	return append(args, "-kernel", kernel, "-initrd", initrd, "-append", cmdline)
+}
+
+// kernelControlSocket is the emulator's control socket, in the boot's own
+// directory (the emulator runs there; a Unix socket's path must be short).
+const kernelControlSocket = "qmp.sock"
+
+// watchKernelBoot (CP 8.24) keeps the evidence of a boot that hangs: one
+// sparc64-kernel boot stood still before init for its whole minute, with
+// nothing on its console to say where. Shortly before budget ends it reads
+// the guest's registers from a still running emulator. It changes no
+// verdict: the text is only part of a timed-out boot's diagnostic. The
+// returned stop ends the watch and returns the text.
+func watchKernelBoot(ctx context.Context, socket string, budget time.Duration) (stop func() string) {
+	ctx, cancel := context.WithCancel(ctx)
+	text := make(chan string, 1)
+	go func() {
+		select {
+		case <-ctx.Done():
+			text <- ""
+		case <-time.After(budget - min(8*time.Second, budget/2)):
+			text <- kernelGuestState(ctx, socket)
+		}
+	}()
+	return func() string {
+		cancel()
+		return <-text
+	}
+}
+
+// kernelGuestState reads the guest's registers three times, a second apart,
+// over the emulator's control socket: the first reading whole, then only the
+// lines that changed, so a guest that stands still tells from one that loops.
+// What went wrong, if anything, is part of the text.
+func kernelGuestState(ctx context.Context, socket string) string {
+	conn, err := (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", socket)
+	if err != nil {
+		return "no registers: " + err.Error()
+	}
+	defer conn.Close()
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	_ = conn.SetDeadline(time.Now().Add(6 * time.Second))
+	replies := json.NewDecoder(conn)
+	ask := func(command string) (string, error) {
+		if _, err := conn.Write([]byte(command + "\n")); err != nil {
+			return "", err
+		}
+		for {
+			var m struct {
+				Return any `json:"return"`
+				Error  any `json:"error"`
+			}
+			if err := replies.Decode(&m); err != nil {
+				return "", err
+			}
+			if m.Error != nil {
+				return "", fmt.Errorf("the emulator refused: %v", m.Error)
+			}
+			if m.Return != nil { // else its greeting, or an event
+				s, _ := m.Return.(string)
+				return strings.ReplaceAll(s, "\r\n", "\n"), nil
+			}
+		}
+	}
+	if _, err := ask(`{"execute":"qmp_capabilities"}`); err != nil {
+		return "no registers: " + err.Error()
+	}
+	var out strings.Builder
+	var last []string
+	for i := 0; i < 3; i++ {
+		if i > 0 {
+			time.Sleep(time.Second)
+		}
+		s, err := ask(`{"execute":"human-monitor-command","arguments":{"command-line":"info registers"}}`)
+		if err != nil {
+			fmt.Fprintf(&out, "reading %d: %v\n", i+1, err)
+			break
+		}
+		lines := strings.Split(strings.TrimSpace(s), "\n")
+		fmt.Fprintf(&out, "reading %d:", i+1)
+		changed := 0
+		for k, l := range lines {
+			if k >= len(last) || last[k] != l {
+				out.WriteString("\n" + l)
+				changed++
+			}
+		}
+		if changed == 0 {
+			out.WriteString(" unchanged")
+		}
+		out.WriteString("\n")
+		last = lines
+	}
+	return strings.TrimSpace(out.String())
 }
 
 // kernelToken draws the token of one boot: init ends every marker with it
@@ -466,7 +603,12 @@ func bootKernel(ctx context.Context, row lanes.Lane, tmpDir string, progs []kern
 		return kernelSetupFault("T-L3-KERNEL-BOOT", row.Emulator, fmt.Sprintf("kernel image %s is missing: %v", kernel, err))
 	}
 	initBin := filepath.Join(tmpDir, "init")
-	initArgs := append(kernelCFlags(row), kernelInitSource(), "-o", initBin)
+	// CP 8.13: the init declares its words with the lane's generated types
+	// (tartarus_sys.h), so it sees the lane's include directory first; CP
+	// 8.21: from there it also takes the lane's t_kernel_abi.h, and it links
+	// the row's system-call stub.
+	initArgs := append(kernelCFlags(row), "-I"+laneIncludeDir(row.Name), "-I"+includeDir(),
+		kernelInitSource(), kernelSysStub(row), "-o", initBin)
 	if res := runCmd(ctx, CompileTimeout, nil, tmpDir, row.Toolchain, initArgs...); res.ExitCode != 0 {
 		return kernelSetupFault("T-L3-KERNEL-COMPILE", row.Toolchain, "the guest init did not build: "+strings.TrimSpace(res.Stderr))
 	}
@@ -495,8 +637,29 @@ func bootKernelWith(ctx context.Context, row lanes.Lane, tmpDir, kernel string, 
 	}
 	consoleLog := filepath.Join(tmpDir, "console.log")
 	outputLog := filepath.Join(tmpDir, "output.log")
-	res := runCmd(ctx, kernelBootBudget(row), nil, tmpDir, row.Emulator, kernelQEMUArgs(row, kernel, initrd, consoleLog, outputLog, token, progs)...)
-	run := kernelRun{token: token, timedOut: res.TimedOut, duration: res.Duration, console: readSerialLog(consoleLog), qemu: res}
+	// CP 8.21e: keyed by the kernel, the initramfs (init and programs) and
+	// the emulator; the boot token is named by token, so a replay carries
+	// this boot's token where the stored boot had its own.
+	outputs := []string{consoleLog}
+	if !kernelSharedConsole(row) {
+		outputs = append(outputs, outputLog)
+	}
+	spec := execSpec{
+		gate: kernelGate, step: "l3-kernel:" + row.Name, timeout: kernelBootBudget(row), dir: tmpDir, bin: row.Emulator,
+		args:    kernelQEMUArgs(row, kernel, initrd, consoleLog, outputLog, token, progs),
+		roots:   []proofRoot{{"work", tmpDir}},
+		words:   []proofRoot{{"boot-token", token}},
+		outputs: outputs,
+	}
+	if id, err := kernelInitramfsKey(row, initData, progs); err == nil {
+		spec.pinned = map[string]string{initrd: id}
+	}
+	// The slot comes first: the watch and the emulator count one budget.
+	ctx, release := holdToolSlot(ctx)
+	defer release()
+	stop := watchKernelBoot(ctx, filepath.Join(tmpDir, kernelControlSocket), kernelBootBudget(row))
+	res := runExec(ctx, spec)
+	run := kernelRun{token: token, timedOut: res.TimedOut, duration: res.Duration, console: readSerialLog(consoleLog), qemu: res, guest: stop()}
 	if kernelSharedConsole(row) {
 		run.output = run.console
 	} else {
@@ -692,7 +855,8 @@ func kernelIncompleteDiagnostic(row lanes.Lane, run kernelRun, booted bool, resu
 
 // kernelPortsTail is the end of a boot's output for a diagnostic: the last
 // lines of the output port and, where it is a port of its own, of the
-// console, then the emulator's own complaints.
+// console, then the emulator's own complaints and, for a boot cut off at its
+// budget, the guest's registers.
 func kernelPortsTail(row lanes.Lane, run kernelRun) string {
 	var msg string
 	if t := tailLines(run.output, 12); t != "" {
@@ -704,6 +868,9 @@ func kernelPortsTail(row lanes.Lane, run kernelRun) string {
 	}
 	if t := tailLines(console, 12); t != "" {
 		msg += " Console: " + t
+	}
+	if run.timedOut && run.guest != "" {
+		msg += " Guest registers before the cut-off: " + run.guest
 	}
 	return msg
 }
@@ -767,6 +934,15 @@ func judgeKernelProgram(m *contract.Manifest, row lanes.Lane, prog testProgram, 
 		}, trace
 	}
 	if r.signal == 0 && !asserted && rc == prog.exit {
+		// CP 8.21a: the exit matched; judge the t_os_halt handle-leak report
+		// printed by the guest before its end marker.
+		if d := handleLeakDiagnostic(kernelGate, row.Emulator, testFileName(prog), r.output, prog.openAtHalt); d != nil {
+			return gateOutput{
+				Gate:     diag.GateResult{Name: kernelGate, Status: diag.StatusFail, Summary: "t_os handles left open at halt"},
+				Diags:    []diag.Diagnostic{*d},
+				RunClass: diag.FaultTestFailure,
+			}, trace
+		}
 		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusPass, Summary: fmt.Sprintf("exit %d", rc)}}, trace
 	}
 	summary := fmt.Sprintf("exited %d", rc)

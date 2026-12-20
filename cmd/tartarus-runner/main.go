@@ -67,14 +67,20 @@ func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
 func loadGateSlice(sub, sliceDir, depsDir string, depNames, spillDepNames []string) (*contract.Manifest, *diag.Report) {
 	m, err := contract.LoadManifestInSandbox(sliceDir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		rep := diag.Report{
 			Status: diag.StatusFail,
 			Phase:  sub,
 			Diagnostics: []diag.Diagnostic{{
 				Gate:     "L0-manifest",
 				Tool:     "tartarus-runner",
-				RuleID:   contract.ManifestRuleID(err),
+				RuleID:   ruleID,
 				Severity: "error",
+				File:     file,
 				Message:  err.Error(),
 			}},
 		}
@@ -232,6 +238,11 @@ func main() {
 		}
 		m, err := contract.LoadManifest(*sliceDir)
 		if err != nil {
+			ruleID := contract.ManifestRuleID(err)
+			file := ""
+			if ruleID == contract.FeatureMacroRuleID {
+				file = contract.ManifestFilename
+			}
 			rep := gates.MigrateReport{
 				ReportSchema: diag.ReportSchemaVersion,
 				Status:       diag.StatusFail,
@@ -241,8 +252,8 @@ func main() {
 				DryRun:       true,
 				Edits:        []gates.MigrateEdit{},
 				Diagnostics: []diag.Diagnostic{{
-					Gate: "L0-manifest", Tool: "tartarus-runner", RuleID: contract.ManifestRuleID(err),
-					Severity: "error", Message: err.Error(),
+					Gate: "L0-manifest", Tool: "tartarus-runner", RuleID: ruleID,
+					Severity: "error", File: file, Message: err.Error(),
 				}},
 			}
 			enc := json.NewEncoder(os.Stdout)
@@ -283,8 +294,11 @@ func main() {
 		deleteSites := fs.String("delete-sites", "", "opencode: comma-separated t_hot_assert site ids to delete (CP 6.8 --release-hotpath)")
 		var cacheInput, noFormal bool
 		var laneProfile string
-		if sub == "verify" {
+		if sub == "verify" || sub == "verify-fast" {
+			// CP 8.21d: verify-fast replays and returns the layer1 invocation.
 			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
+		}
+		if sub == "verify" {
 			fs.BoolVar(&noFormal, "no-formal", false, "defer L5-cbmc (check --no-formal, CP 7.12a)")
 		}
 		if sub == "verify" || sub == "verify-only" {
@@ -374,13 +388,33 @@ func main() {
 			}
 			if err != nil || len(raw) > maxCacheInput {
 				fmt.Fprintln(os.Stderr, "ignoring invalid verify cache input")
-				response := gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts)
+				var response gates.VerifyCacheResponse
+				if sub == "verify-fast" {
+					response = gates.VerifyCacheResponse{Report: gates.RunVerifyFast(ctx, *sliceDir, m, *assertFixes)}
+				} else {
+					response = gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, nil, verifyOpts)
+				}
 				response.Uncacheable = true
 				os.Exit(emitVerifyCacheResponse(response))
 			}
+			if sub == "verify-fast" {
+				// The host never sends cache input with --assert-fixes (its
+				// layer1 is not the full verify's); refuse the mix rather than
+				// drop the flag.
+				if *assertFixes {
+					fmt.Fprintln(os.Stderr, "verify-fast: --cache-input and --assert-fixes do not combine")
+					os.Exit(2)
+				}
+				os.Exit(emitVerifyCacheResponse(gates.RunVerifyFastWith(ctx, *sliceDir, m, input.Invocations)))
+			}
 			// CP 7.17a: --no-formal never stores or reuses a proof (L5 is deferred).
 			if !noFormal {
-				verifyOpts.Proofs = gates.NewProofSession(input.Proofs)
+				verifyOpts.Proofs = gates.NewProofSessionAudit(input.Proofs, input.Audit)
+			}
+			// CP 8.21e: program runs keyed by what runs (a lane-profile run
+			// is a test build: it is never cached, so it reuses nothing).
+			if laneProfile == "" {
+				verifyOpts.Execs = gates.NewExecSession(input.Execs, input.Audit)
 			}
 			os.Exit(emitVerifyCacheResponse(gates.RunVerifyInvocationsWith(ctx, *sliceDir, m, input.Invocations, verifyOpts)))
 		}

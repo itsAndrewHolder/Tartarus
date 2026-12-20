@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "fmcflag",
+  "purpose": "Negative fixture: Tier 0 manifest sets -D_GNU_SOURCE in legacy_oracle.cflags (CP 8.44, Q39b)",
+  "unverified_boundary": "none",
+  "mode": "brownfield",
+  "triage": "extract_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "legacy_oracle": {
+    "dialect": "c11",
+    "sources": ["old.c"],
+    "cflags": ["-D_GNU_SOURCE"]
+  },
+  "header": "fmcflag.h",
+  "sources": ["fmcflag.c"],
+  "tests": ["test_fmcflag.c"],
+  "formal_harnesses": []
+}

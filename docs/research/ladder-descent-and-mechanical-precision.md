@@ -119,7 +119,7 @@ The goal is to move behaviour down without changing it, at the lowest inference 
    What no rule can decide is listed as named Class B items. Inference is spent only on those.
 5. **Three proofs per step, all required:**
    - (a) **Behaviour:** `L4-diff-exec` against an immutable oracle. That is the frozen legacy trace, or, with no legacy source, the rung above as the oracle.
-   - (b) **Speed:** the bench compass, at least 1.00× per workload inside the A/A band. It is mandatory for Tartarus's own cores and Zeus, and advisory for users, because it may never block a correctness or portability step.
+   - (b) **Speed:** the bench compass, at least 1.00× per workload inside the A/A band. It is mandatory for Tartarus's own cores and Themis, and advisory for users, because it may never block a correctness or portability step.
    - (c) **Findings:** they only shrink at the target rung.
 6. **The ratchet records landings, not attempts.** An accepted step tightens the tier ratchet, and the landing is irreversible. A failed step leaves every record untouched.
 

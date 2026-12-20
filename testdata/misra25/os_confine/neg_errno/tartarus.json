@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "confine",
+  "purpose": "Read errno outside core/t_os (CP 8.21)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "confine.h",
+  "sources": [
+    "confine.c"
+  ],
+  "tests": [
+    "test_confine.c"
+  ],
+  "formal_harnesses": []
+}

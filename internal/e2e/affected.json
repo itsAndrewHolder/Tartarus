@@ -10,6 +10,8 @@
         "scripts/host-budget.sh",
         "scripts/run-alone.sh",
         "scripts/docker-bounded.sh",
+        "scripts/host-quiet.sh",
+        "scripts/bench-irqs.sh",
         "tools/**",
         "docker/**",
         "arch/**",
@@ -68,6 +70,7 @@
         "examples/ringbuf/**"
       ],
       "tests": [
+        "TestAuditGCSGoldenE2E",
         "TestFixApplyUnlockedE2E",
         "TestObjConstZeroCostE2E",
         "TestPositiveExamplesE2E",
@@ -142,9 +145,49 @@
     },
     {
       "paths": [
+        "testdata/misra25/**"
+      ],
+      "tests": [
+        "TestMisra25Mandatory",
+        "TestMisra25",
+        "TestFix"
+      ],
+      "why": "native rule fixtures and fix inputs"
+    },
+    {
+      "paths": [
+        "testdata/fix/**"
+      ],
+      "tests": [
+        "TestFix"
+      ],
+      "why": "machine fix before and after fixtures"
+    },
+    {
+      "paths": [
+        "testdata/dialect_c23/**"
+      ],
+      "tests": [
+        "TestMisra25Mandatory",
+        "TestC23ColumnRunsTartarusRulesOnly"
+      ],
+      "why": "C23 dialect fixture used by C23 Tartarus-only claim E2E (CP 8.1)"
+    },
+    {
+      "paths": [
+        "testdata/dialect_cxx17/**"
+      ],
+      "tests": [
+        "TestCxxParseSmoke"
+      ],
+      "why": "C++17 dialect fixture used by C++ parse smoke E2E (CP 8.1)"
+    },
+    {
+      "paths": [
         "testdata/compiler_evidence/**"
       ],
       "tests": [
+        "TestMisra25Mandatory",
         "TestC23KeywordFixture",
         "TestCompilerEvidence"
       ],
@@ -306,9 +349,7 @@
         "testdata/compdb_tok/**",
         "testdata/dialect_c11/**",
         "testdata/dialect_c17/**",
-        "testdata/dialect_c23/**",
         "testdata/dialect_c99/**",
-        "testdata/dialect_cxx17/**",
         "testdata/dialect_gnu11/**",
         "testdata/dialect_gnuxx17/**",
         "testdata/exec_oracle/**",
@@ -320,6 +361,7 @@
         "testdata/hot_assert/**",
         "testdata/hot_assert_refuse/**",
         "testdata/kernel_ok/**",
+        "testdata/mechanism_ok/**",
         "testdata/migrate_c99/**",
         "testdata/migrate_c99_weaker/**",
         "testdata/migrate_cxx_extract/**",
@@ -342,10 +384,12 @@
         "scripts/host-bounded.sh",
         "scripts/host-budget.sh",
         "scripts/run-alone.sh",
-        "scripts/docker-bounded.sh"
+        "scripts/docker-bounded.sh",
+        "scripts/host-quiet.sh",
+        "scripts/bench-irqs.sh"
       ],
       "none": true,
-      "why": "checkpoint and repo scripts; the E2E run uses only the four scripts the first rule lists"
+      "why": "checkpoint and repo scripts; the E2E run uses only the six scripts the first rule lists (host-quiet.sh is sourced by host-bounded.sh and docker-bounded.sh, bench-irqs.sh is run by run-alone.sh, CP 8.21l)"
     },
     {
       "paths": [
@@ -393,6 +437,15 @@
       ],
       "none": true,
       "why": "MISRA prose; the embedded tables beside it are judged by the closure table"
+    },
+    {
+      "paths": [
+        "internal/audit/testdata/**"
+      ],
+      "tests": [
+        "TestAuditGCSGoldenE2E"
+      ],
+      "why": "the Guideline Compliance Summary golden"
     }
   ]
 }

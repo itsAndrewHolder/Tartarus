@@ -14,9 +14,51 @@ struct ExportedFuncLoc {
     unsigned column;
 };
 
+struct IdentifierSite {
+    std::string spelling;
+    ExportedFuncLoc location;
+};
+
+struct IdentifierIndex {
+    std::map<std::string, IdentifierSite> first;
+    std::set<std::string> reported;
+};
+
+// Rule 2.8 (CP 8.29) judges the whole run: an object is unused when no
+// translation unit uses it.
+struct ObjectDefinition {
+    std::string useKey;
+    std::string name;
+    ExportedFuncLoc location;
+};
+
+struct ObjectIndex {
+    std::map<std::string, ObjectDefinition> definitions; // by place and name
+    std::set<std::string> used;
+    std::set<std::string> published; // external names the slice's public header declares
+};
+
 struct CrossTUState {
+    IdentifierIndex fileNames;
+    ObjectIndex objects;
+    IdentifierIndex externalNames; // first site per significant prefix, seen full spellings
     std::map<std::string, ExportedFuncLoc> exported_header_funcs;
     std::set<std::string> test_referenced_funcs;
+};
+
+// LintFix describes a structured source edit attached to a LintDiagnostic
+// (CP 8.1). startLine/startCol are 1-based inclusive; endLine/endCol are
+// 1-based exclusive (matching Clang CharSourceRange; equal start/end encodes
+// a zero-width insertion).
+struct LintFix {
+    std::string id;
+    std::string file;
+    unsigned startLine = 0;
+    unsigned startCol = 0;
+    unsigned endLine = 0;
+    unsigned endCol = 0;
+    std::string replacement;
+    std::string applicability; // "machine", "suggested", or "none"
 };
 
 struct LintDiagnostic {
@@ -27,6 +69,8 @@ struct LintDiagnostic {
     unsigned column;
     std::string message;
     std::string hint;
+    std::vector<LintFix> fixes;
+    std::vector<IdentifierSite> related;
 };
 
 struct LintConfig {
@@ -35,6 +79,11 @@ struct LintConfig {
     std::string memory;     // "no_alloc", "static", "paged"; "explicit_allocator" (adopted)
     std::string slice_dir;  // canonical directory prefix for slice files
     std::vector<std::string> owned_roots;
+    // CP 8.13: the generated sized-type headers (tartarus gen lanetypes) that
+    // define t_u8 .. t_i32, t_u64n and the syscall/runtime words, passed by
+    // path (--sized-types-header) by callers whose slice root contains them
+    // (scripts/lint-runtimes.sh). Dir 4.6 skips exactly these files.
+    std::vector<std::string> sized_types_headers;
     std::string slice_name;
     std::string slice_mode = "greenfield"; // "greenfield" or "brownfield"
     std::string header_file;
@@ -51,6 +100,16 @@ struct LintConfig {
     // CP 3.8: the manifest's compliance tier, set only for schema_version 2
     // manifests. Empty keeps the schema=1 presence check.
     std::string compliance;
+    std::set<std::string> taint_sanitizers;
+    unsigned ext_ident_limit = 0;
+    std::set<std::string> ext_ident_headers;
+    std::set<std::string> taint_headers;
+    // CP 8.21a: the resource pairs the slice's and its dependencies' headers
+    // declare with @tartarus-resource (--resource-acquire, --resource-release,
+    // --resource-release-all), for Dir 4.13.
+    std::set<std::string> resource_acquirers;
+    std::set<std::string> resource_releasers;
+    std::set<std::string> resource_release_all;
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);

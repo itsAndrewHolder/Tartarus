@@ -13,7 +13,7 @@ FUZZ_SRCS := fuzz_t_sb.c fuzz_main_t_sb.c t_sb.c $(ROOT)/core/t_fmt/t_fmt.c \
 	$(ROOT)/core/t_page/t_page.c \
 	$(ROOT)/core/t_u64/t_u64_native.c $(ROOT)/core/t_rtmath/t_rtmath.c \
 	$(ROOT)/include/tartarus_runtime.c $(ROOT)/include/tartarus_rt_assert.c \
-	$(ROOT)/arch/linux/t_rt_asm.x86_64.S
+	$(ROOT)/arch/linux/t_os_sys.x86_64.S
 
 .PHONY: fuzz-model
 

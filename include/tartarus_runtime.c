@@ -25,7 +25,7 @@ void t_hot_assert(t_bool ok)
 
 void t_secure_zero(void *ptr, size_t len)
 {
-    volatile unsigned char *p;
+    volatile t_u8 *p;
     size_t i;
 
     /* A NULL buffer is only valid when there is nothing to zero. */
@@ -34,7 +34,7 @@ void t_secure_zero(void *ptr, size_t len)
         return;
     }
     /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
-    p = (volatile unsigned char *)ptr;
+    p = (volatile t_u8 *)ptr;
     for (i = 0U; i < len; ++i) {
         p[i] = 0U;
     }
@@ -44,18 +44,18 @@ void t_emit_u32(const char *tag, t_u32 val)
 {
     /* CP 3.5: one unbuffered line through t_rt_write, as printf + fflush. */
     t_rt_print_line(1, "T_DIFF:", (tag != NULL) ? tag : "anon", "=",
-                    (unsigned long)val, NULL);
+                    (t_usys)val, NULL);
 }
 
 void t_emit_i32(const char *tag, t_i32 val)
 {
     const char *sep = "=";
-    unsigned long magnitude = (unsigned long)val;
+    t_usys magnitude = (t_usys)val;
     if (val < 0) {
         /* -(val + 1) cannot overflow, even for the most negative value. */
         t_i32 below = -(val + 1);
         sep = "=-";
-        magnitude = (unsigned long)below + 1UL;
+        magnitude = (t_usys)below + 1UL;
     }
     t_assert((val >= 0) || (magnitude != 0UL));
     t_rt_print_line(1, "T_DIFF:", (tag != NULL) ? tag : "anon", sep, magnitude, NULL);

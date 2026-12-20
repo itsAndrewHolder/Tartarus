@@ -1,4 +1,14 @@
 IMAGE ?= tartarus:dev
+# The CBMC (L5) timeout for this repo's own verification (dogfood, test-e2e,
+# verify-run, card Verify blocks): 210 s unless the caller sets one (Andrew
+# 2026-12-18 for the power-saver profile, ledger L-071; 120 s before, L-032).
+# `tartarus check` keeps its own 30 s default for everyone else. The note
+# about a slow proof stays at about 60 s: 28% of the limit.
+# TestRepoFormalTimeout holds every copy of both numbers to these.
+TARTARUS_FORMAL_TIMEOUT ?= 210
+export TARTARUS_FORMAL_TIMEOUT
+TARTARUS_L5_BUDGET_SHARE ?= 28
+export TARTARUS_L5_BUDGET_SHARE
 # VERSION (repo root) is the only place the version number is written.
 VERSION_NUM := $(shell cat VERSION 2>/dev/null)
 $(if $(VERSION_NUM),,$(error VERSION file missing or empty))
@@ -29,12 +39,28 @@ RUNNER_DIGEST_VAR := github.com/itsAndrewHolder/Tartarus/internal/docker.runnerD
 # closure_gen.go, docs/gate-keys.md §3) is regenerated first, so the host
 # binary and the runner built next carry the table of their own sources;
 # TestGateClosureTable/fresh fails when a commit leaves it stale.
+# CP 8.21e: bin/tartarus is replaced only when its bytes change, so the Go
+# test cache (which keys on the mtime of files a test reads) survives a no-op
+# build: tests reading bin/tartarus re-ran on every preflight before.
+# CP 8.27a: the binary is linked outside the repo (one file, overwritten by
+# the next build, under a lock because two checkouts may build at once) and
+# enters bin/ only when it differs. Tests that walk the repo (internal/gates,
+# 210 s) key on bin/'s own mtime, which a temporary file there changed on
+# every build. Without flock (not Linux) the link stays in this checkout's bin/.
+BUILD_LINK_DIR := $(HOME)/.cache/tartarus/build
 build:
-	mkdir -p bin
+	mkdir -p bin "$(BUILD_LINK_DIR)"
 	go run ./internal/gates/closuregen || { echo "build: gate code table FAILED" >&2; exit 1; }
 	@RD=$$(go run ./internal/docker/installrunner) || { echo "build: runner build FAILED" >&2; exit 1; }; \
-		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o bin/tartarus ./cmd/tartarus || \
+		NEW="$(BUILD_LINK_DIR)/tartarus"; \
+		if command -v flock >/dev/null 2>&1; then \
+		exec 9>"$(BUILD_LINK_DIR)/lock"; flock 9 || { echo "build: lock FAILED" >&2; exit 1; }; \
+		else NEW=bin/.tartarus.link; fi; \
+		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o "$$NEW" ./cmd/tartarus || \
 		{ echo "build: tartarus build FAILED" >&2; exit 1; }; \
+		cmp -s "$$NEW" bin/tartarus || \
+		{ cp "$$NEW" bin/.tartarus.new && mv -f bin/.tartarus.new bin/tartarus; } || \
+		{ echo "build: installing bin/tartarus FAILED" >&2; exit 1; }; \
 		echo "build: bin/tartarus pins runner $$RD" >&2
 
 build-docker:
@@ -79,17 +105,20 @@ test-unit:
 #
 # CP 7.19b: independent tests run in parallel (E2E_PARALLEL at once); the
 # sandbox containers they start are capped run-wide by
-# TARTARUS_E2E_CONTAINERS (default 2, Andrew 2026-12-12; at most what the host budget holds;
+# TARTARUS_E2E_CONTAINERS (default 3 since CP 8.21j, measured faster with the same verdicts;
+# 2 from CP 7.19b, Andrew 2026-12-12; at most what the host budget holds;
 # above 1 the island and memory are split between them; internal/e2e/run_test.go).
 # Shared fixtures are copied once per run. test-e2e-affected BASE=<commit>
 # runs only the tests the change since BASE reaches (Go code by the closure
 # table, CP 7.19e; other paths by internal/e2e/affected.json; a path neither
-# covers selects the whole suite): checkpoint edit
-# loops only, never a milestone close; make verify-run runs the whole suite.
+# covers selects the whole suite): checkpoint edit loops and the fast card
+# close (scripts/card-verify.sh, CP 8.21j, BASE = the newest commit with a
+# trailing pass stamp), never a milestone close; make verify-run runs the
+# whole suite, in the trailing run of every closed commit.
 # -count=1: go's test cache cannot see what the run reads (the image, the
 # binary's sandboxes, the env TestMain reads), so it would replay a pass.
 OBJCONST_PRE := 4d27dde860fb2b6fca1313d589f4d6d22d309091
-TARTARUS_E2E_CONTAINERS ?= 2
+TARTARUS_E2E_CONTAINERS ?= 3
 E2E_PARALLEL ?= 64
 E2E_ENV = TARTARUS_E2E=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" TARTARUS_E2E_CONTAINERS="$(TARTARUS_E2E_CONTAINERS)"
 test-e2e: build
@@ -124,7 +153,14 @@ transcripts-regen: build
 # 1 - A/A spread) with a 5% spread ceiling: above it a test measures once
 # more, then fails "timing inconclusive"; rerun the timing set when quiet.
 # scripts/run-alone.sh fails unless each named test printed --- PASS (a -run
-# that matches nothing, or a skip, exits 0).
+# that matches nothing, or a skip, exits 0). CP 8.21j: it first takes the
+# timing lock (scripts/trailing-verify.sh timing-lock), which a trailing
+# verify-run holds from start to end, so no timing test runs beside one.
+# CP 8.21k quiet mode: every recipe line is registered host work
+# (scripts/host-bounded.sh, this file's SHELL); run-alone.sh then closes the
+# gate to new registrations and waits for the others to finish, so a timing
+# test runs on a quiet host. Its own registration (this recipe's) never
+# counts.
 test-timing-e2e: build
 	TARTARUS_E2E=1 TARTARUS_E2E_CONTAINERS=1 TARTARUS_BIN="$(abspath bin/tartarus)" TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestObjConstZeroCostE2E/bench -- \
 		go test -v -count=1 -timeout 55m ./internal/e2e -run '^TestObjConstZeroCostE2E$$/^bench$$'
@@ -143,6 +179,10 @@ test-timing: build
 # once, in the slice loop (TestDogfoodRehearsalInputs proves the green copy
 # has no other input). The slice loop copies each slice before the ones that
 # depend on it, spill deps included (CP 7.19, 7.19a, 7.24: t_pool, t_vec, t_map, t_sb and t_list link t_spill).
+# CP 8.21e: every slice is copied first, then one `tartarus check` over all of
+# them runs $$TARTARUS_CHECK_JOBS (default 2) side by side on the island, each
+# sandbox taking CPU tokens and memory from the host-wide ledger; the output
+# comes per slice, in this order, under "=== Checking <dir> ===".
 dogfood: build
 	@TMPD=$$(mktemp -d); trap 'rm -rf "$$TMPD"' EXIT; \
 		mkdir -p "$$TMPD/red_cscan" "$$TMPD/core/red_tjson" "$$TMPD/docs"; \
@@ -162,13 +202,12 @@ dogfood: build
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_json/t_json.c "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --only L0-core-lock-verify --image $(IMAGE) --json | jq -e '.status == "pass" and any(.gates[]; .name == "L0-core-lock-verify" and .status == "pass")' >/dev/null || exit 1; \
-		for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_os t_host t_page_policy t_spill t_pool t_vec t_map t_str t_fmt t_sb t_opt t_topo t_ring t_list t_sort t_prng; do \
-			n=29; [ "$$s" = t_page_policy ] && n=30; \
-			echo "=== Dogfood verifying core/$$s ($$n gates) ==="; \
-			cp -a "core/$$s" "$$TMPD/core/$$s"; \
+		DIRS=; for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_os t_host t_page_policy t_spill t_pool t_vec t_map t_str t_fmt t_sb t_opt t_topo t_ring t_list t_sort t_prng; do \
+			cp -a "core/$$s" "$$TMPD/core/$$s" || exit 1; \
 			rm -f "$$TMPD/core/$$s/.tartarus-state.json"; \
-			./bin/tartarus check "$$TMPD/core/$$s" --phase verify --image $(IMAGE) || exit 1; \
-		done
+			DIRS="$$DIRS $$TMPD/core/$$s"; \
+		done; \
+		./bin/tartarus check $$DIRS --phase verify --image $(IMAGE) || exit 1
 
 # CP 7.17a (Q3): one verification = make dogfood then make test-e2e sharing
 # one fresh gate cache, so e2e never re-runs a gate dogfood already ran and
@@ -176,10 +215,18 @@ dogfood: build
 # persistent proof store on an exact key). The run cache lives under
 # ~/.cache/tartarus/runs (never /tmp) and is removed on exit; a killed run's
 # is swept by check's daily tidy and tartarus cleanup after 2 days.
+# CP 8.21d: VERIFY_RUN_KEEP=1 keeps the fresh cache and prints
+# "verify-run: kept gate cache <dir>" on exit, pass or fail, so the caller
+# (scripts/card-verify.sh's spine) reuses it for the card's lines and removes
+# it itself. Without it the cache is removed on exit, as before.
+# CP 8.21e: TARTARUS_CACHE_AUDIT defaults to 5 here (re-run 5% of reused
+# results and fail on a different verdict); 0 everywhere else.
 verify-run: build
 	@mkdir -p "$$HOME/.cache/tartarus/runs" || exit 1; \
-		RUN=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") || exit 1; trap 'rm -rf "$$RUN"' EXIT; \
+		RUN=$$(mktemp -d "$$HOME/.cache/tartarus/runs/run-XXXXXX") || exit 1; \
+		if [ "$${VERIFY_RUN_KEEP:-}" = 1 ]; then trap 'echo "verify-run: kept gate cache $$RUN" >&2' EXIT; else trap 'rm -rf "$$RUN"' EXIT; fi; \
 		echo "verify-run: gate cache $$RUN" >&2; \
+		export TARTARUS_CACHE_AUDIT="$${TARTARUS_CACHE_AUDIT:-5}"; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory dogfood || exit 1; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1
 

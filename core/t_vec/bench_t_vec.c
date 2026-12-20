@@ -98,13 +98,13 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config vec_config = {
-        bench_vec, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
+        &bench_vec, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
     };
     const t_bench_config array_config = {
-        bench_array, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
+        &bench_array, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
     };
     t_bench_result result;
-    int rc = 1;
+    t_i32 rc = 1;
 
     if (t_bench_run(&vec_config, NULL, samples, (t_u32)SAMPLE_COUNT, &result)) {
         if (t_bench_emit("vec", &result)) {

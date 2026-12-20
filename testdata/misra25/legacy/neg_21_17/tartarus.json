@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r21_17",
+  "purpose": "Keep string handling calls inside their objects for Rule 21.17",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r21_17.h",
+  "sources": ["r21_17.c"],
+  "tests": ["test_r21_17.c"],
+  "formal_harnesses": []
+}

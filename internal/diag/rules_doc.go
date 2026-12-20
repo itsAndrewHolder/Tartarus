@@ -144,18 +144,19 @@ func RenderRulesMarkdown(rules []RuleDoc) (string, error) {
 	for _, layer := range layers {
 		group := byLayer[layer]
 		fmt.Fprintf(&b, "\n## Layer %s (%d rules)\n\n", EscapeMDCell(layer), len(group))
-		fmt.Fprintln(&b, "| Rule ID | Layer | Cause | Fix |")
-		fmt.Fprintln(&b, "| :--- | :--- | :--- | :--- |")
+		fmt.Fprintln(&b, "| Rule ID | Layer | Cause | Fix | CWE |")
+		fmt.Fprintln(&b, "| :--- | :--- | :--- | :--- | :--- |")
 		for _, r := range group {
 			fixText := EscapeMDCell(r.Hint)
 			if r.FixKind != "" {
 				fixText = fmt.Sprintf("%s _(fix: `%s`)_", fixText, EscapeMDCell(r.FixKind))
 			}
-			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s |\n",
+			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s | %s |\n",
 				EscapeMDCell(r.ID),
 				EscapeMDCell(r.Layer),
 				EscapeMDCell(r.Summary),
 				fixText,
+				ruleCWECell(r),
 			)
 		}
 	}
@@ -186,4 +187,36 @@ func UpdateMarkedSection(doc, beginMarker, endMarker, body string) (string, erro
 	}
 	trimmed := strings.TrimRight(body, "\n")
 	return doc[:afterBegin] + "\n" + trimmed + "\n" + doc[endIdx:], nil
+}
+
+// ruleCWECell renders a rule's CWE tags for docs/rules.md (CP 8.17): MISRA
+// C:2025 Addendum 5 ids marked "(M)", Tartarus's fixture-proven ids "(T)".
+func ruleCWECell(r RuleDoc) string {
+	if len(r.CWE) == 0 {
+		return "-"
+	}
+	misraSet := map[string]bool{}
+	for _, id := range r.CWEMisra {
+		misraSet[id] = true
+	}
+	ownSet := map[string]bool{}
+	for _, c := range r.CWETartarus {
+		ownSet[c.CWE] = true
+	}
+	parts := make([]string, 0, len(r.CWE))
+	for _, id := range r.CWE {
+		var src []string
+		if misraSet[id] {
+			src = append(src, "M")
+		}
+		if ownSet[id] {
+			src = append(src, "T")
+		}
+		if len(src) == 0 {
+			parts = append(parts, id)
+			continue
+		}
+		parts = append(parts, fmt.Sprintf("%s (%s)", id, strings.Join(src, ",")))
+	}
+	return strings.Join(parts, ", ")
 }

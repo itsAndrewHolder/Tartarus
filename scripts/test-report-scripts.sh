@@ -24,6 +24,7 @@ fail() {
 }
 
 command -v python3 >/dev/null 2>&1 || fail "python3 is required for test-report-scripts.sh"
+command -v git >/dev/null 2>&1 || fail "git is required for test-report-scripts.sh"
 
 # 0. Syntax checks on both scripts under test (plus shellcheck when available).
 [ -f "$RF" ] || fail "missing $RF"
@@ -88,6 +89,15 @@ expect_out_lacks() {
     fi
 }
 
+expect_loosening() {
+    _ere="$1"
+    _label="$2"
+    if ! grep -Eq -- "$_ere" "$OUT_FILE"; then
+        dump "$_label"
+        fail "$_label: no stdout line matches /$_ere/"
+    fi
+}
+
 expect_last_matches() {
     _ere="$1"
     _label="$2"
@@ -121,13 +131,13 @@ expect_refusal() {
 
 expect_figure_block() {
     _label="$1"
-    python3 - "$OUT_FILE" <<'PY' || { dump "$_label"; fail "$_label: figures block is not the five fixed lines in order"; }
+    python3 - "$OUT_FILE" <<'PY' || { dump "$_label"; fail "$_label: figures block is not the six fixed lines in order"; }
 import sys
-want = ["Counts:", "Verify time:", "Image delta:", "Orphans:", "Top L5:"]
+want = ["Counts:", "Verify time:", "Image delta:", "Orphans:", "Top L5:", "Loosening:"]
 lines = open(sys.argv[1], encoding="utf-8").read().splitlines()
 got = [l.split(":", 1)[0] + ":" for l in lines if ":" in l]
 assert got == want, got
-assert len(lines) == 5, lines
+assert len(lines) == 6, lines
 PY
 }
 
@@ -169,7 +179,7 @@ make_rf_root() {
 Tartarus [verify] status=PASS slice=t_vec
   - L1-gcc               pass    (120ms)  ok
   - L5-cbmc              pass    (4210ms)  VERIFICATION SUCCESSFUL
-=== Dogfood verifying core/t_map (29 gates) ===
+=== Checking /tmp/x/core/t_map ===
 Tartarus [verify] status=PASS slice=t_map
   - L1-gcc               pass    (95ms)  ok
   - L4-diff-exec         skipped (0ms)  not applicable
@@ -229,6 +239,7 @@ EOF
 {"id":3,"event":"start","slice":"t_vec","harness":"formal_push.c","backend":"default","form":"assert","start_unix_ms":1700000030000}
 {"id":3,"event":"end","slice":"t_vec","harness":"formal_push.c","backend":"default","form":"assert","start_unix_ms":1700000030000,"end_unix_ms":1700000041800,"elapsed_ms":11800,"status":"pass"}
 EOF
+    git_base "$_dst"
     printf '%s' "$_dst"
 }
 
@@ -336,6 +347,15 @@ true
 **Files.** `core/t_opt/` (no new marker here), `internal/gates/registry.go`.
 EOF
     printf '%s' "$_dst"
+}
+
+git_base() {
+    if ! git -C "$1" init -q -b main >/dev/null ||
+        ! git -C "$1" add -A >/dev/null ||
+        ! git -C "$1" -c user.name=t -c user.email=t@example.invalid \
+            -c commit.gpgsign=false commit -qm base >/dev/null; then
+        fail "could not create a fixture git repo in $1"
+    fi
 }
 
 clone_root() {
@@ -886,5 +906,68 @@ expect_rc 2 "T13c traversal CP id"
 
 run_gb --root "$WORK/no-such-dir"
 expect_rc 2 "T13d missing root"
+
+# ===========================================================================
+# T14. report-figures.sh: a git fixture root with no loosening ledger prints
+#      the sixth line 'Loosening:   none'.
+# ===========================================================================
+F14=$(make_rf_root "$WORK/rf14")
+run_rf --root "$F14"
+expect_rc 0 "T14 git root no ledger"
+expect_figure_block "T14 git root no ledger"
+expect_loosening '^Loosening: +none$' "T14 git root no ledger"
+
+# ===========================================================================
+# T15. report-figures.sh: a loosening ledger entry added after the base commit
+#      is named on the Loosening line and carries the strictness-check FAIL.
+# ===========================================================================
+F15=$(make_rf_root "$WORK/rf15")
+cat >"$F15/docs/loosening-ledger.json" <<'EOF'
+{"schema":1,"namespace":"tartarus-loosening","entries":[{"id":"L-001","date":"2026-12-14","checkpoint":"8.11a","what":"w","kind":"j","paths":["a.c:1 x"],"reason":"r"}]}
+EOF
+run_rf --root "$F15"
+expect_rc 0 "T15 ledger entry added"
+expect_figure_block "T15 ledger entry added"
+expect_loosening '^Loosening: +L-001 \(strictness-check FAIL: [0-9]+ problem\(s\)\)$' "T15 ledger entry added"
+
+# ===========================================================================
+# T15b. report-figures.sh: every free dependency re-pin (CP 8.13) is named on
+#       the Loosening line.
+# ===========================================================================
+F15B=$(make_rf_root "$WORK/rf15b")
+mkdir -p "$F15B/core/t_a" "$F15B/core/t_b"
+printf '{"slice": "t_a", "lock_digest": "a1"}\n' >"$F15B/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "dep_locks": {"t_a": "a1"}, "lock_digest": "b1"}\n' >"$F15B/core/t_b/.tartarus-lock.json"
+if ! git -C "$F15B" add -A >/dev/null ||
+    ! git -C "$F15B" -c user.name=t -c user.email=t@example.invalid \
+        -c commit.gpgsign=false commit -qm locks >/dev/null; then
+    fail "T15b: could not commit the fixture locks"
+fi
+printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$F15B/core/t_a/.tartarus-lock.json"
+printf '{"slice": "t_b", "dep_locks": {"t_a": "a2"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$F15B/core/t_b/.tartarus-lock.json"
+run_rf --root "$F15B"
+expect_rc 0 "T15b free re-pin"
+expect_figure_block "T15b free re-pin"
+expect_loosening '^Loosening: +none; dependency re-pins: t_b \(t_a\)$' "T15b free re-pin"
+
+# ===========================================================================
+# T16. report-figures.sh: a root that is not a git checkout cannot be checked,
+#      so the Loosening line reads 'unknown' and --strict counts it as a
+#      failing figure.
+# ===========================================================================
+F16=$(new_root "$WORK/rf16")
+make_index_rf "$F16"
+run_rf --root "$F16"
+expect_rc 0 "T16 non-git root"
+expect_figure_block "T16 non-git root"
+expect_loosening '^Loosening: +unknown \(strictness-check exit [0-9]+\)$' "T16 non-git root"
+
+run_rf --strict --root "$F16"
+expect_rc 1 "T16b strict unknown loosening"
+expect_figure_block "T16b strict unknown loosening"
+if ! grep -Fq -- 'loosening' "$ERR_FILE"; then
+    dump "T16b strict unknown loosening"
+    fail "T16b: strict stderr does not mention the unknown loosening figure"
+fi
 
 printf '%s\n' 'report-scripts: all tests passed'

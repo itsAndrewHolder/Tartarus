@@ -73,8 +73,18 @@ func TestU64OptGuard(t *testing.T) {
 		if regexp.MustCompile(`(?m)^\s*#\s*error\b`).MatchString(src) {
 			t.Errorf("tartarus_u64opt.h must not contain #error (Q44)")
 		}
-		if !strings.Contains(src, "typedef unsigned long t_u64n;") {
-			t.Errorf("tartarus_u64opt.h must typedef unsigned long t_u64n")
+		// CP 8.13: the LP64 lane header defines t_u64n with an 8-byte size
+		// check; the opt header pulls it from the include path.
+		if !strings.Contains(src, "#include <tartarus_types.h>") {
+			t.Errorf("tartarus_u64opt.h must include the lane's tartarus_types.h")
+		}
+		lp64, err := os.ReadFile(filepath.Join("..", "..", "include", "lanes", "x86_64-gcc", "tartarus_types.h"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(lp64), "typedef unsigned long t_u64n;") ||
+			!strings.Contains(string(lp64), "t_sa_u64n_size_8[(sizeof(t_u64n) == 8U) ? 1 : -1]") {
+			t.Errorf("the LP64 lane header must define t_u64n with its size check")
 		}
 	})
 

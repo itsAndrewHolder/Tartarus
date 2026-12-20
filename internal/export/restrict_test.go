@@ -12,6 +12,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/timing"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -251,6 +252,10 @@ int main(void)
         dst[i] = (t_u32)i * 2654435761U;
         src[i] = (t_u32)i ^ 0x5A5A5A5AU;
     }
+    /* CP 8.21k: one warm-up sample, untimed, in every process. */
+    for (r = 0; r < 2000; ++r) {
+        t_rtmath_vec_add_u32(dst, src, 0U, 4096U, 4096U);
+    }
     for (i = 0; i < 21; ++i) {
         unsigned long t0 = now_ns();
         for (r = 0; r < 2000; ++r) {
@@ -409,46 +414,52 @@ func TestRestrictParity(t *testing.T) {
 			}
 		}
 		writeFiles(t, work, map[string]string{"timed.sh": script.String()})
-		sec := splitSections(sandboxTool(t, image, work, "sh", "timed.sh"))
-		samples := map[string][]float64{}
-		check := map[string]string{}
-		for name, body := range sec {
-			f := strings.Fields(name)
-			if len(f) != 3 || f[0] != "bench" {
-				continue
+		// One measurement: the whole timed script, every round a process of
+		// its own, in a fresh sandbox.
+		var samples map[string][]float64
+		measure := func() ([]float64, []float64) {
+			sec := splitSections(sandboxTool(t, image, work, "sh", "timed.sh"))
+			samples = map[string][]float64{}
+			check := map[string]string{}
+			for name, body := range sec {
+				f := strings.Fields(name)
+				if len(f) != 3 || f[0] != "bench" {
+					continue
+				}
+				fields := strings.Fields(body)
+				if len(fields) != 2 {
+					t.Fatalf("bench %s output %q", name, body)
+				}
+				ns, err := strconv.ParseFloat(fields[0], 64)
+				if err != nil || ns <= 0 {
+					t.Fatalf("bench %s output %q", name, body)
+				}
+				samples[f[1]] = append(samples[f[1]], ns)
+				if prev, ok := check[f[1]]; ok && prev != fields[1] {
+					t.Fatalf("bench %s result changed between runs", name)
+				}
+				check[f[1]] = fields[1]
 			}
-			fields := strings.Fields(body)
-			if len(fields) != 2 {
-				t.Fatalf("bench %s output %q", name, body)
+			if len(samples["e89"]) != inlinePairRounds || len(samples["e99"]) != inlinePairRounds {
+				t.Fatalf("bench samples %v", samples)
 			}
-			ns, err := strconv.ParseFloat(fields[0], 64)
-			if err != nil || ns <= 0 {
-				t.Fatalf("bench %s output %q", name, body)
+			if check["e89"] != check["e99"] {
+				t.Fatalf("bench results differ: c89 %s, c99 %s", check["e89"], check["e99"])
 			}
-			samples[f[1]] = append(samples[f[1]], ns)
-			if prev, ok := check[f[1]]; ok && prev != fields[1] {
-				t.Fatalf("bench %s result changed between runs", name)
-			}
-			check[f[1]] = fields[1]
+			return samples["e89"], samples["e99"]
 		}
-		if len(samples["e89"]) != inlinePairRounds || len(samples["e99"]) != inlinePairRounds {
-			t.Fatalf("bench samples %v", samples)
-		}
-		if check["e89"] != check["e99"] {
-			t.Fatalf("bench results differ: c89 %s, c99 %s", check["e89"], check["e99"])
-		}
-		mid := func(s []float64) float64 {
-			s = slices.Clone(s)
-			slices.Sort(s)
-			return s[len(s)/2]
-		}
-		spread := func(s []float64) float64 { return (slices.Max(s) - slices.Min(s)) / slices.Min(s) }
-		ratio := mid(samples["e89"]) / mid(samples["e99"])
-		noise := max(spread(samples["e89"]), spread(samples["e99"]))
-		t.Logf("t_rtmath_vec_add_u32 4096 x 2000: c89 %.0f ns, c99 --restrict %.0f ns (medians of %d paired rounds), speedup %.4fx, A/A spread %.2f%%",
-			mid(samples["e89"]), mid(samples["e99"]), inlinePairRounds, ratio, 100*noise)
-		if ratio < 1.0-noise {
-			t.Fatalf("the C99 --restrict build is slower: %.4fx is below 1.00x by more than the A/A spread %.2f%%", ratio, 100*noise)
+		// CP 8.21l: timing.Judge's rule (old/new >= 1 - A/A spread, with the
+		// 5% ceiling on the spread), one more measurement above the ceiling,
+		// then "timing inconclusive": a failure, never a pass or a skip, as in
+		// TestObjConstZeroCostE2E.
+		r, tries := timing.JudgeWithRetry(measure)
+		t.Logf("t_rtmath_vec_add_u32 4096 x 2000: c89 %.0f ns, c99 --restrict %.0f ns (medians of %d paired rounds, measurement %d): %s",
+			timing.Median(samples["e89"]), timing.Median(samples["e99"]), inlinePairRounds, tries, r)
+		switch r.Verdict {
+		case timing.Fail:
+			t.Fatalf("the C99 --restrict build is slower: %.4fx is below 1.00x by more than the A/A spread %.2f%%", r.Ratio, 100*r.Noise)
+		case timing.Inconclusive:
+			t.Fatalf("%s (%s)", timing.InconclusiveMessage, r)
 		}
 	})
 }

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r11_11",
+  "purpose": "Check pointer conditions for Rule 11.11",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r11_11.h",
+  "sources": ["r11_11.c"],
+  "tests": ["test_r11_11.c"],
+  "formal_harnesses": []
+}

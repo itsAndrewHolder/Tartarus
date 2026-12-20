@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "tu",
+  "purpose": "Positive fixture: tagged-union reads guarded by switch on enum and t_u8 tags (CP 8.6)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "tu.h",
+  "sources": ["tu.c"],
+  "tests": ["test_tu.c"],
+  "formal_harnesses": []
+}

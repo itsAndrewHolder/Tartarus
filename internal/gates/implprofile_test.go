@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/itsAndrewHolder/Tartarus/docs/impl"
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
@@ -229,6 +232,65 @@ func TestFloatEvalProfile(t *testing.T) {
 	} {
 		if got := floatEvalFrom(c.add, c.sub, c.unrounded); got != c.want {
 			t.Errorf("floatEvalFrom(%t, %t, %t) = %q, want %q", c.add, c.sub, c.unrounded, got, c.want)
+		}
+	}
+}
+
+func TestExternalIdentifierArgs(t *testing.T) {
+	for _, profile := range []string{"", `{"lanes":[{"not_probed":"unavailable"}]}`} {
+		args, err := externalIdentifierArgs([]byte(profile))
+		if err != nil || len(args) != 0 {
+			t.Fatalf("default: %v, %v", args, err)
+		}
+	}
+	args, err := externalIdentifierArgs([]byte(`{"lanes":[
+		{"values":{"ext_name_significance":{"significant":12,"case_sensitive":true}}},
+		{"values":{"ext_name_significance":{"significant":6,"case_sensitive":true}}}
+	]}`))
+	if err != nil || !slices.Equal(args, []string{"--ext-ident-limit=6"}) {
+		t.Fatalf("shortest prefix: %v, %v", args, err)
+	}
+	if _, err := externalIdentifierArgs([]byte(`{"lanes":[{"error":"probe failed"}]}`)); err == nil {
+		t.Fatal("ignored a probe error")
+	}
+	if _, err := externalIdentifierArgs([]byte(`{"lanes":[{"values":{}}]}`)); err == nil {
+		t.Fatal("accepted a failed probe")
+	}
+}
+
+func TestExternalIdentifierLintInvocation(t *testing.T) {
+	dir := t.TempDir()
+	const capture = `#!/bin/sh
+printf '%s\n' "$@" > args.txt || exit 1
+printf '[]\n'
+`
+	if err := os.WriteFile(filepath.Join(dir, "tartarus-lint"), []byte(capture), 0700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	dep := func(name string) contract.ResolvedDep {
+		return contract.ResolvedDep{Name: name, Dir: filepath.Join(dir, name), Manifest: &contract.Manifest{Header: name + ".h"}}
+	}
+	m := &contract.Manifest{ResolvedDeps: []contract.ResolvedDep{dep("base")}, SpillDeps: []contract.ResolvedDep{dep("store")}}
+	got := runL1TartarusLint(context.Background(), dir, m, nil, "", []string{"unit.c"}, false)
+	if len(got.Diags) != 0 {
+		t.Fatal(got.Diags)
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, "args.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	args, _, ok := strings.Cut(string(raw), "\n--\n")
+	want, err := externalIdentifierArgs(impldoc.Profile)
+	if !ok || err != nil || len(want) != 1 {
+		t.Fatalf("lint args %s, profile %v: %v", raw, want, err)
+	}
+	for _, name := range []string{"base", "store"} {
+		want = append(want, "--ext-ident-header="+filepath.Join(dir, name, name+".h"))
+	}
+	for _, arg := range want {
+		if !slices.Contains(strings.Split(args, "\n"), arg) {
+			t.Fatalf("missing %s in %s", arg, raw)
 		}
 	}
 }

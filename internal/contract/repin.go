@@ -321,3 +321,154 @@ func generatedOutputsMatchIgnoringHeader(a, b map[string]string, headerKey strin
 	}
 	return true
 }
+
+// DepRefreshReasonPrefix starts the reason of every amendment RepinDeps logs.
+const DepRefreshReasonPrefix = "dependency re-pin (mechanical): "
+
+// RepinDeps re-locks a slice whose own contract is unchanged against the
+// current locks of its dependencies, without spending its amendment budget
+// (CP 8.13, Andrew 2026-12-14). A dependency pin is the dependency's lock
+// digest; when a dependency amends its contract, every slice above it fails
+// T-L0-DEP-DRIFT until it is re-locked. Guards, all checked before anything
+// is written:
+//
+//  1. the slice verifies against its lock with its old pins: its manifest,
+//     header, tests, harnesses, benches, spill and every other locked input
+//     are byte-identical to what was locked (only the pins may move);
+//  2. every dependency verifies against its own lock (VerifyDepsLocked), so
+//     each new pin is a verified lock digest; a dependency whose own pins are
+//     stale must be re-pinned first (bottom-up);
+//  3. every pin that moves follows the dependency's logged amendment chain
+//     from the old digest to the current one (each step an Amendment whose
+//     PrevDigest is the previous step), so every free re-pin traces back to
+//     a change that was logged, and budgeted, in the dependency itself;
+//  4. the dependency list is unchanged (adding or dropping a dependency is a
+//     manifest change, so guard 1 already refuses it).
+//
+// The amendment is logged with Mechanical and DepRefresh set. It returns the
+// new lock and the names of the moved pins; nil and no names when every pin
+// is already current (nothing written).
+func RepinDeps(dir, reason string) (*Lockfile, []string, error) {
+	if strings.TrimSpace(reason) == "" {
+		return nil, nil, fmt.Errorf("a dependency re-pin needs a reason")
+	}
+	m, err := LoadManifest(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	old, err := LoadLock(dir)
+	if err != nil {
+		return nil, nil, fmt.Errorf("read lock: %w", err)
+	}
+	if len(m.Deps) == 0 || len(old.DepLocks) == 0 {
+		return nil, nil, fmt.Errorf("%s has no locked dependencies to re-pin", m.Name)
+	}
+	// Guard 1: everything but the pins is exactly as locked.
+	if err := verifyLock(dir, m, old.DepLocks); err != nil {
+		return nil, nil, fmt.Errorf("the slice's own contract changed since its lock, so a re-pin would hide it (use tartarus amend): %w", err)
+	}
+	// Guard 2: every dependency matches its own lock.
+	deps, err := ResolveDeps(dir, m)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := VerifyDepsLocked(deps); err != nil {
+		return nil, nil, fmt.Errorf("a dependency does not match its own lock; re-pin or amend it first: %w", err)
+	}
+	if len(deps) != len(old.DepLocks) {
+		return nil, nil, fmt.Errorf("dependency list changed since the lock (%d locked, %d now)", len(old.DepLocks), len(deps))
+	}
+	var moved []string
+	for _, d := range deps {
+		prev, ok := old.DepLocks[d.Name]
+		if !ok {
+			return nil, nil, fmt.Errorf("dependency %q is not in the lock", d.Name)
+		}
+		if prev == d.Lock.LockDigest {
+			continue
+		}
+		// Guard 3: the move is the dependency's own logged amendment chain.
+		st, err := LoadState(d.Dir)
+		if err != nil {
+			return nil, nil, err
+		}
+		if !amendmentChain(st.Amendments, prev, d.Lock.LockDigest) {
+			return nil, nil, fmt.Errorf("dependency %q moved from %.12s to %.12s without a logged amendment chain, refusing", d.Name, prev, d.Lock.LockDigest)
+		}
+		moved = append(moved, d.Name)
+	}
+	if len(moved) == 0 {
+		return nil, nil, nil
+	}
+	lf, err := ComputeLockWithOracle(dir, m, old.OracleDiffLines)
+	if err != nil {
+		return nil, nil, err
+	}
+	// Belt and braces: every input the slice owns is pinned as before.
+	if lf.ManifestHash != old.ManifestHash || lf.HeaderHash != old.HeaderHash ||
+		!reflect.DeepEqual(lf.TestHashes, old.TestHashes) || !reflect.DeepEqual(lf.FormalHashes, old.FormalHashes) ||
+		!reflect.DeepEqual(lf.BenchHashes, old.BenchHashes) || !reflect.DeepEqual(lf.BenchOracleHashes, old.BenchOracleHashes) ||
+		!reflect.DeepEqual(lf.SpillHashes, old.SpillHashes) || !reflect.DeepEqual(lf.TreeSourceHashes, old.TreeSourceHashes) ||
+		!reflect.DeepEqual(lf.NegativeProbeHashes, old.NegativeProbeHashes) ||
+		!reflect.DeepEqual(lf.OracleSourceHashes, old.OracleSourceHashes) ||
+		!reflect.DeepEqual(lf.OracleDiffLines, old.OracleDiffLines) ||
+		!reflect.DeepEqual(lf.GeneratedInputHashes, old.GeneratedInputHashes) ||
+		!reflect.DeepEqual(lf.GeneratedOutputHashes, old.GeneratedOutputHashes) ||
+		!reflect.DeepEqual(lf.ExecOracleCorpusHashes, old.ExecOracleCorpusHashes) ||
+		lf.AttestationHash != old.AttestationHash || lf.CleanRoomSpecHash != old.CleanRoomSpecHash ||
+		lf.Compliance != old.Compliance || lf.Memory != old.Memory {
+		return nil, nil, fmt.Errorf("re-pin would change a pinned input of the slice itself, refusing")
+	}
+	// The lock's own metadata stays as locked too: a re-pin never moves a
+	// slice to a new lock schema, rulebook or release (tartarus upgrade,
+	// tartarus amend do that, visibly).
+	if lf.SchemaVersion != old.SchemaVersion || lf.TartarusVersion != old.TartarusVersion ||
+		lf.RulebookRev != old.RulebookRev || lf.Slice != old.Slice || lf.HeaderFile != old.HeaderFile {
+		return nil, nil, fmt.Errorf("re-pin would change the lock's schema, release or rulebook (%d/%q/%d -> %d/%q/%d); use tartarus upgrade or amend",
+			old.SchemaVersion, old.TartarusVersion, old.RulebookRev, lf.SchemaVersion, lf.TartarusVersion, lf.RulebookRev)
+	}
+	lf.DepRefresh = &DepRefresh{PrevLockDigest: old.LockDigest, Moved: moved}
+	st, err := LoadState(dir)
+	if err != nil {
+		return nil, nil, err
+	}
+	lockPath := filepath.Join(dir, LockFilename)
+	oldLock, err := os.ReadFile(lockPath)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := WriteLock(dir, lf); err != nil {
+		return nil, nil, restoreLock(lockPath, oldLock, err)
+	}
+	st.Amendments = append(st.Amendments, Amendment{
+		Timestamp:  time.Now().UTC().Format(time.RFC3339),
+		Reason:     DepRefreshReasonPrefix + strings.Join(moved, ", ") + ": " + strings.TrimSpace(reason),
+		PrevDigest: old.LockDigest, NewDigest: lf.LockDigest, Mechanical: true, DepRefresh: true,
+	})
+	if err := SaveState(dir, st); err != nil {
+		return nil, nil, restoreLock(lockPath, oldLock, err)
+	}
+	return lf, moved, nil
+}
+
+// restoreLock puts the old lock back after a failed re-pin and reports both
+// failures if the restore fails too.
+func restoreLock(lockPath string, oldLock []byte, cause error) error {
+	if rerr := os.WriteFile(lockPath, oldLock, 0o644); rerr != nil {
+		return fmt.Errorf("%w; restoring the old lock also failed: %v (restore %s by hand)", cause, rerr, lockPath)
+	}
+	return fmt.Errorf("%w (old lock restored, nothing logged)", cause)
+}
+
+// amendmentChain reports whether the logged amendments lead from digest from
+// to digest to: in log order, each step an amendment whose PrevDigest is the
+// digest reached so far.
+func amendmentChain(log []Amendment, from, to string) bool {
+	cur := from
+	for _, a := range log {
+		if a.PrevDigest == cur && a.NewDigest != "" {
+			cur = a.NewDigest
+		}
+	}
+	return cur == to && from != to
+}

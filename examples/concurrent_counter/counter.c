@@ -6,7 +6,7 @@ static t_u32 g_counter_value = 0U;
 static t_u32 g_counter_limit = 0U;
 static t_bool g_counter_initialized = T_FALSE;
 
-int counter_init(t_u32 limit)
+t_counter_status_t counter_init(t_u32 limit)
 {
     if (limit == 0U) {
         return COUNTER_ERR_ARG;
@@ -25,7 +25,7 @@ int counter_init(t_u32 limit)
     return COUNTER_OK;
 }
 
-int counter_add(t_u32 delta, t_u32 *out_value)
+t_counter_status_t counter_add(t_u32 delta, t_u32 *out_value)
 {
     t_u32 cur;
     t_u32 lim;
@@ -49,7 +49,7 @@ int counter_add(t_u32 delta, t_u32 *out_value)
     return COUNTER_OK;
 }
 
-int counter_get(t_u32 *out_value)
+t_counter_status_t counter_get(t_u32 *out_value)
 {
     if (out_value == NULL) {
         return COUNTER_ERR_ARG;

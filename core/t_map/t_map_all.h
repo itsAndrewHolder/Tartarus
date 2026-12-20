@@ -25,7 +25,7 @@
  * into the caller's memory; a key may be 0 to T_MAP_ALL_KEY_MAX bytes long and
  * may run on from one stripe into the next.
  * The map has one stripe per page of its space (at most 65536); its
- * capacity is T_MAP_ALL_PER_PAGE entries per stripe. T_MAP_ALL_CAP and T_MAP_ALL_SLOTS
+ * capacity is T_MAP_ALL_PER_PAGE entries per stripe. T_MAP_ALL_CAPACITY and T_MAP_ALL_SLOTS
  * are the values for T_MAP_ALL_PAGES stripes (as many as the frames).
  * A stripe sits in whichever frame the space gives it: the map reaches a
  * stripe only through the frame its pin returns and pins one page at a
@@ -95,7 +95,7 @@ enum {
     T_MAP_ALL_KEY_PAGE_BYTES = 64,
     T_MAP_ALL_KEY_PAGE_SHIFT = 6,
     T_MAP_ALL_KEY_MAX = 512,
-    T_MAP_ALL_CAP = 32,
+    T_MAP_ALL_CAPACITY = 32,
     T_MAP_ALL_SLOTS = 64
 };
 

@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r0_0",
+  "purpose": "Selftest negative fixture for T-M25-R0-0 (CP 8.1)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r0_0.h",
+  "sources": ["r0_0.c"],
+  "tests": ["test_r0_0.c"],
+  "formal_harnesses": []
+}

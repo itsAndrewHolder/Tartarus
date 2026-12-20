@@ -27,6 +27,9 @@ type TestProgram struct {
 	// Declared reports that test_exit names it.
 	Exit     int
 	Declared bool
+	// OpenAtHalt is how many t_os handles open_at_halt says the program
+	// leaves open at t_os_halt (CP 8.21a; 0 when it declares none).
+	OpenAtHalt int
 }
 
 // PerProgramTests reports whether each test is its own program.
@@ -49,7 +52,8 @@ func (m *Manifest) TestPrograms(l lanes.Lane) []TestProgram {
 			continue
 		}
 		code, declared := m.TestExitOf(t)
-		out = append(out, TestProgram{Name: t, Tests: []string{t}, Exit: code, Declared: declared})
+		open, _ := m.OpenAtHaltOf(t)
+		out = append(out, TestProgram{Name: t, Tests: []string{t}, Exit: code, Declared: declared, OpenAtHalt: open})
 	}
 	return out
 }
@@ -71,6 +75,18 @@ func (m *Manifest) TestExitOf(t string) (int, bool) {
 	for name, code := range m.TestExit {
 		if filepath.ToSlash(filepath.Clean(name)) == key {
 			return code, true
+		}
+	}
+	return 0, false
+}
+
+// OpenAtHaltOf returns how many t_os handles open_at_halt says test t leaves
+// open at t_os_halt, if any (CP 8.21a).
+func (m *Manifest) OpenAtHaltOf(t string) (int, bool) {
+	key := filepath.ToSlash(filepath.Clean(t))
+	for name, n := range m.OpenAtHalt {
+		if filepath.ToSlash(filepath.Clean(name)) == key {
+			return n, true
 		}
 	}
 	return 0, false
@@ -99,27 +115,48 @@ func (m *Manifest) validateTestPrograms() error {
 			return fmt.Errorf("tests: no test runs on %s, the lane where L0, the L4 profiles and L4-coverage judge the slice; give at least one test no source_when predicate, or one that holds there", lanes.LaneX8664GCC)
 		}
 	}
-	if len(m.TestExit) == 0 {
-		return nil
+	if len(m.TestExit) > 0 {
+		if !m.PerProgramTests() {
+			return fmt.Errorf("test_exit needs each test to be its own program (schema_version 2, greenfield)")
+		}
+		if err := m.validateProgramInts("test_exit", m.TestExit, 0, 255, "status"); err != nil {
+			return err
+		}
 	}
-	if !m.PerProgramTests() {
-		return fmt.Errorf("test_exit needs each test to be its own program (schema_version 2, greenfield)")
+	if len(m.OpenAtHalt) > 0 {
+		if !m.PerProgramTests() {
+			return fmt.Errorf("open_at_halt needs each test to be its own program (schema_version 2, greenfield)")
+		}
+		if err := m.validateProgramInts("open_at_halt", m.OpenAtHalt, 1, maxOpenAtHalt, "handle count"); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// maxOpenAtHalt is the largest open_at_halt a manifest may declare: a slice
+// has at most 13 t_os handles open at once (CP 8.21a).
+const maxOpenAtHalt = 13
+
+// validateProgramInts checks a per-program field: every key a listed test,
+// every value in lo..hi. Keys are visited in sorted order so the message is
+// deterministic.
+func (m *Manifest) validateProgramInts(field string, vals map[string]int, lo, hi int, unit string) error {
 	tests := make(map[string]bool, len(m.Tests))
 	for _, t := range m.Tests {
 		tests[filepath.ToSlash(filepath.Clean(t))] = true
 	}
-	keys := make([]string, 0, len(m.TestExit))
-	for k := range m.TestExit {
+	keys := make([]string, 0, len(vals))
+	for k := range vals {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
 		if !tests[filepath.ToSlash(filepath.Clean(k))] {
-			return fmt.Errorf("test_exit: %q is not listed in tests", k)
+			return fmt.Errorf("%s: %q is not listed in tests", field, k)
 		}
-		if code := m.TestExit[k]; code < 0 || code > 255 {
-			return fmt.Errorf("test_exit[%q]: status %d is outside 0..255", k, code)
+		if v := vals[k]; v < lo || v > hi {
+			return fmt.Errorf("%s[%q]: %s %d is outside %d..%d", field, k, unit, v, lo, hi)
 		}
 	}
 	return nil

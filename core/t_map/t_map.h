@@ -24,7 +24,7 @@
  * A key is copied into the key bytes, so the map never keeps a pointer
  * into the caller's memory; a key may be 0 to T_MAP_KEY_MAX bytes long and
  * may run on from one stripe into the next.
- * The capacity is T_MAP_CAP entries over T_MAP_PAGES stripes, fixed at
+ * The capacity is T_MAP_CAPACITY entries over T_MAP_PAGES stripes, fixed at
  * generation time.
  * A stripe sits in whichever frame the space gives it: the map reaches a
  * stripe only through the frame its pin returns and pins one page at a
@@ -94,7 +94,7 @@ enum {
     T_MAP_KEY_PAGE_BYTES = 512,
     T_MAP_KEY_PAGE_SHIFT = 9,
     T_MAP_KEY_MAX = 512,
-    T_MAP_CAP = 16,
+    T_MAP_CAPACITY = 16,
     T_MAP_SLOTS = 32
 };
 

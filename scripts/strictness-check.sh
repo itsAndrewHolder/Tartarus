@@ -1,0 +1,1535 @@
+#!/bin/sh
+# scripts/strictness-check.sh (CP 8.11a, Andrew 2026-12-14, option B): the
+# strictness ratchet. Any loosening of a test, gate, rule, coverage status,
+# manifest cap or threshold since the base commit fails unless
+# docs/loosening-ledger.json carries an entry signed with Andrew's SSH key.
+#
+# Usage:
+#   scripts/strictness-check.sh [--root <dir>] [--base <commit>]
+#       [--ledger <file>] [--allowed-signers <file>] [--json]
+#
+#   --root             repository to check (default: this script's repo)
+#   --base             commit to compare with (default: git merge-base HEAD main;
+#                      main moves only through PRs Andrew approves)
+#   --ledger           default <root>/docs/loosening-ledger.json
+#   --allowed-signers  default docs/allowed_signers as of the base commit when
+#                      it exists there (the key is pinned by main), else the
+#                      tree's docs/allowed_signers
+#   --json             one JSON document on stdout instead of lines
+#
+# Compares the working tree (every file on disk, ignored ones too) with the base
+# (a file absent at base is empty). Prints one line per finding:
+#   LOOSENING <kind> <path>:<line> <detail>   not covered by a valid entry
+#   TIGHTENED <kind> <path>:<line> <detail>   needs nothing
+#   UNSIGNED <id> | BAD SIGNATURE <id> | EXPIRED <id> | BAD LEDGER <detail>
+# and a last line starting "OK: no loosening", "OK: no unsigned loosening"
+# or "FAIL:".
+#
+# Kinds (card CP 8.11a): a coverage.json status/ids, b grp.json, c compiler or
+# sanitizer flag literal removed from internal/gates, d gate removed from the
+# registry or a new skip path, e slice manifest relaxed, f a done card's
+# Verify line lost or changed, g name-keyed rule/gate condition (absolute
+# inventory, every site needs an entry), h own-findings entry added,
+# i verdict constant loosened, j declared semantic narrowing (ledger only),
+# k the guard itself changed, l a plan table or budget loosened (CP 8.21c,
+# Andrew 2026-12-17): in docs/bug-classes.json a class or catcher removed, a
+# new or changed exception, a new marker word, a stale phrase removed; in
+# docs/asm-budget.json a count raised; in docs/runtime-size-budget.json a
+# lane's size raised or a lane removed; in docs/bench/assert-baseline.json a
+# text_size row raised or removed.
+#
+# Free dependency re-pins (CP 8.13): every new dep_refresh record, and every
+# slice lock whose dependency pins moved while everything the slice owns
+# stayed as locked, is listed (REPIN lines, "repins" in --json) so each
+# checkpoint report names them; a moved pin that does not equal the
+# dependency's current lock is a LOOSENING (kind e).
+#
+# A ledger entry covers a finding when its kind matches and one of its
+# "paths" items equals "<path>:<line> <detail>" with the line number ignored
+# (each item covers one site). No allowlist, wildcard or bypass exists.
+#
+# Exit: 0 no uncovered loosening and every entry valid; 1 otherwise; 2 usage.
+set -eu
+
+SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
+DEFAULT_ROOT=$(CDPATH='' cd -- "$SCRIPT_DIR/.." && pwd)
+
+command -v python3 >/dev/null 2>&1 || {
+    printf 'strictness-check: python3 is required\n' >&2
+    exit 2
+}
+
+exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
+import argparse
+import ast
+import base64
+import collections
+import datetime
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+
+NAMESPACE = "tartarus-loosening"
+PRINCIPAL = "andrew"
+KINDS = "abcdefghijkl"
+LEDGER_REL = "docs/loosening-ledger.json"
+SIGNERS_REL = "docs/allowed_signers"
+GUARD_FILES = (
+    "scripts/strictness-check.sh",
+    "scripts/sign-loosening.sh",
+    "docs/allowed_signers",
+    "scripts/test-strictness-check.sh",
+)
+GUARD_CALL_SITES = (
+    "scripts/checkpoint-close.sh",
+    "scripts/drift-check.sh",
+    "scripts/report-figures.sh",
+)
+GATE_DIR = "internal/gates"
+INVENTORY_DIRS = ("tools/tartarus-lint/src", "internal/gates", "internal/contract")
+CONST_DIRS = ("internal/gates", "internal/contract")
+# Where kind g looks up the Go packages an inventory file imports (CP 8.21h).
+GO_PACKAGE_DIRS = ("internal", "cmd", "tools")
+ENTRY_FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
+                "expires_after", "expires_date", "signature"}
+
+
+class Usage(Exception):
+    pass
+
+
+def norm(text):
+    return " ".join(text.split())
+
+
+class Repo:
+    def __init__(self, root, base):
+        self.root = root
+        self.base = base
+        out = self.git("ls-tree", "-r", "-z", "--name-only", base)
+        self.base_files = set(p for p in out.decode("utf-8", "replace").split("\0") if p)
+        self._base_cache = {}
+
+    def git(self, *args, check=True):
+        proc = subprocess.run(["git", "-C", self.root, "-c", "core.quotepath=off"] + list(args),
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if check and proc.returncode != 0:
+            raise Usage("git %s: %s" % (" ".join(args), proc.stderr.decode("utf-8", "replace").strip()))
+        return proc.stdout
+
+    def base_bytes(self, rel):
+        if rel not in self.base_files:
+            return None
+        if rel not in self._base_cache:
+            self._base_cache[rel] = self.git("cat-file", "blob", "%s:%s" % (self.base, rel))
+        return self._base_cache[rel]
+
+    def cur_bytes(self, rel):
+        # Follows symlinks: the content the tools read is what is judged.
+        path = os.path.join(self.root, rel)
+        if not os.path.isfile(path):
+            return None
+        with open(path, "rb") as fh:
+            return fh.read()
+
+    def base_text(self, rel):
+        data = self.base_bytes(rel)
+        return None if data is None else data.decode("utf-8", "replace")
+
+    def cur_text(self, rel):
+        data = self.cur_bytes(rel)
+        return None if data is None else data.decode("utf-8", "replace")
+
+    def cur_files(self, top):
+        # Every file on disk, ignored ones included: the Go and C++ builds
+        # compile what is in the directory, not what git tracks.
+        found = []
+        start = os.path.join(self.root, top)
+        for dirpath, dirnames, filenames in os.walk(start):
+            dirnames[:] = sorted(d for d in dirnames if d != ".git")
+            for name in filenames:
+                full = os.path.join(dirpath, name)
+                if os.path.isfile(full):
+                    found.append(os.path.relpath(full, self.root).replace(os.sep, "/"))
+        return sorted(found)
+
+    def base_files_under(self, top):
+        prefix = top.rstrip("/") + "/"
+        return sorted(p for p in self.base_files if p.startswith(prefix))
+
+
+class Findings:
+    def __init__(self):
+        self.items = []
+
+    def add(self, status, kind, path, line, detail):
+        self.items.append({"status": status, "kind": kind, "path": path,
+                           "line": int(line), "detail": norm(detail)})
+
+    def loose(self, kind, path, line, detail):
+        self.add("loosening", kind, path, line, detail)
+
+    def tight(self, kind, path, line, detail):
+        self.add("tightened", kind, path, line, detail)
+
+
+def load_json(text):
+    if text is None:
+        return None
+    try:
+        return json.loads(text)
+    except ValueError:
+        return "UNPARSEABLE"
+
+
+def line_of(text, needle, default=0):
+    if text is None:
+        return default
+    for i, line in enumerate(text.splitlines(), 1):
+        if needle in line:
+            return i
+    return default
+
+
+def is_test_source(rel):
+    parts = rel.split("/")
+    return rel.endswith("_test.go") or "testdata" in parts
+
+
+# (a) docs/misra/coverage.json
+COVERAGE_RANK = {"enforced": 2, "partial": 1, "unenforced": 0}
+
+
+def check_coverage(repo, f):
+    rel = "docs/misra/coverage.json"
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if base in (None, "UNPARSEABLE"):
+        return
+    if cur == "UNPARSEABLE" or cur is None:
+        f.loose("a", rel, 0, "coverage.json %s" % ("unparseable" if cur else "removed"))
+        return
+
+    def rows(doc):
+        out = {}
+        for r in doc.get("rows", []) if isinstance(doc, dict) else []:
+            if isinstance(r, dict) and isinstance(r.get("id"), str):
+                if r["id"] in out and doc is cur:
+                    f.loose("a", rel, line_of(ctext, '"id": "%s"' % r["id"]), "%s duplicate row" % r["id"])
+                out[r["id"]] = r
+        return out
+
+    brow, crow = rows(base), rows(cur)
+    for rid, b in sorted(brow.items()):
+        c = crow.get(rid)
+        if c is None:
+            f.loose("a", rel, 0, "%s row removed" % rid)
+            continue
+        ln = line_of(ctext, '"id": "%s"' % rid)
+        bs, cs = b.get("status"), c.get("status")
+        br, cr = COVERAGE_RANK.get(bs, -1), COVERAGE_RANK.get(cs, -1)
+        if cr < br:
+            f.loose("a", rel, ln, "%s status %s -> %s" % (rid, bs, cs))
+        elif cr > br:
+            f.tight("a", rel, ln, "%s status %s -> %s" % (rid, bs, cs))
+        def ids(row):
+            v = row.get("enforcing_rule_ids", [])
+            return set(x for x in v if isinstance(x, str)) if isinstance(v, list) else set()
+        bids, cids = ids(b), ids(c)
+        for lost in sorted(bids - cids):
+            f.loose("a", rel, ln, "%s enforcing_rule_ids lost %s" % (rid, lost))
+        for got in sorted(cids - bids):
+            f.tight("a", rel, ln, "%s enforcing_rule_ids gained %s" % (rid, got))
+
+
+# (b) docs/misra/grp.json
+GRP_RANK = {"mandatory": 3, "required": 2, "advisory": 1, "disapplied": 0}
+
+
+def check_grp(repo, f):
+    rel = "docs/misra/grp.json"
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if base == "UNPARSEABLE":
+        base = None
+    if cur == "UNPARSEABLE" or (cur is None and base is not None):
+        f.loose("b", rel, 0, "grp.json %s" % ("unparseable" if cur else "removed"))
+        return
+    base = base if isinstance(base, dict) else {}
+    cur = cur if isinstance(cur, dict) else {}
+
+    def keyed(doc, field, key):
+        out = {}
+        for r in doc.get(field, []) or []:
+            if isinstance(r, dict):
+                k = str(r.get(key))
+                if k in out and doc is cur:
+                    f.loose("b", rel, 0, "duplicate %s %s" % (field, k))
+                out[k] = r
+        return out
+
+    brules, crules = keyed(base, "rules", "match"), keyed(cur, "rules", "match")
+    for match, b in sorted(brules.items()):
+        c = crules.get(match)
+        if c is None:
+            f.loose("b", rel, 0, "rule %s removed" % match)
+            continue
+        ln = line_of(ctext, '"match": "%s"' % match)
+        br, cr = GRP_RANK.get(b.get("to"), -1), GRP_RANK.get(c.get("to"), -1)
+        if cr < br:
+            f.loose("b", rel, ln, "rule %s to %s -> %s" % (match, b.get("to"), c.get("to")))
+        elif cr > br:
+            f.tight("b", rel, ln, "rule %s to %s -> %s" % (match, b.get("to"), c.get("to")))
+    for match, c in sorted(crules.items()):
+        if match in brules:
+            continue
+        ln = line_of(ctext, '"match": "%s"' % match)
+        m = re.fullmatch(r"category=(\w+)", match)
+        frm = GRP_RANK.get(m.group(1), 99) if m else 99
+        if GRP_RANK.get(c.get("to"), -1) < frm:
+            f.loose("b", rel, ln, "new rule %s to %s" % (match, c.get("to")))
+        else:
+            f.tight("b", rel, ln, "new rule %s to %s" % (match, c.get("to")))
+    bover, cover = keyed(base, "overrides", "id"), keyed(cur, "overrides", "id")
+    for oid, c in sorted(cover.items()):
+        ln = line_of(ctext, '"id": "%s"' % oid)
+        b = bover.get(oid)
+        if b is None:
+            f.loose("b", rel, ln, "new override %s to %s" % (oid, c.get("to")))
+        elif json.dumps(b, sort_keys=True) != json.dumps(c, sort_keys=True):
+            f.loose("b", rel, ln, "override %s changed (to %s -> %s)" % (oid, b.get("to"), c.get("to")))
+    for oid in sorted(set(bover) - set(cover)):
+        f.tight("b", rel, 0, "override %s removed" % oid)
+
+
+# (c) compiler and sanitizer flag literals in non-test internal/gates Go files
+FLAG_RE = re.compile(r'"(-(?:fsanitize=|W|f)[^"\\]*)"')
+
+
+def go_gate_files(repo, which):
+    if which == "base":
+        files = repo.base_files_under(GATE_DIR)
+        read = repo.base_text
+    else:
+        files = repo.cur_files(GATE_DIR)
+        read = repo.cur_text
+    for rel in files:
+        if rel.endswith(".go") and not is_test_source(rel):
+            text = read(rel)
+            if text is not None:
+                yield rel, text
+
+
+def check_flags(repo, f):
+    def collect(which):
+        found = {}
+        for rel, text in go_gate_files(repo, which):
+            for i, line in enumerate(text.splitlines(), 1):
+                for m in FLAG_RE.finditer(strip_line_comment(line)):
+                    found.setdefault(m.group(1), (rel, i))
+        return found
+    base, cur = collect("base"), collect("cur")
+    for flag, (rel, ln) in sorted(base.items()):
+        if flag not in cur:
+            f.loose("c", rel, ln, 'flag "%s" removed' % flag)
+    for flag, (rel, ln) in sorted(cur.items()):
+        if flag not in base:
+            f.tight("c", rel, ln, 'flag "%s" added' % flag)
+
+
+# (d) gate registry and skip paths
+GATE_LIT_RE = re.compile(r'"(L[0-5]-[A-Za-z0-9_.-]+)"')
+GATE_IDENT_RE = re.compile(r"\b([a-z][A-Za-z0-9]*Gate)\b")
+
+
+def registry_tokens(rel, text):
+    if text is None:
+        return {}
+    lines = text.splitlines()
+    if rel.endswith("verify.go"):
+        start = None
+        for i, line in enumerate(lines):
+            if start is None and re.match(r"\s*var VerifyGateNames\b", line):
+                start = i
+            elif start is not None and line.startswith("}"):
+                lines = [""] * start + lines[start:i + 1]
+                break
+        else:
+            if start is None:
+                return {}
+    out = {}
+    for i, line in enumerate(lines, 1):
+        code = line.split("//", 1)[0]
+        for m in GATE_LIT_RE.finditer(code):
+            out.setdefault('"%s"' % m.group(1), i)
+        for m in GATE_IDENT_RE.finditer(code):
+            out.setdefault(m.group(1), i)
+    return out
+
+
+def check_registry(repo, f):
+    for rel in ("internal/gates/catalogue.go", "internal/gates/verify.go"):
+        base = registry_tokens(rel, repo.base_text(rel))
+        cur = registry_tokens(rel, repo.cur_text(rel))
+        for tok, ln in sorted(base.items()):
+            if tok not in cur:
+                f.loose("d", rel, ln, "gate %s removed from registry" % tok)
+        for tok, ln in sorted(cur.items()):
+            if tok not in base:
+                f.tight("d", rel, ln, "gate %s added to registry" % tok)
+
+    def skips(which):
+        found = collections.defaultdict(list)
+        for rel, text in go_gate_files(repo, which):
+            for i, line in enumerate(text.splitlines(), 1):
+                if "StatusSkipped" in line or "skip(" in line:
+                    found[norm(line)].append((rel, i))
+        return found
+    base, cur = skips("base"), skips("cur")
+    for key, sites in sorted(cur.items()):
+        for rel, ln in sites[len(base.get(key, [])):]:
+            f.loose("d", rel, ln, "new skip path: %s" % key)
+    for key, sites in sorted(base.items()):
+        for rel, ln in sites[len(cur.get(key, [])):]:
+            f.tight("d", rel, ln, "skip path removed: %s" % key)
+
+
+# (e) core/*/tartarus.json
+MANIFEST_RE = re.compile(r"^(?:core|examples)/[^/]+/tartarus\.json$")
+DEFAULT_MAX_AMENDMENTS = 3
+
+
+def leaves(obj, prefix=""):
+    out = {}
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            out.update(leaves(v, "%s.%s" % (prefix, k) if prefix else k))
+    elif isinstance(obj, (int, float)) and not isinstance(obj, bool):
+        out[prefix] = obj
+    return out
+
+
+def check_manifests(repo, f):
+    rels = set(p for p in repo.base_files if MANIFEST_RE.match(p))
+    rels |= set(p for p in repo.cur_files("core") if MANIFEST_RE.match(p))
+    rels |= set(p for p in repo.cur_files("examples") if MANIFEST_RE.match(p))
+    for rel in sorted(rels):
+        btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+        if ctext is None:
+            if btext is not None:
+                f.loose("e", rel, 0, "manifest removed")
+            continue
+        base, cur = load_json(btext), load_json(ctext)
+        if cur == "UNPARSEABLE" or not isinstance(cur, dict):
+            f.loose("e", rel, 0, "manifest unparseable")
+            continue
+        base = base if isinstance(base, dict) else None
+        b = base or {}
+        bmax = b.get("max_amendments") or DEFAULT_MAX_AMENDMENTS
+        cmax = cur.get("max_amendments") or DEFAULT_MAX_AMENDMENTS
+        ln = line_of(ctext, '"max_amendments"')
+        if isinstance(bmax, int) and isinstance(cmax, int):
+            if cmax > bmax:
+                f.loose("e", rel, ln, "max_amendments %d -> %d" % (bmax, cmax))
+            elif cmax < bmax:
+                f.tight("e", rel, ln, "max_amendments %d -> %d" % (bmax, cmax))
+        for field, bad in (("triage", "foreign_quarantine"), ("memory", "paged")):
+            if cur.get(field) == bad and b.get(field) != bad:
+                f.loose("e", rel, line_of(ctext, '"%s"' % field),
+                        "%s %s -> %s" % (field, b.get(field), bad))
+        bl, cl = leaves(b), leaves(cur)
+        for key in sorted(set(bl) | set(cl)):
+            last = key.rsplit(".", 1)[-1]
+            ln = line_of(ctext, '"%s"' % last)
+            if key.startswith("quarantine_caps.") or key.startswith("size_budget."):
+                bv, cv = bl.get(key), cl.get(key)
+                if bv is not None and cv is None:
+                    f.loose("e", rel, ln, "%s %s -> removed" % (key, bv))
+                elif bv is not None and cv > bv:
+                    f.loose("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+                elif cv is not None and (bv is None or cv < bv):
+                    f.tight("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+            elif last == "min_throughput_ratio":
+                bv, cv = bl.get(key, 1.0), cl.get(key, 1.0)
+                if cv < bv:
+                    f.loose("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+                elif cv > bv:
+                    f.tight("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
+
+
+# Free dependency re-pins (CP 8.13, contract.RepinDeps)
+LOCK_RE = re.compile(r"^(?:core|examples)/[^/]+/\.tartarus-lock\.json$")
+LOCK_PIN_KEYS = ("dep_locks", "lock_digest", "locked_at", "dep_refresh")
+
+
+def check_repins(repo, f, repins):
+    rels = set(p for p in repo.base_files if LOCK_RE.match(p))
+    for top in ("core", "examples"):
+        rels |= set(p for p in repo.cur_files(top) if LOCK_RE.match(p))
+    base_locks, cur_locks = {}, {}
+    for rel in sorted(rels):
+        b, c = load_json(repo.base_text(rel)), load_json(repo.cur_text(rel))
+        if isinstance(b, dict) and b.get("slice"):
+            base_locks[b["slice"]] = (rel, b)
+        if isinstance(c, dict) and c.get("slice"):
+            cur_locks[c["slice"]] = (rel, c)
+    for name, (rel, cur) in sorted(cur_locks.items()):
+        if name not in base_locks:
+            continue
+        base = base_locks[name][1]
+        bdeps, cdeps = base.get("dep_locks") or {}, cur.get("dep_locks") or {}
+        moved = sorted(d for d in set(bdeps) | set(cdeps) if bdeps.get(d) != cdeps.get(d))
+        refresh = cur.get("dep_refresh")
+        new_record = bool(refresh) and refresh != base.get("dep_refresh")
+        own_same = all(base.get(k) == cur.get(k) for k in set(base) | set(cur)
+                       if k not in LOCK_PIN_KEYS)
+        # Listed: every new dep_refresh record, and every lock whose pins
+        # moved while nothing it owns changed, record or not (a hand edit or
+        # a budgeted amend of the pins alone is listed too).
+        if not new_record and not (moved and own_same):
+            continue
+        entry = {"path": rel, "slice": name, "moved": moved}
+        if not new_record:
+            entry["note"] = "no dep_refresh record"
+        repins.append(entry)
+        for dep in moved:
+            dcur = cur_locks.get(dep, (None, {}))[1]
+            if dep not in bdeps or dep not in cdeps:
+                f.loose("e", rel, 0, "dependency re-pin added or dropped %s" % dep)
+            elif not dcur or dcur.get("lock_digest") != cdeps.get(dep):
+                # Also covers a dependency that never re-locked: its lock is
+                # still the old pin, so the moved pin cannot match it.
+                f.loose("e", rel, 0, "dependency re-pin of %s does not match %s's current lock" % (dep, dep))
+
+
+# (f) Verify blocks of done cards
+CARDS_DIR = "docs/v0.4.0/checkpoints"
+CARD_RE = re.compile(r"^### CP ([0-9A-Za-z.]+):")
+
+
+def done_ids(text):
+    done = set()
+    for line in (text or "").splitlines():
+        if not line.startswith("|"):
+            continue
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        cells = [c for c in cells if c]
+        if len(cells) >= 2 and re.fullmatch(r"[0-9]+\.[0-9A-Za-z.]+", cells[0]) and cells[-1] == "done":
+            done.add(cells[0])
+    return done
+
+
+def verify_blocks(text):
+    """Map card id -> (heading line, [normalized Verify lines])."""
+    out = {}
+    cur_id, cur_ln, state, lines = None, 0, 0, []
+    for i, line in enumerate((text or "").splitlines(), 1):
+        m = CARD_RE.match(line)
+        if m:
+            cur_id, cur_ln, state = m.group(1), i, 0
+            continue
+        if cur_id is None:
+            continue
+        if state == 0 and line.strip() == "**Verify.**":
+            state = 1
+        elif state == 1 and line.strip().startswith("```"):
+            state, lines = 2, []
+        elif state == 2:
+            if line.strip().startswith("```"):
+                out.setdefault(cur_id, (cur_ln, lines))
+                state = 3
+                continue
+            n = norm(line)
+            if n and not n.startswith("#"):
+                lines.append(n)
+    return out
+
+
+def all_done_ids(repo):
+    """Rows done in the tree or at base: un-marking a row never un-does it."""
+    index = CARDS_DIR + "/index.md"
+    return done_ids(repo.cur_text(index)) | done_ids(repo.base_text(index))
+
+
+def check_verify_blocks(repo, f):
+    index = CARDS_DIR + "/index.md"
+    cur_done, base_done = done_ids(repo.cur_text(index)), done_ids(repo.base_text(index))
+    for cid in sorted(base_done - cur_done):
+        f.loose("f", index, line_of(repo.cur_text(index), "| %s |" % cid), "CP %s no longer done" % cid)
+    done = cur_done | base_done
+    card_re = re.compile(r"^" + re.escape(CARDS_DIR) + r"/M[0-9]+\.md$")
+    base_cards, cur_cards = {}, {}
+    for rel in sorted(p for p in repo.base_files if card_re.match(p)):
+        for cid, (ln, lines) in verify_blocks(repo.base_text(rel)).items():
+            base_cards.setdefault(cid, (rel, ln, lines))
+    headings = collections.Counter()
+    for rel in sorted(p for p in repo.cur_files(CARDS_DIR) if card_re.match(p)):
+        text = repo.cur_text(rel)
+        for line in (text or "").splitlines():
+            m = CARD_RE.match(line)
+            if m:
+                headings[m.group(1)] += 1
+        for cid, (ln, lines) in verify_blocks(text).items():
+            cur_cards.setdefault(cid, (rel, ln, lines))
+    for cid in sorted(done):
+        if headings[cid] > 1:
+            rel, ln, _ = cur_cards.get(cid, (CARDS_DIR, 0, []))
+            f.loose("f", rel, ln, "CP %s card heading appears %d times" % (cid, headings[cid]))
+    for cid in sorted(done):
+        if cid not in base_cards:
+            continue
+        brel, _, blines = base_cards[cid]
+        crel, cln, clines = cur_cards.get(cid, (brel, 0, []))
+        have = collections.Counter(clines)
+        for line in blines:
+            if have[line] > 0:
+                have[line] -= 1
+            else:
+                f.loose("f", crel, cln, "CP %s Verify lost: %s" % (cid, line))
+
+
+# (g) name-keyed conditions: absolute inventory
+NAME_CMP_RE = re.compile(
+    r'(?:\bslice_name\b|\bsliceName\b|\bSliceName\b|'
+    r'\b(?:m|man|mf|manifest|Manifest|dep|staged|slice)\.Name\b)'
+    r'\s*(?:==|!=)\s*"[^"]|"[^"]+"\s*(?:==|!=)\s*[\w.]*(?:slice_name|sliceName|SliceName|\.Name)\b|'
+    r'(?:HasPrefix|HasSuffix|Contains|EqualFold)\(\s*[\w.]*(?:slice_name|sliceName|SliceName|\.Name)\b\s*,\s*"[^"]')
+STR_LIT_RE = re.compile(r'"((?:[^"\\]|\\.)*)"')
+# A file name ("t_os_posix.c", "signal.h") or a named path ("/include/tartarus"),
+# not a bare extension (".c") or a path-safety token ("../", "/").
+FILE_NAME_RE = re.compile(r'\w\.(?:c|h|S|s|cpp|cc|hpp|asm)$')
+OPERAND_BEFORE_RE = re.compile(
+    r'(?:==|!=)\s*$|\bcase\s+(?:"[^"]*"\s*,\s*)*$|'
+    r'\b(?:HasSuffix|HasPrefix|Contains|EqualFold|ends_with|endswith|starts_with|startswith|find|compare)'
+    r'\([^()]*$')
+OPERAND_AFTER_RE = re.compile(r'^\s*(?:==|!=)')
+
+
+def file_keyed(code):
+    for m in STR_LIT_RE.finditer(code):
+        lit = m.group(1)
+        named_path = "/" in lit and re.search(r"[A-Za-z0-9_]{2,}", lit)
+        if not (FILE_NAME_RE.search(lit) or named_path):
+            continue
+        if OPERAND_BEFORE_RE.search(code[:m.start()]) or OPERAND_AFTER_RE.match(code[m.end():]):
+            return True
+    return False
+
+
+def slice_names(repo):
+    names = set()
+    for rel in repo.cur_files("core"):
+        m = re.match(r"^core/([^/]+)/tartarus\.json$", rel)
+        if m:
+            names.add(m.group(1))
+    for rel in repo.base_files:
+        m = re.match(r"^core/([^/]+)/tartarus\.json$", rel)
+        if m:
+            names.add(m.group(1))
+    return names
+
+
+def strip_line_comment(line):
+    quote = None
+    i = 0
+    while i < len(line):
+        ch = line[i]
+        if quote:
+            if ch == "\\":
+                i += 1
+            elif ch == quote:
+                quote = None
+        elif ch in "\"'`":
+            quote = ch
+        elif line.startswith("//", i):
+            return line[:i]
+        i += 1
+    return line
+
+
+def name_keyed_code(code, names):
+    return bool(NAME_CMP_RE.search(code)) \
+        or any(lit in names for lit in STR_LIT_RE.findall(code)) \
+        or file_keyed(code)
+
+
+# (g) names held in Go constants (CP 8.21h). A `const` (any scope) or a
+# package-level `var` assigned once, whose value is one string literal, is
+# resolved where Go code names it: unqualified in its own package (directory),
+# qualified (`pkg.Name`, exported) where a file imports that package. A line
+# is then judged as if the literal stood there, and the finding's detail ends
+# with the values it was judged on, so repointing a signed constant to another
+# name is a new site. Kind g is an absolute inventory of the tree (every site
+# needs an entry whatever the base holds), so only the tree's constants count.
+GO_LIT = r'(?:"((?:[^"\\\n]|\\.)*)"|`([^`\n]*)`)'
+GO_ITEM = r'(?:' + GO_LIT + r'|([A-Za-z_]\w*))'
+GO_NAMES = r'[A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*'
+GO_DECL_RE = re.compile(r'^(\s*)(?:(const|var)\s+)?(' + GO_NAMES + r')\s*(?:[A-Za-z_][\w.]*\s*)?=\s*(.+?)\s*;?\s*$')
+GO_REPEAT_RE = re.compile(r'^\s*(' + GO_NAMES + r')\s*$')
+GO_ITEM_RE = re.compile(r'\s*' + GO_ITEM + r'\s*(?:,|$)')
+GO_BLOCK_RE = re.compile(r'^(\s*)(const|var)\s*\(\s*$')
+GO_PACKAGE_RE = re.compile(r'^package\s+([A-Za-z_]\w*)')
+GO_IMPORT_RE = re.compile(r'^\s*(?:import\s+)?(?:([A-Za-z_]\w*|\.)\s+)?"([^"]+)"\s*$')
+GO_TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|`[^`]*`|\'(?:[^\'\\]|\\.)*\'')
+
+
+def go_lit_value(m, group):
+    """The literal of a GO_LIT match as it would read inside double quotes."""
+    if m.group(group) is not None:
+        return m.group(group)
+    return m.group(group + 1).replace("\\", "\\\\").replace('"', '\\"')
+
+
+def go_items(rhs):
+    """[("lit", value) | ("ref", ident)] for a list of string literals and
+    plain identifiers, or None when the list holds anything else."""
+    items, pos = [], 0
+    while pos < len(rhs):
+        m = GO_ITEM_RE.match(rhs, pos)
+        if not m or m.end() == pos:
+            return None
+        items.append(("ref", m.group(3)) if m.group(3) else ("lit", go_lit_value(m, 1)))
+        pos = m.end()
+    return items or None
+
+
+def go_blank_block_comments(text):
+    """text with /* ... */ comments (outside literals and // comments) turned
+    into spaces, newlines kept, so line numbers stay put."""
+    out, i, n = [], 0, len(text)
+    while i < n:
+        ch = text[i]
+        if text.startswith("//", i):
+            j = text.find("\n", i)
+            j = n if j < 0 else j
+            out.append(text[i:j])
+            i = j
+        elif text.startswith("/*", i):
+            j = text.find("*/", i + 2)
+            j = n if j < 0 else j + 2
+            out.append(re.sub(r"[^\n]", " ", text[i:j]))
+            i = j
+        elif ch in "\"'`":
+            j = i + 1
+            while j < n and text[j] != ch and not (ch != "`" and text[j] == "\n"):
+                j += 2 if (ch != "`" and text[j] == "\\") else 1
+            out.append(text[i:j + 1])
+            i = j + 1
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+def go_string_decls(text):
+    """{name: (line, item, is_var)} for const/var declarations whose value is
+    one string literal or one identifier (vars only at package level), plus
+    the package clause. Handles blocks, several names per line and a const
+    block's implicit repetition of the previous value list."""
+    out, pkg = {}, None
+    block, prev = None, None
+    for i, line in enumerate(go_blank_block_comments(text or "").splitlines(), 1):
+        code = strip_line_comment(line).rstrip()
+        m = GO_PACKAGE_RE.match(code)
+        if m and pkg is None:
+            pkg = m.group(1)
+            continue
+        m = GO_BLOCK_RE.match(code)
+        if m:
+            block, prev = (m.group(2), m.group(1) == ""), None
+            continue
+        if block and code.strip() == ")":
+            block, prev = None, None
+            continue
+        if not code.strip():
+            continue
+        m = GO_DECL_RE.match(code)
+        r = GO_REPEAT_RE.match(code) if not m else None
+        if m:
+            indent, keyword, names, rhs = m.group(1), m.group(2), m.group(3), m.group(4)
+            if keyword:
+                kind, top = keyword, indent == ""
+            elif block:
+                kind, top = block
+            else:
+                continue  # a plain assignment, not a declaration
+            items = go_items(rhs)
+            if kind == "const" and block and not keyword:
+                prev = items
+        elif r and block and block[0] == "const":
+            names, items, (kind, top) = r.group(1), prev, block
+        else:
+            if block:
+                prev = None
+            continue
+        names = [x.strip() for x in names.split(",")]
+        if items is None or len(items) != len(names) or (kind == "var" and not top):
+            continue
+        for name, item in zip(names, items):
+            if name != "_":
+                out.setdefault(name, (i, item, kind == "var"))
+    return out, pkg
+
+
+def go_reassigned(name, texts, decl_sites):
+    """True when a package-level var is assigned again or has its address taken
+    in the package's non-test files."""
+    n = re.escape(name)
+    pats = [re.compile(r'(?<![\w.])%s\s*(?:\+)?=(?!=)' % n),
+            re.compile(r'(?<![\w.])%s\s*,[\w\s.,]*=(?!=)' % n),
+            re.compile(r',\s*%s\s*(?:,[\w\s.,]*)?=(?!=)' % n),
+            re.compile(r'&\s*%s\b' % n)]
+    for rel, text in texts:
+        for i, line in enumerate(go_blank_block_comments(text).splitlines(), 1):
+            if (rel, i) in decl_sites:
+                continue
+            code = GO_TOKEN_RE.sub('""', strip_line_comment(line))
+            if any(p.search(code) for p in pats):
+                return True
+    return False
+
+
+def go_packages(repo, module):
+    """{dir: {"name": pkg, "consts": {ident: (rel, line, value)}, "path": import path}}
+    over every non-test Go file of the tree."""
+    files = collections.defaultdict(list)
+    for top in GO_PACKAGE_DIRS:
+        for rel in repo.cur_files(top):
+            if rel.endswith(".go") and not is_test_source(rel):
+                files[os.path.dirname(rel)].append(rel)
+    pkgs = {}
+    for d, rels in files.items():
+        texts = [(rel, repo.cur_text(rel) or "") for rel in sorted(set(rels))]
+        decls, name = {}, None
+        for rel, text in texts:
+            found, pkg = go_string_decls(text)
+            name = name or pkg
+            for ident, (ln, item, is_var) in found.items():
+                decls.setdefault(ident, []).append((rel, ln, item, is_var))
+        single = {}
+        sites = set((rel, ln) for v in decls.values() for rel, ln, _, _ in v)
+        for ident, defs in decls.items():
+            if len(defs) != 1:
+                continue  # declared in several scopes: ambiguous, left to review
+            rel, ln, item, is_var = defs[0]
+            if is_var and go_reassigned(ident, texts, sites):
+                continue
+            single[ident] = (rel, ln, item)
+        # A constant named after another one (`const a = b`) takes its value.
+        consts = {}
+        for ident, (rel, ln, item) in single.items():
+            seen = set()
+            while item[0] == "ref" and item[1] in single and item[1] not in seen:
+                seen.add(item[1])
+                item = single[item[1]][2]
+            if item[0] == "lit":
+                consts[ident] = (rel, ln, item[1])
+        pkgs[d] = {"name": name, "consts": consts,
+                   "path": (module + "/" + d) if module else d}
+    return pkgs
+
+
+def go_imports(text):
+    """{local name: import path}; a dot import maps "." to the path list."""
+    out = {}
+    block = False
+    for line in go_blank_block_comments(text or "").splitlines():
+        code = strip_line_comment(line).strip()
+        if re.match(r'^import\s*\($', code):
+            block = True
+            continue
+        if block and code == ")":
+            block = False
+            continue
+        if not block and not code.startswith("import "):
+            continue
+        m = GO_IMPORT_RE.match(code)
+        if m:
+            out.setdefault(m.group(1) or "", []).append(m.group(2))
+    return out
+
+
+def go_scope(rel, text, pkgs):
+    """{token: (shown name, value)} for the constants the file can name."""
+    scope = {}
+    by_path = dict((p["path"], p) for p in pkgs.values())
+    own = pkgs.get(os.path.dirname(rel))
+    if own:
+        for ident, (_, _, value) in own["consts"].items():
+            scope[ident] = (ident, value)
+    for alias, paths in go_imports(text).items():
+        for path in paths:
+            p = by_path.get(path)
+            if not p:
+                continue
+            exported = dict((k, v) for k, v in p["consts"].items() if k[:1].isupper())
+            local = alias or p["name"] or path.rsplit("/", 1)[-1]
+            for ident, (_, _, value) in exported.items():
+                if alias == ".":
+                    scope.setdefault(ident, (ident, value))
+                elif alias != "_":
+                    scope[local + "." + ident] = (local + "." + ident, value)
+    return scope
+
+
+def go_substitute(code, scope, only=None, blank=False):
+    """code with the named constants replaced by their literals (outside
+    literals); blank=True also empties the line's own literals. Returns the
+    new code and the tokens replaced."""
+    used = []
+
+    def repl(m):
+        tok = m.group(0)
+        if tok not in scope or (only is not None and tok != only):
+            return tok
+        used.append(tok)
+        return '"%s"' % scope[tok][1]
+    out, pos = [], 0
+    ident_re = re.compile(r'(?<![\w.])[A-Za-z_]\w*(?:\.[A-Za-z_]\w*)?')
+    for m in GO_TOKEN_RE.finditer(code):
+        out.append(ident_re.sub(repl, code[pos:m.start()]))
+        out.append('""' if blank and m.group(0)[0] != "'" else m.group(0))
+        pos = m.end()
+    out.append(ident_re.sub(repl, code[pos:]))
+    return "".join(out), used
+
+
+def go_module(repo):
+    m = re.search(r'^module\s+(\S+)', repo.cur_text("go.mod") or "", re.M)
+    return m.group(1) if m else ""
+
+
+def check_name_keyed(repo, f):
+    names = slice_names(repo)
+    pkgs = None
+    for top in INVENTORY_DIRS:
+        for rel in repo.cur_files(top):
+            if is_test_source(rel) or not re.search(r"\.(go|cpp|cc|h|hpp)$", rel):
+                continue
+            text = repo.cur_text(rel) or ""
+            scope, decl_sites = {}, set()
+            if rel.endswith(".go"):
+                if pkgs is None:
+                    pkgs = go_packages(repo, go_module(repo))
+                scope = go_scope(rel, text, pkgs)
+                decl_sites = set(ln for p in pkgs.values() for r, ln, _ in p["consts"].values() if r == rel)
+            for i, line in enumerate(text.splitlines(), 1):
+                s = line.strip()
+                if s.startswith("//") or s.startswith("*") or s.startswith("/*"):
+                    continue
+                code = strip_line_comment(line)
+                hit = name_keyed_code(code, names)
+                held = []
+                if scope and i not in decl_sites:
+                    blanked, used = go_substitute(code, scope, blank=True)
+                    if used and name_keyed_code(blanked, names):
+                        for tok in sorted(set(used)):
+                            one, _ = go_substitute(code, scope, only=tok, blank=True)
+                            if name_keyed_code(one, names):
+                                held.append('%s = "%s"' % scope[tok])
+                if held:
+                    f.loose("g", rel, i, "%s [held: %s]" % (s, "; ".join(held)))
+                elif hit:
+                    f.loose("g", rel, i, s)
+
+
+# (h) docs/misra/own-findings.json
+def check_own_findings(repo, f):
+    rel = "docs/misra/own-findings.json"
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if cur == "UNPARSEABLE":
+        f.loose("h", rel, 0, "own-findings.json unparseable")
+        return
+
+    def counts(doc):
+        c = collections.Counter()
+        if isinstance(doc, dict):
+            for e in doc.get("entries", []) or []:
+                if isinstance(e, dict):
+                    c[tuple(v if isinstance(v, str) else json.dumps(v, sort_keys=True)
+                            for v in (e.get("guideline", ""), e.get("file", ""), e.get("note", "")))] += 1
+        return c
+    b, c = counts(base), counts(cur)
+    for key in sorted(set(b) | set(c)):
+        g, fl, note = key
+        ln = line_of(ctext, '"file": "%s"' % fl)
+        for k in range(b[key] + 1, c[key] + 1):
+            f.loose("h", rel, ln, "%s %s (%s) #%d" % (g, fl, note, k))
+        for k in range(c[key] + 1, b[key] + 1):
+            f.tight("h", rel, ln, "%s %s (%s) #%d" % (g, fl, note, k))
+
+
+# (i) verdict constants
+CONST_NAME_RE = re.compile(r"(?i)(ratio|threshold|ceiling|budget|timeout|limit|max|min)")
+LOWER_IS_LOOSE_RE = re.compile(r"(?i)(min|ratio)")
+HIGHER_IS_LOOSE_RE = re.compile(r"(?i)(max|ceiling|noise|limit|budget|timeout|threshold)")
+DECL_RE = re.compile(r"^\s*(?:(?:const|var)\s+)?([A-Za-z_]\w*)\s*(?:[\w.*\[\]]+\s*)?=\s*(.+?)\s*$")
+TIME_UNITS = {"time.Nanosecond": "1", "time.Microsecond": "1000", "time.Millisecond": "1000000",
+              "time.Second": "1000000000", "time.Minute": "60000000000",
+              "time.Hour": "3600000000000"}
+
+
+def eval_const(expr):
+    e = expr
+    for unit, val in TIME_UNITS.items():
+        e = e.replace(unit, "(%s)" % val)
+    e = re.sub(r"\b(?:time\.Duration|int64|int|uint64|uint32|float64)\(", "(", e)
+    e = re.sub(r"(?<=\d)_(?=\d)", "", e)
+    try:
+        tree = ast.parse(e, mode="eval")
+    except SyntaxError:
+        return None
+
+    def ev(n):
+        if isinstance(n, ast.Expression):
+            return ev(n.body)
+        if isinstance(n, ast.Constant) and isinstance(n.value, (int, float)) and not isinstance(n.value, bool):
+            return n.value
+        if isinstance(n, ast.UnaryOp) and isinstance(n.op, (ast.USub, ast.UAdd)):
+            v = ev(n.operand)
+            return -v if isinstance(n.op, ast.USub) else v
+        if isinstance(n, ast.BinOp):
+            a, b = ev(n.left), ev(n.right)
+            ops = {ast.Add: lambda: a + b, ast.Sub: lambda: a - b, ast.Mult: lambda: a * b,
+                   ast.Div: lambda: a / b, ast.FloorDiv: lambda: a // b,
+                   ast.LShift: lambda: a << b, ast.RShift: lambda: a >> b}
+            if type(n.op) in ops:
+                return ops[type(n.op)]()
+        raise ValueError("not constant")
+    try:
+        return ev(tree)
+    except (ValueError, TypeError, ZeroDivisionError, OverflowError):
+        return None
+
+
+def go_consts(text):
+    out = {}
+    block = False
+    lines = text.splitlines()
+    for i, line in enumerate(lines, 1):
+        code = strip_line_comment(line).rstrip()
+        if re.match(r"^(const|var)\s*\($", code):
+            block = True
+            continue
+        if block and code.startswith(")"):
+            block = False
+            continue
+        if not block and not re.match(r"^(const|var)\s", code):
+            continue
+        m = DECL_RE.match(code)
+        if m and CONST_NAME_RE.search(m.group(1)):
+            expr, j = m.group(2), i
+            # A value continued on the next lines: a trailing operator or an
+            # open parenthesis joins them (gofmt breaks after the operator).
+            while j < len(lines) and (re.search(r"[-+*/%&|^<>(,]$", expr.rstrip())
+                                      or expr.count("(") > expr.count(")")):
+                expr += " " + strip_line_comment(lines[j]).strip()
+                j += 1
+            out.setdefault(m.group(1), (i, norm(expr)))
+    return out
+
+
+def check_constants(repo, f):
+    def collect(which):
+        found = {}
+        for top in CONST_DIRS:
+            files = repo.base_files_under(top) if which == "base" else repo.cur_files(top)
+            read = repo.base_text if which == "base" else repo.cur_text
+            for rel in files:
+                if not rel.endswith(".go") or is_test_source(rel):
+                    continue
+                pkg = os.path.dirname(rel)
+                for name, (ln, expr) in go_consts(read(rel) or "").items():
+                    found.setdefault((pkg, name), (rel, ln, expr))
+        return found
+    base, cur = collect("base"), collect("cur")
+    for key, (brel, bln, bexpr) in sorted(base.items()):
+        pkg, name = key
+        if key not in cur:
+            f.loose("i", brel, bln, "%s removed (was %s)" % (name, bexpr))
+            continue
+        crel, cln, cexpr = cur[key]
+        if cexpr == bexpr:
+            continue
+        bv, cv = eval_const(bexpr), eval_const(cexpr)
+        detail = "%s %s -> %s" % (name, bexpr, cexpr)
+        if bv is None or cv is None:
+            f.loose("i", crel, cln, detail + " (not evaluable)")
+            continue
+        lower_loose = bool(LOWER_IS_LOOSE_RE.search(name)) and not HIGHER_IS_LOOSE_RE.search(name)
+        if cv == bv:
+            continue
+        if (cv < bv) == lower_loose:
+            f.loose("i", crel, cln, detail)
+        else:
+            f.tight("i", crel, cln, detail)
+
+
+# (k) the guard itself
+def check_guard(repo, f):
+    for rel in GUARD_FILES:
+        b, c = repo.base_bytes(rel), repo.cur_bytes(rel)
+        if b == c:
+            continue
+        if c is None:
+            f.loose("k", rel, 0, "deleted")
+        else:
+            f.loose("k", rel, 0, "sha256=%s" % hashlib.sha256(c).hexdigest())
+    for rel in GUARD_CALL_SITES:
+        def sites(text):
+            lines = [norm(x) for x in (text or "").splitlines() if "strictness" in x]
+            return "\n".join(lines)
+        b, c = sites(repo.base_text(rel)), sites(repo.cur_text(rel))
+        if b != c:
+            digest = hashlib.sha256(c.encode("utf-8")).hexdigest()
+            f.loose("k", rel, 0, "strictness call sites sha256=%s" % digest)
+
+
+# (l) plan tables and budgets (CP 8.21c, Andrew 2026-12-17)
+BUG_CLASSES_REL = "docs/bug-classes.json"
+ASM_BUDGET_REL = "docs/asm-budget.json"
+ASM_BUDGET_COUNTS = (("hand_written", "files"), ("hand_written", "lines"),
+                     ("generated", "files"), ("generated", "lines"))
+
+
+def plan_doc(repo, f, rel):
+    # (base, cur, cur_text) as dicts, or None after reporting the file lost.
+    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
+    base, cur = load_json(btext), load_json(ctext)
+    if base is None and cur is None:
+        return None
+    if cur == "UNPARSEABLE" or (cur is None and base is not None) or \
+            (cur is not None and not isinstance(cur, dict)):
+        f.loose("l", rel, 0, "%s %s" % (rel.rsplit("/", 1)[-1], "removed" if cur is None else "unparseable"))
+        return None
+    if not isinstance(base, dict):
+        base = {}
+    return base, cur, ctext
+
+
+def check_bug_classes(repo, f):
+    rel = BUG_CLASSES_REL
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+
+    def classes(doc):
+        out = {}
+        for c in doc.get("classes", []) or []:
+            if isinstance(c, dict) and isinstance(c.get("id"), str):
+                out[c["id"]] = c
+        return out
+
+    def catchers(c):
+        return set(str(x.get("item")) for x in c.get("catchers", []) or [] if isinstance(x, dict))
+
+    def canon(v):
+        return json.dumps(v, sort_keys=True)
+
+    bcl, ccl = classes(base), classes(cur)
+    for cid, b in sorted(bcl.items()):
+        ln = line_of(ctext, '"id": "%s"' % cid)
+        c = ccl.get(cid)
+        if c is None:
+            f.loose("l", rel, 0, "class %s removed" % cid)
+            continue
+        for item in sorted(catchers(b) - catchers(c)):
+            f.loose("l", rel, ln, "class %s catcher %s removed" % (cid, item))
+        for item in sorted(catchers(c) - catchers(b)):
+            f.tight("l", rel, ln, "class %s catcher %s added" % (cid, item))
+        be, ce = b.get("exception"), c.get("exception")
+        if ce is not None and be is None:
+            f.loose("l", rel, ln, "class %s new exception %s" % (cid, canon(ce)))
+        elif ce is not None and canon(ce) != canon(be):
+            f.loose("l", rel, ln, "class %s exception changed to %s" % (cid, canon(ce)))
+        elif ce is None and be is not None:
+            f.tight("l", rel, ln, "class %s exception removed" % cid)
+    for cid, c in sorted(ccl.items()):
+        if cid in bcl:
+            continue
+        ln = line_of(ctext, '"id": "%s"' % cid)
+        if c.get("exception") is not None:
+            f.loose("l", rel, ln, "class %s new exception %s" % (cid, canon(c.get("exception"))))
+        else:
+            f.tight("l", rel, ln, "class %s added" % cid)
+
+    def strings(doc, field, key=None):
+        out = set()
+        for x in doc.get(field, []) or []:
+            if key is None and isinstance(x, str):
+                out.add(x)
+            elif key is not None and isinstance(x, dict) and isinstance(x.get(key), str):
+                out.add(x[key])
+        return out
+
+    bm, cm = strings(base, "markers"), strings(cur, "markers")
+    for word in sorted(cm - bm):
+        f.loose("l", rel, line_of(ctext, json.dumps(word)), "new marker %s" % json.dumps(word))
+    for word in sorted(bm - cm):
+        f.tight("l", rel, 0, "marker %s removed" % json.dumps(word))
+    bs, cs = strings(base, "stale_phrases", "text"), strings(cur, "stale_phrases", "text")
+    for text in sorted(bs - cs):
+        f.loose("l", rel, 0, "stale phrase %s removed" % json.dumps(text))
+    for text in sorted(cs - bs):
+        f.tight("l", rel, line_of(ctext, json.dumps(text)), "stale phrase %s added" % json.dumps(text))
+
+
+RUNTIME_BUDGET_REL = "docs/runtime-size-budget.json"
+ASSERT_BASELINE_REL = "docs/bench/assert-baseline.json"
+# CP 8.21c: the object-constants baseline has the same text_size shape (lane ->
+# core -> slice-code bytes) and the same rules.
+OBJ_CONST_BASELINE_REL = "docs/bench/obj-constants-baseline.json"
+
+
+def whole(v):
+    return isinstance(v, int) and not isinstance(v, bool)
+
+
+def check_runtime_budget(repo, f):
+    rel = RUNTIME_BUDGET_REL
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+    blanes = base.get("lanes") if isinstance(base.get("lanes"), dict) else {}
+    clanes = cur.get("lanes") if isinstance(cur.get("lanes"), dict) else {}
+    for lane in sorted(set(blanes) - set(clanes)):
+        f.loose("l", rel, 0, "lane %s removed" % lane)
+    for lane in sorted(clanes):
+        b = blanes.get(lane) if isinstance(blanes.get(lane), dict) else None
+        c = clanes[lane] if isinstance(clanes[lane], dict) else {}
+        ln = line_of(ctext, '"%s"' % lane)
+        for sec in ("text", "rodata", "data", "bss"):
+            cv = c.get(sec)
+            if not whole(cv) or cv < 0:
+                f.loose("l", rel, ln, "lane %s %s missing or not a whole number" % (lane, sec))
+                continue
+            bv = None if b is None else b.get(sec)
+            if not whole(bv):
+                # A new budget only narrows: TestSiteAssertGate holds it to
+                # the measured size exactly.
+                f.tight("l", rel, ln, "lane %s %s new budget %d" % (lane, sec, cv))
+            elif cv > bv:
+                f.loose("l", rel, ln, "lane %s %s %d -> %d" % (lane, sec, bv, cv))
+            elif cv < bv:
+                f.tight("l", rel, ln, "lane %s %s %d -> %d" % (lane, sec, bv, cv))
+
+
+def check_assert_baseline(repo, f, rel=ASSERT_BASELINE_REL):
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+    if base.get("schema") != cur.get("schema"):
+        # A change of measurement form (CP 8.21c: whole binary -> slice code)
+        # cannot be compared row by row, so the change itself needs a signed
+        # entry: otherwise a schema bump would hide any raise.
+        f.loose("l", rel, 0, "schema %s -> %s (rows not comparable across a change of form)" % (base.get("schema"), cur.get("schema")))
+        return
+    btab = base.get("text_size") if isinstance(base.get("text_size"), dict) else {}
+    ctab = cur.get("text_size") if isinstance(cur.get("text_size"), dict) else {}
+    for lane in sorted(set(btab) | set(ctab)):
+        brow = btab.get(lane) if isinstance(btab.get(lane), dict) else {}
+        crow = ctab.get(lane) if isinstance(ctab.get(lane), dict) else {}
+        for core in sorted(set(brow) | set(crow)):
+            bv, cv = brow.get(core), crow.get(core)
+            name = "text_size %s %s" % (lane, core)
+            if core not in crow or not whole(cv):
+                f.loose("l", rel, 0, "%s removed or not a whole number" % name)
+            elif not whole(bv):
+                f.tight("l", rel, 0, "%s new row %d" % (name, cv))
+            elif cv > bv:
+                f.loose("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+            elif cv < bv:
+                f.tight("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+
+
+def check_obj_const_baseline(repo, f):
+    check_assert_baseline(repo, f, OBJ_CONST_BASELINE_REL)
+
+
+def check_asm_budget(repo, f):
+    rel = ASM_BUDGET_REL
+    got = plan_doc(repo, f, rel)
+    if got is None:
+        return
+    base, cur, ctext = got
+    for part, field in ASM_BUDGET_COUNTS:
+        bv = (base.get(part) or {}).get(field) if isinstance(base.get(part), dict) else None
+        cv = (cur.get(part) or {}).get(field) if isinstance(cur.get(part), dict) else None
+        name = "%s.%s" % (part, field)
+        ok_b = isinstance(bv, int) and not isinstance(bv, bool)
+        ok_c = isinstance(cv, int) and not isinstance(cv, bool)
+        if not ok_c:
+            f.loose("l", rel, 0, "%s missing or not a whole number" % name)
+        elif not ok_b:
+            # A new budget only narrows: asm-inventory.sh holds it to the
+            # measured count exactly.
+            f.tight("l", rel, 0, "%s new budget %d" % (name, cv))
+        elif cv > bv:
+            f.loose("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+        elif cv < bv:
+            f.tight("l", rel, 0, "%s %d -> %d" % (name, bv, cv))
+
+
+# Ledger
+ITEM_RE = re.compile(r"^(\S+?):(\d+) (.+)$")
+
+
+def canonical(entry):
+    body = dict((k, v) for k, v in entry.items() if k != "signature")
+    return (json.dumps(body, sort_keys=True, separators=(",", ":"), ensure_ascii=True) + "\n").encode("ascii")
+
+
+def key_fingerprints(text):
+    fps = []
+    for line in (text or "").splitlines():
+        parts = line.split()
+        if len(parts) >= 3 and not line.lstrip().startswith("#"):
+            for i, p in enumerate(parts[1:], 1):
+                if p.startswith("ssh-") or p.startswith("ecdsa-") or p.startswith("sk-"):
+                    if i + 1 < len(parts):
+                        try:
+                            blob = base64.b64decode(parts[i + 1], validate=True)
+                        except ValueError:
+                            continue
+                        fp = base64.b64encode(hashlib.sha256(blob).digest()).decode().rstrip("=")
+                        fps.append("SHA256:" + fp)
+                    break
+    return fps
+
+
+def verify_signature(signers_path, entry, tmpdir):
+    data = os.path.join(tmpdir, "data")
+    sig = os.path.join(tmpdir, "sig")
+    try:
+        armored = (entry["signature"].rstrip("\n") + "\n").encode("ascii")
+        body = canonical(entry)
+    except (UnicodeEncodeError, TypeError, ValueError):
+        return False
+    with open(data, "wb") as fh:
+        fh.write(body)
+    with open(sig, "wb") as fh:
+        fh.write(armored)
+    with open(data, "rb") as stdin:
+        proc = subprocess.run(["ssh-keygen", "-Y", "verify", "-f", signers_path, "-I", PRINCIPAL,
+                               "-n", NAMESPACE, "-s", sig], stdin=stdin,
+                              stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    return proc.returncode == 0
+
+
+def check_ledger(repo, ledger_path, signers_text, signers_source, problems, today, done):
+    pool = collections.Counter()
+    valid = []
+    entries = []
+    if not os.path.exists(ledger_path):
+        return pool, valid, entries
+    try:
+        with open(ledger_path, encoding="utf-8") as fh:
+            doc = json.load(fh)
+    except (OSError, ValueError) as exc:
+        problems.append("BAD LEDGER %s: %s" % (ledger_path, exc))
+        return pool, valid, entries
+    if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("namespace") != NAMESPACE \
+            or not isinstance(doc.get("entries"), list):
+        problems.append("BAD LEDGER header: need schema 1, namespace %s and an entries list" % NAMESPACE)
+        return pool, valid, entries
+    seen = set()
+    with tempfile.TemporaryDirectory(prefix="strictness-") as tmpdir:
+        signers_path = os.path.join(tmpdir, "allowed_signers")
+        with open(signers_path, "w", encoding="utf-8") as fh:
+            fh.write(signers_text or "")
+        for n, e in enumerate(doc["entries"]):
+            if not isinstance(e, dict):
+                problems.append("BAD LEDGER entry #%d is not an object" % n)
+                continue
+            eid = e.get("id")
+            entries.append(eid)
+            bad = []
+            if not isinstance(eid, str) or not re.fullmatch(r"L-[0-9]{3}", eid):
+                bad.append("id")
+            if eid in seen:
+                bad.append("duplicate id")
+            seen.add(eid)
+            if set(e) - ENTRY_FIELDS:
+                bad.append("unknown fields %s" % ",".join(sorted(set(e) - ENTRY_FIELDS)))
+            for field in ("date", "checkpoint", "what", "reason"):
+                if not isinstance(e.get(field), str) or not e.get(field).strip():
+                    bad.append(field)
+            if isinstance(e.get("date"), str) and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e["date"]):
+                bad.append("date format")
+            if e.get("kind") not in list(KINDS):
+                bad.append("kind")
+            paths = e.get("paths")
+            items = []
+            if not isinstance(paths, list) or not paths:
+                bad.append("paths")
+            else:
+                for p in paths:
+                    m = ITEM_RE.match(p) if isinstance(p, str) else None
+                    if not m:
+                        bad.append("paths item %r" % (p,))
+                    else:
+                        items.append((m.group(1), norm(m.group(3))))
+            if "expires_after" in e:
+                if not isinstance(e.get("expires_after"), str) or not isinstance(e.get("expires_date"), str) \
+                        or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", e.get("expires_date", "")):
+                    bad.append("expires_after needs expires_date YYYY-MM-DD")
+            elif "expires_date" in e and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e["expires_date"])):
+                bad.append("expires_date format")
+            if bad:
+                problems.append("BAD LEDGER %s: %s" % (eid, "; ".join(bad)))
+                continue
+            sig = e.get("signature")
+            if not isinstance(sig, str) or not sig.strip():
+                problems.append("UNSIGNED %s" % eid)
+                continue
+            if not signers_text or not verify_signature(signers_path, e, tmpdir):
+                problems.append("BAD SIGNATURE %s" % eid)
+                continue
+            expired = False
+            if e.get("expires_after") and e["expires_after"] in done:
+                expired = True
+            if e.get("expires_date") and e["expires_date"] < today:
+                expired = True
+            if expired:
+                problems.append("EXPIRED %s" % eid)
+                continue
+            valid.append(eid)
+            for path, snippet in items:
+                pool[(e["kind"], path, snippet, eid)] += 1
+    return pool, valid, entries
+
+
+def base_ledger_ids(repo):
+    doc = load_json(repo.base_text(LEDGER_REL))
+    if isinstance(doc, dict) and isinstance(doc.get("entries"), list):
+        return set(e.get("id") for e in doc["entries"] if isinstance(e, dict))
+    return set()
+
+
+def main():
+    default_root = sys.argv[1]
+    parser = argparse.ArgumentParser(prog="strictness-check.sh")
+    parser.add_argument("--root", default=default_root)
+    parser.add_argument("--base")
+    parser.add_argument("--ledger")
+    parser.add_argument("--allowed-signers", dest="signers")
+    parser.add_argument("--json", action="store_true")
+    args = parser.parse_args(sys.argv[2:])
+
+    root = os.path.realpath(args.root)
+    if not os.path.isdir(root):
+        raise Usage("--root %s is not a directory" % args.root)
+    top = subprocess.run(["git", "-C", root, "rev-parse", "--show-toplevel"],
+                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if top.returncode != 0:
+        raise Usage("--root %s is not a git work tree" % args.root)
+    root = os.path.realpath(top.stdout.decode().strip())
+    base_ref = args.base
+    if not base_ref:
+        mb = subprocess.run(["git", "-C", root, "merge-base", "HEAD", "main"],
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        if mb.returncode != 0:
+            raise Usage("no merge-base of HEAD and main; pass --base")
+        base_ref = mb.stdout.decode().strip()
+    rp = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"],
+                        stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if rp.returncode != 0:
+        raise Usage("--base %s is not a commit" % base_ref)
+    base = rp.stdout.decode().strip()
+    repo = Repo(root, base)
+
+    f = Findings()
+    for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
+                  check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
+                  check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
+                  check_assert_baseline, check_obj_const_baseline):
+        check(repo, f)
+    repins = []
+    check_repins(repo, f, repins)
+
+    ledger_path = args.ledger or os.path.join(root, LEDGER_REL)
+    if args.signers:
+        try:
+            with open(args.signers, encoding="utf-8") as fh:
+                signers_text, signers_source = fh.read(), args.signers
+        except OSError as exc:
+            raise Usage("--allowed-signers: %s" % exc)
+    elif repo.base_text(SIGNERS_REL) is not None:
+        signers_text, signers_source = repo.base_text(SIGNERS_REL), "base"
+    else:
+        signers_text, signers_source = repo.cur_text(SIGNERS_REL), "tree"
+    problems = []
+    today = datetime.date.today().isoformat()
+    done = all_done_ids(repo)
+    pool, valid, entries = check_ledger(repo, ledger_path, signers_text, signers_source,
+                                        problems, today, done)
+
+    covered_by = collections.Counter()
+    for item in f.items:
+        item["covered_by"] = None
+        if item["status"] != "loosening":
+            continue
+        for key in sorted(k for k in pool if k[:3] == (item["kind"], item["path"], item["detail"])):
+            if pool[key] > 0:
+                pool[key] -= 1
+                item["covered_by"] = key[3]
+                covered_by[key[3]] += 1
+                break
+    uncovered = [x for x in f.items if x["status"] == "loosening" and not x["covered_by"]]
+    covered = [x for x in f.items if x["covered_by"]]
+    tightened = [x for x in f.items if x["status"] == "tightened"]
+    base_ids = base_ledger_ids(repo)
+    added = [e for e in entries if isinstance(e, str) and e not in base_ids]
+    fps = key_fingerprints(signers_text)
+    ok = not uncovered and not problems
+
+    order = lambda x: (x["kind"], x["path"], x["line"], x["detail"])
+    if args.json:
+        json.dump({
+            "root": root, "base": base, "ok": ok,
+            "loosening": sorted(uncovered, key=order),
+            "covered": sorted(covered, key=order),
+            "tightened": sorted(tightened, key=order),
+            "problems": problems,
+            "valid_entries": valid,
+            "added_ids": added,
+            "repins": repins,
+            "signers": {"source": signers_source, "fingerprints": fps},
+        }, sys.stdout, indent=1, sort_keys=True)
+        sys.stdout.write("\n")
+    else:
+        for x in sorted(uncovered, key=order):
+            print("LOOSENING %s %s:%d %s" % (x["kind"], x["path"], x["line"], x["detail"]))
+        for x in sorted(tightened, key=order):
+            print("TIGHTENED %s %s:%d %s" % (x["kind"], x["path"], x["line"], x["detail"]))
+        for p in problems:
+            print(p)
+        for r in repins:
+            print("REPIN %s %s (moved: %s)%s" % (r["slice"], r["path"], ", ".join(r["moved"]),
+                                                 "; " + r["note"] if r.get("note") else ""))
+        key = "base %s, signer %s from %s" % (base[:10], ",".join(fps) or "none", signers_source)
+        if ok and not covered:
+            print("OK: no loosening (%s)" % key)
+        elif ok:
+            print("OK: no unsigned loosening (%d covered by %d signed entries; %s)"
+                  % (len(covered), len(set(x["covered_by"] for x in covered)), key))
+        else:
+            print("FAIL: %d unsigned loosening(s), %d ledger problem(s) (%s)"
+                  % (len(uncovered), len(problems), key))
+    return 0 if ok else 1
+
+
+try:
+    sys.exit(main())
+except Usage as exc:
+    sys.stderr.write("strictness-check: %s\n" % exc)
+    sys.exit(2)
+PY

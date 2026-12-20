@@ -26,7 +26,7 @@
  */
 
 /* The program end: _exit through the seam (no atexit handlers, no flush). */
-void (*const t_os_be_exit)(int code) = t_os_sys_exit;
+void (*const t_os_be_exit)(t_i32 code) = &t_os_sys_exit;
 
 t_os_backend_t t_os_be_kind(void)
 {
@@ -34,7 +34,7 @@ t_os_backend_t t_os_be_kind(void)
 }
 
 /* A descriptor result: r >= 0 is the descriptor, anything else ERR_IO. */
-static t_os_be_res_t os_posix_fd(long r)
+static t_os_be_res_t os_posix_fd(t_isys r)
 {
     t_os_be_res_t res;
 
@@ -48,13 +48,13 @@ static t_os_be_res_t os_posix_fd(long r)
 }
 
 /* A count result: 0 <= r <= want is the count, anything else ERR_IO. */
-static t_os_be_res_t os_posix_count(long r, t_u32 want)
+static t_os_be_res_t os_posix_count(t_isys r, t_u32 want)
 {
     t_os_be_res_t res;
 
     res.st = T_OS_ERR_IO;
     res.val = 0U;
-    if ((r >= 0L) && ((unsigned long)r <= (unsigned long)want)) {
+    if ((r >= 0L) && ((t_usys)r <= (t_usys)want)) {
         res.st = T_OS_OK;
         res.val = (t_u32)r;
     }
@@ -71,14 +71,14 @@ static t_u32 os_posix_chunk(t_u32 n)
 }
 
 /* The open(2) flags of a t_os flag set (already checked by t_os.c). */
-static int os_posix_oflags(t_u32 flags)
+static t_i32 os_posix_oflags(t_u32 flags)
 {
-    int of = O_RDONLY;
+    t_i32 of = O_RDONLY;
 
-    t_assert(((flags & ((t_u32)T_OS_READ | (t_u32)T_OS_WRITE)) != 0U) ? T_TRUE : T_FALSE);
-    if (((flags & (t_u32)T_OS_READ) != 0U) && ((flags & (t_u32)T_OS_WRITE) != 0U)) {
+    t_assert(((flags & ((t_u32)T_OS_FLAG_READ | (t_u32)T_OS_FLAG_WRITE)) != 0U) ? T_TRUE : T_FALSE);
+    if (((flags & (t_u32)T_OS_FLAG_READ) != 0U) && ((flags & (t_u32)T_OS_FLAG_WRITE) != 0U)) {
         of = O_RDWR;
-    } else if ((flags & (t_u32)T_OS_WRITE) != 0U) {
+    } else if ((flags & (t_u32)T_OS_FLAG_WRITE) != 0U) {
         of = O_WRONLY;
     } else {
         of = O_RDONLY;
@@ -106,7 +106,7 @@ t_os_be_res_t t_os_be_open(t_bytes_t path, t_u32 flags)
     res.val = 0U;
     /* A real check, not only an assert: this is a declared entry point. */
     if ((path.ptr != NULL) && (path.len >= 1U) && (path.len <= (t_u32)T_OS_PATH_MAX)) {
-        unsigned char z[T_OS_PATH_MAX + 1];
+        t_u8 z[T_OS_PATH_MAX + 1];
         t_u32 k;
         for (k = 0U; k < path.len; ++k) {
             z[k] = path.ptr[k];
@@ -168,8 +168,8 @@ t_os_be_res_t t_os_be_write(t_u32 bfd, t_bytes_t buf)
 t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
 {
     t_os_be_res_t res;
-    int wh = SEEK_SET;
-    long r;
+    t_i32 wh = SEEK_SET;
+    t_isys r;
 
     res.st = T_OS_ERR_IO;
     res.val = 0U;
@@ -184,7 +184,7 @@ t_os_be_res_t t_os_be_seek(t_u32 bfd, t_i32 off, t_os_whence_t whence)
     if (r >= 0L) {
         /* A position above 0xFFFFFFFF (64-bit long) does not survive the
          * round trip through t_u32. */
-        if ((long)(t_u32)r == r) {
+        if ((t_isys)(t_u32)r == r) {
             res.st = T_OS_OK;
             res.val = (t_u32)r;
         } else {
@@ -211,42 +211,42 @@ enum {
 static const t_u32 os_ns_per_second = (t_u32)1000000000UL;
 
 /* Interpret the normalized -errno from the time thunks. */
-static t_os_status_t os_posix_time_status(long r)
+static t_os_status_t os_posix_time_status(t_isys r)
 {
     if (r == 0L) {
         return T_OS_OK;
     }
-    if (r == -(long)EINTR) {
+    if (r == -(t_isys)EINTR) {
         return T_OS_INTR;
     }
-    return (r == -(long)EOVERFLOW) ? T_OS_ERR_RANGE : T_OS_ERR_IO;
+    return (r == -(t_isys)EOVERFLOW) ? T_OS_ERR_RANGE : T_OS_ERR_IO;
 }
 
 /* FUTEX_WAIT also distinguishes a changed word from an elapsed timeout. */
-static t_os_status_t os_posix_wait_status(long r)
+static t_os_status_t os_posix_wait_status(t_isys r)
 {
-    if (r == -(long)EAGAIN) {
+    if (r == -(t_isys)EAGAIN) {
         return T_OS_AGAIN;
     }
-    if (r == -(long)ETIMEDOUT) {
+    if (r == -(t_isys)ETIMEDOUT) {
         return T_OS_TIMEDOUT;
     }
     return os_posix_time_status(r);
 }
 
 /* Convert a nonnegative kernel timestamp to a checked nanosecond count. */
-static t_os_status_t os_posix_from_time(long sec, long nsec, t_u64 *out)
+static t_os_status_t os_posix_from_time(t_isys sec, t_isys nsec, t_u64 *out)
 {
-    unsigned long hi;
+    t_usys hi;
     t_u64 low;
     t_u64 whole;
     t_u64 ns;
 
     t_assert(out != NULL);
-    if ((sec < 0L) || (nsec < 0L) || (nsec >= (long)os_ns_per_second)) {
+    if ((sec < 0L) || (nsec < 0L) || (nsec >= (t_isys)os_ns_per_second)) {
         return T_OS_ERR_RANGE;
     }
-    hi = (unsigned long)sec / 65536UL / 65536UL;
+    hi = (t_usys)sec / 65536UL / 65536UL;
     /* Five high seconds words at one billion ns per second exceed 2^64. */
     if (hi > 4UL) {
         return T_OS_ERR_RANGE;
@@ -263,14 +263,14 @@ static t_os_status_t os_posix_from_time(long sec, long nsec, t_u64 *out)
 }
 
 /* Split ns into the kernel's two-long relative-time argument. */
-static t_os_status_t os_posix_to_time(t_u64 ns, long ts[2])
+static t_os_status_t os_posix_to_time(t_u64 ns, t_isys ts[2])
 {
     t_u32 nsec;
     t_u64 sec = t_u64_divmod_u32(ns, os_ns_per_second, &nsec);
-    unsigned long hi = (unsigned long)t_u64_hi(sec);
-    unsigned long lo = (unsigned long)t_u64_lo(sec);
-    unsigned long max = (unsigned long)LONG_MAX;
-    unsigned long whole;
+    t_usys hi = (t_usys)t_u64_hi(sec);
+    t_usys lo = (t_usys)t_u64_lo(sec);
+    t_usys max = (t_usys)LONG_MAX;
+    t_usys whole;
 
     t_assert(nsec < os_ns_per_second);
     if (hi > (max / 65536UL / 65536UL)) {
@@ -280,14 +280,14 @@ static t_os_status_t os_posix_to_time(t_u64 ns, long ts[2])
     if (whole > max) {
         return T_OS_ERR_RANGE;
     }
-    ts[0] = (long)whole;
-    ts[1] = (long)nsec;
+    ts[0] = (t_isys)whole;
+    ts[1] = (t_isys)nsec;
     return T_OS_OK;
 }
 
 t_os_status_t t_os_be_clock(t_bool realtime, t_u64 *out)
 {
-    long ts[2];
+    t_isys ts[2];
     t_i32 id = (realtime == T_TRUE) ? (t_i32)OS_POSIX_REALTIME : (t_i32)OS_POSIX_MONOTONIC;
     t_os_status_t st;
 
@@ -304,7 +304,7 @@ t_os_status_t t_os_be_clock(t_bool realtime, t_u64 *out)
 
 t_os_status_t t_os_be_sleep(t_u64 ns)
 {
-    long ts[2];
+    t_isys ts[2];
     t_os_status_t st = os_posix_to_time(ns, ts);
 
     if (st == T_OS_OK) {
@@ -315,7 +315,7 @@ t_os_status_t t_os_be_sleep(t_u64 ns)
 
 t_os_status_t t_os_be_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeout_ns)
 {
-    long ts[2];
+    t_isys ts[2];
     t_os_status_t st = os_posix_to_time(timeout_ns, ts);
 
     if (st == T_OS_OK) {
@@ -383,7 +383,7 @@ t_os_status_t t_os_be_signal(t_u32 sig, t_os_be_sigact_t how, t_os_be_flag_t fla
 
 t_os_status_t t_os_be_raise(t_u32 sig)
 {
-    long pid = t_os_sys_getpid();
+    t_isys pid = t_os_sys_getpid();
 
     t_assert((sig < (t_u32)T_OS_SYS_SIG_COUNT) ? T_TRUE : T_FALSE);
     if ((pid <= 0L) || (pid > 0x7FFFFFFFL)) {
@@ -511,22 +511,22 @@ enum {
 };
 
 /* The status of a socket call's result: r >= 0 is OK, -errno names it. */
-static t_os_status_t os_posix_sock_status(long r)
+static t_os_status_t os_posix_sock_status(t_isys r)
 {
     t_os_status_t st = T_OS_ERR_IO;
 
     if (r >= 0L) {
         st = T_OS_OK;
-    } else if ((r == -(long)EAGAIN) || (r == -(long)EINPROGRESS)) {
+    } else if ((r == -(t_isys)EAGAIN) || (r == -(t_isys)EINPROGRESS)) {
         /* EWOULDBLOCK is EAGAIN on Linux. */
         st = T_OS_WOULDBLOCK;
-    } else if (r == -(long)ECONNREFUSED) {
+    } else if (r == -(t_isys)ECONNREFUSED) {
         st = T_OS_CONNREFUSED;
-    } else if (r == -(long)EPIPE) {
-        st = T_OS_PIPE;
-    } else if (r == -(long)EADDRINUSE) {
+    } else if (r == -(t_isys)EPIPE) {
+        st = T_OS_ERR_BROKEN_PIPE;
+    } else if (r == -(t_isys)EADDRINUSE) {
         st = T_OS_ADDRINUSE;
-    } else if (r == -(long)EINTR) {
+    } else if (r == -(t_isys)EINTR) {
         st = T_OS_INTR;
     } else {
         st = T_OS_ERR_IO;
@@ -545,7 +545,7 @@ t_os_be_res_t t_os_be_sock_open(t_u32 family, t_u32 type)
     res.st = T_OS_ERR_ARG;
     if (((family == (t_u32)T_OS_INET4) || (family == (t_u32)T_OS_INET6)) &&
         ((type == (t_u32)T_OS_TCP) || (type == (t_u32)T_OS_UDP))) {
-        long r = t_os_sys_socket(domain, ty, 0);
+        t_isys r = t_os_sys_socket(domain, ty, 0);
         res.st = os_posix_sock_status(r);
         if (res.st == T_OS_OK) {
             res = os_posix_fd(r);
@@ -563,7 +563,7 @@ static t_os_status_t os_posix_sock_at(t_u32 bfd, t_os_addr_t addr, t_bool bind)
     t_os_status_t st = t_os_addr_pack(&addr, &k, &len);
 
     if (st == T_OS_OK) {
-        long r = (bind == T_TRUE) ? t_os_sys_bind((t_i32)bfd, &k, len)
+        t_isys r = (bind == T_TRUE) ? t_os_sys_bind((t_i32)bfd, &k, len)
                                   : t_os_sys_connect((t_i32)bfd, &k, len);
         st = os_posix_sock_status(r);
     }
@@ -601,7 +601,7 @@ t_os_be_conn_t t_os_be_sock_accept(t_u32 bfd)
     t_os_be_conn_t c;
     t_os_sockaddr_t k;
     t_u32 len = 0U;
-    long r;
+    t_isys r;
 
     os_posix_sockaddr_clear(&k, &len);
     (void)t_os_addr_v4(0U, 0U, 0U, 0U, 0U, &c.peer);
@@ -644,7 +644,7 @@ t_os_be_res_t t_os_be_sock_send(t_u32 bfd, t_bytes_t buf, const t_os_addr_t *to)
         res.st = t_os_addr_pack(to, &k, &len);
     }
     if (res.st == T_OS_OK) {
-        long r = t_os_sys_sendto((t_i32)bfd, buf.ptr, n, (t_i32)OS_POSIX_MSG_NOSIGNAL,
+        t_isys r = t_os_sys_sendto((t_i32)bfd, buf.ptr, n, (t_i32)OS_POSIX_MSG_NOSIGNAL,
                                  (to != NULL) ? &k : NULL, len);
         res.st = os_posix_sock_status(r);
         if (res.st == T_OS_OK) {
@@ -661,7 +661,7 @@ t_os_be_recv_t t_os_be_sock_recv(t_u32 bfd, t_bytes_mut_t buf, t_bool want_from)
     t_os_sockaddr_t k;
     t_u32 len = 0U;
     t_u32 n = os_posix_chunk(buf.len);
-    long r;
+    t_isys r;
 
     os_posix_sockaddr_clear(&k, &len);
     (void)t_os_addr_v4(0U, 0U, 0U, 0U, 0U, &out.from);
@@ -695,7 +695,7 @@ t_os_status_t t_os_be_sock_shutdown(t_u32 bfd, t_u32 how)
 t_os_status_t t_os_be_sock_nonblock(t_u32 bfd, t_bool on)
 {
     /* fcntl may take the C library's path: only the sign is read. */
-    long fl = t_os_sys_fcntl((t_i32)bfd, (t_i32)F_GETFL, 0U);
+    t_isys fl = t_os_sys_fcntl((t_i32)bfd, (t_i32)F_GETFL, 0U);
     t_os_status_t st = T_OS_ERR_IO;
 
     if ((fl >= 0L) && (fl <= 0x7FFFFFFFL)) {
@@ -713,14 +713,14 @@ t_os_be_sockerr_t t_os_be_sock_error(t_u32 bfd)
     t_os_be_sockerr_t e;
     t_i32 val = 0;
     t_u32 len = (t_u32)sizeof(val);
-    long r = t_os_sys_getsockopt((t_i32)bfd, t_os_sys_sockopt[T_OS_SYS_SOL_SOCKET],
+    t_isys r = t_os_sys_getsockopt((t_i32)bfd, t_os_sys_sockopt[T_OS_SYS_SOL_SOCKET],
                                  t_os_sys_sockopt[T_OS_SYS_SO_ERROR], &val, &len);
 
     e.st = T_OS_ERR_IO;
     e.code = T_OS_OK;
     if ((r >= 0L) && (len == (t_u32)sizeof(val)) && (val >= 0)) {
         e.st = T_OS_OK;
-        e.code = os_posix_sock_status(-(long)val);
+        e.code = os_posix_sock_status(-(t_isys)val);
     }
     t_assert(((e.st == T_OS_OK) || (e.code == T_OS_OK)) ? T_TRUE : T_FALSE);
     return e;
@@ -731,7 +731,7 @@ t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms)
     struct pollfd p[T_OS_POLL_MAX];
     t_os_be_res_t res;
     t_u32 i;
-    long r;
+    t_isys r;
 
     res.st = T_OS_ERR_ARG;
     res.val = 0U;
@@ -754,7 +754,7 @@ t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms)
     /* poll is thunk-only (no C library path), so -errno is read: a watched
      * signal is INTR. */
     r = t_os_sys_poll(p, n, timeout_ms);
-    res.st = (r >= 0L) ? T_OS_OK : ((r == -(long)EINTR) ? T_OS_INTR : T_OS_ERR_IO);
+    res.st = (r >= 0L) ? T_OS_OK : ((r == -(t_isys)EINTR) ? T_OS_INTR : T_OS_ERR_IO);
     for (i = 0U; (res.st == T_OS_OK) && (i < n); ++i) {
         t_u32 got = (t_u32)(t_u16)p[i].revents;
         t_u32 out = 0U;

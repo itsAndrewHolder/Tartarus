@@ -23,7 +23,7 @@ int main(void)
 {
     t_u32 samples[21];
     t_bench_result result;
-    const t_bench_config config = { bench_sort, 512U, 4U, (t_u32)131072UL };
+    const t_bench_config config = { &bench_sort, 512U, 4U, (t_u32)131072UL };
 
     if (!t_bench_run(&config, NULL, samples, 21U, &result)) {
         return 1;

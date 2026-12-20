@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "checks_misra25.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
 extern "C" {
@@ -139,19 +140,28 @@ const clang::Expr *stripAllCasts(const clang::Expr *E) {
     return E;
 }
 
-bool isBannedLibcName(const std::string &name) {
-    static const char *const kBanned[] = {
-        "gets", "strcpy", "strcat", "sprintf", "vsprintf",
-        "scanf", "fscanf", "sscanf", "vscanf", "vfscanf", "vsscanf",
-        "atoi", "atol", "atof", "strtok", "rand", "srand",
-        "system", "popen", "tmpnam", "mktemp", "setjmp", "longjmp"
-    };
-    for (const char *b : kBanned) {
-        if (name == b) {
-            return true;
-        }
+// isPlainCharData: an argument is a string literal or points to (or is an
+// array of) plain char, Tartarus's character data; t_u8 byte data is not.
+bool isPlainCharData(const clang::Expr *Arg) {
+    const clang::Expr *E = stripAllCasts(Arg);
+    if (!E) {
+        return false;
     }
-    return false;
+    if (llvm::isa<clang::StringLiteral>(E)) {
+        return true;
+    }
+    clang::QualType T = E->getType().getCanonicalType();
+    clang::QualType Elem;
+    if (const auto *PT = T->getAs<clang::PointerType>()) {
+        Elem = PT->getPointeeType();
+    } else if (T->isArrayType()) {
+        Elem = clang::QualType(T->getArrayElementTypeNoTypeQual(), 0);
+    } else {
+        return false;
+    }
+    const auto *BT = Elem.getCanonicalType()->getAs<clang::BuiltinType>();
+    return BT && (BT->getKind() == clang::BuiltinType::Char_S ||
+                  BT->getKind() == clang::BuiltinType::Char_U);
 }
 
 bool isMallocFamilyName(const std::string &name) {
@@ -794,11 +804,32 @@ bool TartarusASTVisitor::VisitVarDecl(clang::VarDecl *VD) {
                 "Tentative definition '" + vname + "' in header file is forbidden.",
                 "Use 'extern' in the header and define the object in exactly one .c file.");
     }
-    if (endsWith(file, ".c") && VD->isFileVarDecl() &&
-        VD->getStorageClass() == clang::SC_Extern) {
+    if (endsWith(file, ".c") &&
+        !llvm::isa<clang::ParmVarDecl>(VD) &&
+        VD->getStorageClass() == clang::SC_Extern &&
+        VD->isThisDeclarationADefinition() == clang::VarDecl::DeclarationOnly) {
         addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
-                "Explicit extern declaration '" + vname + "' inside .c file is forbidden.",
-                "Place shared extern declarations in the slice .h header.");
+                "Explicit extern object declaration '" + vname + "' inside .c file is forbidden.",
+                "Move the extern declaration of '" + vname + "' into the slice .h header.");
+    }
+    if (endsWith(file, ".c") && VD->isFileVarDecl() &&
+        VD->isThisDeclarationADefinition() == clang::VarDecl::TentativeDefinition) {
+        bool hasPriorDef = false;
+        for (const clang::VarDecl *prev = VD->getPreviousDecl(); prev; prev = prev->getPreviousDecl()) {
+            if (prev->isThisDeclarationADefinition() != clang::VarDecl::DeclarationOnly) {
+                hasPriorDef = true;
+                break;
+            }
+        }
+        if (hasPriorDef) {
+            addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
+                    "Duplicate tentative definition '" + vname + "' in .c file is forbidden.",
+                    "Keep a single explicit definition with an initializer in one .c file.");
+        } else if (VD->getStorageClass() == clang::SC_None) {
+            addDiag("T-L1-NO-TENTATIVE-DEF", VD->getLocation(),
+                    "Tentative definition '" + vname + "' in .c file is forbidden.",
+                    "Add an explicit initializer, or declare the object 'static' if it is internal to this file.");
+        }
     }
 
     if ((VD->isFileVarDecl() || VD->isStaticLocal()) &&
@@ -910,9 +941,42 @@ bool TartarusASTVisitor::VisitEnumConstantDecl(clang::EnumConstantDecl *ECD) {
     return true;
 }
 
+// noteAllocator reports a heap function the storage policy forbids, by its
+// library name or the compiler's __builtin_ spelling of it.
+void TartarusASTVisitor::noteAllocator(const std::string &name, clang::SourceLocation loc) {
+    llvm::StringRef library(name);
+    library.consume_front("__builtin_");
+    if (!isMallocFamilyName(library.str())) {
+        return;
+    }
+    if (Cfg_.memory == "no_alloc") {
+        addDiag("T-L1-NO-MALLOC", loc,
+                "Dynamic allocation '" + name + "' is forbidden in no_alloc mode.",
+                "Pass caller-owned bounded buffers instead of heap allocation.");
+    } else if (Cfg_.memory == "static" || Cfg_.memory == "paged") {
+        // CP 7.1 (Q39): no heap under any storage policy; containers live
+        // on caller-supplied or static storage.
+        addDiag("T-L1-NO-MALLOC", loc,
+                "Dynamic allocation '" + name + "' is forbidden in " + Cfg_.memory + " mode.",
+                "Use t_arena or a typed static-capacity container over caller-supplied storage "
+                "(compliant-mechanism catalogue mech-static-containers).");
+    } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(loc), Cfg_)) {
+        addDiag("T-L1-NO-MALLOC", loc,
+                "Direct libc heap call '" + name + "' is forbidden in explicit_allocator mode.",
+                "Route allocations through an injected caller allocator interface.");
+    }
+}
+
 bool TartarusASTVisitor::VisitDeclRefExpr(clang::DeclRefExpr *DRE) {
     if (Cfg_.quarantine || !DRE || !locInSlice(DRE->getBeginLoc(), false)) {
         return true;
+    }
+    // CP 8.37: a heap function whose address is taken can be called unseen.
+    // VisitCallExpr, which runs first, reports the direct calls.
+    if (const auto *FD = llvm::dyn_cast<clang::FunctionDecl>(DRE->getDecl())) {
+        if (!DirectCallees_.count(DRE)) {
+            noteAllocator(FD->getNameAsString(), DRE->getBeginLoc());
+        }
     }
     std::string file = getFileForLoc(DRE->getBeginLoc());
     if (!isTestFile(file, Cfg_)) {
@@ -953,8 +1017,15 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
     if (!Callee) {
         return true;
     }
+    const clang::Expr *Named = CE->getCallee()->IgnoreParenImpCasts();
+    while (const auto *Op = llvm::dyn_cast<clang::UnaryOperator>(Named)) { // (*f)(x), (&f)(x)
+        Named = Op->getSubExpr()->IgnoreParenImpCasts();
+    }
+    if (const auto *Ref = llvm::dyn_cast<clang::DeclRefExpr>(Named)) {
+        DirectCallees_.insert(Ref);
+    }
     std::string cname = Callee->getNameAsString();
-    if (!Cfg_.quarantine && (Cfg_.compliance.empty() || Cfg_.compliance == "portable") &&
+    if (!Cfg_.quarantine && normalizeComplianceTier(Cfg_.compliance) == "tier0" &&
         (cname == "t_assert" || cname == "t_hot_assert")) {
         if (CE->getNumArgs() != 1 || !assertionStatement(Ctx_, CE) ||
             !essentiallyBoolean(Ctx_, CE->getArg(0))) {
@@ -971,40 +1042,45 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         CrossTU_.test_referenced_funcs.insert(cname);
     }
 
-    if (!Cfg_.quarantine && (cname == "signal" || cname == "raise")) {
-        addDiag("T-L1-NO-SIGNAL", CE->getBeginLoc(),
-                "Signal handler function '" + cname + "' is forbidden.",
-                "Handle errors synchronously via explicit return values.");
-    }
-
-    if (isBannedLibcName(cname)) {
-        addDiag("T-L1-BANNED-LIBC", CE->getBeginLoc(),
-                "Unsafe or nondeterministic libc function '" + cname + "' is forbidden.",
-                "Use bounded, checked C89 alternatives with explicit error handling.");
+    // CP 8.20: the banned-library table (checks_misra25.cpp). A call spelled
+    // through a banned macro of the same name is reported by the macro check.
+    const bool tier0 = normalizeComplianceTier(Cfg_.compliance) == "tier0";
+    const BannedFacility *B = findBannedFacility(cname, BannedFacility::FUNCTION);
+    if (B && (!B->tier0_only || tier0)) {
+        const bool signalRule = std::string(B->rule) == "T-L1-NO-SIGNAL";
+        bool viaBannedMacro = false;
+        if (CE->getBeginLoc().isMacroID()) {
+            llvm::StringRef macro = clang::Lexer::getImmediateMacroName(
+                CE->getBeginLoc(), Ctx_.getSourceManager(), Ctx_.getLangOpts());
+            viaBannedMacro = findBannedFacility(macro.str(), BannedFacility::MACRO) != nullptr;
+        }
+        if (!viaBannedMacro && !(signalRule && Cfg_.quarantine)) {
+            addDiag(B->rule, CE->getBeginLoc(),
+                    signalRule ? "Signal handler function '" + cname + "' is forbidden."
+                               : "Unsafe or nondeterministic libc function '" + cname + "' is forbidden.",
+                    bannedFacilityHint(*B));
+        }
     }
 
     if (Cfg_.quarantine) {
         return true;
     }
 
-    if (isMallocFamilyName(cname)) {
-        if (Cfg_.memory == "no_alloc") {
-            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
-                    "Dynamic allocation '" + cname + "' is forbidden in no_alloc mode.",
-                    "Pass caller-owned bounded buffers instead of heap allocation.");
-        } else if (Cfg_.memory == "static" || Cfg_.memory == "paged") {
-            // CP 7.1 (Q39): no heap under any storage policy; containers live
-            // on caller-supplied or static storage.
-            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
-                    "Dynamic allocation '" + cname + "' is forbidden in " + Cfg_.memory + " mode.",
-                    "Use t_arena or a typed static-capacity container over caller-supplied storage "
-                    "(compliant-mechanism catalogue mech-static-containers).");
-        } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
-            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
-                    "Direct libc heap call '" + cname + "' is forbidden in explicit_allocator mode.",
-                    "Route allocations through an injected caller allocator interface.");
+    if (const BannedFacility *B = findBannedFacility(cname, BannedFacility::CHAR_DATA)) {
+        if (!B->tier0_only || tier0) {
+            for (unsigned i = 0; i < 2 && i < CE->getNumArgs(); ++i) {
+                if (isPlainCharData(CE->getArg(i))) {
+                    addDiag(B->rule, CE->getBeginLoc(),
+                            "Comparing character data with '" + cname + "' is forbidden" +
+                                bannedFacilityGuideline(*B) + ".",
+                            bannedFacilityHint(*B));
+                    break;
+                }
+            }
         }
     }
+
+    noteAllocator(cname, CE->getBeginLoc());
 
     if (!locInSlice(CE->getBeginLoc(), true)) {
         return true;
@@ -1160,7 +1236,7 @@ void TartarusASTVisitor::checkF64Binary(const clang::BinaryOperator *BO) {
         return;
     }
     if (Cfg_.quarantine || Cfg_.slice_name == "t_f64" ||
-        !(Cfg_.compliance.empty() || Cfg_.compliance == "portable") ||
+        normalizeComplianceTier(Cfg_.compliance) != "tier0" ||
         !locInSlice(BO->getOperatorLoc(), false)) {
         return;
     }

@@ -5,8 +5,8 @@
 #include <stddef.h>
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
-/* APBUART0, GPTIMER and .bss: linker-placed objects (CP 6.10c). */
-#include "t_leon3_regs.h"
+#include "t_leon3_regs.h" /* APBUART0, GPTIMER and .bss: linker-placed objects (CP 6.10c). */
+#include "t_leon3_runtime.h"
 
 enum { UART_SR_THE = 0x0004 };  /* Transmitter hold register empty */
 enum { UART_CTRL_TE = 0x0002 }; /* Transmitter enable */
@@ -15,13 +15,13 @@ enum { T_LEON3_GPTIMER_START = 7 };
 
 static t_u8 g_leon3_scratch[64];
 
-#include "t_leon3_runtime.h"
+/* Called by crt0.S, and by compiled code (leon3.ld gives the last four their C names). */
 void t_leon3_start(void);
-void t_leon3_report_trap(unsigned int tt, unsigned int pc);
-void *memcpy(void *dst, const void *src, size_t n);
-void *memset(void *dst, int c, size_t n);
-int memcmp(const void *a, const void *b, size_t n);
-size_t strlen(const char *s);
+void t_leon3_report_trap(t_urt tt, t_urt pc);
+void *t_leon3_memcpy(void *dst, const void *src, size_t n);
+void *t_leon3_memset(void *dst, t_irt c, size_t n);
+t_irt t_leon3_memcmp(const void *a, const void *b, size_t n);
+size_t t_leon3_strlen(const char *s);
 
 static void uart_init(void)
 {
@@ -31,13 +31,13 @@ static void uart_init(void)
 /* Write one byte to APBUART0 after a bounded wait for the transmit holding register. */
 static void uart_raw(char c)
 {
-    unsigned long spin;
-    for (spin = 0UL; spin < 100000UL; ++spin) {
-        if ((t_leon3_apbuart0.status & (t_u32)UART_SR_THE) != 0UL) {
+    t_u32 spin;
+    for (spin = 0U; spin < 100000U; ++spin) {
+        if ((t_leon3_apbuart0.status & (t_u32)UART_SR_THE) != 0U) {
             break;
         }
     }
-    t_leon3_apbuart0.data = (t_u32)(unsigned char)c;
+    t_leon3_apbuart0.data = (t_u32)(t_u8)c;
 }
 
 /* Iterative (Rule 17.2): '\n' is sent as "\r\n" through uart_raw, never by recursion. */
@@ -54,22 +54,22 @@ static void uart_putc(char c)
  * so '\n' goes out as "\r\n". fd is ignored. The caller enables the
  * transmitter (t_leon3_start). No t_assert here: the assert printer calls
  * this function. */
-long t_rt_write(int fd, const char *buf, unsigned long n)
+t_isys t_rt_write(t_irt fd, const char *buf, t_usys n)
 {
-    unsigned long i;
+    t_usys i;
     (void)fd;
     /* As t_rt_asm.sparc.S did: no NULL check (the printers never pass
      * NULL), returns n. */
     for (i = 0UL; i < n; ++i) {
         uart_putc(buf[i]);
     }
-    return (long)n;
+    return (t_isys)n;
 }
 
 /* The lane's t_rt_trap: the existing halt in crt0.S; never returns. */
 void t_rt_trap(void)
 {
-    _leon3_halt();
+    t_leon3_halt();
 }
 
 static void uart_puts(const char *s)
@@ -83,49 +83,54 @@ static void uart_puts(const char *s)
     }
 }
 
-static void uart_put_u32(unsigned long v)
+static void uart_put_u32(t_u32 v)
 {
     char buf[16];
-    int idx = 0;
+    t_i32 idx = 0;
     do {
-        buf[idx] = (char)('0' + (int)(v % 10UL));
-        v /= 10UL;
+        buf[idx] = "0123456789"[v % 10U];
+        v /= 10U;
         ++idx;
-    } while ((v > 0UL) && (idx < 15));
+    } while ((v > 0U) && (idx < 15));
     /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
      * printer is off the assert path, so the check cannot re-enter it). */
-    t_assert(v == 0UL);
+    t_assert(v == 0U);
     while (idx > 0) {
         --idx;
         uart_putc(buf[idx]);
     }
 }
 
-static void uart_put_i32(long v)
+static void uart_put_i32(t_i32 v)
 {
-    unsigned long uv;
-    if (v < 0L) {
+    t_u32 uv;
+    if (v < 0) {
         uart_putc('-');
-        uv = (unsigned long)(-(v + 1L)) + 1UL;
+        uv = (t_u32)(-(v + 1)) + 1U;
     } else {
-        uv = (unsigned long)v;
+        uv = (t_u32)v;
     }
     uart_put_u32(uv);
 }
 
-static void uart_put_hex32(unsigned long v)
+static void uart_put_hex32(t_u32 v)
 {
     static const char hex[] = "0123456789ABCDEF";
-    int shift;
+    t_i32 shift;
     uart_puts("0x");
     for (shift = 28; shift >= 0; shift -= 4) {
-        uart_putc(hex[(v >> shift) & 0xFUL]);
+        uart_putc(hex[(v >> shift) & 0xFU]);
     }
 }
 
-void t_leon3_report_trap(unsigned int tt, unsigned int pc)
+/* The fatal-trap report (CP 8.21c: the trap enable moved here from
+ * crt0.S). crt0's _fatal_trap has reset the windows and switched to the
+ * emergency trap stack with traps off; traps go back on first, so a window
+ * overflow while reporting is handled. */
+void t_leon3_report_trap(t_urt tt, t_urt pc)
 {
-    /* crt0.S passes the 8-bit SPARC trap type. A failure ends in _leon3_halt
+    t_leon3_enable_traps();
+    /* crt0.S passes the 8-bit SPARC trap type. A failure ends in t_leon3_halt
      * with traps disabled (error mode), so it cannot recurse (CP 3.5). */
     t_assert(tt <= 0xFFU);
     uart_init();
@@ -148,13 +153,13 @@ void t_leon3_report_trap(unsigned int tt, unsigned int pc)
         break;
     default:
         uart_puts("TRAP_");
-        uart_put_hex32((unsigned long)tt);
+        uart_put_hex32((t_u32)tt);
         break;
     }
     uart_puts(" pc=");
-    uart_put_hex32((unsigned long)pc);
+    uart_put_hex32((t_u32)pc);
     uart_putc('\n');
-    _leon3_halt();
+    t_leon3_halt();
 }
 
 void t_assert_fail(t_u32 site)
@@ -178,7 +183,7 @@ void t_hot_assert(t_bool ok)
 
 void t_secure_zero(void *ptr, size_t len)
 {
-    volatile unsigned char *p;
+    volatile t_u8 *p;
     size_t i;
     /* A NULL buffer is only valid when there is nothing to zero. */
     t_assert((ptr != NULL) || (len == 0U));
@@ -186,7 +191,7 @@ void t_secure_zero(void *ptr, size_t len)
         return;
     }
     /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
-    p = (volatile unsigned char *)ptr;
+    p = (volatile t_u8 *)ptr;
     for (i = 0U; i < len; ++i) {
         p[i] = 0U;
     }
@@ -197,7 +202,7 @@ void t_emit_u32(const char *tag, t_u32 val)
     uart_puts("T_DIFF:");
     uart_puts(tag != NULL ? tag : "anon");
     uart_putc('=');
-    uart_put_u32((unsigned long)val);
+    uart_put_u32(val);
     uart_putc('\n');
 }
 
@@ -206,7 +211,7 @@ void t_emit_i32(const char *tag, t_i32 val)
     uart_puts("T_DIFF:");
     uart_puts(tag != NULL ? tag : "anon");
     uart_putc('=');
-    uart_put_i32((long)val);
+    uart_put_i32(val);
     uart_putc('\n');
 }
 
@@ -225,12 +230,12 @@ t_u8 *t_canary_scratch(void)
     return g_leon3_scratch;
 }
 
-void *memcpy(void *dst, const void *src, size_t n)
+void *t_leon3_memcpy(void *dst, const void *src, size_t n)
 {
-    /* SAFETY: byte views of caller buffers that hold at least n bytes each (memcpy contract). */
-    unsigned char *d = (unsigned char *)dst;
+    /* SAFETY: byte views of n-byte buffers; volatile: the loop must not become a memcpy call. */
+    volatile t_u8 *d = (volatile t_u8 *)dst;
     /* SAFETY: see above; src is only read. */
-    const unsigned char *s = (const unsigned char *)src;
+    const t_u8 *s = (const t_u8 *)src;
     size_t i;
     for (i = 0U; i < n; ++i) {
         d[i] = s[i];
@@ -238,23 +243,23 @@ void *memcpy(void *dst, const void *src, size_t n)
     return dst;
 }
 
-void *memset(void *dst, int c, size_t n)
+void *t_leon3_memset(void *dst, t_irt c, size_t n)
 {
-    /* SAFETY: byte view of a caller buffer that holds at least n bytes (memset contract). */
-    unsigned char *d = (unsigned char *)dst;
+    /* SAFETY: byte view of a caller buffer of n bytes or more; volatile: see t_leon3_memcpy. */
+    volatile t_u8 *d = (volatile t_u8 *)dst;
     size_t i;
     for (i = 0U; i < n; ++i) {
-        d[i] = (unsigned char)c;
+        d[i] = (t_u8)c;
     }
     return dst;
 }
 
-int memcmp(const void *a, const void *b, size_t n)
+t_irt t_leon3_memcmp(const void *a, const void *b, size_t n)
 {
     /* SAFETY: read-only byte views of n-byte caller buffers (memcmp contract). */
-    const unsigned char *pa = (const unsigned char *)a;
+    const t_u8 *pa = (const t_u8 *)a;
     /* SAFETY: see above. */
-    const unsigned char *pb = (const unsigned char *)b;
+    const t_u8 *pb = (const t_u8 *)b;
     size_t i;
     /* Both buffers must exist unless there is nothing to compare. */
     t_assert(((pa != NULL) && (pb != NULL)) || (n == 0U));
@@ -266,10 +271,12 @@ int memcmp(const void *a, const void *b, size_t n)
     return 0;
 }
 
-size_t strlen(const char *s)
+size_t t_leon3_strlen(const char *s)
 {
+    /* SAFETY: read-only byte view of a terminated string; volatile: see t_leon3_memcpy. */
+    const volatile t_u8 *text = (const volatile t_u8 *)s;
     size_t n = 0U;
-    while (s[n] != '\0') {
+    while (text[n] != 0U) {
         ++n;
     }
     return n;
@@ -290,12 +297,16 @@ static void leon3_zero_bss(void)
     }
 }
 
-/* Board set-up before main (CP 6.10c, was crt0.S): .bss, then GPTIMER
- * timer 1 as a full-width auto-reloading downcounter for t_cycles_lo
- * (arch/leon3/cycles.c), then the transmitter. */
+/* Board set-up before main (CP 6.10c, was crt0.S): .bss, then traps on
+ * (CP 8.21c, v0.4.1 grill-me B8: crt0 leaves them off, so no trap handler
+ * runs before static storage is set up), then GPTIMER timer 1 as a
+ * full-width auto-reloading downcounter for t_cycles_lo
+ * (arch/leon3/cycles.c), then the transmitter. TestPortKit/trap_order pins
+ * this order and the window depth of the C that runs with traps off. */
 static void leon3_board_init(void)
 {
     leon3_zero_bss();
+    t_leon3_enable_traps();
     t_leon3_gptimer1.reload = (t_u32)0xFFFFFFFFUL;
     t_leon3_gptimer1.ctrl = (t_u32)T_LEON3_GPTIMER_START;
     uart_init();
@@ -303,20 +314,20 @@ static void leon3_board_init(void)
 
 void t_leon3_start(void)
 {
-    int rc;
+    t_irt rc;
     leon3_board_init();
     rc = main();
     uart_puts("T_LEON3_EXIT:");
-    uart_put_i32((long)rc);
+    uart_put_i32((t_i32)rc);
     uart_putc('\n');
-    _leon3_halt();
+    t_leon3_halt();
 }
 
 /*
  * Zero n_words whole words at p (CP 6.9). Every store goes through the
  * volatile-qualified p, so the compiler must keep each one: no dead-store
- * elimination and no memset call. This is the one volatile access to ordinary
- * data in the runtime, kept here on purpose (secrets are wiped word by word).
+ * elimination and no memset call. The volatile access to ordinary
+ * data is here on purpose (secrets are wiped word by word).
  */
 void t_secure_zero_u32(volatile t_u32 *p, t_u32 n_words)
 {

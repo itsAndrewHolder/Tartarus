@@ -7,7 +7,7 @@
 /* Stable main return codes. No function terminates the caller. */
 typedef enum t_host_status_e {
     T_HOST_OK = 0,
-    T_HOST_ARG = 1,
+    T_HOST_ERR_ARGUMENT = 1,
     T_HOST_TOO_BIG = 2,
     T_HOST_IO = 3,
     T_HOST_UNSUPPORTED = 4,
@@ -21,7 +21,7 @@ typedef struct t_host_s {
 } t_host_t;
 
 /* Initialize from main. A zero count permits a null vector. */
-t_host_status_t t_host_init(t_host_t *h, int argc, char *const argv[]);
+t_host_status_t t_host_init(t_host_t *h, t_i32 argc, char *const argv[]);
 
 /* Argument count including the program name, or zero for a null context. */
 t_u32 t_host_argc(const t_host_t *h);
@@ -52,6 +52,6 @@ t_host_status_t t_host_err(t_bytes_t data);
 t_host_status_t t_host_clock_ns(t_u64 *out);
 
 /* Map a status to 0 through 125, reserving 125 for unknown statuses. */
-int t_host_exit_code(t_host_status_t status);
+t_u8 t_host_exit_code(t_host_status_t status);
 
 #endif

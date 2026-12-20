@@ -8,7 +8,7 @@
  * lane whose arch/<lane>/os_decls.json says os_decl.getpid=libc (source_when);
  * where it says thunk, arch/<os>/t_os_sys_getpid.<cpu>.S supplies t_os_sys_getpid.
  */
-long t_os_sys_getpid(void)
+t_isys t_os_sys_getpid(void)
 {
-    return (long)getpid();
+    return (t_isys)getpid();
 }

@@ -20,7 +20,7 @@
   {
    "id": "Rule 19.2",
    "to": "disapplied",
-   "replaced_by": "Tartarus tagged-union rule (CP 8.6)",
+   "replaced_by": "T-L1-TAGGED-UNION",
    "rationale": "Unions are allowed only as tagged unions under a stricter Tartarus rule; Rule 19.3 stays enforced."
   },
   {

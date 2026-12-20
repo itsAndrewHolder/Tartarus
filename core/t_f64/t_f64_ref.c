@@ -33,7 +33,7 @@ static t_bool t_f64_little_endian(void)
 {
     t_u32 probe = (t_u32)0x01020304UL;
     /* SAFETY: read-only byte view of probe; only order[0] is read. */
-    const unsigned char *order = (const unsigned char *)&probe;
+    const t_u8 *order = (const t_u8 *)&probe;
     t_assert((order[0] == 4U) || (order[0] == 1U));
     return (order[0] == 4U) ? T_TRUE : T_FALSE;
 }
@@ -41,41 +41,41 @@ static t_bool t_f64_little_endian(void)
 void t_f64_to_words(double v, t_u32 *hi, t_u32 *lo)
 {
     /* SAFETY: read-only byte view of v's 8-byte object representation;
-     * unsigned char may access any object (C90 6.3), no type punning. */
-    const unsigned char *src = (const unsigned char *)&v;
+     * t_u8 (unsigned char) may access any object (C90 6.3), no type punning. */
+    const t_u8 *src = (const t_u8 *)&v;
     t_bool little = t_f64_little_endian();
-    t_u32 h = (t_u32)0U;
-    t_u32 l = (t_u32)0U;
-    unsigned int i;
+    t_u32 high_word = (t_u32)0U;
+    t_u32 low_word = (t_u32)0U;
+    t_u32 i;
     t_assert((hi != NULL) && (lo != NULL));
     /* i counts bytes from the most significant one. */
-    for (i = 0U; i < (unsigned int)T_F64_NBYTES; ++i) {
-        unsigned int k = (little == T_TRUE) ? (((unsigned int)T_F64_NBYTES - 1U) - i) : i;
+    for (i = 0U; i < (t_u32)T_F64_NBYTES; ++i) {
+        t_u32 k = (little == T_TRUE) ? (((t_u32)T_F64_NBYTES - 1U) - i) : i;
         t_u32 byte = (t_u32)src[k];
         if (i < 4U) {
-            h = (h << 8) | byte;
+            high_word = (high_word << 8) | byte;
         } else {
-            l = (l << 8) | byte;
+            low_word = (low_word << 8) | byte;
         }
     }
-    *hi = h;
-    *lo = l;
+    *hi = high_word;
+    *lo = low_word;
 }
 
 double t_f64_from_words(t_u32 hi, t_u32 lo)
 {
     double v = 0.0;
     /* SAFETY: byte view of the local v, written byte by byte with a complete
-     * binary64 pattern; unsigned char may access any object (C90 6.3). */
-    unsigned char *dst = (unsigned char *)&v;
+     * binary64 pattern; t_u8 (unsigned char) may access any object (C90 6.3). */
+    t_u8 *dst = (t_u8 *)&v;
     t_bool little = t_f64_little_endian();
-    unsigned int i;
-    for (i = 0U; i < (unsigned int)T_F64_NBYTES; ++i) {
-        unsigned int k = (little == T_TRUE) ? (((unsigned int)T_F64_NBYTES - 1U) - i) : i;
+    t_u32 i;
+    for (i = 0U; i < (t_u32)T_F64_NBYTES; ++i) {
+        t_u32 k = (little == T_TRUE) ? (((t_u32)T_F64_NBYTES - 1U) - i) : i;
         t_u32 word = (i < 4U) ? hi : lo;
         t_u32 shift = (t_u32)24U - ((t_u32)8U * (t_u32)(i & 3U));
-        t_assert(k < (unsigned int)T_F64_NBYTES);
-        dst[k] = (unsigned char)((word >> shift) & (t_u32)0xFFU);
+        t_assert(k < (t_u32)T_F64_NBYTES);
+        dst[k] = (t_u8)((word >> shift) & (t_u32)0xFFU);
     }
     return v;
 }
@@ -87,7 +87,7 @@ double t_f64_from_words(t_u32 hi, t_u32 lo)
 static t_u64 t_f64_significand(t_i32 *e, t_u32 frac_hi, t_u32 frac_lo)
 {
     t_u64 sig = t_u64_add(t_u64_shl(t_u64_from_u32(frac_hi), (t_u32)32U), t_u64_from_u32(frac_lo));
-    unsigned int n;
+    t_u32 n;
     t_assert(e != NULL);
     t_assert((frac_hi & (t_u32)0xFFF00000UL) == (t_u32)0U);
     if (*e != (t_i32)0) {
@@ -301,7 +301,7 @@ static void t_f64_div_53(t_u32 *w, t_u64 ma, t_u64 mb)
 }
 
 /* Operand classes for the division special cases. */
-enum { T_F64_FINITE = 0, T_F64_ZERO = 1, T_F64_INF = 2, T_F64_NAN = 3 };
+enum { T_F64_CLASS_FINITE = 0, T_F64_CLASS_ZERO = 1, T_F64_CLASS_INF = 2, T_F64_CLASS_NAN = 3 };
 
 /* The class of the binary64 value hi:lo: finite nonzero, zero, infinite or
  * NaN. */
@@ -309,29 +309,29 @@ static t_u32 t_f64_class(t_u32 hi, t_u32 lo)
 {
     t_u32 mag = hi & (t_u32)0x7FFFFFFFUL;
     if (mag < (t_u32)0x7FF00000UL) {
-        return ((mag | lo) == (t_u32)0U) ? (t_u32)T_F64_ZERO : (t_u32)T_F64_FINITE;
+        return ((mag | lo) == (t_u32)0U) ? (t_u32)T_F64_CLASS_ZERO : (t_u32)T_F64_CLASS_FINITE;
     }
-    return ((mag == (t_u32)0x7FF00000UL) && (lo == (t_u32)0U)) ? (t_u32)T_F64_INF
-                                                                 : (t_u32)T_F64_NAN;
+    return ((mag == (t_u32)0x7FF00000UL) && (lo == (t_u32)0U)) ? (t_u32)T_F64_CLASS_INF
+                                                                 : (t_u32)T_F64_CLASS_NAN;
 }
 
 /* Division special cases: T_TRUE with *r set when an operand is NaN,
  * infinite or zero (a NaN for NaN operands, 0 / 0 and inf / inf; a signed
  * infinity for inf / finite and nonzero / zero; a signed zero for zero /
  * nonzero and finite / inf), else T_FALSE. */
-static t_bool t_f64_div_special(t_u32 ah, t_u32 al, t_u32 bh, t_u32 bl, double *r)
+static t_bool t_f64_div_special_words(t_u32 ah, t_u32 al, t_u32 bh, t_u32 bl, double *r)
 {
     t_u32 sign = (ah ^ bh) & (t_u32)0x80000000UL;
     t_u32 ca = t_f64_class(ah, al);
     t_u32 cb = t_f64_class(bh, bl);
     t_assert(r != NULL);
-    if ((ca == (t_u32)T_F64_FINITE) && (cb == (t_u32)T_F64_FINITE)) {
+    if ((ca == (t_u32)T_F64_CLASS_FINITE) && (cb == (t_u32)T_F64_CLASS_FINITE)) {
         return T_FALSE;
     }
-    if ((ca == (t_u32)T_F64_NAN) || (cb == (t_u32)T_F64_NAN) || (ca == cb)) {
+    if ((ca == (t_u32)T_F64_CLASS_NAN) || (cb == (t_u32)T_F64_CLASS_NAN) || (ca == cb)) {
         /* NaN operand, 0 / 0 or inf / inf. */
         *r = t_f64_from_words((t_u32)0x7FF80000UL, (t_u32)0U);
-    } else if ((ca == (t_u32)T_F64_INF) || (cb == (t_u32)T_F64_ZERO)) {
+    } else if ((ca == (t_u32)T_F64_CLASS_INF) || (cb == (t_u32)T_F64_CLASS_ZERO)) {
         *r = t_f64_from_words(sign | (t_u32)0x7FF00000UL, (t_u32)0U);
     } else {
         /* Zero / nonzero, or finite / inf. */
@@ -354,7 +354,7 @@ double t_f64_div_ref(double a, double b)
     t_u32 w[T_F64_LIMBS];
     t_f64_to_words(a, &ah, &al);
     t_f64_to_words(b, &bh, &bl);
-    if (t_f64_div_special(ah, al, bh, bl, &special) == T_TRUE) {
+    if (t_f64_div_special_words(ah, al, bh, bl, &special) == T_TRUE) {
         return special;
     }
     field_a = (ah >> 20) & (t_u32)T_F64_EXP_ALL;
@@ -369,4 +369,44 @@ double t_f64_div_ref(double a, double b)
      * tail scales by 2^(esum - 2150), so esum = ea - eb + 2045. */
     return t_f64_round_product((ah ^ bh) & (t_u32)0x80000000UL, w,
                                (ea - eb) + (t_i32)T_F64_DIV_ESUM);
+}
+
+t_f64_status_t t_f64_div_checked(double a, double b, double *out)
+{
+    double q = 0.0;
+    t_u32 ah;
+    t_u32 al;
+    t_u32 bh;
+    t_u32 bl;
+    t_u32 hi;
+    t_u32 lo;
+    t_u32 c;
+    t_f64_status_t st = T_F64_OK;
+    if (out == NULL) {
+        return T_F64_ERR_ARG;
+    }
+    t_f64_to_words(a, &ah, &al);
+    t_f64_to_words(b, &bh, &bl);
+    if (t_f64_div_special_words(ah, al, bh, bl, &q) == T_FALSE) {
+        /* Both operands are finite and nonzero: t_f64_div's precondition
+         * holds, and the lane target divides (the sign test states the
+         * nonzero divisor, T-M25-D4-15). */
+        if (b > 0.0) {
+            q = t_f64_div(a, b);
+        } else {
+            t_assert(b < 0.0);
+            q = t_f64_div(a, b);
+        }
+    }
+    t_f64_to_words(q, &hi, &lo);
+    c = t_f64_class(hi, lo);
+    if (c == (t_u32)T_F64_CLASS_INF) {
+        st = T_F64_INF;
+    } else if (c == (t_u32)T_F64_CLASS_NAN) {
+        st = T_F64_NAN;
+    } else {
+        st = T_F64_OK;
+    }
+    *out = q;
+    return st;
 }

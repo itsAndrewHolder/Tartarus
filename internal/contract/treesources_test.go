@@ -13,14 +13,14 @@ import (
 // built-in arch tree, each with a predicate, selected by the one decision;
 // the lock and the review covers pin its bytes.
 func TestTreeSources(t *testing.T) {
-	const thunk = "arch/linux/t_os_sys_write.x86_64.S"
+	const thunk = "arch/linux/t_os_sys.x86_64.S"
 	pred := map[string]string{"os_backend": "posix", "os_decl.write": "thunk"}
 	mk := func(trees []string, when map[string]map[string]string) *Manifest {
 		sw := map[string]map[string]string{}
 		for k, v := range when {
 			sw[k] = v
 		}
-		return &Manifest{SchemaVersion: ManifestSchemaV2, Sources: []string{"demo.c", "t_os_sys_close.x86_64.S"}, TreeSources: trees, SourceWhen: sw}
+		return &Manifest{SchemaVersion: ManifestSchemaV2, Sources: []string{"demo.c", "t_os_sys.sparc.S"}, TreeSources: trees, SourceWhen: sw}
 	}
 	t.Run("valid", func(t *testing.T) {
 		m := mk([]string{thunk}, map[string]map[string]string{thunk: pred})
@@ -48,7 +48,7 @@ func TestTreeSources(t *testing.T) {
 		"missing":       {[]string{"arch/linux/nosuch.x86_64.S"}, map[string]map[string]string{"arch/linux/nosuch.x86_64.S": pred}, "not a file"},
 		"no_predicate":  {[]string{thunk}, nil, "needs a source_when predicate"},
 		"twice":         {[]string{thunk, thunk}, map[string]map[string]string{thunk: pred}, "listed twice"},
-		"same_basename": {[]string{"arch/linux/t_os_sys_close.x86_64.S"}, map[string]map[string]string{"arch/linux/t_os_sys_close.x86_64.S": {"os_decl.close": "thunk"}}, "same file name"},
+		"same_basename": {[]string{"arch/linux/t_os_sys.sparc.S"}, map[string]map[string]string{"arch/linux/t_os_sys.sparc.S": {"os_decl.close": "thunk"}}, "same file name"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			err := mk(tc.trees, tc.when).validateTreeSources()
@@ -97,6 +97,10 @@ func TestTreeSources(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		// CP 8.21b (Path A): no shipped slice lists a tree source any more
+		// (the CPU files are lane runtime), so t_os gains one in memory.
+		m.TreeSources = []string{thunk}
+		m.SourceWhen[thunk] = map[string]string{"os_backend": "posix"}
 		lf, err := ComputeLock(dir, m)
 		if err != nil {
 			t.Fatal(err)

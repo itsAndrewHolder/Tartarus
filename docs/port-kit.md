@@ -1,33 +1,80 @@
 # Port kit: the runtime's assembly (CP 6.10c)
 
-Tartarus runtimes use assembly only for instructions C89 has no syntax for:
-a system call, an I/O port access, a software interrupt, a privileged
-register write, a trap table or trap return, a time-stamp read, and
-startup before a stack exists. Everything else is C: memory-mapped
-devices are `extern volatile` register-block objects that a linker script
-places (LEON3 APBUART and GPTIMER, `docs/misra/mechanisms.md`
-mech-mmio-windows), and values such as a zero high word are plain C.
-No runtime C file calls a toolchain library routine that hides
-assembly (Watcom `outp`, `inp`, `exit`, `_dos_setvect`): those
-instructions sit in the declared files below, where `T-L1-ASM-*`
-checks them.
+Tartarus runtimes use assembly only for instructions C89 has no syntax for
+and no toolchain reaches from C: a system call, a privileged register
+write, a trap table or trap return, a time-stamp read, and startup before
+a stack exists. Everything else is C: memory-mapped devices are `extern
+volatile` objects that the linker places (LEON3 APBUART and GPTIMER through
+`arch/leon3/leon3.ld`; the DOS BIOS tick word through a generated device
+object, below; `docs/misra/mechanisms.md` mech-mmio-windows), and values
+such as a zero high word are plain C.
+
+Since CP 8.21c the DOS lanes have no assembly. Their I/O port accesses
+and DOS calls are C in the declared port-kit files below, through Open
+Watcom's `inp`/`outp` intrinsics (compiled with `-oi`: one `in` or `out`
+instruction each, no library call; a flag rather than `#pragma intrinsic`,
+which the Tier 0 preprocessor allow-list forbids) and its `intdos`,
+`intdosx` and `segread` routines. Each C row lists exactly the toolchain routines its
+file calls, and no other runtime C file calls one (Watcom `outp`, `inp`,
+`exit`, `_dos_setvect`, `int86`, `intdos`, ...).
 
 `TestPortKit/only_irreducible_assembly` requires the assembly files under
 `arch/` and their exported symbols to equal these tables (the runtime's
-below, the generated OS-call thunks after it), and
-`TestPortKit/no_hidden_toolchain_io` requires runtime C to call none of
-those library routines.
+below, the generated per-CPU files after it);
+`TestPortKit/port_kit_c` requires each C row's file to define exactly its
+symbols and call exactly its routines; and
+`TestPortKit/no_hidden_toolchain_io` requires every other runtime C file to
+call none of those library routines.
+
+On Linux the runtime's `t_rt_write` and `t_rt_trap`, and on x86_64 the
+cycle counter `t_cycles_lo`/`t_cycles_hi` (`rdtsc` between `lfence`s), live in
+the CPU's one generated file `arch/linux/t_os_sys.<cpu>.S` (CP 8.21b; table
+under "Generated system call adapters").
+
+Two link rules for that file. Each piece other than the entry and the
+runtime's two entries (the signal handlers, the FP register access, the
+environment read, the TSC read) has its own `.text.<piece>` section: link
+with `-Wl,--gc-sections` and a program carries only what it calls (the
+measured and kernel-lane gates and `tartarus-core` do). The 32-bit SPARC
+file addresses its flag table and `environ` absolutely: assemble it on its
+own with `-fno-pie`, never as an input of a position-independent C-driver
+link, where the assembler would turn those addresses into GOT offsets.
 
 | File | Symbols | Instructions C has no syntax for |
 | :- | :- | :- |
-| `arch/linux/t_rt_asm.x86_64.S` | `t_rt_write`, `t_rt_trap` | `syscall` (write), `ud2` |
-| `arch/linux/t_rt_asm.sparc.S` | `t_rt_write`, `t_rt_trap` | `ta 0x10` (Linux system call), `unimp` |
-| `arch/linux/t_rt_asm.sparc64.S` | `t_rt_write`, `t_rt_trap` | `ta 0x6d` (Linux 64-bit system call), `illtrap` |
-| `arch/linux/t_rt_asm.i386.S` | `t_rt_write`, `t_rt_trap` | `int $0x80` (write), `ud2` |
-| `arch/native/cycles.x86_64.S` | `t_cycles_lo`, `t_cycles_hi` | `rdtsc`, `lfence` |
-| `arch/dos/t_rt_asm.asm` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `in`, `out` (COM1, QEMU exit port), `int 21h` (exit, set vector) |
-| `arch/dos/cycles.asm` | `t_cycles_lo` | `cli`, `out 43h`, `in 40h` (PIT latch) with flags saved |
-| `arch/leon3/crt0.S` | `_start`, `_trap_table`, `_leon3_halt` | trap table, `%psr`/`%wim`/`%tbr` writes, window overflow and underflow handlers, `rett`, `ta 0`, stack set-up before C |
+| `arch/leon3/crt0.S` | `_start`, `_trap_table`, `t_leon3_halt`, `t_leon3_enable_traps` | trap table, `%psr`/`%wim`/`%tbr` writes, window overflow and underflow handlers, `rett`, `ta 0`, stack set-up before C |
+
+The DOS port kit in C (CP 8.21c, was `arch/dos/t_rt_asm.asm` and
+`arch/dos/cycles.asm`):
+
+| File | Symbols | Toolchain routines it calls |
+| :- | :- | :- |
+| `arch/dos/t_rt_port.c` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `inp`, `outp` (COM1, QEMU exit port), `intdos` (INT 21h exit), `intdosx`, `segread` (INT 21h set vector) |
+| `arch/dos/cycles.c` | `t_cycles_lo`, `t_cycles_hi` | `inp`, `outp` (PIT channel 0 latch and count) |
+
+`t_cycles_lo` reads the BIOS tick word, then latches and reads the PIT,
+then reads the tick word again, and retries if IRQ0 changed it in between:
+interrupts stay on (no `cli`), and the value is the one the assembly
+returned (tick word high, inverted PIT count low). The tick word is the
+device object `t_bios_tick` (`arch/dos/t_dos_devices.h`). Open Watcom's
+linker has no script language, so `internal/devmap` writes, from
+`arch/devices.json`, a per-lane linker object that only declares the
+symbol at its address (an absolute OMF public: 0040:006C on `dos16`, linear
+0x46C on `dos32`); the gates link it, and modular exports ship it as
+`arch/dos/t_devices_<lane>.obj` beside `cycles.c`. The 16-bit lane compiles
+`cycles.c` with `-zt0`, so the compiler reaches that object through its own
+segment rather than DGROUP. A new fixed-address device on a Watcom lane is
+a row in `arch/devices.json` and a declaration in the lane's device header.
+
+LEON3 traps (v0.4.1 grill-me B8): `crt0.S` leaves PSR.ET clear;
+`t_leon3_enable_traps`, a leaf with no `save`, sets it, and C calls it
+right after zeroing `.bss`, so no trap handler runs before static storage
+is set up (a trap before then puts the CPU in error mode). The fatal-trap
+path in `crt0.S` resets the windows and switches to the trap stack with
+traps still off; `t_leon3_report_trap` turns them on before it reports.
+`TestPortKit/trap_order` pins the order on LEON3 and DOS, and the C call
+depth with traps off on LEON3 (at most the six windows crt0 leaves before
+an overflow).
 
 ## Generated OS-call thunks (CP 7.13)
 
@@ -35,10 +82,12 @@ those library routines.
 (`t_os_sys_<fn>`). Where a lane's headers declare the function under strict
 C89 (`arch/<lane>/os_decls.json`, the doctor probe `doc-os-decls`, says
 `libc`), the generated C wrapper `core/t_os/t_os_sys_<fn>_libc.c` calls the
-C library. Where they do not (`thunk`), the lane links the generated thunk
-below instead: one system call, no other logic, selected per function by
-`core/t_os`'s `tree_sources` and `source_when` (the one selection model of
-CP 7.13a). A shipped lane selects a thunk only for a function no header
+C library. Where they do not (`thunk`), the lane builds the generated
+binding `core/t_os/t_os_sys_<fn>_sys.c` instead, selected per function by
+`core/t_os`'s `source_when` (the one selection model of CP 7.13a); it calls
+the typed entry of the CPU's one file `arch/linux/t_os_sys.<cpu>.S`, which
+is lane runtime (CP 8.21b), declared in `include/tartarus_os_sys.h` and
+linked into every Linux build. A shipped lane selects a thunk only for a function no header
 declares under strict C89 (`clock_gettime`, `nanosleep` and `futex` since
 CP 7.14; `rt_sigaction`, `kill` and `pipe2` since CP 7.15; checked by
 `TestNoThunkForQualifiedFunctions`); `check --lane-profile` builds all of
@@ -84,7 +133,7 @@ checks both flag values per CPU against the image's headers. The i386
 bodies find the slot table position-independently (`call`/`pop` and
 `@GOTOFF`); the SPARC lanes build without PIE and use `sethi`/`or`. No
 handler row has a sanitizer hook: the bodies are not system calls and C
-never calls the restorer. `internal/gates/testdata/os_signal_oracle.c`
+never calls the restorer. `internal/slicetest/testdata/os_signal_oracle.c`
 (`TestOsSignals`) checks the thunks, tables and bodies against libc on
 x86_64 and i386; the slice's tests raise every watched signal on every
 posix lane, the real-kernel rows included.
@@ -136,154 +185,35 @@ Strict C89 headers do not declare it. The host adapter reads a single
 entry at a time through the target ABI. The caller starts at zero and
 stops at the first null pointer. UART has no environment.
 
-| File | Symbols | Startup vector access |
-| :- | :- | :- |
-| `arch/linux/t_os_env.x86_64.S` | `t_host_env_entry` | RIP-relative GOT load |
-| `arch/linux/t_os_env.i386.S` | `t_host_env_entry` | PC-relative GOT load |
-| `arch/linux/t_os_env.sparc.S` | `t_host_env_entry` | Split high and low relocations |
-| `arch/linux/t_os_env.sparc64.S` | `t_host_env_entry` | PC-relative GOT load with `rd %pc` |
+`t_host_env_entry` sits in the CPU's generated file `arch/linux/t_os_sys.<cpu>.S`
+(CP 8.21b; `environ` is weak there, so the libc-free kernel init links it,
+and a NULL `environ` or an unlinked one reads as no entry): a RIP-relative
+GOT load on x86_64, a PC-relative GOT load on i386, split high and low
+relocations on SPARC32 and a PC-relative GOT load with `rd %pc` on sparc64.
+t_host links it through its dependency on t_os, whose lock pins it.
+
+### Kernel-lane init system calls (CP 8.21)
+
+The real-kernel lanes' process 1 (`arch/kernel/t_kernel_init.c`) links no C
+library: it starts every test program, including `t_os`'s, so it cannot use
+`t_os`. Each CPU has one generic entry that takes the system-call number as
+its first argument; the typed prototypes in `arch/kernel/t_kernel_sys.h` are
+labels at that one address. The numbers and constants come from
+`include/lanes/<lane>/t_kernel_abi.h`, generated and checked against the
+lane's compiler by the doctor probe `doc-kernel-abi`. Since CP 8.21b the
+labels sit at the generic entry `t_os_sys_call` of the CPU's generated file
+`arch/linux/t_os_sys.<cpu>.S` (table below), one entry for the kernel init
+and for `t_os`.
 
 ### Generated system call adapters
 
 <!-- osgen:begin: generated by internal/osgen from arch/os/syscalls.tbl; do not edit -->
 | File | Symbols | Instructions C has no syntax for |
 | :- | :- | :- |
-| `arch/linux/t_os_sys_open.x86_64.S` | `t_os_sys_open` | `syscall` (open) |
-| `arch/linux/t_os_sys_read.x86_64.S` | `t_os_sys_read` | `syscall` (read) |
-| `arch/linux/t_os_sys_write.x86_64.S` | `t_os_sys_write` | `syscall` (write) |
-| `arch/linux/t_os_sys_close.x86_64.S` | `t_os_sys_close` | `syscall` (close) |
-| `arch/linux/t_os_sys_lseek.x86_64.S` | `t_os_sys_lseek` | `syscall` (lseek) |
-| `arch/linux/t_os_sys_unlink.x86_64.S` | `t_os_sys_unlink` | `syscall` (unlink) |
-| `arch/linux/t_os_sys_getpid.x86_64.S` | `t_os_sys_getpid` | `syscall` (getpid) |
-| `arch/linux/t_os_sys_exit.x86_64.S` | `t_os_sys_exit` | `syscall` (_exit) |
-| `arch/linux/t_os_sys_clock_gettime.x86_64.S` | `t_os_sys_clock_gettime` | `syscall` (clock_gettime) |
-| `arch/linux/t_os_sys_nanosleep.x86_64.S` | `t_os_sys_nanosleep` | `syscall` (nanosleep) |
-| `arch/linux/t_os_sys_futex.x86_64.S` | `t_os_sys_futex` | `syscall` (futex) |
-| `arch/linux/t_os_sys_rt_sigaction.x86_64.S` | `t_os_sys_rt_sigaction` | `syscall` (rt_sigaction) |
-| `arch/linux/t_os_sys_kill.x86_64.S` | `t_os_sys_kill` | `syscall` (kill) |
-| `arch/linux/t_os_sys_pipe2.x86_64.S` | `t_os_sys_pipe2` | `syscall` (pipe2) |
-| `arch/linux/t_os_sys_socket.x86_64.S` | `t_os_sys_socket` | `syscall` (socket) |
-| `arch/linux/t_os_sys_bind.x86_64.S` | `t_os_sys_bind` | `syscall` (bind) |
-| `arch/linux/t_os_sys_listen.x86_64.S` | `t_os_sys_listen` | `syscall` (listen) |
-| `arch/linux/t_os_sys_accept4.x86_64.S` | `t_os_sys_accept4` | `syscall` (accept4) |
-| `arch/linux/t_os_sys_connect.x86_64.S` | `t_os_sys_connect` | `syscall` (connect) |
-| `arch/linux/t_os_sys_sendto.x86_64.S` | `t_os_sys_sendto` | `syscall` (sendto) |
-| `arch/linux/t_os_sys_recvfrom.x86_64.S` | `t_os_sys_recvfrom` | `syscall` (recvfrom) |
-| `arch/linux/t_os_sys_shutdown.x86_64.S` | `t_os_sys_shutdown` | `syscall` (shutdown) |
-| `arch/linux/t_os_sys_getsockopt.x86_64.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `syscall` (getsockopt) |
-| `arch/linux/t_os_sys_fcntl.x86_64.S` | `t_os_sys_fcntl` | `syscall` (fcntl) |
-| `arch/linux/t_os_sys_poll.x86_64.S` | `t_os_sys_poll` | `syscall` (poll) |
-| `arch/linux/t_os_sys_sig_int.x86_64.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_term.x86_64.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_hup.x86_64.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr1.x86_64.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr2.x86_64.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_alrm.x86_64.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sigreturn.x86_64.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `syscall` (rt_sigreturn) |
-| `arch/linux/t_os_sys_fp_get.x86_64.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `stmxcsr` |
-| `arch/linux/t_os_sys_fp_set.x86_64.S` | `t_os_sys_fp_set` | `ldmxcsr` |
-| `arch/linux/t_os_sys_open.i386.S` | `t_os_sys_open` | `int $0x80` (open) |
-| `arch/linux/t_os_sys_read.i386.S` | `t_os_sys_read` | `int $0x80` (read) |
-| `arch/linux/t_os_sys_write.i386.S` | `t_os_sys_write` | `int $0x80` (write) |
-| `arch/linux/t_os_sys_close.i386.S` | `t_os_sys_close` | `int $0x80` (close) |
-| `arch/linux/t_os_sys_lseek.i386.S` | `t_os_sys_lseek` | `int $0x80` (lseek) |
-| `arch/linux/t_os_sys_unlink.i386.S` | `t_os_sys_unlink` | `int $0x80` (unlink) |
-| `arch/linux/t_os_sys_getpid.i386.S` | `t_os_sys_getpid` | `int $0x80` (getpid) |
-| `arch/linux/t_os_sys_exit.i386.S` | `t_os_sys_exit` | `int $0x80` (_exit) |
-| `arch/linux/t_os_sys_clock_gettime.i386.S` | `t_os_sys_clock_gettime` | `int $0x80` (clock_gettime) |
-| `arch/linux/t_os_sys_nanosleep.i386.S` | `t_os_sys_nanosleep` | `int $0x80` (nanosleep) |
-| `arch/linux/t_os_sys_futex.i386.S` | `t_os_sys_futex` | `int $0x80` (futex) |
-| `arch/linux/t_os_sys_rt_sigaction.i386.S` | `t_os_sys_rt_sigaction` | `int $0x80` (rt_sigaction) |
-| `arch/linux/t_os_sys_kill.i386.S` | `t_os_sys_kill` | `int $0x80` (kill) |
-| `arch/linux/t_os_sys_pipe2.i386.S` | `t_os_sys_pipe2` | `int $0x80` (pipe2) |
-| `arch/linux/t_os_sys_socket.i386.S` | `t_os_sys_socket` | `int $0x80` (socket) |
-| `arch/linux/t_os_sys_bind.i386.S` | `t_os_sys_bind` | `int $0x80` (bind) |
-| `arch/linux/t_os_sys_listen.i386.S` | `t_os_sys_listen` | `int $0x80` (listen) |
-| `arch/linux/t_os_sys_accept4.i386.S` | `t_os_sys_accept4` | `int $0x80` (accept4) |
-| `arch/linux/t_os_sys_connect.i386.S` | `t_os_sys_connect` | `int $0x80` (connect) |
-| `arch/linux/t_os_sys_sendto.i386.S` | `t_os_sys_sendto` | `int $0x80` (sendto) |
-| `arch/linux/t_os_sys_recvfrom.i386.S` | `t_os_sys_recvfrom` | `int $0x80` (recvfrom) |
-| `arch/linux/t_os_sys_shutdown.i386.S` | `t_os_sys_shutdown` | `int $0x80` (shutdown) |
-| `arch/linux/t_os_sys_getsockopt.i386.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `int $0x80` (getsockopt) |
-| `arch/linux/t_os_sys_fcntl.i386.S` | `t_os_sys_fcntl` | `int $0x80` (fcntl) |
-| `arch/linux/t_os_sys_poll.i386.S` | `t_os_sys_poll` | `int $0x80` (poll) |
-| `arch/linux/t_os_sys_sig_int.i386.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_term.i386.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_hup.i386.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr1.i386.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr2.i386.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_alrm.i386.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sigreturn.i386.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `int $0x80` (rt_sigreturn) |
-| `arch/linux/t_os_sys_fp_get.i386.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `stmxcsr`, `fnstsw` |
-| `arch/linux/t_os_sys_fp_set.i386.S` | `t_os_sys_fp_set` | `fnstenv`, `fldenv`, `ldmxcsr` |
-| `arch/linux/t_os_sys_open.sparc.S` | `t_os_sys_open` | `ta 0x10` (Linux system call open) |
-| `arch/linux/t_os_sys_read.sparc.S` | `t_os_sys_read` | `ta 0x10` (Linux system call read) |
-| `arch/linux/t_os_sys_write.sparc.S` | `t_os_sys_write` | `ta 0x10` (Linux system call write) |
-| `arch/linux/t_os_sys_close.sparc.S` | `t_os_sys_close` | `ta 0x10` (Linux system call close) |
-| `arch/linux/t_os_sys_lseek.sparc.S` | `t_os_sys_lseek` | `ta 0x10` (Linux system call lseek) |
-| `arch/linux/t_os_sys_unlink.sparc.S` | `t_os_sys_unlink` | `ta 0x10` (Linux system call unlink) |
-| `arch/linux/t_os_sys_getpid.sparc.S` | `t_os_sys_getpid` | `ta 0x10` (Linux system call getpid) |
-| `arch/linux/t_os_sys_exit.sparc.S` | `t_os_sys_exit` | `ta 0x10` (Linux system call _exit) |
-| `arch/linux/t_os_sys_clock_gettime.sparc.S` | `t_os_sys_clock_gettime` | `ta 0x10` (Linux system call clock_gettime) |
-| `arch/linux/t_os_sys_nanosleep.sparc.S` | `t_os_sys_nanosleep` | `ta 0x10` (Linux system call nanosleep) |
-| `arch/linux/t_os_sys_futex.sparc.S` | `t_os_sys_futex` | `ta 0x10` (Linux system call futex) |
-| `arch/linux/t_os_sys_rt_sigaction.sparc.S` | `t_os_sys_rt_sigaction` | `ta 0x10` (Linux system call rt_sigaction) |
-| `arch/linux/t_os_sys_kill.sparc.S` | `t_os_sys_kill` | `ta 0x10` (Linux system call kill) |
-| `arch/linux/t_os_sys_pipe2.sparc.S` | `t_os_sys_pipe2` | `ta 0x10` (Linux system call pipe2) |
-| `arch/linux/t_os_sys_socket.sparc.S` | `t_os_sys_socket` | `ta 0x10` (Linux system call socket) |
-| `arch/linux/t_os_sys_bind.sparc.S` | `t_os_sys_bind` | `ta 0x10` (Linux system call bind) |
-| `arch/linux/t_os_sys_listen.sparc.S` | `t_os_sys_listen` | `ta 0x10` (Linux system call listen) |
-| `arch/linux/t_os_sys_accept4.sparc.S` | `t_os_sys_accept4` | `ta 0x10` (Linux system call accept4) |
-| `arch/linux/t_os_sys_connect.sparc.S` | `t_os_sys_connect` | `ta 0x10` (Linux system call connect) |
-| `arch/linux/t_os_sys_sendto.sparc.S` | `t_os_sys_sendto` | `ta 0x10` (Linux system call sendto) |
-| `arch/linux/t_os_sys_recvfrom.sparc.S` | `t_os_sys_recvfrom` | `ta 0x10` (Linux system call recvfrom) |
-| `arch/linux/t_os_sys_shutdown.sparc.S` | `t_os_sys_shutdown` | `ta 0x10` (Linux system call shutdown) |
-| `arch/linux/t_os_sys_getsockopt.sparc.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `ta 0x10` (Linux system call getsockopt) |
-| `arch/linux/t_os_sys_fcntl.sparc.S` | `t_os_sys_fcntl` | `ta 0x10` (Linux system call fcntl) |
-| `arch/linux/t_os_sys_poll.sparc.S` | `t_os_sys_poll` | `ta 0x10` (Linux system call poll) |
-| `arch/linux/t_os_sys_sig_int.sparc.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_term.sparc.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_hup.sparc.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr1.sparc.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr2.sparc.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_alrm.sparc.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sigreturn.sparc.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `ta 0x10` (Linux system call rt_sigreturn) |
-| `arch/linux/t_os_sys_fp_get.sparc.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `st %fsr` |
-| `arch/linux/t_os_sys_fp_set.sparc.S` | `t_os_sys_fp_set` | `ld %fsr` |
-| `arch/linux/t_os_sys_open.sparc64.S` | `t_os_sys_open` | `ta 0x6d` (Linux system call open) |
-| `arch/linux/t_os_sys_read.sparc64.S` | `t_os_sys_read` | `ta 0x6d` (Linux system call read) |
-| `arch/linux/t_os_sys_write.sparc64.S` | `t_os_sys_write` | `ta 0x6d` (Linux system call write) |
-| `arch/linux/t_os_sys_close.sparc64.S` | `t_os_sys_close` | `ta 0x6d` (Linux system call close) |
-| `arch/linux/t_os_sys_lseek.sparc64.S` | `t_os_sys_lseek` | `ta 0x6d` (Linux system call lseek) |
-| `arch/linux/t_os_sys_unlink.sparc64.S` | `t_os_sys_unlink` | `ta 0x6d` (Linux system call unlink) |
-| `arch/linux/t_os_sys_getpid.sparc64.S` | `t_os_sys_getpid` | `ta 0x6d` (Linux system call getpid) |
-| `arch/linux/t_os_sys_exit.sparc64.S` | `t_os_sys_exit` | `ta 0x6d` (Linux system call _exit) |
-| `arch/linux/t_os_sys_clock_gettime.sparc64.S` | `t_os_sys_clock_gettime` | `ta 0x6d` (Linux system call clock_gettime) |
-| `arch/linux/t_os_sys_nanosleep.sparc64.S` | `t_os_sys_nanosleep` | `ta 0x6d` (Linux system call nanosleep) |
-| `arch/linux/t_os_sys_futex.sparc64.S` | `t_os_sys_futex` | `ta 0x6d` (Linux system call futex) |
-| `arch/linux/t_os_sys_rt_sigaction.sparc64.S` | `t_os_sys_rt_sigaction` | `ta 0x6d` (Linux system call rt_sigaction) |
-| `arch/linux/t_os_sys_kill.sparc64.S` | `t_os_sys_kill` | `ta 0x6d` (Linux system call kill) |
-| `arch/linux/t_os_sys_pipe2.sparc64.S` | `t_os_sys_pipe2` | `ta 0x6d` (Linux system call pipe2) |
-| `arch/linux/t_os_sys_socket.sparc64.S` | `t_os_sys_socket` | `ta 0x6d` (Linux system call socket) |
-| `arch/linux/t_os_sys_bind.sparc64.S` | `t_os_sys_bind` | `ta 0x6d` (Linux system call bind) |
-| `arch/linux/t_os_sys_listen.sparc64.S` | `t_os_sys_listen` | `ta 0x6d` (Linux system call listen) |
-| `arch/linux/t_os_sys_accept4.sparc64.S` | `t_os_sys_accept4` | `ta 0x6d` (Linux system call accept4) |
-| `arch/linux/t_os_sys_connect.sparc64.S` | `t_os_sys_connect` | `ta 0x6d` (Linux system call connect) |
-| `arch/linux/t_os_sys_sendto.sparc64.S` | `t_os_sys_sendto` | `ta 0x6d` (Linux system call sendto) |
-| `arch/linux/t_os_sys_recvfrom.sparc64.S` | `t_os_sys_recvfrom` | `ta 0x6d` (Linux system call recvfrom) |
-| `arch/linux/t_os_sys_shutdown.sparc64.S` | `t_os_sys_shutdown` | `ta 0x6d` (Linux system call shutdown) |
-| `arch/linux/t_os_sys_getsockopt.sparc64.S` | `t_os_sys_getsockopt`, `t_os_sys_sockopt` | `ta 0x6d` (Linux system call getsockopt) |
-| `arch/linux/t_os_sys_fcntl.sparc64.S` | `t_os_sys_fcntl` | `ta 0x6d` (Linux system call fcntl) |
-| `arch/linux/t_os_sys_poll.sparc64.S` | `t_os_sys_poll` | `ta 0x6d` (Linux system call poll) |
-| `arch/linux/t_os_sys_sig_int.sparc64.S` | `t_os_sys_sig_int` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_term.sparc64.S` | `t_os_sys_sig_term` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_hup.sparc64.S` | `t_os_sys_sig_hup` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr1.sparc64.S` | `t_os_sys_sig_usr1` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_usr2.sparc64.S` | `t_os_sys_sig_usr2` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sig_alrm.sparc64.S` | `t_os_sys_sig_alrm` | none: a handler body the kernel calls (one load, one store) |
-| `arch/linux/t_os_sys_sigreturn.sparc64.S` | `t_os_sys_sigreturn`, `t_os_sys_signo`, `t_os_sys_sigslot`, `t_os_sys_sigact` | `ta 0x6d` (Linux system call rt_sigreturn) |
-| `arch/linux/t_os_sys_fp_get.sparc64.S` | `t_os_sys_fp_get`, `t_os_sys_fp_bits` | `st %fsr` |
-| `arch/linux/t_os_sys_fp_set.sparc64.S` | `t_os_sys_fp_set` | `ld %fsr` |
+| `arch/linux/t_os_sys.x86_64.S` | `t_os_sys_call`, `t_os_sys_k_open`, `t_os_sys_k_read`, `t_os_sys_k_write`, `t_os_sys_k_close`, `t_os_sys_k_lseek`, `t_os_sys_k_unlink`, `t_os_sys_k_getpid`, `t_os_sys_k_exit`, `t_os_sys_k_clock_gettime`, `t_os_sys_k_nanosleep`, `t_os_sys_k_futex`, `t_os_sys_k_rt_sigaction`, `t_os_sys_k_kill`, `t_os_sys_k_pipe2`, `t_os_sys_k_socket`, `t_os_sys_k_bind`, `t_os_sys_k_listen`, `t_os_sys_k_accept4`, `t_os_sys_k_connect`, `t_os_sys_k_sendto`, `t_os_sys_k_recvfrom`, `t_os_sys_k_shutdown`, `t_os_sys_k_getsockopt`, `t_os_sys_k_fcntl`, `t_os_sys_k_poll`, `t_os_sys_sig_int`, `t_os_sys_sig_term`, `t_os_sys_sig_hup`, `t_os_sys_sig_usr1`, `t_os_sys_sig_usr2`, `t_os_sys_sig_alrm`, `t_os_sys_sigreturn`, `t_os_sys_fp_get`, `t_os_sys_fp_set`, `t_rt_write`, `t_rt_trap`, `t_host_env_entry`, `t_cycles_lo`, `t_cycles_hi`, `t_os_sys_nr`, `t_os_sys_signo`, `t_os_sys_fp_bits`, `t_os_sys_sockopt`, `t_os_sys_sigslot`, `t_os_sys_sigact`, `t_os_sys_sa_restorer` | `syscall`; none: a handler body the kernel calls (one load, one store); `syscall` (rt_sigreturn); `stmxcsr`; `ldmxcsr` |
+| `arch/linux/t_os_sys.i386.S` | `t_os_sys_call`, `t_os_sys_k_open`, `t_os_sys_k_read`, `t_os_sys_k_write`, `t_os_sys_k_close`, `t_os_sys_k_lseek`, `t_os_sys_k_unlink`, `t_os_sys_k_getpid`, `t_os_sys_k_exit`, `t_os_sys_k_clock_gettime`, `t_os_sys_k_nanosleep`, `t_os_sys_k_futex`, `t_os_sys_k_rt_sigaction`, `t_os_sys_k_kill`, `t_os_sys_k_pipe2`, `t_os_sys_k_socket`, `t_os_sys_k_bind`, `t_os_sys_k_listen`, `t_os_sys_k_accept4`, `t_os_sys_k_connect`, `t_os_sys_k_sendto`, `t_os_sys_k_recvfrom`, `t_os_sys_k_shutdown`, `t_os_sys_k_getsockopt`, `t_os_sys_k_fcntl`, `t_os_sys_k_poll`, `t_kernel_sys_chdir`, `t_kernel_sys_close`, `t_kernel_sys_dup2`, `t_kernel_sys_execve`, `t_kernel_sys_exit`, `t_kernel_sys_fork`, `t_kernel_sys_getpid`, `t_kernel_sys_ioctl`, `t_kernel_sys_ioctl_int`, `t_kernel_sys_open`, `t_kernel_sys_reboot`, `t_kernel_sys_socket`, `t_kernel_sys_uname`, `t_kernel_sys_wait4`, `t_kernel_sys_write`, `t_os_sys_sig_int`, `t_os_sys_sig_term`, `t_os_sys_sig_hup`, `t_os_sys_sig_usr1`, `t_os_sys_sig_usr2`, `t_os_sys_sig_alrm`, `t_os_sys_sigreturn`, `t_os_sys_fp_get`, `t_os_sys_fp_set`, `t_rt_write`, `t_rt_trap`, `t_host_env_entry`, `t_os_sys_nr`, `t_os_sys_signo`, `t_os_sys_fp_bits`, `t_os_sys_sockopt`, `t_os_sys_sigslot`, `t_os_sys_sigact`, `t_os_sys_sa_restorer` | `int $0x80`; none: a handler body the kernel calls (one load, one store); `int $0x80` (rt_sigreturn); `stmxcsr`, `fnstsw`; `fnstenv`, `fldenv`, `ldmxcsr` |
+| `arch/linux/t_os_sys.sparc.S` | `t_os_sys_call`, `t_os_sys_k_open`, `t_os_sys_k_read`, `t_os_sys_k_write`, `t_os_sys_k_close`, `t_os_sys_k_lseek`, `t_os_sys_k_unlink`, `t_os_sys_k_getpid`, `t_os_sys_k_exit`, `t_os_sys_k_clock_gettime`, `t_os_sys_k_nanosleep`, `t_os_sys_k_futex`, `t_os_sys_k_rt_sigaction`, `t_os_sys_k_kill`, `t_os_sys_k_pipe2`, `t_os_sys_k_socket`, `t_os_sys_k_bind`, `t_os_sys_k_listen`, `t_os_sys_k_accept4`, `t_os_sys_k_connect`, `t_os_sys_k_sendto`, `t_os_sys_k_recvfrom`, `t_os_sys_k_shutdown`, `t_os_sys_k_getsockopt`, `t_os_sys_k_fcntl`, `t_os_sys_k_poll`, `t_kernel_sys_chdir`, `t_kernel_sys_close`, `t_kernel_sys_dup2`, `t_kernel_sys_execve`, `t_kernel_sys_exit`, `t_kernel_sys_fork`, `t_kernel_sys_getpid`, `t_kernel_sys_ioctl`, `t_kernel_sys_ioctl_int`, `t_kernel_sys_open`, `t_kernel_sys_reboot`, `t_kernel_sys_socket`, `t_kernel_sys_uname`, `t_kernel_sys_wait4`, `t_kernel_sys_write`, `t_os_sys_sig_int`, `t_os_sys_sig_term`, `t_os_sys_sig_hup`, `t_os_sys_sig_usr1`, `t_os_sys_sig_usr2`, `t_os_sys_sig_alrm`, `t_os_sys_sigreturn`, `t_os_sys_fp_get`, `t_os_sys_fp_set`, `t_rt_write`, `t_rt_trap`, `t_host_env_entry`, `t_os_sys_nr`, `t_os_sys_signo`, `t_os_sys_fp_bits`, `t_os_sys_sockopt`, `t_os_sys_sigslot`, `t_os_sys_sigact`, `t_os_sys_sa_restorer` | `ta 0x10`; none: a handler body the kernel calls (one load, one store); `ta 0x10` (Linux system call rt_sigreturn); `st %fsr`; `ld %fsr` |
+| `arch/linux/t_os_sys.sparc64.S` | `t_os_sys_call`, `t_os_sys_k_open`, `t_os_sys_k_read`, `t_os_sys_k_write`, `t_os_sys_k_close`, `t_os_sys_k_lseek`, `t_os_sys_k_unlink`, `t_os_sys_k_getpid`, `t_os_sys_k_exit`, `t_os_sys_k_clock_gettime`, `t_os_sys_k_nanosleep`, `t_os_sys_k_futex`, `t_os_sys_k_rt_sigaction`, `t_os_sys_k_kill`, `t_os_sys_k_pipe2`, `t_os_sys_k_socket`, `t_os_sys_k_bind`, `t_os_sys_k_listen`, `t_os_sys_k_accept4`, `t_os_sys_k_connect`, `t_os_sys_k_sendto`, `t_os_sys_k_recvfrom`, `t_os_sys_k_shutdown`, `t_os_sys_k_getsockopt`, `t_os_sys_k_fcntl`, `t_os_sys_k_poll`, `t_kernel_sys_chdir`, `t_kernel_sys_close`, `t_kernel_sys_dup2`, `t_kernel_sys_execve`, `t_kernel_sys_exit`, `t_kernel_sys_fork`, `t_kernel_sys_getpid`, `t_kernel_sys_ioctl`, `t_kernel_sys_ioctl_int`, `t_kernel_sys_open`, `t_kernel_sys_reboot`, `t_kernel_sys_socket`, `t_kernel_sys_uname`, `t_kernel_sys_wait4`, `t_kernel_sys_write`, `t_os_sys_sig_int`, `t_os_sys_sig_term`, `t_os_sys_sig_hup`, `t_os_sys_sig_usr1`, `t_os_sys_sig_usr2`, `t_os_sys_sig_alrm`, `t_os_sys_sigreturn`, `t_os_sys_fp_get`, `t_os_sys_fp_set`, `t_rt_write`, `t_rt_trap`, `t_host_env_entry`, `t_os_sys_nr`, `t_os_sys_signo`, `t_os_sys_fp_bits`, `t_os_sys_sockopt`, `t_os_sys_sigslot`, `t_os_sys_sigact`, `t_os_sys_sa_restorer` | `ta 0x6d`; none: a handler body the kernel calls (one load, one store); `ta 0x6d` (Linux system call rt_sigreturn); `st %fsr`; `ld %fsr` |
 <!-- osgen:end -->
 
 ## Real-kernel lanes (CP 7.13d)
@@ -337,14 +267,18 @@ A new row is data: a lane with a kernel record in `internal/lanes`
 (image, machine arguments, console, output port, ABI flags, trace arch,
 boot budget), its `arch/<lane>/os_decls.json` from `doc-os-decls`, a full
 kernel config in `arch/kernel/`, one `build` line in
-`docker/build-kernels.sh`, and for a new CPU its `t_rt_asm.<cpu>.S` above
-and its `syscalls.tbl` rows. `doc-kernel-<row>` then boots it with a smoke
+`docker/build-kernels.sh`, and for a new CPU its `syscalls.tbl` rows and
+its emitter cases in `internal/osgen` (the generated `t_os_sys.<cpu>.S`). `doc-kernel-<row>` then boots it with a smoke
 program. It is admitted only when the family ships our own system-call code
 and no other lane already runs that ABI on a real kernel.
 
 The C side of each lane: `arch/leon3/leon3_runtime.c` (`t_rt_write`,
-`t_rt_trap`, `.bss` zeroing), `arch/leon3/cycles.c` (`t_cycles_lo`,
-`t_cycles_hi`, timer start), `arch/dos/cycles.c` (`t_cycles_hi`). The DOS
+`t_rt_trap`, `.bss` zeroing, trap enabling, the fatal-trap report, and the
+copy, fill, compare and length routines a compiler calls; `leon3.ld` binds
+`memcpy`, `memset`, `memcmp` and `strlen` to them, because C source may not
+declare a name the library owns, MISRA C:2025 Rule 5.10, CP 8.27),
+`arch/leon3/cycles.c` (`t_cycles_lo`, `t_cycles_hi`, timer start),
+`arch/dos/t_rt_port.c` and `arch/dos/cycles.c` (the port kit above). The DOS
 runtime still runs on Open Watcom's startup code and DOS itself
 (`env=hosted`); a freestanding 16-bit lane is the bare-lane work in
 `docs/research/bare-16bit-lane.md`. `__interrupt` (the interrupt service

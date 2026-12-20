@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "essential",
+  "purpose": "Check meaningful casts for Rule 10.5",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "essential.h",
+  "sources": [
+    "essential.c"
+  ],
+  "tests": [
+    "test_essential.c"
+  ],
+  "formal_harnesses": []
+}

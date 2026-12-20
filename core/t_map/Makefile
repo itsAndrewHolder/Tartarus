@@ -11,7 +11,7 @@ SEED ?= 1
 FUZZ_SRCS := fuzz_t_map.c fuzz_main_t_map.c t_map.c t_map_u32.c $(ROOT)/core/t_page/t_page.c \
 	$(ROOT)/core/t_rtmath/t_rtmath.c \
 	$(ROOT)/include/tartarus_runtime.c $(ROOT)/include/tartarus_rt_assert.c \
-	$(ROOT)/arch/linux/t_rt_asm.x86_64.S
+	$(ROOT)/arch/linux/t_os_sys.x86_64.S
 
 .PHONY: fuzz-model
 

@@ -175,7 +175,7 @@ func TestSourceWhenAsm(t *testing.T) {
 		// No shipped lane marks write thunk; a profile can, so a tree
 		// source (a generated thunk) with that predicate validates, but its
 		// other terms must still match a lane.
-		const thunk = "arch/linux/t_os_sys_write.x86_64.S"
+		const thunk = "arch/linux/t_profile_write.x86_64.S"
 		m := mk(map[string]map[string]string{thunk: {"os_backend": "posix", "os_decl.write": "thunk"}})
 		m.TreeSources = []string{thunk}
 		if err := m.validateSourceWhen(); err != nil {

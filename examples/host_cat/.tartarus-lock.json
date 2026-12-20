@@ -3,23 +3,30 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "host_cat",
-  "locked_at": "2026-12-13T12:13:56Z",
+  "locked_at": "2026-12-19T10:27:31Z",
   "manifest_hash": "511b018e5d204af0c46f55f2392edad4f2e240041dce6f870f860f212ac4d3f2",
   "header_file": "host_cat.h",
-  "header_hash": "4dd4f8ac9f69840324b8146ffbf0280517fad7dcbaccc9ccd3d8ac5ba436ff89",
+  "header_hash": "23b3689d88e54ac3c00bc5031165005e576135a8852f77a607223cd355682991",
   "test_hashes": {
-    "test_host_cat.c": "cb7b1c8e644ab21d82f60f8f37fcab7042e78cdbf679dea35a22595e3199ee85"
+    "test_host_cat.c": "57b43dba570205ca94a065a7290ad4a6a51d3a974177e80e82fdd1694163aa9c"
   },
   "formal_hashes": {
-    "formal_host_cat.c": "c7d2b810d798df5da3b8bf7a92febd00f75f738923f7c107a2dd998c9c433e0f"
+    "formal_host_cat.c": "7ab2ac037a0c55fe05c154f5a8c472f66c4cdfa6e843b9cfc37da9cd9f20ab50"
   },
   "dep_locks": {
-    "t_f64": "a6aa1fb670e35f7dec0cff0583b2b64868e9b4912cb7823162a48c2cd4949c43",
-    "t_host": "2127d08aa06a7837e80df2af2a5bd68d1b702302c0c6f4538ae36262d1bb5bb0",
-    "t_os": "52e29f08562974086ab1b5f1902f40f77f7a4d230387f38a06ab0b162758e1c2",
+    "t_f64": "db1a9b8cd07c9282a50392227549561460a1d68191bb92484e929eb0b6815189",
+    "t_host": "3cfcbba140cbce38c4fa3b4142c3ddaef93860ef44a0777d4460536554c4be4b",
+    "t_os": "6c309b7b7fd59cf7af09071d66099abaf875ecd742121b4050214cf3df3d9185",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "compliance": "portable",
   "memory": "static",
-  "lock_digest": "2c5f6421fada8eb3fcb4bfb595eca14db480fe2bc615a9ee43f4316c49464bd0"
+  "dep_refresh": {
+    "prev_lock_digest": "e5892a3b57c372ca2507bbf6a4599c437e2c070323af74264b500d3fee2f89d6",
+    "moved": [
+      "t_os",
+      "t_host"
+    ]
+  },
+  "lock_digest": "8bfbf10e28cf30b2a8b9c67d0e656cbc0e3e7ad22c2978573067bb1c3e4d0e66"
 }

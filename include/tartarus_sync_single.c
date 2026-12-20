@@ -5,7 +5,7 @@
  */
 #include "tartarus_sync.h"
 
-int t_mutex_init(t_mutex_t *m)
+t_i32 t_mutex_init(t_mutex_t *m)
 {
     t_assert(m != NULL);
     m->initialized = 1;

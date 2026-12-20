@@ -26,6 +26,24 @@ static void u32_is(const char *tag, t_u32 got, t_u32 want)
     t_emit_u32(tag, got);
     t_assert((got == want) ? T_TRUE : T_FALSE);
 }
+/*
+ * Store v in the object at obj (size bytes, the lane's byte order): no cast
+ * may give an enum a value outside its named constants (Rule 10.5), so an
+ * out-of-range status is written byte by byte (CP 8.22).
+ */
+static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
+{
+    t_u32 probe = 1U;
+    const t_u8 *first = (const t_u8 *)&probe;
+    const t_bool little = (first[0] == 1U) ? T_TRUE : T_FALSE;
+    t_u32 k;
+
+    t_assert((size > 0U) && (size <= 4U));
+    for (k = 0U; k < size; ++k) {
+        const t_u32 at = (little == T_TRUE) ? k : ((size - 1U) - k);
+        obj[at] = (t_u8)((v >> (8U * k)) & 0xFFU);
+    }
+}
 /* Require got[0 .. n-1] to equal the C string want, which has n chars. */
 static void text_is(const char *tag, const char *got, t_u32 n, const char *want)
 {
@@ -94,7 +112,7 @@ static void test_fixed_basics(void)
     status_is("b_cco", t_sb_copy_out(&bad, 0U, dst, 1U), 4U);
     status_is("b_cvw", t_sb_view(&bad, &ptr, &len), 4U);
     bad = sb;
-    bad.status = (t_sb_status_t)7;
+    raw_store((t_u8 *)&bad.status, (t_u32)sizeof(bad.status), 7U);
     status_is("b_cbs", t_sb_status(&bad), 4U);
     bad = sb;
     bad.buf = NULL;

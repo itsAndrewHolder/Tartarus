@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r21_18",
+  "purpose": "Exercise Rule 21.18 on byte counts",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "r21_18.h",
+  "sources": [
+    "r21_18.c"
+  ],
+  "tests": [
+    "test_r21_18.c"
+  ],
+  "formal_harnesses": [
+    "formal_count.c"
+  ]
+}

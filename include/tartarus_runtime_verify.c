@@ -85,10 +85,10 @@ void t_emit_f64_bits(const char *tag, double v)
  * whole buffer) and consumes any count up to n, or fails; the ends never
  * return, so no path continues past one.
  */
-long t_rt_write(int fd, const char *buf, unsigned long n)
+t_isys t_rt_write(t_irt fd, const char *buf, t_usys n)
 {
-    unsigned long k = (unsigned long)nondet_uint();
-    long r = -1L;
+    t_usys k = (t_usys)nondet_uint();
+    t_isys r = -1L;
 
     (void)fd;
     if (n > 0UL) {
@@ -98,7 +98,7 @@ long t_rt_write(int fd, const char *buf, unsigned long n)
         (void)last;
     }
     if ((nondet_uchar() != 0U) && (k <= n) && (k <= 0x7FFFFFFFUL)) {
-        r = (long)k;
+        r = (t_isys)k;
     }
     return r;
 }
@@ -108,7 +108,7 @@ void t_rt_trap(void)
     __CPROVER_assume(0);
 }
 
-void t_rt_halt(int code)
+void t_rt_halt(t_irt code)
 {
     (void)code;
     __CPROVER_assume(0);
@@ -119,4 +119,27 @@ void t_rt_report_site(const char *marker, t_u32 site)
     (void)marker;
     (void)site;
     __CPROVER_assume(0);
+}
+
+/*
+ * CP 8.21a: t_os_halt prints T_OS_LEAK:<n> through t_rt_print_line before
+ * the backend's end. Output only: it reads the first character of each
+ * string (so the pointer checks see them) and returns.
+ */
+void t_rt_print_line(t_irt fd, const char *head, const char *name, const char *sep,
+                     t_usys value, const char *tail)
+{
+    char h = head[0];
+    char m = name[0];
+    char s = sep[0];
+
+    (void)fd;
+    (void)h;
+    (void)m;
+    (void)s;
+    (void)value;
+    if (tail != NULL) {
+        char t = tail[0];
+        (void)t;
+    }
 }

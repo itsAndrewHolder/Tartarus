@@ -60,7 +60,7 @@ static t_page_status_t other_load(t_u32 page, t_u32 frame)
 /* Init refuses bad arguments and NEEDS_BACKEND; a failed init changes nothing. */
 static void test_init_args(void)
 {
-    static const t_page_ops_t other = { other_load, NULL };
+    static const t_page_ops_t other = { &other_load, NULL };
     static t_page_entry_t table[4];
     static t_page_space_t sp;
 
@@ -433,9 +433,9 @@ static t_page_status_t page_ok(t_u32 page, t_u32 frame)
 
 static void test_backend(void)
 {
-    static const t_page_ops_t ok = { page_ok, page_ok };
-    static const t_page_ops_t bad_write = { page_ok, other_load };
-    static const t_page_ops_t bad_read = { other_load, page_ok };
+    static const t_page_ops_t ok = { &page_ok, &page_ok };
+    static const t_page_ops_t bad_write = { &page_ok, &other_load };
+    static const t_page_ops_t bad_read = { &other_load, &page_ok };
     static t_page_entry_t table[2];
     static t_page_space_t sp;
     static t_u32 data[2] = { 42U, 43U };

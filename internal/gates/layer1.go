@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/itsAndrewHolder/Tartarus/docs/impl"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
@@ -49,7 +51,7 @@ func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, asser
 		func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) },
 		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) },
 		func() gateOutput {
-			if isCxx {
+			if isCxx || Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Mode == ModeSkip {
 				return gateOutput{Gate: diag.GateResult{
 					Name:    "L1-cppcheck-misra",
 					Status:  diag.StatusSkipped,
@@ -438,6 +440,38 @@ func lintOwnedRootArgs() []string {
 	return args
 }
 
+// Layer 1 runs once for all lanes. Enforce the shortest measured prefix.
+// With no measurements, omit the flag and use the lint's Q40 default.
+func externalIdentifierArgs(profile []byte) ([]string, error) {
+	var p ImplProfile
+	if len(profile) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(profile, &p); err != nil {
+		return nil, err
+	}
+	limit := 0
+	for _, lane := range p.Lanes {
+		if lane.Error != "" || (lane.Values == nil && lane.NotProbed == "") {
+			return nil, fmt.Errorf("missing external identifier measurement for %s: %s", lane.Lane, lane.Error)
+		}
+		if lane.Values == nil {
+			continue
+		}
+		names := lane.Values.ExtNameSignificance
+		if names.Significant <= 0 || !names.CaseSensitive {
+			return nil, fmt.Errorf("unsupported external identifier profile for %s", lane.Lane)
+		}
+		if limit == 0 || names.Significant < limit {
+			limit = names.Significant
+		}
+	}
+	if limit == 0 {
+		return nil, nil
+	}
+	return []string{fmt.Sprintf("--ext-ident-limit=%d", limit)}, nil
+}
+
 func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
 	args := []string{
 		"--mode=" + m.Concurrency,
@@ -450,6 +484,53 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--triage=" + m.Triage,
 	}
 	args = append(args, lintOwnedRootArgs()...)
+	identArgs, err := externalIdentifierArgs(impldoc.Profile)
+	if err != nil {
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "invalid implementation profile"},
+			Diags: []diag.Diagnostic{{Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error", Message: err.Error()}},
+		}
+	}
+	args = append(args, identArgs...)
+	for _, name := range m.TaintSanitizers {
+		args = append(args, "--taint-sanitizer="+name)
+	}
+	// The MISRA C rules use C translation units. Feed them every public
+	// header on the analysis include path, including the spill program's.
+	if !contract.IsCxxTier(m.EffectiveCompliance()) {
+		for _, dep := range contract.SpillManifest(m).ResolvedDeps {
+			if dep.Manifest == nil || dep.Manifest.Header == "" {
+				return gateOutput{
+					Gate:  diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "missing dependency header"},
+					Diags: []diag.Diagnostic{{Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error", Message: "missing public header for " + dep.Name}},
+				}
+			}
+			args = append(args, "--ext-ident-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
+		}
+	}
+	for _, dep := range m.ResolvedDeps {
+		if dep.Name == "t_os" || dep.Name == "t_host" {
+			args = append(args, "--taint-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
+		}
+	}
+	// CP 8.21a: the resource pairs the slice's header and its dependencies'
+	// headers declare (@tartarus-resource), for T-M25-D4-13 (Dir 4.13).
+	pairs, rerr := m.ResourceFunctions(sliceDir)
+	if rerr != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "malformed @tartarus-resource"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error",
+				Message: "malformed @tartarus-resource declaration in " + rerr.Error(),
+			}},
+		}
+	}
+	if len(pairs.Acquire) > 0 && len(pairs.Release) > 0 {
+		args = append(args, "--resource-acquire="+strings.Join(pairs.Acquire, ","), "--resource-release="+strings.Join(pairs.Release, ","))
+		if len(pairs.ReleaseAll) > 0 {
+			args = append(args, "--resource-release-all="+strings.Join(pairs.ReleaseAll, ","))
+		}
+	}
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())
@@ -472,7 +553,11 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)
-	args = append(args, "--", stdFlag)
+	// CP 8.16: glibc's <ctype.h> expands isdigit(c) and friends into a table
+	// lookup macro, which hides the call T-L1-CTYPE-CAST (Rule 21.13) checks.
+	// __NO_CTYPE is glibc's own switch for plain function declarations; it is
+	// set for this analysis only and never for a build.
+	args = append(args, "--", stdFlag, "-D__NO_CTYPE")
 	if resDir != "" {
 		args = append(args, "-resource-dir="+resDir)
 	}
@@ -497,6 +582,8 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}},
 		}
 	}
+	// CP 8.1: apply MISRA C:2025 tier severity in Go (Tier 0 GRP vs Tiers 1-3).
+	diag.ApplyComplianceSeverity(ds, m.EffectiveCompliance())
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
 		for _, rel := range sliceSuppressionFiles(m) {
@@ -648,6 +735,7 @@ func runL1QuarantineShell(
 		"--env=" + m.Env,
 		"--memory=" + m.Memory,
 		"--slice-dir=" + sliceDir,
+		"--header=" + filepath.Clean(m.Header),
 	}
 	args = append(args, lintOwnedRootArgs()...)
 	for _, tf := range m.Tests {

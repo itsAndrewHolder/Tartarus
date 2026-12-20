@@ -1,8 +1,14 @@
 package envcfg
 
 import (
+	"os"
+	"path/filepath"
+	"regexp"
+	"runtime"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 func TestFormalTimeout(t *testing.T) {
@@ -29,6 +35,80 @@ func TestFormalTimeout(t *testing.T) {
 	}
 }
 
+// TestRepoFormalTimeout (CP 8.28b) holds every place that sets this repo's own
+// CBMC limit, or the share of it after which a slow proof gets a note, to the
+// Makefile's numbers. nightly.yml is changed on its own (a workflow push).
+func TestRepoFormalTimeout(t *testing.T) {
+	places := []struct {
+		file, limit, share string // share "" = the file must not set one
+	}{
+		{"Makefile", `(?m)^TARTARUS_FORMAL_TIMEOUT \?= (\d+)\nexport TARTARUS_FORMAL_TIMEOUT$`, `(?m)^TARTARUS_L5_BUDGET_SHARE \?= (\d+)\nexport TARTARUS_L5_BUDGET_SHARE$`},
+		{"scripts/card-verify.sh", `(?m)^: "\$\{TARTARUS_FORMAL_TIMEOUT:=(\d+)\}"\nexport TARTARUS_FORMAL_TIMEOUT$`, `(?m)^: "\$\{TARTARUS_L5_BUDGET_SHARE:=(\d+)\}"\nexport TARTARUS_L5_BUDGET_SHARE$`},
+		{"scripts/card-preflight.sh", `(?m)^: "\$\{TARTARUS_FORMAL_TIMEOUT:=(\d+)\}"\nexport TARTARUS_FORMAL_TIMEOUT$`, `(?m)^: "\$\{TARTARUS_L5_BUDGET_SHARE:=(\d+)\}"\nexport TARTARUS_L5_BUDGET_SHARE$`},
+		{"scripts/measure-assert-forms.sh", `(?m)^FORMAL_TIMEOUT="\$\{TARTARUS_FORMAL_TIMEOUT:-(\d+)\}"$`, ""},
+		{"internal/diag/replacement_test.go", `"TARTARUS_FORMAL_TIMEOUT=(\d+)"`, ""},
+	}
+	var limit, share string
+	root := scripttest.Stage(t, "../..", "Makefile", "scripts", "internal/diag/replacement_test.go")
+	for _, p := range places {
+		data, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(p.file)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		one := func(name, pattern string) string {
+			m := regexp.MustCompile(pattern).FindAllSubmatch(data, -1)
+			if len(m) != 1 {
+				t.Fatalf("%s: %d places set and export %s, want 1", p.file, len(m), name)
+			}
+			return string(m[0][1])
+		}
+		got := one(FormalTimeoutEnv, p.limit)
+		if limit == "" {
+			limit = got
+		}
+		if got != limit {
+			t.Errorf("%s: %s is %s, the Makefile says %s", p.file, FormalTimeoutEnv, got, limit)
+		}
+		if p.share == "" {
+			if regexp.MustCompile(L5BudgetShareEnv).Match(data) {
+				t.Errorf("%s sets %s: add its pattern here", p.file, L5BudgetShareEnv)
+			}
+			continue
+		}
+		got = one(L5BudgetShareEnv, p.share)
+		if share == "" {
+			share = got
+		}
+		if got != share {
+			t.Errorf("%s: %s is %s, the Makefile says %s", p.file, L5BudgetShareEnv, got, share)
+		}
+	}
+}
+
+// TestRepoGoTestTimeout (CP 8.28b) holds the two scripts that raise go's
+// 10-minute limit on a test binary to one number.
+func TestRepoGoTestTimeout(t *testing.T) {
+	re := regexp.MustCompile(`(?m)^\*\) export GOFLAGS="\$\{GOFLAGS:\+\$GOFLAGS \}-timeout=(\w+)" ;;$`)
+	var want string
+	root := scripttest.Stage(t, "../..", "scripts")
+	for _, file := range []string{"host-bounded.sh", "card-verify.sh"} {
+		data, err := os.ReadFile(filepath.Join(root, "scripts", file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := re.FindAllSubmatch(data, -1)
+		if len(m) != 1 {
+			t.Fatalf("scripts/%s: %d places set the go test limit, want 1", file, len(m))
+		}
+		if want == "" {
+			want = string(m[0][1])
+		}
+		if got := string(m[0][1]); got != want {
+			t.Errorf("scripts/%s: the go test limit is %s, host-bounded.sh says %s", file, got, want)
+		}
+	}
+}
+
 func TestSandboxResources(t *testing.T) {
 	const g = int64(1) << 30
 	tests := []struct {
@@ -40,23 +120,27 @@ func TestSandboxResources(t *testing.T) {
 		wantJobs  int
 		programs  int
 		jobsEnv   string
+		checkJobs string
 	}{
-		{name: "defaults on a 16-core 32g host", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4},
+		{name: "defaults on a 16-core 32g host: two hands on the 12-CPU island", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3},
+		{name: "TARTARUS_CHECK_JOBS=1: one full-size sandbox", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4, checkJobs: "1"},
+		{name: "a 27g host splits the memory budget", host: Host{16, 27 * g}, wantCPUs: 6, wantMem: (17*g - HostScopeMemory) / 2, programs: 10, wantJobs: 3},
 		{name: "4-CPU 16g CI runner", host: Host{4, 16 * g}, wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "4-CPU runner asks for 64 CPUs", host: Host{4, 16 * g}, cpus: "64", mem: "64g", wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "small host: memory clamped to half", host: Host{8, 6 * g}, wantCPUs: 8, wantMem: 3 * g, programs: 10, wantJobs: 1},
 		{name: "tiny host: half its memory", host: Host{2, 3 * g}, wantCPUs: 2, wantMem: 3 * g / 2, programs: 10, wantJobs: 1},
 		{name: "explicit small values", host: Host{16, 32 * g}, cpus: "2", mem: "2048m", wantCPUs: 2, wantMem: 2 * g, programs: 10, wantJobs: 1},
-		{name: "garbage gives defaults", host: Host{16, 32 * g}, cpus: "-3", mem: "lots", wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4},
-		{name: "unknown host memory keeps the default", host: Host{16, 0}, wantCPUs: 8, wantMem: 8 * g, programs: 3, wantJobs: 3},
-		{name: "one program never fans out", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 1, wantJobs: 1},
-		{name: "TARTARUS_L5_JOBS=1 is the serial path", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, jobsEnv: "1", wantJobs: 1},
-		{name: "TARTARUS_L5_JOBS above programs", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 3, jobsEnv: "9", wantJobs: 3},
-		{name: "TARTARUS_L5_JOBS invalid", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, jobsEnv: "0", wantJobs: 4},
+		{name: "garbage gives defaults", host: Host{16, 32 * g}, cpus: "-3", mem: "lots", wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3},
+		{name: "unknown host memory keeps the default", host: Host{16, 0}, wantCPUs: 6, wantMem: 8 * g, programs: 3, wantJobs: 3},
+		{name: "one program never fans out", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 1, wantJobs: 1},
+		{name: "TARTARUS_L5_JOBS=1 is the serial path", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, jobsEnv: "1", wantJobs: 1},
+		{name: "TARTARUS_L5_JOBS above programs", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 3, jobsEnv: "9", wantJobs: 3},
+		{name: "TARTARUS_L5_JOBS invalid", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, jobsEnv: "0", wantJobs: 3},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv(L5JobsEnv, tc.jobsEnv)
+			t.Setenv(CheckJobsEnv, tc.checkJobs)
 			got := SandboxFor(tc.host, tc.cpus, tc.mem)
 			if got.CPUs != tc.wantCPUs || got.MemoryBytes != tc.wantMem {
 				t.Fatalf("SandboxFor = %+v, want cpus %d mem %d", got, tc.wantCPUs, tc.wantMem)
@@ -176,6 +260,20 @@ func TestL5AssertFormEnv(t *testing.T) {
 		t.Setenv(L5AssertFormEnv, in)
 		if got := L5AssertForm(); got != want {
 			t.Fatalf("%s=%q: got %q, want %q", L5AssertFormEnv, in, got, want)
+		}
+	}
+}
+
+// TestToolSlots (CP 8.30): one tool per sandbox CPU, at least one, and never
+// more than Go may use.
+func TestToolSlots(t *testing.T) {
+	usable := runtime.GOMAXPROCS(0)
+	for env, want := range map[string]int{
+		"1": 1, "": usable, "0": usable, "x": usable, "100000": usable,
+	} {
+		t.Setenv(SandboxCPUsEnv, env)
+		if got := ToolSlots(); got != want {
+			t.Errorf("ToolSlots with %q CPUs = %d, want %d", env, got, want)
 		}
 	}
 }

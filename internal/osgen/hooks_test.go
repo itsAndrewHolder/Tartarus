@@ -37,12 +37,12 @@ func copyToRoot(t *testing.T, root, rel string) {
 	writeToRoot(t, root, rel, repoFile(t, rel))
 }
 
-// TestEveryThunkHasSanitizerHook (CP 7.13c): every syscall row of the
-// committed table names a hook the committed hooks file has, the table and
-// the hooks agree on its arity, Generate writes a wrapper per sanitizer-CPU
-// thunk that makes the pre and post calls around <symbol>_raw, SanWrapFor
-// agrees with the row, and a syscall row without a hook is refused by
-// ParseTable.
+// TestEveryThunkHasSanitizerHook (CP 7.13c, CP 8.21b): every syscall row of
+// the committed table names a hook the committed hooks file has, the table and
+// the hooks agree on its arity, Generate writes the one wrapper file SanKPath
+// whose wrapper of each typed label makes the pre and post calls around
+// <label>_raw, SanKSymbols names every typed label once, and a syscall row
+// without a hook is refused by ParseTable.
 func TestEveryThunkHasSanitizerHook(t *testing.T) {
 	tbl := repoFile(t, TablePath)
 	rows, err := ParseTable(tbl)
@@ -91,10 +91,30 @@ func TestEveryThunkHasSanitizerHook(t *testing.T) {
 		}
 	}
 
-	// (c) the generated wrapper of every sanitizer-CPU thunk.
+	// (c) the one generated wrapper file (CP 8.21b): a wrapper per typed
+	// label, making the pre call, the raw label and, unless the call never
+	// returns, the post call.
 	files, err := Generate(repoRoot)
 	if err != nil {
 		t.Fatal(err)
+	}
+	san, ok := files[SanKPath]
+	if !ok {
+		t.Fatalf("Generate writes no %s", SanKPath)
+	}
+	text := string(san)
+	// wrapperBody is the body of f's wrapper definition, so that the pre,
+	// raw and post checks are per seam function.
+	wrapperBody := func(f Func) (string, bool) {
+		_, rest, ok := strings.Cut(text, "\n\n"+f.LabelPrototype(f.LabelSymbol())+"\n{\n")
+		if !ok {
+			return "", false
+		}
+		body, _, ok := strings.Cut(rest, "\n}\n")
+		if !ok {
+			return "", false
+		}
+		return body, true
 	}
 	wrapped := 0
 	for _, r := range rows {
@@ -107,29 +127,27 @@ func TestEveryThunkHasSanitizerHook(t *testing.T) {
 			t.Errorf("%s:%d: no seam function %s", TablePath, r.Line, r.Func)
 			continue
 		}
-		p := r.SanWrapperPath()
-		src, ok := files[p]
+		body, ok := wrapperBody(f)
 		if !ok {
-			t.Errorf("%s:%d: function %s: Generate writes no %s", TablePath, r.Line, r.Func, p)
+			t.Errorf("%s: no wrapper of %s (CP 8.21b)", SanKPath, f.LabelSymbol())
 			continue
 		}
-		text := string(src)
 		pre := "__sanitizer_syscall_pre_" + r.Hook + "("
-		if !strings.Contains(text, pre) {
-			t.Errorf("%s: no call of %s (CP 7.13c)", p, pre)
+		if !strings.Contains(body, pre) {
+			t.Errorf("%s: the wrapper of %s makes no call of %s (CP 7.13c)", SanKPath, f.LabelSymbol(), pre)
 		}
-		if raw := f.Symbol() + RawSuffix + "("; !strings.Contains(text, raw) {
-			t.Errorf("%s: no call of the renamed thunk %s", p, raw)
+		if raw := f.LabelSymbol() + RawSuffix + "("; !strings.Contains(body, raw) {
+			t.Errorf("%s: the wrapper of %s calls no %s", SanKPath, f.LabelSymbol(), raw)
 		}
+		post := "__sanitizer_syscall_post_" + r.Hook + "("
 		if f.NoReturn {
-			if strings.Contains(text, "__sanitizer_syscall_post_") {
-				t.Errorf("%s: %s never returns, so it must make no _post_ call", p, f.Symbol())
+			if strings.Contains(body, post) {
+				t.Errorf("%s: the wrapper of %s: %s never returns, so it must make no _post_ call", SanKPath, f.LabelSymbol(), f.Decl)
 			}
 			continue
 		}
-		post := "__sanitizer_syscall_post_" + r.Hook + "(res"
-		if !strings.Contains(text, post) {
-			t.Errorf("%s: no call of %s", p, post)
+		if !strings.Contains(body, post) {
+			t.Errorf("%s: the wrapper of %s makes no call of %s", SanKPath, f.LabelSymbol(), post)
 		}
 	}
 	if wrapped != len(SanCPUs)*len(OSes)*len(Funcs) {
@@ -137,23 +155,23 @@ func TestEveryThunkHasSanitizerHook(t *testing.T) {
 			wrapped, SanCPUs, len(SanCPUs)*len(OSes)*len(Funcs))
 	}
 
-	// (d) SanWrapFor agrees with the row, and wraps no other CPU's thunk.
-	for _, r := range rows {
-		w, ok := SanWrapFor(r.ThunkPath())
-		if !r.HasSanWrapper() {
-			if ok {
-				t.Errorf("SanWrapFor(%s) wraps a thunk of CPU %s, outside SanCPUs %v: %+v", r.ThunkPath(), r.CPU, SanCPUs, w)
-			}
-			continue
+	// (d) the rename list and the wrappers agree: every seam function's typed
+	// label is wrapped exactly once and SanKSymbols names each of them once.
+	syms := SanKSymbols()
+	seenSyms := map[string]int{}
+	for _, s := range syms {
+		seenSyms[s]++
+	}
+	if len(seenSyms) != len(Funcs) || len(syms) != len(Funcs) {
+		t.Errorf("SanKSymbols() lists %d symbols (%d distinct), want %d: one per seam function", len(syms), len(seenSyms), len(Funcs))
+	}
+	for _, f := range Funcs {
+		label := f.LabelSymbol()
+		if n := seenSyms[label]; n != 1 {
+			t.Errorf("SanKSymbols() lists %s %d time(s), want exactly once", label, n)
 		}
-		if !ok {
-			t.Errorf("SanWrapFor(%s) = false, want the row's wrapping", r.ThunkPath())
-			continue
-		}
-		f, _ := FuncByDecl(r.Func)
-		want := SanWrap{Decl: r.Func, Symbol: f.Symbol(), Raw: f.Symbol() + RawSuffix, Wrapper: r.SanWrapperPath()}
-		if w != want {
-			t.Errorf("SanWrapFor(%s) = %+v, want %+v", r.ThunkPath(), w, want)
+		if n := strings.Count(text, f.LabelPrototype(label)+"\n{\n"); n != 1 {
+			t.Errorf("%s defines %s %d time(s), want exactly one wrapper", SanKPath, label, n)
 		}
 	}
 

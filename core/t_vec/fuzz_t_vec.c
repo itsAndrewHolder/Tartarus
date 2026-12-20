@@ -41,7 +41,7 @@
  * re-init resets the space's epoch long before 0xFFFFFFFF bumps.
  */
 
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_vec_fuzz_model(t_u32 seed, t_u32 steps);
 
 /* Geometry of the vector under test and the number of weighted op slots. */
@@ -462,7 +462,7 @@ t_u32 t_vec_fuzz_model(t_u32 seed, t_u32 steps)
 }
 
 /* Consume two bytes per operation (op, arg); no mismatch may ever occur. */
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     fzv_t m;
     t_u32 i = 0U;

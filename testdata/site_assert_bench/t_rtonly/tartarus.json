@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_rtonly",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Runtime-only size probe (CP 8.21c): the smallest slice, so the L4-size measurement of its binaries is each lane's shared runtime.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_rtonly.h",
+  "sources": [
+    "t_rtonly.c"
+  ],
+  "tests": [
+    "test_t_rtonly.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

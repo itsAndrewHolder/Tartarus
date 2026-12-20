@@ -53,7 +53,7 @@ name = "STACK_OVERFLOW" / "UNALIGNED_ACCESS" / "FP_EXCEPTION"
      / "DATA_ACCESS_FAULT" / "DIV_BY_ZERO" / "TRAP_0x" 8HEXDIG
 ```
 
-Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `leon3TrapRe` in `internal/gates/layer3.go` as `T-L3-SPARC-TRAP` (checked before the assert marker).
+Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `leon3TrapRe` in `internal/gates/layer3.go` as `T-L3-SPARC-TRAP` (checked before the assert marker). Every trap other than the window traps reaches it through `crt0.S`'s one fatal path with its SPARC trap type (CP 8.21c); `STACK_OVERFLOW` is the window-overflow handler finding the trapped code's newest frame below `_stack_limit`, with the PC of the overflowing `save`.
 
 ## T_LEON3_EXIT
 
@@ -62,6 +62,14 @@ Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `l
 ```
 
 The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; non-zero: `T-L3-SPARC-RUNTIME`.
+
+## T_OS_LEAK
+
+```
+"T_OS_LEAK:" nonzero-digit { digit } LF
+```
+
+Printed by `t_os_halt` (CP 8.21a) to `T_OS_STDERR` (the console on uart) when it has to close n > 0 handles the program left open, before the exit marker or `_exit`. The count has no padding and is never 0 (no line is printed then). Every lane gate that runs a test program reads it, L2-dos included (`osLeakCount` in `sanlocate.go`): a count other than the program's `open_at_halt` (default 0) is `T-L4-HANDLE-LEAK`.
 
 ## Rules every runtime follows
 
@@ -85,4 +93,41 @@ machine = 1*VCHAR   ; its uname machine, "sparc64" or "i686"
 token   = 16HEXDIG  ; drawn by the gate for this one boot
 ```
 
-Printed by `arch/kernel/t_kernel_init.c`, the guest init of the real-kernel lanes (gate `L3-kernel`, CP 7.13d), on the row's output port: the guest's second serial port where the kernel registers one (kernel messages go to the first), else the console of a kernel booted silent. Init starts every marker on a fresh line, so a program that ends without a line end does not swallow its marker. Every marker ends with the boot's token: the gate draws it (`kernelToken`), hands it to init as its first argument and tells no program, and a line is a marker only when it carries that token, so a line a test program prints, a `T_KERNEL_EXIT` of its own included, is program output and never init's word on how the program ended. `T_KERNEL_BOOT` carries the number of programs and the running kernel's own release and machine names (the doctor probe `doc-kernel-<row>` requires the release the lane registry pins) and comes once, before the first program; each program then ends with `T_KERNEL_EXIT` (its exit status), `T_KERNEL_SIGNAL` (the number of the signal that killed it, in the guest's numbering) or `T_KERNEL_FAILED` (init could not start a process for it); `T_KERNEL_DONE` follows the last. A program's own output, its `T_DIFF` lines included, is what lies between the previous marker and its own. Consumed by `parseKernelOutput` in `internal/gates/kernel.go`: no `T_KERNEL_BOOT` is `T-L3-KERNEL-BOOT`, as is `T_KERNEL_FAILED`; a program with no end marker (the boot ran over its budget or ended early) is `T-L3-KERNEL-TIMEOUT`; a status other than the program's `test_exit` on a clean run is `T-TEST-EXIT`; any other unexpected end (a signal, an assert, an undeclared status) is `T-L3-KERNEL-RUNTIME`.
+Printed by `arch/kernel/t_kernel_init.c`, the guest init of the real-kernel lanes (gate `L3-kernel`, CP 7.13d), on the row's output port: the guest's second serial port where the kernel registers one (kernel messages go to the first), else the console of a kernel booted silent. Init starts every marker on a fresh line, so a program that ends without a line end does not swallow its marker. Every marker ends with the boot's token: the gate draws it (`kernelToken`), hands it to init as its first argument and tells no program, and a line is a marker only when it carries that token, so a line a test program prints, a `T_KERNEL_EXIT` of its own included, is program output and never init's word on how the program ended. `T_KERNEL_BOOT` carries the number of programs and the running kernel's own release and machine names (the doctor probe `doc-kernel-<row>` requires the release the lane registry pins) and comes once, before the first program; each program then ends with `T_KERNEL_EXIT` (its exit status), `T_KERNEL_SIGNAL` (the number of the signal that killed it, in the guest's numbering) or `T_KERNEL_FAILED` (init could not start a process for it: its digits are 1 when no child could be started or waited for and 2 when init was not process 1, which since CP 8.21 tells a child from its parent by its process id and so runs no program); `T_KERNEL_DONE` follows the last. A program's own output, its `T_DIFF` lines included, is what lies between the previous marker and its own. Consumed by `parseKernelOutput` in `internal/gates/kernel.go`: no `T_KERNEL_BOOT` is `T-L3-KERNEL-BOOT`, as is `T_KERNEL_FAILED`; a program with no end marker (the boot ran over its budget or ended early) is `T-L3-KERNEL-TIMEOUT`; a status other than the program's `test_exit` on a clean run is `T-TEST-EXIT`; any other unexpected end (a signal, an assert, an undeclared status) is `T-L3-KERNEL-RUNTIME`.
+
+## Linux assembly capabilities (CP 8.21b)
+
+Since CP 8.21b each Linux CPU has one assembly file, `arch/linux/t_os_sys.<cpu>.S`, generated by `internal/osgen`; everything else is C. Each capability it keeps, or that moved to C, and the test that proves it on its lanes (`scripts/asm-inventory.sh` counts the files and lines):
+
+| Capability | Where it lives now | Test | Lanes |
+| :- | :- | :- | :- |
+| All 25 seam system calls (libc path, write-only profile, all-system-call profile) | generic entry `t_os_sys_call` + typed labels; C bindings `core/t_os/t_os_sys_<fn>_sys.c` | `TestThunkTraceEqualsLibcTrace` | x86_64, i386 (host) |
+| The same calls on SPARC and on real kernels | same | `TestOsThunksSparcE2E`, `TestKernelLanesE2E` | sparc-user, sparc64-user, i386/sparc/sparc64-kernel |
+| Sockets, poll, fcntl, `SOL_SOCKET`/`SO_ERROR` | bindings + `t_os_sys_sockopt` | `TestOsSockets` | x86_64, i386 |
+| Signal round trip for all six flag signals, restorer, default and ignore records | handler entries + shared body, `t_os_sys_sigreturn`, `t_os_sys_sigact` | `TestOsSignals`, the trace test's signal rows | x86_64, i386; SPARC and kernels in the e2e tests above |
+| FP rounding mode, exception flags, flush-to-zero | `t_os_sys_fp_get`/`fp_set`, `t_os_sys_fp_bits` | `TestOsFpEnv` | x86_64, i386 |
+| Clocks, sleep, futex wait and wake | bindings | `TestOsClocks` | x86_64 |
+| Environment read (`environ` weak; NULL or unlinked reads as no entry) | `t_host_env_entry` | `TestHostEnvEntryReadsLaunchEnvironment`, `TestHostCatByteForByte` | x86_64, i386 |
+| Cycle counter (`rdtsc` between `lfence`s) | `t_cycles_lo`/`t_cycles_hi` (x86_64 file) | `TestNativeCycleCounterNondecreasing`, `TestCycleSourcesInAttestationList` | x86_64 lanes, export |
+| Runtime write and trap marker | `t_rt_write` (joins the entry's trap), `t_rt_trap` | `TestRtAssertGoldenBytes`, `TestAssertTrapIsAssertClass` | every Linux lane |
+| Sanitizer system-call hooks | `arch/linux/san/t_os_sys_k_san.c` wraps every typed label (renamed `_raw` by objcopy) | `TestThunkSanitizerE2E`, `TestThunkSanWrapPaths` | L4-asan-ubsan, L4-msan, L4-tsan (L4-tysan unwrapped) |
+| Kernel init system calls | `t_kernel_sys_*` labels at the same entry | `TestKernelLanesE2E`, `TestKernelLaneSelection` | i386/sparc/sparc64-kernel |
+
+## DOS and LEON3 runtime capabilities (CP 8.21c)
+
+Since CP 8.21c the DOS lanes have no assembly (the port kit is `arch/dos/t_rt_port.c`, the timer `arch/dos/cycles.c`; `docs/port-kit.md`), and LEON3's `crt0.S` keeps only the trap table, the window handlers, the entry up to the first stack, the halt and the trap-enable entry. Each capability and the test that proves it on its lanes:
+
+| Capability | Where it lives now | Test | Lanes |
+| :- | :- | :- | :- |
+| Timing counter: BIOS tick word (device object) and PIT latch, read again on a tick, interrupts on | `t_cycles_lo`/`t_cycles_hi` in `arch/dos/cycles.c`; `t_devices_<lane>.obj` from `internal/devmap` | `TestDoctorE2E` (`doc-freedos-qemu`, both models), `TestBIOSTick`, `TestWatcomOMF`, `TestCycleSourcesInAttestationList` | dos16, dos32, export |
+| COM1 output (`T_DIFF`, `T_DOS_EXIT`, assert markers), '\n' as CR LF | `t_rt_write` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestPositiveExamplesE2E`, `TestPortKit/one_console_loop_per_lane` | dos16, dos32 |
+| Trap: exit code 13h on the QEMU exit port (`T-L2-DOS-ASSERT`) | `t_rt_trap` in `arch/dos/t_rt_port.c` | `TestGuestAssertLocatedE2E` (16-bit and the 32-bit fallback), `TestNegativeFixturesE2E` (`67_guest_assert_located`, `99_dos32_int_width`) | dos16, dos32 |
+| Port I/O and DOS exit (QEMU halt codes 10h, 11h, 20h, 12h) | `t_port_in8`/`t_port_out8`/`t_dos_exit` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestNegativeFixturesE2E` (`16_dos_canary`) | dos16, dos32 |
+| Divide-error vector and `T_DOS_FAULT` | `t_dos_set_vector` in `arch/dos/t_rt_port.c`, handler in `t_dos_fault16.c` | `TestDosFaultLocatedE2E`, `TestNegativeFixturesE2E` (`68_dos_div_located`), `TestDos32Unlocated` | dos16 (dos32 unlocated) |
+| Only the declared port kit touches ports or DOS | `docs/port-kit.md` C rows | `TestPortKit/port_kit_c`, `TestPortKit/no_hidden_toolchain_io` | DOS |
+| LEON3 timing counter | `arch/leon3/cycles.c` | `TestDoctorE2E` (`doc-sparc-leon3`) | leon3-bare |
+| Register-window overflow and underflow | `_trap_win_ovf`/`_trap_win_unf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3`: 20 nested calls must sum to 210), every LEON3 run | leon3-bare |
+| Fatal traps (`T-L3-SPARC-TRAP`): unaligned access, and every other trap type through the same path | trap table and `_fatal_trap` in `crt0.S`, report in `t_leon3_report_trap` | `TestNegativeFixturesE2E` (`18_sparc_unaligned`, `62_leon3_trap_located`), `TestDoctorE2E` | leon3-bare |
+| `STACK_OVERFLOW` (newest frame below `_stack_limit`) | `_trap_win_ovf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3` stack probe) | leon3-bare |
+| No trap handler before static storage is set up; C with traps off stays within the register windows | ET clear at entry, `t_leon3_enable_traps` after `.bss`; DOS installs its one vector from the runtime's `main` | `TestPortKit/trap_order` | leon3-bare, dos16 |
+| Exit marker `T_LEON3_EXIT` | `t_leon3_start` | `TestPositiveExamplesE2E`, `TestDoctorE2E` | leon3-bare |

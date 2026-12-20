@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "fmdef",
+  "purpose": "Negative fixture: Tier 0 manifest defines _POSIX_C_SOURCE (CP 8.44, Q39b)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "defines": ["_POSIX_C_SOURCE=200809L"],
+  "header": "fmdef.h",
+  "sources": ["fmdef.c"],
+  "tests": ["test_fmdef.c"],
+  "formal_harnesses": []
+}

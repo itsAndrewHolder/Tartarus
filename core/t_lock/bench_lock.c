@@ -25,7 +25,7 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config config = {
-        bench_work, (t_u32)40000UL, (t_u32)4U, (t_u32)(40000UL * 128UL)
+        &bench_work, (t_u32)40000UL, (t_u32)4U, (t_u32)(40000UL * 128UL)
     };
     t_bench_result result;
 

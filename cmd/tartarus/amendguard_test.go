@@ -1,0 +1,254 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"testing"
+	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+)
+
+// runAmendJSON runs cmdAmend with --json and returns its exit code and report.
+func runAmendJSON(t *testing.T, dir string) (int, diag.Report) {
+	t.Helper()
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	stdout := os.Stdout
+	os.Stdout = w
+	code := cmdAmend([]string{dir, "--reason", "CP 8.21d amend guard test", "--json", "--image", "tartarus:test"})
+	os.Stdout = stdout
+	w.Close()
+	raw, _ := io.ReadAll(r)
+	r.Close()
+	var rep diag.Report
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		t.Fatalf("amend report: %v\n%s", err, raw)
+	}
+	return code, rep
+}
+
+func hasRule(rep diag.Report, rule string) bool {
+	return slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return d.RuleID == rule })
+}
+
+// TestAmendGuards (CP 8.21d): tartarus amend refuses (b) while a recorded
+// review is stale against the manifest or sources (T-AMEND-REVIEW-STALE,
+// checked first: re-recording it changes the bytes Layer 1 is keyed on) and
+// (a) while the gate cache holds no clean layer1 invocation for the slice's
+// current bytes (T-AMEND-L1-FIRST); it amends once both are fixed, and a
+// later byte change needs a new Layer 1 pass. The layer1 entry is stored the
+// way check --fast stores it (a verify-fast run), which proves the two share
+// one key. There is no override flag.
+func TestAmendGuards(t *testing.T) {
+	dir := copyOsCheckSlice(t)
+	t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
+	// A fresh amendment budget: the copy carries core/t_os's own history.
+	if err := os.Remove(filepath.Join(dir, contract.StateFilename)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if review, err := contract.LoadReview(dir); err != nil || review == nil || len(review.Directives) == 0 {
+		t.Fatalf("core/t_os must carry a review record for this test: %v", err)
+	}
+
+	const imageID = "sha256:cp821d-amend-guard"
+	sandboxCalls := 0
+	origEnsure, origInspect, origSandbox := ensureImage, inspectVerifyImageFn, amendSandboxFn
+	t.Cleanup(func() { ensureImage, inspectVerifyImageFn, amendSandboxFn = origEnsure, origInspect, origSandbox })
+	ensureImage = func(context.Context, string, io.Writer) error { return nil }
+	inspectVerifyImageFn = func(context.Context, string) (string, int, error) { return imageID, 2, nil }
+	amendSandboxFn = func(_ context.Context, _ string, _ string, _ []docker.DepMount, args ...string) (diag.Report, error) {
+		sandboxCalls++
+		if len(args) == 0 || args[0] != "amend" {
+			t.Errorf("sandbox args %v: want amend ...", args)
+		}
+		return diag.Report{Status: diag.StatusPass, Phase: diag.PhaseContract, Slice: m.Name}, nil
+	}
+
+	// storeLayer1 stores a clean layer1 invocation for the current bytes
+	// through a verify-fast run, as check --fast does.
+	storeLayer1 := func() {
+		t.Helper()
+		deps, depFlags, depDiags := resolveHostCheckMounts(dir, m)
+		if len(depDiags) > 0 {
+			t.Fatalf("deps: %+v", depDiags)
+		}
+		input := func() (gates.CacheInput, error) {
+			dependencies := map[string]string{}
+			for _, dep := range deps {
+				tree, err := gates.CacheTreeDigest(dep.HostDir)
+				if err != nil {
+					return gates.CacheInput{}, err
+				}
+				dependencies[dep.Name] = tree
+			}
+			return checkCacheInput(dir, m, imageID, append([]string{"verify-fast"}, depFlags...), dependencies)
+		}
+		if _, err := input(); err != nil {
+			t.Fatalf("cache input (is the gate code table fresh? make build): %v", err)
+		}
+		_, err := gates.RunVerifyCached(context.Background(), gates.DefaultGateCache(), input, "verify-fast",
+			func(gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
+				return gates.VerifyCacheResponse{
+					Report:      diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Slice: m.Name},
+					Invocations: gates.VerifyInvocations{"layer1": {Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}}}},
+					Uncacheable: true,
+				}, nil
+			})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := filepath.Join(dir, "t_os.c")
+	appendComment := func(text string) {
+		t.Helper()
+		f, err := os.OpenFile(src, os.O_WRONLY|os.O_APPEND, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.WriteString("/* " + text + " */\n"); err != nil {
+			t.Fatal(err)
+		}
+		f.Close()
+	}
+
+	// (a) No Layer 1 pass yet on these bytes.
+	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-L1-FIRST") {
+		t.Fatalf("(a) want T-AMEND-L1-FIRST, got exit %d: %+v", code, rep.Diagnostics)
+	}
+
+	// (b) A source edit leaves the review stale; it is named first even
+	// once Layer 1 has passed on the new bytes.
+	appendComment("edited after the review")
+	storeLayer1()
+	code, rep := runAmendJSON(t, dir)
+	if code == 0 || !hasRule(rep, "T-AMEND-REVIEW-STALE") || hasRule(rep, "T-AMEND-L1-FIRST") {
+		t.Fatalf("(b) want T-AMEND-REVIEW-STALE only, got exit %d: %+v", code, rep.Diagnostics)
+	}
+	if sandboxCalls != 0 {
+		t.Fatalf("a refused amendment ran the sandbox %d time(s)", sandboxCalls)
+	}
+
+	// Re-recording the review changes the bytes: Layer 1 must pass again.
+	review, _ := contract.LoadReview(dir)
+	for id, entry := range review.Directives {
+		if err := contract.WriteReview(dir, m, id, entry.Evidence, entry.Reviewer, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-L1-FIRST") {
+		t.Fatalf("after re-recording the review, want T-AMEND-L1-FIRST, got exit %d: %+v", code, rep.Diagnostics)
+	}
+
+	// Both fixed: the amendment runs.
+	storeLayer1()
+	code, rep = runAmendJSON(t, dir)
+	if code != 0 || rep.Status != diag.StatusPass || rep.Amendments != 1 || sandboxCalls != 1 {
+		t.Fatalf("want an amendment (exit 0, amendments 1, one sandbox run), got exit %d, amendments %d, sandbox %d: %+v",
+			code, rep.Amendments, sandboxCalls, rep.Diagnostics)
+	}
+
+	// Exact bytes: any later edit needs a new pass (the review goes stale
+	// with it and is named first).
+	appendComment("edited after the amendment")
+	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-REVIEW-STALE") {
+		t.Fatalf("after a new edit, want a refusal, got exit %d: %+v", code, rep.Diagnostics)
+	}
+
+	// No bypass flag exists.
+	if code := cmdAmend([]string{dir, "--reason", "x", "--force"}); code == 0 {
+		t.Fatal("amend accepted --force")
+	}
+}
+
+// TestFastSharesLayer1Key (CP 8.21d): check --fast is keyed with the verify
+// mode, so its layer1 entry is the full verify's, while its report keeps its
+// own entry; it goes through the cache (no bypass), and on a drifted contract
+// it still runs Layer 1 and fails with the lock finding.
+func TestFastSharesLayer1Key(t *testing.T) {
+	dir := copyOsCheckSlice(t)
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fast, err := checkCacheInput(dir, m, "sha256:x", []string{"verify-fast", "--dep=t_u64"}, map[string]string{"t_u64": "d"})
+	if err != nil {
+		t.Fatalf("cache input (make build first?): %v", err)
+	}
+	full, err := checkCacheInput(dir, m, "sha256:x", []string{"verify", "--dep=t_u64"}, map[string]string{"t_u64": "d"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if gates.Key(fast, "layer1") != gates.Key(full, "layer1") {
+		t.Fatal("verify-fast and verify must share the layer1 key")
+	}
+	if gates.Key(fast, "verify-fast") == gates.Key(full, "verify") {
+		t.Fatal("the verify-fast report must keep its own key")
+	}
+
+	var gotArgs []string
+	var gotBypass bool
+	calls := 0
+	origEnsure, origRun := ensureImage, runCheckGatesFn
+	t.Cleanup(func() { ensureImage, runCheckGatesFn = origEnsure, origRun })
+	ensureImage = func(context.Context, string, io.Writer) error { return nil }
+	runCheckGatesFn = func(_ context.Context, _ string, _ string, m *contract.Manifest, _ []docker.DepMount, args []string, bypass bool) (diag.Report, error) {
+		calls++
+		gotArgs, gotBypass = args, bypass
+		return diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Slice: m.Name,
+			Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}, {Name: "L0-fast-mode", Status: diag.StatusPass}}}, nil
+	}
+	run := func(args ...string) diag.Report {
+		r, w, _ := os.Pipe()
+		stdout := os.Stdout
+		os.Stdout = w
+		cmdCheck(append([]string{dir, "--json", "--image", "tartarus:test"}, args...))
+		os.Stdout = stdout
+		w.Close()
+		raw, _ := io.ReadAll(r)
+		var rep diag.Report
+		_ = json.Unmarshal(raw, &rep)
+		return rep
+	}
+	if rep := run("--fast"); rep.Status != diag.StatusPass || gotBypass || gotArgs[0] != "verify-fast" {
+		t.Fatalf("--fast: status %s bypass %v args %v", rep.Status, gotBypass, gotArgs)
+	}
+	if run("--fast", "--no-cache"); !gotBypass {
+		t.Fatal("--fast --no-cache must bypass the cache")
+	}
+	// Drift the contract (the header is locked): --fast still runs Layer 1.
+	if err := os.WriteFile(filepath.Join(dir, m.Header), append(mustRead(t, filepath.Join(dir, m.Header)), "/* drift */\n"...), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	before := calls
+	rep := run("--fast")
+	if calls != before+1 || rep.Status != diag.StatusFail || len(rep.Gates) == 0 || rep.Gates[0].Name != "L0-contract-lock" {
+		t.Fatalf("--fast on a drifted contract: calls %d->%d, report %+v", before, calls, rep)
+	}
+	before = calls
+	if rep := run(); calls != before || rep.Status == diag.StatusPass {
+		t.Fatalf("a full verify on a drifted contract must stop before the runner: calls %d->%d, status %s", before, calls, rep.Status)
+	}
+}
+
+func mustRead(t *testing.T, path string) []byte {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}

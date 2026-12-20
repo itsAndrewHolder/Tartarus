@@ -78,7 +78,7 @@ func ScanConstFiles(ctx context.Context, paths []string, flags []string) (*Const
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("scan typed constants in %v: %w: %s", paths, err, stderr.String())
+		return nil, lintError(fmt.Sprintf("scan typed constants in %v", paths), err, stderr.String())
 	}
 	var report ConstReport
 	if err := json.Unmarshal(out, &report); err != nil {

@@ -71,6 +71,15 @@ func spillContainerKinds(m *contract.Manifest) []string {
 	return kinds
 }
 
+// spillMemorySkipReason is L4-spill's skip for a slice whose memory policy
+// has no page space. It follows from the manifest alone, which the gate key
+// covers, so the gate cache stores it (CP 8.21e: before, the whole layer4
+// invocation of every no_alloc and static slice ran again on every check).
+// TestSpillMemorySkipReason keeps it equal to spillApplies' own text.
+func spillMemorySkipReason(memory string) string {
+	return fmt.Sprintf("memory is %q: no page space can spill", memory)
+}
+
 // spillApplies decides whether L4-spill runs on m: ok, or the skip or
 // failure that replaces the run.
 func spillApplies(m *contract.Manifest) (gateOutput, bool) {
@@ -180,7 +189,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		}
 		objs = append(objs, obj)
 	}
-	asm := append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lane)...), laneAsmPaths(sliceDir, sm, lane)...)
+	asm := uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lane)...), laneAsmPaths(sliceDir, sm, lane)...))
 	for i, s := range asm {
 		obj := filepath.Join(workDir, fmt.Sprintf("spill-asm%d.o", i))
 		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", "-c", s, "-o", obj); res.ExitCode != 0 {

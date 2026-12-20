@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **313 checkpoint rows (287 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 44 (42 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **334 checkpoint rows (308 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 23 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -226,54 +226,75 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 7.26 | Add `t_prng` on `t_u64` | 6.4 | Q15 | 7.16 (modified) | done |
 | 7.27 | Enforce the replacement invariant | 7.14, 7.15, 7.20, 7.25, 7.26 | — | 7.9 (renumbered) | done |
 
-## M8: Native MISRA C:2025 engine (44)
+## M8: Native MISRA C:2025 engine (65)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 8.1 | Scaffold `checks_misra25.cpp` and the rule test harness | 1.6, 2.7 | D17 | 8.1 | todo |
-| 8.2 | Extend the tentative-definition check to Rules 8.18 and 8.19 | 8.1 | D17 | 8.2 | todo |
-| 8.3 | Check Rule 11.11 with a `!= NULL` fix-it | 8.1 | D17 | 8.3 | todo |
-| 8.4 | Check Rule 17.7 with a `(void)` fix-it | 8.1 | D17 | 8.4 | todo |
-| 8.5 | Check Rule 19.3 | 8.1 | Q39 | 8.5 (split, part 1/2) | todo |
-| 8.6 | Add the Tartarus tagged-union rule that replaces Rule 19.2 | 8.5, 2.9 | Q39, Q5 | 8.5 (split, part 2/2) | todo |
-| 8.7 | Check Rule 11.4 everywhere in Tier 0 | 8.1 | Q39 | 8.6 (modified) | todo |
-| 8.8 | Check Rules 18.2 and 18.3 | 8.1 | D17 | 8.7 (split, part 1/2) | todo |
-| 8.9 | Check Rule 18.6 | 8.1 | D17 | 8.7 (split, part 2/2) | todo |
-| 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | todo |
-| 8.11 | Track taint at `t_os` and `t_host` boundaries (Dir 4.14) | 8.1, 7.20 | Q39 | 8.9 (modified) | todo |
-| 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | todo |
-| 8.13 | Require sized numeric typedefs (Dir 4.6) | 8.1, 2.18 | D17 | 2.13 (split, part 4/6) | todo |
-| 8.14 | Check struct hiding (Dir 4.8) | 8.1, 2.18 | D17 | 2.13 (split, part 5/6) | todo |
-| 8.15 | Register Dir 4.9 on the function-like-macro check | 8.1, 2.18 | D17 | 2.13 (split, part 6/6) | todo |
-| 8.16 | Expand the legacy `misra_map` to the remaining rules | 8.1, 2.8 | D17 | 8.10 (split, part 1/2) | todo |
-| 8.17 | Tag guidelines with Addendum 5 CWE ids | 2.7 | D17 | 8.10 (split, part 2/2) | todo |
-| 8.18 | Wire the fix-producer registry into `tartarus fix` with the 10.3 producer | 1.5, 8.1 | D14 | 8.11 (renumbered) | todo |
-| 8.19 | Extend `tartarus audit` with the contract-lock report (`--locks`) | 2.13, 3.11 | Q39, Q7 | 8.12 (modified) | todo |
-| 8.20 | Complete the banned-library table | 8.1, 7.27 | Q39 | 8.13 (modified) | todo |
-| 8.21 | Confine OS interfaces to `t_os` and ban `<stdio.h>`/`<time.h>` in Tier 0 | 8.20, 7.20 | Q39, Q39b | 8.14 (modified) | todo |
-| 8.22 | Close the essential-type gaps (10.2, 10.5, 14.1) | 8.1 | D17 | 8.15 (renumbered) | todo |
-| 8.23 | Check pointer conversions and decays (11.1, 11.2, 17.12, 18.9) | 8.7 | D17 | 8.16 (split, part 1/3) | todo |
-| 8.24 | Check Rule 17.13 | 8.1 | D17 | 8.16 (split, part 2/3) | todo |
-| 8.25 | Check Rule 21.15 | 8.1 | D17 | 8.16 (split, part 3/3) | todo |
-| 8.26 | Close the preprocessor gaps (20.1, 20.2, 20.6, 20.8) | 8.1 | D17 | 8.17 (split, part 1/3) | todo |
-| 8.27 | Check reserved names and macros (20.15, 5.10) in source | 8.26, 3.1 | Q39b | 8.17 (split, part 2/3) | todo |
-| 8.28 | Cap external identifiers at 31 significant characters (Rule 5.1) | 8.1, 2.10 | Q40 | 8.17 (split, part 3/3) | todo |
-| 8.29 | Check unused labels and objects (2.6, 2.8) | 8.1 | D17 | 8.18 (split, part 1/4) | todo |
-| 8.30 | Check escape-sequence termination (4.1) | 8.1 | D17 | 8.18 (split, part 2/4) | todo |
-| 8.31 | Forbid bit-fields in unions (6.3) | 8.1 | D17 | 8.18 (split, part 3/4) | todo |
-| 8.32 | Check evaluation order (13.2) with dynamic evidence | 8.1 | D17 | 8.18 (split, part 4/4) | todo |
-| 8.33 | Check `sizeof` on array parameters (Mandatory 12.5) | 8.1 | Q6, D17 | new in Rev 8 | todo |
-| 8.34 | Check overlapping copies and assignments (Mandatory 19.1) with CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | todo |
-| 8.35 | Check `<string.h>` size arguments (Mandatory 21.18) with ASan/CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | todo |
-| 8.36 | Check library-returned pointers (Mandatory 21.19, 21.20) | 8.1 | Q6, D17 | new in Rev 8 | todo |
-| 8.37 | Check that only allocated memory is freed (Mandatory 22.2) | 8.1 | Q6, D17 (Tier 0 holds by construction: no allocation) | new in Rev 8 | todo |
-| 8.38 | Check stream lifecycle (Mandatory 22.4–22.6) | 8.1 | Q6, D17 (Tier 0 holds by construction: no `<stdio.h>`, 8.21) | new in Rev 8 | todo |
-| 8.39 | Gate C90 Mandatory coverage: every Mandatory rule has an enforcing owner (verification only, no new detector) | 2.16, 8.16, 8.19, 8.21, 8.33, 8.34, 8.35, 8.36, 8.37, 8.38 | Q39, Q6 | 8.19 (modified) | todo |
-| 8.40 | Add the brace-structure fix producers (15.6, 15.7) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | todo |
-| 8.41 | Add the line-wrap fix producer (`T-L1-LINE-LEN` comments) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | todo |
+| 8.1 | Scaffold `checks_misra25.cpp` and the rule test harness | 1.6, 2.7 | D17 | 8.1 | done |
+| 8.2 | Extend the tentative-definition check to Rules 8.18 and 8.19 | 8.1 | D17 | 8.2 | done |
+| 8.3 | Check Rule 11.11 with a `!= NULL` fix-it | 8.1 | D17 | 8.3 | done |
+| 8.4 | Check Rule 17.7 with a `(void)` fix-it | 8.1 | D17 | 8.4 | done |
+| 8.5 | Check Rule 19.3 | 8.1 | Q39 | 8.5 (split, part 1/2) | done |
+| 8.6 | Add the Tartarus tagged-union rule that replaces Rule 19.2 | 8.5, 2.9 | Q39, Q5 | 8.5 (split, part 2/2) | done |
+| 8.7 | Check Rule 11.4 everywhere in Tier 0 | 8.1 | Q39 | 8.6 (modified) | done |
+| 8.8 | Check Rules 18.2 and 18.3 | 8.1 | D17 | 8.7 (split, part 1/2) | done |
+| 8.9 | Check Rule 18.6 | 8.1 | D17 | 8.7 (split, part 2/2) | done |
+| 8.10 | Guard float boundaries (Dir 4.15) | 8.1 | D17 | 8.8 (renumbered) | done |
+| 8.11 | Track taint at `t_os` and `t_host` boundaries (Dir 4.14) | 8.1, 7.20 | Q39 | 8.9 (modified) | done |
+| 8.11a | Guard against loosening: strictness ratchet with Andrew-signed ledger | 8.11, 7.19h | Andrew 2026-12-14: option B, SSH-signed ledger | new (Andrew 2026-12-14) | done |
+| 8.11b | Replace the `t_f64` Dir 4.15 exemptions with a detected mechanism | 8.10, 8.11, 8.11a | Andrew 2026-12-14: option A, detected by construction | new (Andrew 2026-12-14) | done |
+| 8.11c | `L4-win-llp64` drops only the diagnostics located in mingw headers | 8.11a | Andrew 2026-12-14: fix card for L-010, run before 8.11b | new (Andrew 2026-12-14) | done |
+| 8.11d | A Tier 0 slice that CBMC cannot read fails `L5-cbmc` | 8.11a | Andrew 2026-12-14: Tier 0 front-end failure fails, other tiers keep the skip; run before 8.11b | new (Andrew 2026-12-14) | done |
+| 8.12 | Check typographically ambiguous identifiers (Dir 4.5) | 8.1, 2.18 | D17 | 2.13 (split, part 3/6) | done |
+| 8.13 | Require sized numeric typedefs (Dir 4.6) | 8.1, 2.18 | D17 | 2.13 (split, part 4/6) | done |
+| 8.14 | Check struct hiding (Dir 4.8) | 8.1, 2.18 | D17 | 2.13 (split, part 5/6) | done |
+| 8.15 | Register Dir 4.9 on the function-like-macro check | 8.1, 2.18 | D17 | 2.13 (split, part 6/6) | done |
+| 8.16 | Expand the legacy `misra_map` to the remaining rules | 8.1, 2.8 | D17 | 8.10 (split, part 1/2) | done |
+| 8.17 | Tag guidelines with Addendum 5 CWE ids | 2.7 | D17 | 8.10 (split, part 2/2) | done |
+| 8.18 | Wire the fix-producer registry into `tartarus fix` with the 10.3 producer | 1.5, 8.1 | D14 | 8.11 (renumbered) | done |
+| 8.19 | Extend `tartarus audit` with the contract-lock report (`--locks`) | 2.13, 3.11 | Q39, Q7 | 8.12 (modified) | done |
+| 8.20 | Complete the banned-library table | 8.1, 7.27 | Q39 | 8.13 (modified) | done |
+| 8.21 | Confine OS interfaces to `t_os` and ban `<stdio.h>`/`<time.h>` in Tier 0 | 8.20, 7.20 | Q39, Q39b | 8.14 (modified) | done |
+| 8.21b | One system-call stub per CPU: shrink the hand-written assembly | 8.21, 7.16, 7.13c | Andrew 2026-12-15 | new in Rev 8.3 (2026-12-15) | done |
+| 8.21d | Verify fast: one fresh run feeds the rest, a five-minute preflight, a guarded amend | 8.21b | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | done |
+| 8.21e | Hecatoncheires: verify faster with binary-keyed results and slices side by side on the island | 8.21d, 7.15a, 7.19e | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | done |
+| 8.21h | The strictness guard sees names held in constants | 8.21e, 8.11a | Andrew 2026-12-16 (Go until Ambrosia Q7) | new in Rev 8.3 (2026-12-16) | done |
+| 8.21i | Slice tests out of `internal/gates`: a gate edit re-tests only gate code | 8.21e | Andrew 2026-12-16 (after CP 8.21e) | new in Rev 8.3 (2026-12-16) | done |
+| 8.21f | Near-assembly speed experiment: three routines, four ways | 8.21i, 8.21h, 8.21e, 5.7 | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | done |
+| 8.21j | Close on a fast check; the full fresh run trails one card behind | 8.21f, 8.21e, 8.21d | Andrew 2026-12-16 (after CP 8.21f) | new in Rev 8.3 (2026-12-16) | done |
+| 8.21g | Plan coherence: every bug class caught in v0.4.1, every item in one place | 8.21j | Andrew 2026-12-16 | new in Rev 8.3 (2026-12-16) | done |
+| 8.21c | DOS without assembly, and a smaller LEON3 crt0 | 8.21g, 2.10a, 3.3 | Andrew 2026-12-15 | new in Rev 8.3 (2026-12-15) | done |
+| 8.21k | Timing you can trust: rounds in fresh processes and a quiet host | 8.21c, 8.21j, 8.21f | Andrew 2026-12-17 (CP 8.21g P8) | new in Rev 8.3 (2026-12-17) | done |
+| 8.21l | Timing follow-ups: quiet mode everywhere, one paired rule, interrupts off the bench CPUs | 8.21k | Andrew 2026-12-17 (after CP 8.21k) | new in Rev 8.3 (2026-12-17) | done |
+| 8.21a | Resource balance: handle-leak gate and Dir 4.13 | 8.21b, 8.21, 8.1, 7.16 | Andrew 2026-12-15, Q39b | new in Rev 8.3 (2026-12-15) | done |
+| 8.22 | Close the essential-type gaps (10.2, 10.5, 14.1) | 8.1 | D17 | 8.15 (renumbered) | done |
+| 8.23 | Check pointer conversions and decays (11.1, 11.2, 17.12, 18.9) | 8.7 | D17 | 8.16 (split, part 1/3) | done |
+| 8.24 | Check Rule 17.13 | 8.1 | D17 | 8.16 (split, part 2/3) | done |
+| 8.25 | Check Rule 21.15 | 8.1 | D17 | 8.16 (split, part 3/3) | done |
+| 8.26 | Close the preprocessor gaps (20.1, 20.2, 20.6, 20.8) | 8.1 | D17 | 8.17 (split, part 1/3) | done |
+| 8.27 | Check reserved names and macros (20.15, 5.10) in source | 8.26, 3.1 | Q39b | 8.17 (split, part 2/3) | done |
+| 8.27a | Faster card close: slices side by side in the preflight, Go tests once | 8.27, 8.21e, 8.21j | Andrew 2026-12-18 (during CP 8.27) | new in Rev 8.3 (2026-12-18) | done |
+| 8.27b | Faster card close, part 2: the preflight test in its own package, the E2E suite without its long tail | 8.27a, 8.21e, 8.21j | Andrew 2026-12-18 (after CP 8.27a) | new in Rev 8.3 (2026-12-18) | done |
+| 8.28 | Cap external identifiers at 31 significant characters (Rule 5.1) | 8.1, 2.10 | Q40 | 8.17 (split, part 3/3) | done |
+| 8.28a | Recognize live trailing verification across PID namespaces | 8.21j, 8.21k, 8.27b, 8.28 | Andrew 2026-12-18 (after CP 8.28) | new in Rev 8.3 (2026-12-18) | done |
+| 8.28b | Raise this repo's own proof time limit to 210 s | 8.17, 8.28, 8.28a | Andrew 2026-12-18 (after CP 8.28a) | new in Rev 8.3 (2026-12-18) | done |
+| 8.29 | Check unused labels and objects (2.6, 2.8) | 8.1 | D17 | 8.18 (split, part 1/4) | done |
+| 8.30 | Check escape-sequence termination (4.1) | 8.1 | D17 | 8.18 (split, part 2/4) | done |
+| 8.31 | Forbid bit-fields in unions (6.3) | 8.1 | D17 | 8.18 (split, part 3/4) | done |
+| 8.32 | Check evaluation order (13.2) with dynamic evidence | 8.1 | D17 | 8.18 (split, part 4/4) | done |
+| 8.33 | Check `sizeof` on array parameters (Mandatory 12.5) | 8.1 | Q6, D17 | new in Rev 8 | done |
+| 8.33a | Warm the bench CPU until its clock is up | 8.24, 8.33 | Andrew 2026-12-19 (after CP 8.33) | new in Rev 8.3 (2026-12-19) | done |
+| 8.34 | Check overlapping copies and assignments (Mandatory 19.1) with CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | done |
+| 8.35 | Check `<string.h>` size arguments (Mandatory 21.18) with ASan/CBMC evidence | 8.1 | Q6, D17 | new in Rev 8 | done |
+| 8.36 | Check library-returned pointers (Mandatory 21.19, 21.20) | 8.1 | Q6, D17 | new in Rev 8 | done |
+| 8.37 | Check that only allocated memory is freed (Mandatory 22.2) | 8.1 | Q6, D17 (Tier 0 holds by construction: no allocation) | new in Rev 8 | done |
+| 8.38 | Check stream lifecycle (Mandatory 22.4–22.6) | 8.1 | Q6, D17 (Tier 0 holds by construction: no `<stdio.h>`, 8.21) | new in Rev 8 | done |
+| 8.39 | Gate C90 Mandatory coverage: every Mandatory rule has an enforcing owner (verification only, no new detector) | 2.16, 8.16, 8.19, 8.21, 8.33, 8.34, 8.35, 8.36, 8.37, 8.38 | Q39, Q6 | 8.19 (modified) | done |
+| 8.40 | Add the brace-structure fix producers (15.6, 15.7) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | done |
+| 8.41 | Add the line-wrap fix producer (`T-L1-LINE-LEN` comments) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | done |
 | 8.42 | Extend `tartarus audit` with the tier and contagion report (`--tiers`) | 2.13, 3.11, 8.19 | Q39; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
-| 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | todo |
+| 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | done |
 
 ## M9: Concurrency, threads, embedded safety and bug-class closure (23)
 

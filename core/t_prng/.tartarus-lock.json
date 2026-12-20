@@ -3,7 +3,7 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_prng",
-  "locked_at": "2026-12-13T19:47:52Z",
+  "locked_at": "2026-12-18T12:27:45Z",
   "manifest_hash": "9fd4aacf5dea83bcd8f2f1c8f0cdeb9b581e6a18a6f9642dafb4b18912ab8383",
   "header_file": "t_prng.h",
   "header_hash": "796cce07ecf55a584b8f9b3008ffcf32ef8c3056fe992c54134986eb5a943858",
@@ -14,7 +14,7 @@
     "formal_t_prng.c": "996b72acc3de7cc476b604eb65a34881372fec5a0806dc0edff3157d4d096bb0"
   },
   "bench_hashes": {
-    "bench_t_prng.c": "8c3c8c1b018ef3ff4926a86551feaa602b247559450e20456e79720bc4c8a5e1"
+    "bench_t_prng.c": "4b76ee1859d62939e0bc776e5b1fb2f386790b9921d5929230e9d5c9c562a532"
   },
   "dep_locks": {
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"

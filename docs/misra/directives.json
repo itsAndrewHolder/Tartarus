@@ -10,16 +10,16 @@
 {"id":"Dir 4.2","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
 {"id":"Dir 4.3","owner_checkpoints":["3.4","12.24"],"evidence_kind":"static-decidable","artifact":"internal/gates/asmcheck.go","status":"enforced","note":"L1-asm-isolation: isolated, documented, header-declared .S only; no inline asm in Tier 0."},
 {"id":"Dir 4.4","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
-{"id":"Dir 4.5","owner_checkpoints":["8.12"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.12."},
-{"id":"Dir 4.6","owner_checkpoints":["8.13"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.13."},
-{"id":"Dir 4.7","owner_checkpoints":["8.4","10.1"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"Return-value rule in 8.4, status enums in 10.1; neither exists yet."},
-{"id":"Dir 4.8","owner_checkpoints":["8.14"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"No detector yet; lint rule arrives with CP 8.14."},
-{"id":"Dir 4.9","owner_checkpoints":["8.15"],"evidence_kind":"static-decidable","artifact":"T-L1-NO-FN-MACRO","status":"enforced","note":"Existing lint rule fails the macro fixture; CP 8.15 extends it."},
+{"id":"Dir 4.5","owner_checkpoints":["8.12"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-5","status":"enforced","note":"Compares folded identifier spellings within scopes and across the slice."},
+{"id":"Dir 4.6","owner_checkpoints":["8.13"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-6","status":"enforced","note":"Reports basic integer types in declarations; the lane-generated type headers define the sized types."},
+{"id":"Dir 4.7","owner_checkpoints":["8.4","10.1"],"evidence_kind":"static-decidable","artifact":"T-M25-R17-7","status":"partial","note":"T-M25-R17-7 catches discarded returns; status enums land in 10.1."},
+{"id":"Dir 4.8","owner_checkpoints":["8.14"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-8","status":"enforced","note":"Reports units that only pass pointers to a slice header's complete struct or union."},
+{"id":"Dir 4.9","owner_checkpoints":["8.15"],"evidence_kind":"static-decidable","artifact":"T-L1-NO-FN-MACRO","status":"enforced","note":"Claim covers C89-C17; the macro ban itself also runs on C23 and C++."},
 {"id":"Dir 4.10","owner_checkpoints":["2.16"],"evidence_kind":"static-decidable","artifact":"T-L1-HEADER-POLYGLOT","status":"partial","note":"Header polyglot rule detects it; no negative fixture yet."},
 {"id":"Dir 4.11","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
 {"id":"Dir 4.12","owner_checkpoints":["7.1","8.20"],"evidence_kind":"static-decidable","artifact":"T-L1-NO-MALLOC","status":"unenforced","note":"Allocation banned by construction in 7.1; T-L1-NO-MALLOC detects today."},
-{"id":"Dir 4.13","owner_checkpoints":["2.17"],"evidence_kind":"review","artifact":"internal/contract/review.go","status":"partial","note":"Compliant per slice only with a fresh attestation."},
-{"id":"Dir 4.14","owner_checkpoints":["8.11"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"Taint analysis at t_os and t_host; arrives with CP 8.11."},
-{"id":"Dir 4.15","owner_checkpoints":["8.10"],"evidence_kind":"review","artifact":"docs/v0.4.0/checkpoints/M8.md","status":"unenforced","note":"Float boundary checks; arrives with CP 8.10."}
+{"id":"Dir 4.13","owner_checkpoints":["2.17","8.21a"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-13","status":"enforced","note":"Lint per function on declared pairs; T_OS_LEAK marker and L5 check whole programs."},
+{"id":"Dir 4.14","owner_checkpoints":["8.11"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-14","status":"partial","note":"Intraprocedural t_os and t_host taint tracking requires complementary review."},
+{"id":"Dir 4.15","owner_checkpoints":["8.10"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-15","status":"partial","note":"Static float guards (T-M25-D4-15), L4-asan-ubsan float checks on every slice; mechanism mech-ieee-detected."}
  ]
 }

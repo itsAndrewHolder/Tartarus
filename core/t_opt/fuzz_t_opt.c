@@ -2,7 +2,7 @@
 #include "t_opt.h"
 
 t_u32 t_opt_fuzz_model(t_u32 seed, t_u32 steps);
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 
 /* Host-only differential driver. Each token has an independent expansion.
  * A required value consumes the next raw word even when it looks like a flag. */
@@ -12,7 +12,7 @@ typedef struct sample_s {
     const char *attached;
 } sample_t;
 
-static int same(t_bytes_t v, const char *want)
+static t_i32 same(t_bytes_t v, const char *want)
 {
     t_u32 i;
 
@@ -30,7 +30,7 @@ static int same(t_bytes_t v, const char *want)
     return want[v.len] == '\0';
 }
 
-static int trial(const t_u8 *data, int n)
+static t_i32 trial(const t_u8 *data, t_i32 n)
 {
     static const t_u8 keys[] = "vso:";
     static const t_u8 name[] = "out";
@@ -56,7 +56,7 @@ static int trial(const t_u8 *data, int n)
         { "", NULL, NULL }, { "file", NULL, NULL }, { "--", "", NULL },
         { "-v", "v", NULL }, { "-s", "s", NULL }, { "-vqs", "v?s", NULL }
     };
-    int i;
+    t_i32 i;
 
     for (i = 0; i < n; ++i) {
         seq[i] = &samples[data[i] % (sizeof(samples) / sizeof(samples[0]))];
@@ -113,9 +113,9 @@ static int trial(const t_u8 *data, int n)
 }
 
 /* One byte selects one word. Include argv[0] in the generated count. */
-int LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
+t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
-    int n = (size > 16U) ? 16 : (int)size;
+    t_i32 n = (size > 16U) ? 16 : (t_i32)size;
 
     t_assert((trial(data, n) == 0) ? T_TRUE : T_FALSE);
     return 0;
@@ -128,8 +128,8 @@ t_u32 t_opt_fuzz_model(t_u32 seed, t_u32 steps)
     t_u8 data[16];
 
     for (i = 0U; i < steps; ++i) {
-        int n = (int)((state >> 24U) & 15U) + 1;
-        int j;
+        t_i32 n = (t_i32)((state >> 24U) & 15U) + 1;
+        t_i32 j;
         for (j = 0; j < n; ++j) {
             state = (state * 1664525U) + 1013904223U;
             data[j] = (t_u8)((state >> 16U) & 0xFFU);

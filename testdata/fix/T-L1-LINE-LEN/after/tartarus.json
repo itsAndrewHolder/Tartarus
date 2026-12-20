@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "wrapfix",
+  "purpose": "Wrap over-long comment lines for T-L1-LINE-LEN",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "wrapfix.h",
+  "sources": ["wrapfix.c"],
+  "tests": ["test_wrapfix.c"],
+  "formal_harnesses": []
+}

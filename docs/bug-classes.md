@@ -1,0 +1,288 @@
+# Bug classes and their catchers
+
+<!-- Generated from docs/bug-classes.json by scripts/plan-coherence.sh --write-md; do not edit. -->
+
+Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
+
+Counts: 94 classes, 136 items, 58 decisions, 4 risks; 3 classes are ruled exceptions.
+
+## Axes
+
+| Axis | What it contorts |
+| :- | :- |
+| byte-width | the width of char, int, long and size_t |
+| int-repr | how integers are represented: sign scheme, padding bits, char signedness |
+| pointer | pointer shape and provenance: width, capability, null representation, word addressing |
+| endian | byte order of multi-byte types |
+| align | what misaligned access does, and padding |
+| ordering | memory ordering between threads |
+| eval-order | unspecified evaluation order |
+| float | floating-point format, evaluation width and environment |
+| abi | calling convention, symbols, stack and start-up |
+| memspace | address spaces and memory size |
+| os-seam | the boundary with the operating system |
+| toolchain | compiler lineage, optimiser and host |
+| charset | the execution character set |
+| limits | C89 translation limits |
+| timing | secret-dependent timing |
+| ub-core | core undefined behaviour on any machine |
+| resource | resource exhaustion |
+| harness | Tartarus's own checks: a verdict that is wrong or missing |
+
+## byte-width
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `BYTE-32` | code assumes an 8-bit byte where CHAR_BIT is 32 and char is as wide as int | `lane:c3x` (v0.4.1): executes every slice with CHAR_BIT 32; `lane:sharc` (v0.4.1): 32-bit bytes with IEEE single floats; `rule:byte-width-lint` (v0.4.1): flags unmasked byte arithmetic; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  | `pilot:msvcrt` (v0.5.0) |
+| `BYTE-16` | code assumes an 8-bit byte where CHAR_BIT is 16 (char and int both 16 bits) | `lane:c28x` (v0.4.1): C28x executes 16-bit bytes; `rule:byte-width-lint` (v0.4.1): flags unmasked byte arithmetic; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
+| `BYTE-ODD` | code assumes a power-of-two byte (CHAR_BIT 9, 24 or 36) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
+| `BYTE-MASK` | an 8-bit wrap is relied on without an explicit 0xFF mask | `rule:byte-width-lint` (v0.4.1): flags the unmasked wrap; `lane:c3x` (v0.4.1): executes it with 32-bit chars |  |  |  |
+| `INT-16` | int or size_t assumed wider than 16 bits | `lane:dos16` (v0.4.0): 16-bit int; `lane:L3-avr` (v0.4.1): 16-bit int and size_t; `gate:dos-model-matrix` (v0.4.1): 16-bit size_t in the small models |  |  |  |
+| `INT-LLP64` | long assumed as wide as a pointer | `lane:win-llp64-mingw` (v0.4.0): 32-bit long, 64-bit pointers; `lane:win-llp64-clang-cl` (v0.4.0): same with clang-cl |  |  |  |
+| `INT-NOEXACT` | an exact-width 32-bit (or 16-bit) integer type is assumed to exist | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `types:min-width` (v0.4.1): makes Tier 0 buildable without exact types; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
+
+## int-repr
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `INT-MINRANGE` | int or long assumed to hold more than its minimum C89 range | `lane:dos16` (v0.4.0): int at 16 bits; `lane:i386-gcc` (v0.4.0): long at 32 bits; `lane:win-llp64-mingw` (v0.4.0): long at 32 bits on a 64-bit CPU; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  |  |
+| `INT-ONES` | two's complement assumed (ones' complement and sign-magnitude are legal C89) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no bitwise operations on possibly negative signed values; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
+| `INT-PAD` | integer types assumed to have no padding bits or trap representations | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no reads of an object's bytes outside a plain copy |  |  | `pilot:msvcrt` (v0.5.0) |
+| `CHAR-SIGN` | plain char signedness assumed | `lane:dos16` (v0.4.0): unsigned plain char (Open Watcom); `lane:dos32` (v0.4.0): unsigned plain char; `gate:L4-unsigned-char` (v0.4.1): -funsigned-char build and diff-exec on x86_64 |  |  |  |
+| `INT-NARROW` | a conversion loses value or changes sign | `gate:L1-gcc` (v0.4.0): -Wconversion, -Wsign-conversion; `gate:L1-clang` (v0.4.0): -Wconversion, -Wsign-conversion |  |  |  |
+| `INT-WRAP` | unsigned arithmetic wraps where it was not meant to | `gate:L4-asan-ubsan` (v0.4.0): unsigned-integer-overflow; `gate:L5-cbmc` (v0.4.0): --unsigned-overflow-check |  |  |  |
+
+## pointer
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `PTR-CAP` | a pointer assumed no wider than size_t or long, or free of bounds | `lane:cheriot` (v0.4.1): 64-bit capability over a 32-bit address; `lane:morello` (v0.4.1): 128-bit capability over a 64-bit address |  |  | `pilot:msvcrt` (v0.5.0) |
+| `PTR-PROV` | a pointer rebuilt from an integer (provenance laundered) | `rule:T-MISRA-11.4` (v0.4.0): pointer/integer conversion banned; `lane:cheriot` (v0.4.1): the rebuilt pointer has no tag and traps; `lane:morello` (v0.4.1): same at 64 bits |  |  | `pilot:msvcrt` (v0.5.0) |
+| `PTR-BYTECOPY` | a pointer copied byte by byte and then used | `lane:cheriot` (v0.4.1): the byte copy loses the tag and traps; `lane:morello` (v0.4.1): same at 64 bits |  |  | `pilot:msvcrt` (v0.5.0) |
+| `PTR-NULLREP` | a null pointer assumed all-bits-zero (memset or calloc of pointer fields) | `rule:T-L1-MEMSET-NONZERO-REP` (v0.4.1): static ban on zero-filling aggregates with pointer or float fields; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  | `pilot:msvcrt` (v0.5.0) |
+| `PTR-16` | data pointers assumed wider than 16 bits | `gate:dos-model-matrix` (v0.4.1): Open Watcom small and medium models: 16-bit near data pointers; `lane:L3-avr` (v0.4.1): 16-bit pointers |  |  |  |
+| `PTR-FNWIDTH` | function and data pointers assumed to have the same width | `gate:dos-model-matrix` (v0.4.1): medium and compact models make them differ |  |  |  |
+| `OBJ-64K` | objects assumed addressable beyond 64 KiB, or size_t as wide as a pointer | `gate:dos-model-matrix` (v0.4.1): compact, large and huge models |  |  |  |
+| `PTR-FUNCDESC` | a function pointer assumed to be a code address (function descriptors) | `card:8.23` (v0.4.0): Rule 11.1: no function pointer conversions; `lane:ppc64be` (v0.4.1): ELFv1 descriptors executed |  |  |  |
+| `PTR-CMP` | pointers to different objects compared or subtracted | `rule:T-MISRA-18.3` (v0.4.0): relational compare across objects banned; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
+| `PTR-WORDADDR` | char pointers assumed to share the representation of word pointers | `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
+| `PTR-CAP-RVY` | behaviour specific to the unratified RISC-V CHERI standard's encoding | none |  | `cp821g-P6a`: the CHERI ruling takes frozen specifications only; CHERIoT and Morello cover capability semantics; reopens when the RISC-V CHERI standard is ratified |  |
+
+## endian
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `END-BE32` | little-endian byte order assumed (32-bit) | `lane:leon3-bare` (v0.4.0): big-endian SPARC V8; `lane:sparc-user` (v0.4.0): big-endian SPARC V8 user mode |  |  |  |
+| `END-BE64` | little-endian byte order assumed (64-bit) | `lane:sparc64-user` (v0.4.0): big-endian SPARC V9, LP64; `lane:ppc64be` (v0.4.1): big-endian POWER, LP64 |  |  |  |
+| `END-MIDDLE` | multi-byte types assumed little- or big-endian (middle-endian is legal) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no reads of an object's bytes outside a plain copy |  |  |  |
+
+## align
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `ALIGN-TRAP` | misaligned access assumed to work | `lane:leon3-bare` (v0.4.0): traps on misaligned access; `lane:sparc-user` (v0.4.0): traps; `card:12.19` (v0.4.0): Cortex-M0 strict alignment |  |  |  |
+| `ALIGN-SILENT` | misaligned access that silently returns wrong data (ARMv5 rotate) | `lane:armv5` (v0.4.1): executes the rotate; `lane:leon3-bare` (v0.4.0): the same access traps here; `gate:L4-asan-ubsan` (v0.4.0): UBSan alignment check on every executed path |  |  |  |
+| `STRUCT-PAD` | struct padding bytes compared, hashed or leaked | `rule:T-L1-NO-MEMCMP-STRUCT` (v0.4.0): no memcmp on structs; `card:9.17` (v0.4.0): T-L1-PADDING-LEAK |  |  |  |
+
+## ordering
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `ORD-WEAK` | sequentially consistent or TSO ordering assumed (ARM, RISC-V) | `lane:litmus` (v0.4.1): litmus tests against the ARMv8 and RVWMO models; `card:9.6` (v0.4.0): static atomic-ordering rules |  |  |  |
+| `ORD-NMCA` | multi-copy atomicity assumed (POWER, IRIW) | `lane:litmus` (v0.4.1): litmus tests against the POWER model |  |  |  |
+| `ORD-RACE` | data race | `gate:L4-tsan` (v0.4.0): ThreadSanitizer |  |  |  |
+
+## eval-order
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `EVAL-ORDER` | a result depends on an unspecified evaluation order | `card:8.32` (v0.4.0): Rule 13.2 with dynamic evidence; `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `gate:L4-eval-order-diff` (v0.4.1): the interpreter flags read/write conflicts between unordered operands, naming the expression |  |  |  |
+
+## float
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `FLT-X87` | results assume no excess precision (FLT_EVAL_METHOD 2, double rounding) | `lane:dos16` (v0.4.0): x87 evaluation; `lane:dos32` (v0.4.0): x87 evaluation; `gate:L4-fp-modes` (v0.4.1): i386 -mfpmath=387 rerun |  |  |  |
+| `FLT-NONIEEE` | IEEE 754 formats assumed | `lane:c3x` (v0.4.1): TI's own float format |  |  |  |
+| `FLT-DBL32` | double assumed wider than binary32 | `lane:L3-avr` (v0.4.1): avr-gcc's 32-bit double |  |  |  |
+| `FLT-FTZ` | subnormals assumed present | `lane:c3x` (v0.4.1): a float format with no subnormals (B14) |  |  |  |
+| `FLT-FMA` | results depend on whether a*b+c is contracted | `flag:fp-contract-off` (v0.4.0): contraction off on every lane, recorded in the profile |  |  |  |
+| `FLT-ROUND` | round-to-nearest assumed | `gate:L4-fp-modes` (v0.4.1): all four rounding modes |  |  |  |
+| `FLT-LDBL-DD` | long double assumed IEEE (IBM double-double) | `rule:no-long-double` (v0.4.1): Tier 0 uses no long double; `lane:ppc64be` (v0.4.1): double-double executed |  |  |  |
+| `FLT-TOINT` | a float converted to an integer type out of range | `gate:L4-asan-ubsan` (v0.4.0): float-cast-overflow on executed paths; `lib:total-numeric` (v0.4.1): checked float-to-integer conversion |  |  |  |
+
+## abi
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `ABI-ASM` | hand assembly breaks the calling convention or clobbers state | `gate:L4-asm-check` (v0.4.0): assembly checks; `gate:L1-asm-isolation` (v0.4.0): isolated .S only; `gate:L4-diff-exec` (v0.4.0): outputs equal across lanes; `card:9.14` (v0.4.0): generated register-clobber test per ABI row |  |  |  |
+| `ABI-SYMNAME` | assembly symbols assume one name decoration | `lane:dos16` (v0.4.0): Watcom trailing underscore; `lane:win-llp64-mingw` (v0.4.0): PE/COFF names; `check:macho-static` (v0.4.1): Mach-O leading underscore |  |  |  |
+| `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows; `card:9.14` (v0.4.0): SPARC window-flush row in the ABI table, clobber test on SPARC |  |  |  |
+| `ABI-RESERVEDREG` | hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64) | `check:macho-static` (v0.4.1): no x18 in arm64 assembly |  |  |  |
+| `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
+| `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
+| `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |
+| `KERNEL-FLOAT` | floating point used in kernel context | `rule:T-L1-KERNEL-NO-FLOAT` (v0.4.0): kernel slices use no float |  |  |  |
+
+## memspace
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `MEM-HARVARD` | constant data assumed in the data address space | none |  | `cp821g-P6a`: constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system |  |
+| `MEM-TINY` | more RAM or a larger segment assumed than the target has | `lane:dos16` (v0.4.0): 64 KiB segments; `lane:L3-avr` (v0.4.1): a few KiB of SRAM; `gate:L4-size` (v0.4.0): size budget per lane; `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0 |  |  |  |
+| `MEM-LOCALSTORE` | one flat memory assumed (local store with explicit transfers, Cell SPU) | none |  | `cp821g-P6a`: Tier 0 keeps one flat memory; Ambrosia makes memory spaces part of its type system |  |
+
+## os-seam
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `OS-SYSCALL` | system-call ABI differences per kernel | `gate:L3-kernel` (v0.4.0): real kernels on i386, sparc and sparc64 |  |  |  |
+| `OS-WIN-CRT` | Windows imports beyond kernel32 and msvcrt | `card:12.8` (v0.4.0): PE import check under Wine; `card:12.13` (v0.4.0): native Windows |  |  | `pilot:msvcrt` (v0.5.0) |
+| `OS-FAULTS` | system calls assumed to succeed whole (EINTR, short reads and writes, ENOSPC, EAGAIN) | `gate:hostile-os-seam` (v0.4.1): every call fails once, short I/O |  |  | `pilot:msvcrt` (v0.5.0) |
+| `OS-Y2038` | a 32-bit time_t or a monotonic clock assumed | `gate:hostile-os-seam` (v0.4.1): a clock past 2038 and one going backwards |  |  |  |
+| `OS-MACOS` | Linux and Windows assumed to be the only hosts (Mach-O, libSystem-only system calls, signing) | `lane:darling` (v0.4.1): executes the shipped Mach-O artefact and libSystem backend; `check:macho-static` (v0.4.1): imports, system calls, signature; `kampe:os-side` (v0.4.1): macOS-like personality |  |  |  |
+| `OS-FSNAMES` | file names assumed case-sensitive and unrestricted (case-insensitive, reserved names, 8.3, path limits) | `kampe:os-side` (v0.4.1): macOS-, Windows- and DOS-like name rules; `card:12.8` (v0.4.0): Wine's case-insensitive names |  |  | `pilot:msvcrt` (v0.5.0) |
+| `OS-PAGESIZE` | a 4096-byte page assumed | `kampe:os-side` (v0.4.1): 16 KiB and 64 KiB pages |  |  |  |
+| `OS-TEXTMODE` | LF line ends assumed for text I/O (CRLF translation) | `kampe:os-side` (v0.4.1): CRLF personalities |  |  | `pilot:msvcrt` (v0.5.0) |
+
+## toolchain
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `TC-LINEAGE` | a construct every GCC, Clang and Open Watcom accepts beyond C89, or a behaviour they share by accident | `gate:L1-gcc` (v0.4.0): strict C89 compile; `gate:L1-clang` (v0.4.0): strict C89 compile; `lane:tinycc` (v0.4.1): a fourth lineage executes every slice |  |  |  |
+| `TC-UBOPT` | the optimiser exploits undefined behaviour | `gate:L4-gcc-O2` (v0.4.0): optimised build; `gate:L4-clang-O2` (v0.4.0): optimised build; `gate:L4-asan-ubsan` (v0.4.0): UB on executed paths; `gate:L5-cbmc` (v0.4.0): all inputs |  |  |  |
+| `TC-OPTEQUIV` | behaviour changes between optimisation levels | `gate:L4-diff-exec` (v0.4.0): O0 and O2 outputs equal |  |  |  |
+| `TC-HOSTENV` | a verdict depends on the host (locale, time zone, paths, directory order, CPU count) | `check:reproducible-build` (v0.4.0): reproducible builds; `gate:repro-contortion` (v0.4.1): verdicts bit-identical across host settings |  |  |  |
+
+## charset
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `CS-EBCDIC` | an ASCII execution character set assumed | `kampe:charset` (v0.4.1): literals re-encoded to EBCDIC, output compared after converting back |  |  |  |
+
+## limits
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `LIM-C89` | identifiers, literals or nesting beyond C89's 31/509/15 limits | `rule:T-MISRA-5.1` (v0.4.0): 31 significant characters; `card:8.28` (v0.4.0): Rule 5.1 fixture; `rule:c89-limits` (v0.4.1): 509 and 15 |  |  |  |
+| `LIM-EXT6` | external names distinct beyond 6 case-insensitive characters | `kampe:ext6` (v0.4.1): a generated 6-character map, proven to link |  |  |  |
+
+## timing
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `TIME-CT` | secret-dependent branch or index | `gate:constant-time` (v0.4.1): constant-time gate |  |  |  |
+
+## ub-core
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `UB-SIGNED-OVF` | signed overflow | `gate:L4-asan-ubsan` (v0.4.0): UBSan; `gate:L5-cbmc` (v0.4.0): --signed-overflow-check |  |  |  |
+| `UB-SHIFT` | shift by the width or more, or by a negative count | `gate:L4-asan-ubsan` (v0.4.0): UBSan; `lib:total-numeric` (v0.4.1): total shifts |  |  |  |
+| `UB-UNINIT` | read of uninitialised storage | `gate:L4-msan` (v0.4.0): MemorySanitizer; `rule:T-MISRA-9.1` (v0.4.0): read before set; `gate:poison-fill` (v0.4.1): poison-fill diff-exec on every lane |  |  |  |
+| `UB-TEMPORAL` | use after free or after the object's lifetime | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0 |  |  |  |
+| `UB-UNSEQ` | a scalar modified twice, or modified and read for another purpose, between sequence points | `card:8.32` (v0.4.0): Rule 13.2 static detector; `gate:L4-eval-order-diff` (v0.4.1): the interpreter tracks accesses between sequence points |  |  |  |
+| `UB-ALIAS` | access through an incompatible type (effective type) | `gate:L4-tysan` (v0.4.0): TypeSanitizer |  |  |  |
+| `UB-OOB` | out-of-bounds access | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `gate:L5-cbmc` (v0.4.0): --bounds-check, --pointer-check; `lane:cheriot` (v0.4.1): bounds trap |  |  | `pilot:msvcrt` (v0.5.0) |
+| `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
+| `UB-NULL` | a null pointer is dereferenced, or a null result is used unchecked | `gate:L4-asan-ubsan` (v0.4.0): UBSan and the fault report; `gate:L5-cbmc` (v0.4.0): --pointer-check |  |  |  |
+| `UB-OVERLAP` | an object is copied or assigned onto an overlapping object | `card:8.34` (v0.4.0): static overlap rule plus CBMC evidence |  |  |  |
+
+## resource
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `RES-EXHAUST` | resources assumed available | `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0; `gate:hostile-os-seam` (v0.4.1): ENOSPC and allocation failure from the OS |  |  |  |
+| `RES-HANDLE-LEAK` | an OS handle is still open when its program ends | `card:8.21a` (v0.4.0): t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint |  |  |  |
+| `RES-PAIR-MEM` | an arena mark, pool handle or pool page pin is not released on some path | `card:mem-resource-pairs` (v0.4.1): Dir 4.13 lint on declared t_pool and t_arena pairs; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
+| `RES-SECRET-WIPE` | a secret is left in memory on some exit path, or its wipe is optimised away | `card:9.21` (v0.4.0): T-L1-SECRET-WIPE |  |  |  |
+| `RES-WORK-GROWTH` | chosen input makes the work grow far faster than its size (colliding map keys, worst-case sort) | `gate:work-growth` (v0.4.1): counted work against a declared bound |  |  |  |
+| `STATE-PARTIAL` | a failed call leaves caller-visible state half-updated | `gate:state-on-failure` (v0.4.1): each failure path checked by test and CBMC |  |  |  |
+| `STATE-ORDER` | calls made in the wrong order: use before init, use after close, close twice | `gate:call-order` (v0.4.1): each forbidden order must be refused |  |  |  |
+
+## harness
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `HARN-LAYERSKIP` | a check silently skips a whole layer | `test:selection-golden` (v0.4.0): frozen gate selection; `test:e2e-gate-counts` (v0.4.0): gate counts per run in E2E; `audit:gcs-missing-evidence` (v0.4.0): tartarus audit: missing gate evidence; `audit:mode-aware` (v0.4.1): per run: the audit samples the layers the run's mode executes |  |  | `pilot:msvcrt` (v0.5.0) |
+| `HARN-VACUOUS` | a proof or test passes vacuously (unreachable site, killed prover, empty test) | `gate:L0-amend-nonvacuous` (v0.4.0): vacuous amendments refused; `gate:L4-negprobe` (v0.4.0): negative probes; `gate:vacuity` (v0.4.1): unreachable sites report not_checked |  |  |  |
+| `HARN-CACHE` | a cached verdict is replayed for changed inputs | `audit:T-CACHE-AUDIT` (v0.4.0): sampled re-runs of reuse decisions |  |  |  |
+| `HARN-UNPROVEN-GROWTH` | validated-but-unproven code grows silently, or a known gap rots | `rule:gap-ledger` (v0.4.1): counted per component, grows only through the signed ledger; stale gap rows fail |  |  |  |
+| `HARN-TIMING-LAYOUT` | a per-process code or stack layout regime decides a timing verdict | `card:8.21k` (v0.4.0): rounds in fresh processes with a warm-up round |  |  |  |
+| `HARN-TIMING-SHORT` | a 10-30-cycle routine flips between speed states, so its measured verdict is noise | `gate:pipeline-model` (v0.4.1): instruction counts plus a static pipeline model |  |  |  |
+| `HARN-TIMING-BUSYHOST` | a timing step shares the host with other work and fails as inconclusive | `card:8.21k` (v0.4.0): exclusive quiet mode |  |  |  |
+| `HARN-WEAK-TEST` | the tests pass on code that computes a wrong result | `card:10.12` (v0.4.0): full mutation audit; `card:10.13` (v0.4.0): changed functions mutated on every verify |  |  |  |
+
+## Risks and their owners
+
+Design risks that must have an owner landing by a given point (`by`). `plan-coherence.sh` fails if the owner is missing or lands later.
+
+| Risk | Definition | Owner (release) | By |
+| :- | :- | :- | :- |
+| `CLIFF-ALIAS-KEY` | a module-wide alias summary inside a function's proof key: any edit re-proves every function | `cache:per-function` (v0.5.0) | ambrosia-stage1 |
+| `CLIFF-CONTRACT-TEXT` | contract digests over raw text: reformatting a contract re-proves every caller | `horkos:z2-canonical` (v0.5.0) | ambrosia-stage1 |
+| `CLIFF-SOLVER` | solver-encoding instability: a trivially different encoding turns a fast proof into a timeout | `horkos:certificates` (v0.5.0) | ambrosia-stage1 |
+| `CLIFF-GLOBAL-KEY` | global settings (image ID, timeout) inside a per-function key: every image rebuild re-proves everything | `cache:per-function` (v0.5.0) | ambrosia-stage1 |
+
+## Decisions cited
+
+| Id | Source | Summary | Superseded by |
+| :- | :- | :- | :- |
+| `rev83-Q8` | `docs/v0.4.0/STATE.md` | v0.4.1 keeps one executed lane (C3x); the other wave-1 lanes move to wave 2 | cp821g-P3 |
+| `rev83-Q2` | `docs/v0.4.0/STATE.md` | 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 |  |
+| `v041-B1` | `docs/v0.4.1/grill_me_questions_decisions.md` | Tier 0 integer types minimum-width in storage, exact in value |  |
+| `v041-B2-amended` | `docs/v0.4.1/grill_me_questions_decisions.md` | byte-width lint rule and core-slice audit in v0.4.1 |  |
+| `v041-B3` | `docs/v0.4.1/grill_me_questions_decisions.md` | L3-avr to wave 1 (later moved to wave 2 by Rev 8.3 Q8) | cp821g-P3 |
+| `v041-B4` | `docs/v0.4.1/grill_me_questions_decisions.md` | L2-x86-bare32 in v0.4.1 (later moved to wave 2 by Rev 8.3 Q8) | cp821g-P3 |
+| `v041-B2a` | `docs/v0.4.1/grill_me_questions_decisions.md` | opt-in cl2000 compile lane (later moved to wave 2 by Rev 8.3 Q8) | cp821g-P3 |
+| `v041-B2b` | `docs/v0.4.1/grill_me_questions_decisions.md` | executed C28x (later moved to wave 2 by Rev 8.3 Q8) | cp821g-P3 |
+| `v041-B5` | `docs/v0.4.1/grill_me_questions_decisions.md` | lane tiers inner|full |  |
+| `v041-B6` | `docs/v0.4.1/grill_me_questions_decisions.md` | crt0, trap table and linker script are port-kit files |  |
+| `v041-B8-leon3` | `docs/v0.4.1/grill_me_questions_decisions.md` | port-kit startup rule: no trap handler before static storage is initialised |  |
+| `v041-B9` | `docs/v0.4.1/grill_me_questions_decisions.md` | 32-bit-byte gate: the C3x lane (kept by Rev 8.3 Q8) |  |
+| `v041-B9-sharc` | `docs/v0.4.1/grill_me_questions_decisions.md` | SHARC gen-1 lane (moved to wave 2 by Rev 8.3 Q8) | cp821g-P3 |
+| `v041-B10` | `docs/v0.4.1/grill_me_questions_decisions.md` | Tier 0 assumes an ASCII-compatible execution character set | cp821g-P6a |
+| `v041-B11` | `docs/v0.4.1/grill_me_questions_decisions.md` | no small independent compiler lane; a different lineage arrives with the owned compiler | cp821g-P6b |
+| `v041-B12` | `docs/v0.4.1/grill_me_questions_decisions.md` | capability-hardware lane, CHERIoT first (moved to wave 2 by Q8, returned 2026-12-16) | cheri-2026-12-16 |
+| `v041-B13` | `docs/v0.4.1/grill_me_questions_decisions.md` | C89 translation limits 31/509/15 in v0.4.1; the 6-character external limit is a recorded gap |  |
+| `v041-B14` | `docs/v0.4.1/grill_me_questions_decisions.md` | no separate flush-to-zero rerun: the C3x lane executes a float format without subnormals |  |
+| `v041-B15` | `docs/v0.4.1/grill_me_questions_decisions.md` | constant-time gate in v0.4.1 |  |
+| `v041-A13` | `docs/v0.4.1/grill_me_questions_decisions.md` | vacuity gate for every assertion in v0.4.1 |  |
+| `gua-Q2` | `docs/research/go-until-ambrosia_decisions.md` | Go until Ambrosia: the after-Go-retirement gate hold is lifted; gates land in Go once their prerequisite exists |  |
+| `gua-Q4` | `docs/research/go-until-ambrosia_decisions.md` | Go until Ambrosia: v0.6.0 Tempering; microkernel PoC and weak memory to v0.6.x |  |
+| `rev9-R1` | `docs/research/path-to-ambrosia_decisions.md` | Ambrosia Stage 1 entry: the C mastery gate, Firewall and the readiness set |  |
+| `rev9-v041` | `docs/research/path-to-ambrosia_decisions.md` | Rev 9 v0.4.1 placements: kept-in-v0.6.x items with covering catchers; additions |  |
+| `cheri-2026-12-16` | `docs/v0.4.1/details.md` | CHERIoT and Morello, full tier, in v0.4.1 |  |
+| `contortion-2026-12-16` | `docs/v0.4.1/details.md` | every remaining bug class caught by gates and lanes in v0.4.1; Kampe, contortion gates, litmus lane |  |
+| `closure-gates-2026-12-13` | `docs/roadmap.md` | bug-class closure gates table |  |
+| `mcu-rulings-2026-12-10` | `docs/roadmap.md` | MCU lane rulings: AVR constants in RAM, MSP430 dropped |  |
+| `rev82-plan` | `docs/v0.4.0/STATE.md` | the v0.4.0 plan pack (cards in docs/v0.4.0/checkpoints) |  |
+| `cp821h-layer-skip` | `docs/v0.4.0/STATE.md` | layer-skip class carried to CP 8.21g; mode-aware audit sampling proposed |  |
+| `cp821f-timing` | `docs/v0.4.0/STATE.md` | both timing-method items placed and costed at CP 8.21g |  |
+| `kampe-profiles-2026-12-16` | `docs/v0.4.0/STATE.md` | Kampe profiles chosen by pairwise coverage; CHAR_BIT 24 a costed candidate |  |
+| `cp821g-P1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe as a Tier 0 slice on the owned front end; static representation rules; Horkos symbolic machine model |  |
+| `cp821g-P2a` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe byte widths 8, 9, 16, 24, 32, 36 |  |
+| `cp821g-P2b` | `docs/research/cp8.21g-plan-coherence_decisions.md` | Kampe coverage: pairwise every run, three-way at close, growing seeded set |  |
+| `cp821g-P3` | `docs/research/cp8.21g-plan-coherence_decisions.md` | the five Q8 wave-2 lanes return to v0.4.1 |  |
+| `cp821g-G1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | forge-agnostic: no GitHub-only catcher |  |
+| `cp821g-P4` | `docs/research/cp8.21g-plan-coherence_decisions.md` | macOS the Wine way: Darling oracle, static Mach-O checks, remote --ssh |  |
+| `cp821g-P4b` | `docs/research/cp8.21g-plan-coherence_decisions.md` | macOS a supported target in v0.4.1; Kampe OS side |  |
+| `cp821g-P5` | `docs/research/cp8.21g-plan-coherence_decisions.md` | no long double; ppc64 BE and ARMv5 lanes in v0.4.1 |  |
+| `cp821g-P6a` | `docs/research/cp8.21g-plan-coherence_decisions.md` | exceptions: Harvard, Cell local store, unratified RISC-V CHERI; EBCDIC and 6-char names caught by Kampe |  |
+| `cp821g-P6b` | `docs/research/cp8.21g-plan-coherence_decisions.md` | TinyCC diff-exec lane and mixed-compiler link gate |  |
+| `cp821g-P7` | `docs/research/cp8.21g-plan-coherence_decisions.md` | per-run layer-skip catcher in v0.4.1 m1 |  |
+| `cp821g-P8` | `docs/research/cp8.21g-plan-coherence_decisions.md` | timing: layout spread and quiet mode in CP 8.21k; pipeline model in v0.4.1 m4 |  |
+| `cp821g-P9` | `docs/research/cp8.21g-plan-coherence_decisions.md` | full-source bootstrap rung before the Stage 3 lock, one ISA |  |
+| `cp821g-P10` | `docs/research/cp8.21g-plan-coherence_decisions.md` | S5 unverified-path rule, S7 Kampe-tax test, R1 owned compiler role, R2 caller preconditions |  |
+| `cp821g-P11` | `docs/research/cp8.21g-plan-coherence_decisions.md` | proof-latency homes and owners of the four latency cliffs |  |
+| `cp821g-I1` | `docs/research/cp8.21g-plan-coherence_decisions.md` | two layered images: base and dev-ext |  |
+| `cp821g-D1a` | `docs/research/cp8.21g-plan-coherence_decisions.md` | image diet through Ambrosia tools |  |
+| `cp821g-P12` | `docs/research/cp8.21g-plan-coherence_decisions.md` | L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document) |  |
+| `cp821a-R4` | `docs/v0.4.0/STATE.md` | only t_os declares a resource pair now; arena marks, pool handles and pool page pins wait for Horkos contracts (v0.5.0) |  |
+| `cp821a-R3` | `docs/v0.4.0/STATE.md` | program-level resource balance in L5's model OS now; per-function proofs in Horkos |  |
+| `cp821a-R5` | `docs/v0.4.0/STATE.md` | memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test |  |
+| `asm-A1` | `docs/v0.4.0/STATE.md` | CP 9.5 atomics generated from an arch/ machine-operations table; DOS through intrinsics; twin diff on every lane; litmus inputs from the same rows |  |
+| `asm-A2` | `docs/v0.4.0/STATE.md` | CP 9.14 stack switch generated per ABI from an arch/ ABI table, DOS as a generated .asm; generated register-clobber test; L5 save/restore model |  |
+| `asm-A3` | `docs/v0.4.0/STATE.md` | one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane |  |
+| `asm-A4` | `docs/v0.4.0/STATE.md` | whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region |  |
+| `v041-A19` | `docs/v0.4.1/grill_me_questions_decisions.md` | work per input size, half-updated state and call order each get a catcher in v0.4.1 |  |

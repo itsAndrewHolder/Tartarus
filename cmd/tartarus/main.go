@@ -23,6 +23,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/cleanroom"
 	"github.com/itsAndrewHolder/Tartarus/internal/compliance"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/cwe"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
@@ -100,6 +101,10 @@ func sanitizeCIdent(raw string) (string, error) {
 // --max-diagnostics register it with addBudgetFlag; every other command
 // prints with the default.
 var maxDiagnostics = diag.DefaultMaxDiagnostics
+
+// allRelated keeps every further location of a grouped finding in related[]
+// (check --all-related, set by tartarus fix for its fast check; CP 8.18).
+var allRelated bool
 
 // addBudgetFlag registers --max-diagnostics on fs (check, triage, ratchet,
 // doctor), writing into maxDiagnostics for outputReport.
@@ -199,7 +204,11 @@ func outputReport(rep diag.Report, asJSON bool) int {
 	rep.Stamp()
 	// Status and the exit code follow the full set; the budget only trims
 	// what is printed.
-	rep.ApplyBudget(maxDiagnostics)
+	if allRelated {
+		rep.ApplyBudgetAllRelated(maxDiagnostics)
+	} else {
+		rep.ApplyBudget(maxDiagnostics)
+	}
 	format, ferr := resolveFormat(asJSON)
 	if ferr != nil {
 		fmt.Fprintln(os.Stderr, ferr)
@@ -797,6 +806,54 @@ func versionLess(a, b string) bool {
 	return false
 }
 
+// cmdRepin re-locks a slice against its dependencies' current locks without
+// spending its amendment budget (CP 8.13, contract.RepinDeps): only when its
+// own contract is byte-identical to its lock and every moved pin follows the
+// dependency's logged amendment chain. Re-pin bottom-up.
+func cmdRepin(args []string) int {
+	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"reason": true})
+	fs := flag.NewFlagSet("repin", flag.ContinueOnError)
+	deps := fs.Bool("deps", false, "Re-pin dependency locks only (the one mode)")
+	reason := fs.String("reason", "", "Why the dependencies moved")
+	asJSON := fs.Bool("json", false, "Emit JSON")
+	if err := fs.Parse(flagArgs); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if len(pos) < 1 || !*deps || strings.TrimSpace(*reason) == "" {
+		printUsage("repin")
+		return 2
+	}
+	lf, moved, err := contract.RepinDeps(pos[0], *reason)
+	if *asJSON {
+		out := map[string]any{"status": "pass", "slice_dir": pos[0], "moved": moved}
+		if err != nil {
+			out = map[string]any{"status": "fail", "slice_dir": pos[0], "error": err.Error()}
+		} else if lf != nil {
+			out["lock_digest"] = lf.LockDigest
+		}
+		b, _ := json.MarshalIndent(out, "", "  ")
+		fmt.Println(string(b))
+		if err != nil {
+			return 1
+		}
+		return 0
+	}
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "tartarus repin: %v\n", err)
+		return 1
+	}
+	if len(moved) == 0 {
+		fmt.Printf("tartarus repin: %s: every dependency pin is current, nothing written.\n", pos[0])
+		return 0
+	}
+	fmt.Printf("tartarus repin: %s: re-pinned %s (mechanical, no amendment budget spent); lock %.12s.\n",
+		pos[0], strings.Join(moved, ", "), lf.LockDigest)
+	return 0
+}
+
 func cmdUpgrade(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"to": true})
 	fs := flag.NewFlagSet("upgrade", flag.ContinueOnError)
@@ -1004,6 +1061,7 @@ func cmdCheck(args []string) int {
 	phase := fs.String("phase", diag.PhaseVerify, "contract or verify")
 	noCache := fs.Bool("no-cache", false, "Run gates without reading or writing the gate cache")
 	assertFixes := fs.Bool("assert-fixes", false, "Include assertion migration type information in a fast check")
+	fs.BoolVar(&allRelated, "all-related", false, "List every location of a grouped finding in related[], not only three (used by tartarus fix)")
 	fast := fs.Bool("fast", false, "Run fast Layer 1 static/AST/MISRA pre-flight only (does not consume verify retries)")
 	only := fs.String("only", "", "Rerun exactly one verify gate (the repro of a failed gate); never consumes a retry or touches the ratchet")
 	noFormal := fs.Bool("no-formal", false, "Edit-loop mode: run every gate but L5-cbmc, which is deferred; never a pass, never cached, no retry consumed")
@@ -1019,6 +1077,9 @@ func cmdCheck(args []string) int {
 	if len(pos) < 1 {
 		fmt.Fprintln(os.Stderr, commandUsageText("check"))
 		return 2
+	}
+	if len(pos) > 1 {
+		return checkMany(pos, flagArgs)
 	}
 	dir := pos[0]
 
@@ -1063,12 +1124,17 @@ func cmdCheck(args []string) int {
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		return outputReport(diag.Report{
 			Status: diag.StatusFail,
 			Phase:  *phase,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
-				Severity: "error", Message: err.Error(),
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: ruleID,
+				Severity: "error", File: file, Message: err.Error(),
 			}},
 		}, *asJSON)
 	}
@@ -1191,7 +1257,11 @@ func cmdCheck(args []string) int {
 	}
 
 	// Verify phase: enforce lockfile + retry circuit-breaker before spawning container.
-	if err := contract.VerifyLock(dir, m); err != nil {
+	// CP 8.21d: --fast still runs (and caches) Layer 1 on a drifted contract
+	// and fails with the lock finding, so the L1 pass `tartarus amend` asks
+	// for (T-AMEND-L1-FIRST) can be had before the amendment.
+	lockErr := contract.VerifyLock(dir, m)
+	if lockErr != nil && !*fast {
 		return outputCheckReport(dir, m, diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
@@ -1201,9 +1271,9 @@ func cmdCheck(args []string) int {
 			Amendments:    st.BudgetedAmendments(),
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
-				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: err.Error(),
+				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: lockErr.Error(),
 			}},
-			Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(err)},
+			Diagnostics: []diag.Diagnostic{verifyLockDiagnostic(lockErr)},
 		}, *asJSON)
 	}
 
@@ -1262,13 +1332,18 @@ func cmdCheck(args []string) int {
 		budget.CPUs, budget.IslandList(), budget.BenchCPU, budget.ReserveCPUs, budgetMem,
 		planned.CPUs, envcfg.FormatMemory(planned.MemoryBytes), envcfg.L5Jobs(1<<20, planned))
 	var rep diag.Report
+	// CP 8.21d: --fast goes through the gate cache (it counts no attempt, so
+	// the retry rule does not bypass it): its Layer 1 is the full verify's
+	// layer1 invocation under the same key (gates.RunVerifyFastWith).
+	fastCached := *fast && !*assertFixes
+	bypass := *noCache || (noCount && !fastCached) || (!fastCached && st.Attempts != 0)
 	if planErr != nil {
 		err = fmt.Errorf("host budget: %w", planErr)
 	} else {
-		rep, err = runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, *noCache || noCount || st.Attempts != 0)
+		rep, err = runCheckGatesFn(ctx, *image, dir, m, depMounts, runnerArgs, bypass)
 	}
 	if err != nil {
-		return outputCheckReport(dir, m, diag.Report{
+		rep = diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseVerify,
 			Slice:         m.Name,
@@ -1280,7 +1355,20 @@ func cmdCheck(args []string) int {
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
 				Severity: "error", Message: err.Error(),
 			}},
-		}, *asJSON)
+		}
+	}
+	// --fast on a drifted contract: the lock finding leads the report
+	// (a sandbox failure included).
+	if lockErr != nil {
+		rep.Status = diag.StatusFail
+		rep.Gates = append([]diag.GateResult{{Name: "L0-contract-lock", Status: diag.StatusFail, Summary: lockErr.Error()}}, rep.Gates...)
+		rep.Diagnostics = append([]diag.Diagnostic{verifyLockDiagnostic(lockErr)}, rep.Diagnostics...)
+	}
+	if err != nil {
+		return outputCheckReport(dir, m, rep, *asJSON)
+	}
+	if !bypass && planErr == nil {
+		logGateCacheUse(rep)
 	}
 
 	// The fix planner needs every source range before diagnostic grouping.
@@ -1488,23 +1576,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			dependencies[dep.Name] = tree
 		}
-		// CP 7.12a: a run with the reachability skip off is its own entry,
-		// so an audit run never replays a skip-mode report.
-		flags := append(append([]string(nil), args...), envcfg.FormalTimeout().String(),
-			fmt.Sprintf("l5-skip-unreached=%t", envcfg.L5SkipUnreached()))
-		keyInput, err := gates.NewCacheInput(dir, m, id, flags, dependencies)
-		if err != nil {
-			return gates.CacheInput{}, err
-		}
-		if sdk, err := docker.HostMSVCSDKDir(); err == nil {
-			if info, statErr := os.Stat(filepath.Join(sdk, "crt", "include")); statErr == nil && info.IsDir() {
-				keyInput.SDK, err = gates.CacheSDKDigest(sdk)
-				if err != nil {
-					return gates.CacheInput{}, err
-				}
-			}
-		}
-		return keyInput, nil
+		return checkCacheInput(dir, m, id, args, dependencies)
 	}
 	gates.AutoTidy(gates.DefaultGateCache(), time.Now())
 	// CP 7.17a: protocol 2 images also take the slice's L5 proofs for this
@@ -1514,8 +1586,33 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 	if cacheProtocol >= 2 && args[0] == "verify" && !slices.Contains(args, "--no-formal") {
 		proofs = proofStore.Load(id, m.Name)
 	}
+	// CP 8.21e: and the slice's program runs, keyed by what runs (in the
+	// gate cache's directory: a fresh verification starts them cold).
+	execStore := gates.DefaultExecStore()
+	var execs *gates.ExecCacheInput
+	if cacheProtocol >= 2 && args[0] == "verify" && !slices.ContainsFunc(args, func(a string) bool { return strings.HasPrefix(a, "--lane-profile=") }) {
+		execs = execStore.Load(m.Name)
+	}
+	audit := envcfg.CacheAuditPercent()
 	commit := func(response gates.VerifyCacheResponse) {
 		proofStore.Save(id, m.Name, response.ProofRecords, response.ProofHits)
+		execStore.Save(m.Name, response.ExecRecords, response.ExecHits)
+		for _, a := range response.Audits {
+			if a.Match {
+				continue
+			}
+			switch a.Kind {
+			case "exec":
+				execStore.Delete(m.Name, a.Key)
+			case "proof":
+				proofStore.Delete(id, m.Name, a.Key)
+			}
+		}
+		if os.Getenv("TARTARUS_CACHE_LOG") != "" || os.Getenv("TARTARUS_PROOF_LOG") == "1" {
+			if line := gates.ExecLogLine(m.Name, execs, response); line != "" {
+				fmt.Fprintln(os.Stderr, line)
+			}
+		}
 	}
 	return gates.RunVerifyCachedWith(ctx, gates.DefaultGateCache(), input, args[0],
 		func(invocations gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
@@ -1526,13 +1623,18 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			var payload []byte
 			var err error
 			if cacheProtocol >= 2 {
-				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs})
-				// The runner reads at most 32 MiB: over 30, send no proofs
-				// rather than lose the whole cache input.
+				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Execs: execs, Audit: audit})
+				// The runner reads at most 32 MiB: over 30, send no program
+				// runs, then no proofs, rather than lose the whole cache input.
+				if err == nil && len(payload) > 30<<20 && execs != nil {
+					fmt.Fprintf(os.Stderr, "exec cache: %s: input too large, program runs not sent\n", m.Name)
+					execs = nil
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Audit: audit})
+				}
 				if err == nil && len(payload) > 30<<20 && proofs != nil {
 					fmt.Fprintf(os.Stderr, "proof cache: %s: input too large, proofs not sent\n", m.Name)
 					proofs = nil
-					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations})
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Audit: audit})
 				}
 			} else {
 				payload, err = json.Marshal(invocations)
@@ -1552,6 +1654,129 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			return response, err
 		}, commit)
+}
+
+// checkCacheInput is a check run's gate cache input. CP 8.21d: a verify-fast
+// run is keyed with the verify mode, so its layer1 invocation (the same
+// runLayer1 on the same tree) shares the full verify's entry; its report keeps
+// its own gate name ("verify-fast") and so its own entry.
+//
+//tartarus:closure host
+func checkCacheInput(dir string, m *contract.Manifest, imageID string, args []string, dependencies map[string]string) (gates.CacheInput, error) {
+	keyArgs := append([]string(nil), args...)
+	if len(keyArgs) > 0 && keyArgs[0] == "verify-fast" {
+		keyArgs[0] = "verify"
+	}
+	// CP 7.12a: a run with the reachability skip off is its own entry,
+	// so an audit run never replays a skip-mode report.
+	flags := append(keyArgs, envcfg.FormalTimeout().String(),
+		fmt.Sprintf("l5-skip-unreached=%t", envcfg.L5SkipUnreached()))
+	keyInput, err := gates.NewCacheInput(dir, m, imageID, flags, dependencies)
+	if err != nil {
+		return gates.CacheInput{}, err
+	}
+	if sdk, err := docker.HostMSVCSDKDir(); err == nil {
+		if info, statErr := os.Stat(filepath.Join(sdk, "crt", "include")); statErr == nil && info.IsDir() {
+			keyInput.SDK, err = gates.CacheSDKDigest(sdk)
+			if err != nil {
+				return gates.CacheInput{}, err
+			}
+		}
+	}
+	return keyInput, nil
+}
+
+// inspectVerifyImageFn and amendSandboxFn are test seams (CP 8.21d).
+var (
+	inspectVerifyImageFn = docker.InspectVerifyImage
+	amendSandboxFn       = docker.RunInSandboxWithDeps
+)
+
+// amendReviewGuard and amendLayer1Guard return the refusal of `tartarus
+// amend` (CP 8.21d), or nil:
+// (b) a review attestation stale against the manifest or sources
+// (T-AMEND-REVIEW-STALE), then (a) no clean layer1 invocation in the gate
+// cache for the slice's current bytes (T-AMEND-L1-FIRST). The review is
+// checked first because re-recording it changes the bytes Layer 1 is keyed on.
+func amendRefusal(rule, msg string) *diag.Diagnostic {
+	doc, _ := diag.LookupRule(rule)
+	return &diag.Diagnostic{Gate: "L0-amend-guard", Tool: "tartarus", RuleID: rule, Severity: "error", Message: msg, Hint: doc.Hint}
+}
+
+// amendReviewGuard is guard (b).
+func amendReviewGuard(dir string, m *contract.Manifest) *diag.Diagnostic {
+	refuse := amendRefusal
+	review, err := contract.LoadReview(dir)
+	if err != nil {
+		return refuse("T-AMEND-REVIEW-STALE", err.Error())
+	}
+	stale, err := review.Stale(dir, m)
+	if err != nil {
+		return refuse("T-AMEND-REVIEW-STALE", err.Error())
+	}
+	if len(stale) > 0 {
+		return refuse("T-AMEND-REVIEW-STALE", fmt.Sprintf("review attestation for Dir %s is stale against the manifest or sources", strings.Join(stale, ", Dir ")))
+	}
+	return nil
+}
+
+// amendLayer1Guard is guard (a).
+func amendLayer1Guard(ctx context.Context, image, dir string, m *contract.Manifest, deps []docker.DepMount, depFlags []string) *diag.Diagnostic {
+	refuse := amendRefusal
+	id, protocol, err := inspectVerifyImageFn(ctx, image)
+	if err != nil || protocol == 0 {
+		return refuse("T-AMEND-L1-FIRST", fmt.Sprintf("image %s has no gate cache, so no Layer 1 pass can be found for the current bytes", image))
+	}
+	dependencies := make(map[string]string, len(deps))
+	for _, dep := range deps {
+		tree, err := gates.CacheTreeDigest(dep.HostDir)
+		if err != nil {
+			return refuse("T-AMEND-L1-FIRST", err.Error())
+		}
+		dependencies[dep.Name] = tree
+	}
+	input, err := checkCacheInput(dir, m, id, append([]string{"verify"}, depFlags...), dependencies)
+	if err != nil {
+		return refuse("T-AMEND-L1-FIRST", err.Error())
+	}
+	if !gates.DefaultGateCache().HasCleanLayer1(input) {
+		return refuse("T-AMEND-L1-FIRST", "no passing Layer 1 result in the gate cache for the slice's current bytes")
+	}
+	return nil
+}
+
+// logGateCacheUse (CP 8.21d): with TARTARUS_CACHE_LOG set to a file, a check
+// that went through the gate cache prints "gate cache: <slice>: <n> of <m>
+// gates reused" on stderr and appends the same as one JSON line to the file
+// (scripts/card-verify.sh sums them per Verify line).
+func logGateCacheUse(rep diag.Report) {
+	path := os.Getenv("TARTARUS_CACHE_LOG")
+	if path == "" {
+		return
+	}
+	cached := 0
+	for _, g := range rep.Gates {
+		if g.Summary == "cached" || strings.HasSuffix(g.Summary, " (cached)") {
+			cached++
+		}
+	}
+	fmt.Fprintf(os.Stderr, "gate cache: %s: %d of %d gates reused\n", rep.Slice, cached, len(rep.Gates))
+	line, err := json.Marshal(struct {
+		Time   float64 `json:"time"`
+		Slice  string  `json:"slice"`
+		Cached int     `json:"cached"`
+		Gates  int     `json:"gates"`
+	}{float64(time.Now().UnixNano()) / 1e9, rep.Slice, cached, len(rep.Gates)})
+	if err != nil {
+		return
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gate cache: log %s: %v\n", path, err)
+		return
+	}
+	defer f.Close()
+	_, _ = f.Write(append(line, '\n'))
 }
 
 func cmdAmend(args []string) int {
@@ -1581,11 +1806,16 @@ func cmdAmend(args []string) int {
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
-				Severity: "error", Message: err.Error(),
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: ruleID,
+				Severity: "error", File: file, Message: err.Error(),
 			}},
 		}, *asJSON)
 	}
@@ -1650,14 +1880,33 @@ func cmdAmend(args []string) int {
 		prevDigest = prevLock.LockDigest
 	}
 
+	// CP 8.21d: the order is the fix (no override): a stale review is
+	// re-recorded first (no image needed to say so), then Layer 1 must have
+	// passed on these exact bytes.
+	guardRefusal := func(d *diag.Diagnostic) int {
+		return outputCheckReport(dir, m, diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Attempt: st.Attempts, MaxRetries: m.MaxRetries,
+			Amendments: st.BudgetedAmendments(), MaxAmendments: m.MaxAmendments,
+			Gates:       []diag.GateResult{{Name: "L0-amend-guard", Status: diag.StatusFail, Summary: d.Message}},
+			Diagnostics: []diag.Diagnostic{*d},
+		}, *asJSON)
+	}
+	if d := amendReviewGuard(dir, m); d != nil {
+		return guardRefusal(d)
+	}
+
 	ctx, stop := signalContext()
 	defer stop()
-	if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+	if err := ensureImage(ctx, *image, os.Stderr); err != nil {
 		return outputCheckReport(dir, m, imagePullReport(diag.PhaseContract, m.Name, err), *asJSON)
+	}
+	if d := amendLayer1Guard(ctx, *image, dir, m, depMounts, depFlags); d != nil {
+		return guardRefusal(d)
 	}
 
 	runnerArgs := append([]string{"amend"}, depFlags...)
-	rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+	rep, err := amendSandboxFn(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
 		return outputCheckReport(dir, m, diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
@@ -2565,11 +2814,16 @@ func cmdRatchet(args []string) int {
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseRatchet,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
-				Severity: "error", Message: err.Error(),
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: ruleID,
+				Severity: "error", File: file, Message: err.Error(),
 			}},
 		}, *asJSON)
 	}
@@ -2740,6 +2994,8 @@ func cmdCleanup(args []string) int {
 	// CP 7.17a: scripts/docker-bounded.sh's exit trap names its own process,
 	// which is still alive while the trap runs, so its leftovers are reaped.
 	exitedOwner := fs.String("exited-owner", "", "treat containers of this owner (<pid>:<start>:<pid-namespace>) as orphaned")
+	// CP 8.21e: a job's own cleanup (check over several slices after a stop).
+	job := fs.String("job", "", "also remove every container labelled tartarus.job=<job>, live or not (only that job's)")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -2753,7 +3009,12 @@ func cmdCleanup(args []string) int {
 	if *exitedOwner != "" {
 		exited = append(exited, *exitedOwner)
 	}
-	removed, kept, err := docker.CleanupOrphanedContainers(ctx, exited...)
+	removedJob, err := docker.CleanupJobContainers(ctx, *job)
+	removed, kept := 0, 0
+	if err == nil {
+		removed, kept, err = docker.CleanupOrphanedContainers(ctx, exited...)
+	}
+	removed += removedJob
 	if err != nil {
 		return outputReport(diag.Report{
 			Status: diag.StatusFail,
@@ -2783,6 +3044,7 @@ func cmdCleanup(args []string) int {
 	runs := gates.SweepRunCaches(gates.RunCacheRoot(), gates.RunCacheMaxIdle, now)
 	cache := gates.DefaultGateCache().Sweep(gates.GateCacheMaxAge, now)
 	proofs := gates.DefaultProofStore().Sweep(gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes, now)
+	gates.DefaultExecStore().Sweep(gates.ExecStoreMaxAge, now)
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
@@ -2979,6 +3241,7 @@ func cmdExplain(args []string) int {
 	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
 	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
 	tiers := fs.Bool("tiers", false, "Print the tier x gate matrix: every gate as a row, every compliance name as a column")
+	cweMode := fs.Bool("cwe", false, "Explain a CWE weakness: the MISRA guidelines and Tartarus rules covering it, with evidence (with --list: every tracked CWE)")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -3005,6 +3268,9 @@ func cmdExplain(args []string) int {
 	}
 	if *misraMode {
 		return explainMisra(pos, *listAll, *asJSON, *misraTexts)
+	}
+	if *cweMode {
+		return explainCWE(pos, *listAll, *asJSON)
 	}
 	if *listAll {
 		rules := diag.AllRules()
@@ -3238,6 +3504,8 @@ func runCLI(args []string) int {
 		return cmdReview(args[1:])
 	case "upgrade":
 		return cmdUpgrade(args[1:])
+	case "repin":
+		return cmdRepin(args[1:])
 	case "migrate":
 		return cmdMigrate(args[1:])
 	case "build":
@@ -3257,20 +3525,26 @@ func runCLI(args []string) int {
 }
 
 func main() {
+	// CP 8.21e: on the CPU island however started (make dogfood, a shell).
+	envcfg.PinToIsland()
 	os.Exit(runCLI(os.Args[1:]))
 }
 
 // fixResult is the --json payload of `tartarus fix` (CP 1.5).
 type fixResult struct {
-	ReportSchema int               `json:"report_schema"`
-	Status       string            `json:"status"`
-	Phase        string            `json:"phase"`
-	Applied      bool              `json:"applied"`
-	Edits        []fixEditSummary  `json:"edits"`
-	Skipped      []string          `json:"skipped,omitempty"`
-	Diff         string            `json:"diff"`
-	Diagnostics  []diag.Diagnostic `json:"diagnostics"`
-	Reverify     *diag.Report      `json:"reverify,omitempty"`
+	ReportSchema int              `json:"report_schema"`
+	Status       string           `json:"status"`
+	Phase        string           `json:"phase"`
+	Applied      bool             `json:"applied"`
+	Edits        []fixEditSummary `json:"edits"`
+	Suggested    []fixEditSummary `json:"suggested,omitempty"`
+	Skipped      []string         `json:"skipped,omitempty"`
+	// NoMechanicalFix lists occurrences no edit is unambiguous for (CP 8.18).
+	NoMechanicalFix []fix.NoFix       `json:"no_mechanical_fix,omitempty"`
+	Diff            string            `json:"diff"`
+	SuggestedDiff   string            `json:"suggested_diff,omitempty"`
+	Diagnostics     []diag.Diagnostic `json:"diagnostics"`
+	Reverify        *diag.Report      `json:"reverify,omitempty"`
 }
 
 type fixEditSummary struct {
@@ -3333,7 +3607,7 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
-	_, rep, err := runFastCheck(dir, *image, "--assert-fixes")
+	_, rep, err := runFastCheck(dir, *image, "--assert-fixes", "--all-related")
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
@@ -3347,9 +3621,15 @@ func cmdFix(args []string) int {
 		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
 		return 2
 	}
+	suggDiff, err := plan.SuggestedDiff(dir)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "fix: %v\n", err)
+		return 2
+	}
 	res := fixResult{
 		ReportSchema: diag.ReportSchemaVersion, Phase: "fix", Status: diag.StatusPass,
-		Edits: []fixEditSummary{}, Skipped: plan.Skipped, Diff: diff, Diagnostics: plan.Locked,
+		Edits: []fixEditSummary{}, Skipped: plan.Skipped, NoMechanicalFix: plan.NoMechanical, Diff: diff, SuggestedDiff: suggDiff,
+		Diagnostics: plan.Locked,
 	}
 	if res.Diagnostics == nil {
 		res.Diagnostics = []diag.Diagnostic{}
@@ -3358,6 +3638,9 @@ func cmdFix(args []string) int {
 	diag.FillFaultClasses(res.Diagnostics)
 	for _, e := range plan.Edits {
 		res.Edits = append(res.Edits, fixEditSummary{File: e.File, RuleID: e.RuleID, FixID: e.Fix.ID, Line: e.Fix.Range.StartLine})
+	}
+	for _, s := range plan.Suggested {
+		res.Suggested = append(res.Suggested, fixEditSummary{File: s.File, RuleID: s.RuleID, FixID: s.Fix.ID, Line: s.Fix.Range.StartLine})
 	}
 	code := 0
 	if len(plan.Locked) > 0 {
@@ -3390,13 +3673,25 @@ func cmdFix(args []string) int {
 		return code
 	}
 	fmt.Print(diff)
+	if len(plan.Suggested) > 0 {
+		fmt.Printf("suggested (not applied automatically; %d fix(es)):\n", len(plan.Suggested))
+		for _, s := range plan.Suggested {
+			fmt.Printf("  %s:%d %s (%s) [suggested]\n", s.File, s.Fix.Range.StartLine, s.RuleID, s.Fix.ID)
+		}
+		fmt.Print(suggDiff)
+	}
 	for _, d := range plan.Locked {
 		fmt.Printf("%s: %s\n", d.RuleID, d.Message)
 	}
 	for _, sk := range plan.Skipped {
 		fmt.Printf("skipped: %s\n", sk)
 	}
+	for _, n := range plan.NoMechanical {
+		fmt.Printf("no mechanical fix: %s:%d %s (%s)\n", n.File, n.Line, n.RuleID, n.Reason)
+	}
 	switch {
+	case len(plan.Edits) == 0 && len(plan.Suggested) > 0:
+		fmt.Printf("fix: no machine fixes to apply (%d suggested fix(es) listed above; apply manually after review)\n", len(plan.Suggested))
 	case len(plan.Edits) == 0:
 		fmt.Println("fix: no machine fixes to apply")
 	case len(plan.Locked) > 0:
@@ -4042,6 +4337,12 @@ type misraCoverageView struct {
 	OwnerCheckpoint  string   `json:"owner_checkpoint,omitempty"`
 	Summary          string   `json:"summary"`
 	Note             string   `json:"note,omitempty"`
+	// CWE (CP 8.17) is the union of CWEMisra (MISRA C:2025 Addendum 5's ids
+	// for this guideline) and the CWE ids of CWETartarus (Tartarus's own
+	// claims on the rules enforcing it, each proven by a fixture).
+	CWE         []string    `json:"cwe"`
+	CWEMisra    []string    `json:"cwe_misra"`
+	CWETartarus []cwe.Claim `json:"cwe_tartarus"`
 }
 
 // explainMisra implements `tartarus explain --misra <id>` and
@@ -4066,13 +4367,14 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 		g, _ := tb.Lookup(r.ID)
 		sev, _ := tb.Severity(r.ID)
 		t0 := tier0[r.ID]
-		return misraCoverageView{
+		v := misraCoverageView{
 			ID: r.ID, Category: g.Category, Severity: sev, Status: r.Status,
 			Tier0Category: t0.Tier0, Tier0Scope: t0.Scope, Tier0ReplacedBy: t0.ReplacedBy,
 			EvidenceKind: r.EvidenceKind, EnforcingRuleIDs: r.EnforcingRuleIDs,
 			Fixture: r.Fixture, OwnerCheckpoint: r.OwnerCheckpoint,
 			Summary: g.Summary, Note: r.Note,
 		}
+		return withGuidelineCWE(v, r.EnforcingRuleIDs)
 	}
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
@@ -4139,6 +4441,12 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 	}
 	if v.Note != "" {
 		fmt.Printf("  Note:         %s\n", v.Note)
+	}
+	if len(v.CWEMisra) > 0 {
+		fmt.Printf("  CWE (MISRA C:2025 Addendum 5): %s\n", strings.Join(v.CWEMisra, ", "))
+	}
+	for _, c := range v.CWETartarus {
+		fmt.Printf("  CWE (Tartarus, %s): %s via %s, proven by %s\n", c.Layer, c.CWE, c.Rule, strings.Join(c.Fixtures, ", "))
 	}
 	// CP 2.14: the compliant mechanism that provides a capability this
 	// guideline seems to forbid (docs/misra/mechanisms.md).
@@ -4247,6 +4555,7 @@ func cmdAudit(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"image": true, "report": true, "upstream": true})
 	fs := flag.NewFlagSet("audit", flag.ContinueOnError)
 	gcs := fs.Bool("gcs", false, "Print the Guideline Compliance Summary")
+	locks := fs.Bool("locks", false, "Report every slice's contract-lock state under <path>: lock, dependency locks, review attestation, zero deviations (CP 8.19)")
 	ubMode := fs.Bool("ub", false, "Print the C90 undefined-behaviour ledger: counts and the residual list")
 	cleanRoomMode := fs.Bool("clean-room", false, "Run the clean-room spec, evidence log, visibility, and similarity audit (CP 4.0a)")
 	upstreamPath := fs.String("upstream", "", "Path to upstream reference source (outside ~/Work) for --clean-room similarity/spec checks")
@@ -4259,6 +4568,27 @@ func cmdAudit(args []string) int {
 			return 0
 		}
 		return 2
+	}
+	if *locks {
+		if len(pos) < 1 || *gcs || *ubMode || *cleanRoomMode {
+			printUsage("audit")
+			return 2
+		}
+		r, err := audit.BuildLocks(audit.LocksInputs{Target: pos[0], CountSuppressions: gates.CountSuppressions})
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "audit:", err)
+			return 2
+		}
+		if *asJSON {
+			enc := json.NewEncoder(os.Stdout)
+			enc.SetIndent("", "  ")
+			if err := enc.Encode(r); err != nil {
+				return 2
+			}
+		} else {
+			r.WriteText(os.Stdout)
+		}
+		return r.ExitCode()
 	}
 	if *cleanRoomMode {
 		if len(pos) < 1 {
@@ -4324,6 +4654,21 @@ func cmdAudit(args []string) int {
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "audit:", err)
 		return 2
+	}
+	// Repository mode inventories ownership without running slice checks.
+	if _, statErr := os.Stat(filepath.Join(dir, contract.ManifestFilename)); os.IsNotExist(statErr) && *asJSON && !*strict && *reportPath == "" && audit.IsProjectRoot(dir) {
+		summary, err := audit.RepositoryGCS(dir, in.Table, in.Coverage)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "audit:", err)
+			return 2
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"summary": summary}); err != nil {
+			return 2
+		}
+		if summary.Mandatory != 14 || summary.Unenforced != 0 || summary.Deviations != 0 {
+			return 1
+		}
+		return 0
 	}
 	m, err := contract.LoadManifest(dir)
 	switch {

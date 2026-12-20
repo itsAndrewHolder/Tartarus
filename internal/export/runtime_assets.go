@@ -1,11 +1,13 @@
 package export
 
 import (
+	"fmt"
 	"io/fs"
 	"path"
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/arch"
+	"github.com/itsAndrewHolder/Tartarus/internal/devmap"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
@@ -22,15 +24,22 @@ const TartarusU64OptH = `/*
 #ifndef TARTARUS_U64OPT_H
 #define TARTARUS_U64OPT_H
 
-typedef unsigned long t_u64n;
+/* CP 8.13: t_u64n (unsigned long, size-checked to 8 bytes) comes from the
+ * lane's generated tartarus_types.h, found first on the include path. */
+#include <tartarus_types.h>
 
 #endif /* TARTARUS_U64OPT_H */
 `
 
 // cycleRuntimeAssets returns the optional cycle-counter sources in modular
 // exports. Compile the files selected for the target alongside the lane
-// runtime.
+// runtime. A lane that places device objects (arch/devices.json, CP 8.21c:
+// the DOS BIOS tick word) also gets its generated device object,
+// arch/<asm_arch>/t_devices_<lane>.obj, to link with them.
 func cycleRuntimeAssets(write func(string, string) error) error {
+	if err := deviceObjectAssets(write); err != nil {
+		return err
+	}
 	seen := make(map[string]bool)
 	for _, lane := range lanes.All() {
 		for _, source := range lane.CycleSources {
@@ -61,6 +70,42 @@ func cycleRuntimeAssets(write func(string, string) error) error {
 		}
 	}
 	return nil
+}
+
+// deviceObjectAssets writes each device-placing lane's generated linker
+// object (internal/devmap), named DeviceObjectAsset(lane).
+func deviceObjectAssets(write func(string, string) error) error {
+	table, err := devmap.Load()
+	if err != nil {
+		return err
+	}
+	for _, lane := range table.Lanes() {
+		obj, ok, err := table.WatcomOMF(lane)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			continue
+		}
+		name, err := DeviceObjectAsset(lane)
+		if err != nil {
+			return err
+		}
+		if err := write(name, string(obj)); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// DeviceObjectAsset is the export path of lane's device object, beside the
+// lane's other arch sources.
+func DeviceObjectAsset(lane string) (string, error) {
+	profile, ok := lanes.Get(lane)
+	if !ok || profile.AsmArch == "" {
+		return "", fmt.Errorf("devices: lane %q has no arch directory", lane)
+	}
+	return path.Join("arch", profile.AsmArch, devmap.ObjectName(lane)), nil
 }
 
 // localIncludes returns the quoted #include names in src.
@@ -180,7 +225,7 @@ t_u8 *t_canary_scratch(void);
  * (tartarus_sync_pthreads.c or tartarus_sync_single.c).
  */
 /* Initialize *m unlocked; returns 0, or non-zero if the backend refuses. */
-int t_mutex_init(t_mutex_t *m);
+t_i32 t_mutex_init(t_mutex_t *m);
 
 /* Lock *m; the single-thread backend asserts it was unlocked. */
 void t_mutex_lock(t_mutex_t *m);
@@ -194,15 +239,9 @@ void t_mutex_destroy(t_mutex_t *m);
 /*
  * Runtime line printers (CP 3.5), defined in include/tartarus_rt_assert.c and
  * called by every lane runtime; output goes through t_rt_write
- * (include/tartarus_rt_asm.h).
- * t_rt_print_line writes "<head><name><sep><value>[: <tail>]\n" to fd from a
- * bounded stack buffer (512 bytes; head and name stop at byte 448 so value
- * and ": " always fit, the rest is truncated, the '\n' is kept), continuing
- * partial writes for at most 64 write calls. A negative value is printed as
- * its magnitude after a sep ending in '-'; a null tail prints no ": <tail>".
+ * (include/tartarus_rt_asm.h). t_rt_print_line, which only the runtimes call,
+ * is declared there with the lane's int and long (CP 8.13).
  */
-void t_rt_print_line(int fd, const char *head, const char *name, const char *sep,
-                     unsigned long value, const char *tail);
 
 /* Encode the site as eight hexadecimal digits after marker, emit it, then trap. */
 void t_rt_report_site(const char *marker, t_u32 site);
@@ -335,7 +374,7 @@ static pthread_mutex_t *t_mutex_native(t_mutex_t *m)
     return (pthread_mutex_t *)raw;
 }
 
-int t_mutex_init(t_mutex_t *m)
+t_i32 t_mutex_init(t_mutex_t *m)
 {
     int rc;
 
@@ -380,7 +419,7 @@ const TartarusSyncSingleC = `/* @tartarus-file version=0.4.0 schema=1 env=freest
  */
 #include "tartarus_sync.h"
 
-int t_mutex_init(t_mutex_t *m)
+t_i32 t_mutex_init(t_mutex_t *m)
 {
     t_assert(m != NULL);
     m->initialized = 1;

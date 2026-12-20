@@ -6,11 +6,12 @@
  * truly freestanding 16-bit lane is the bare-lane work in
  * docs/research/bare-16bit-lane.md. It calls no Watcom library function:
  * every port access, the exit and the vector set go through the declared
- * port kit in arch/dos/t_rt_asm.asm (CP 6.10c), so it compiles with -za
- * like the slices (-za -wx -we -dmain=t_dos_user_main).
+ * port kit (CP 6.10c; C in arch/dos/t_rt_port.c since CP 8.21c), so it
+ * compiles with -za like the slices (-za -wx -we -dmain=t_dos_user_main).
  */
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
+#include "t_dos_runtime.h"
 
 enum { COM1_DATA = 0x3F8 };
 enum { COM1_IER = 0x3F9 };
@@ -26,12 +27,11 @@ struct t_dos_canary_arena_s {
     t_u8 scratch[64];
     t_u16 post_guard[8];
 };
-
 static struct t_dos_canary_arena_s g_canary_arena;
-static int g_com_ready = 0;
+static t_irt g_com_ready = 0;
 
-#include "t_dos_runtime.h"
-
+/* Set up the serial port once. Both main and the first write
+ * through com1_putc can request initialization. */
 static void com1_init(void)
 {
     if (g_com_ready != 0) {
@@ -70,49 +70,49 @@ static void com1_puts(const char *s)
     }
 }
 
-static void com1_put_u32(unsigned long v)
+static void com1_put_u32(t_u32 v)
 {
     char buf[16];
-    int idx = 0;
-    if (v == 0UL) {
+    t_i16 idx = 0;
+    if (v == 0U) {
         com1_putc('0');
         return;
     }
-    while ((v > 0UL) && (idx < 15)) {
-        buf[idx] = (char)('0' + (int)(v % 10UL));
-        v /= 10UL;
+    while ((v > 0U) && (idx < 15)) {
+        buf[idx] = "0123456789"[v % 10U];
+        v /= 10U;
         ++idx;
     }
     /* A 32-bit value has at most 10 digits: none was dropped (CP 3.5: this
      * printer is off the assert path, so the check cannot re-enter it). */
-    t_assert(v == 0UL);
+    t_assert(v == 0U);
     while (idx > 0) {
         --idx;
         com1_putc(buf[idx]);
     }
 }
 
-static void com1_put_i32(long v)
+static void com1_put_i32(t_i32 v)
 {
-    unsigned long uv;
-    if (v < 0L) {
+    t_u32 uv;
+    if (v < 0) {
         com1_putc('-');
-        uv = (unsigned long)(-(v + 1L)) + 1UL;
+        uv = (t_u32)(-(v + 1)) + 1U;
     } else {
-        uv = (unsigned long)v;
+        uv = (t_u32)v;
     }
     com1_put_u32(uv);
 }
 
-static void qemu_halt_code(int exit_val)
+static void qemu_halt_code(t_irt exit_val)
 {
-    t_port_out8(QEMU_EXIT_PORT, (unsigned int)exit_val);
+    t_port_out8(QEMU_EXIT_PORT, (t_urt)exit_val);
     t_dos_exit(exit_val);
 }
 
 static void init_canaries(void)
 {
-    int i;
+    t_irt i;
     for (i = 0; i < 8; ++i) {
         g_canary_arena.pre_guard[i] = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
         g_canary_arena.post_guard[i] = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
@@ -122,18 +122,18 @@ static void init_canaries(void)
     }
 }
 
-static int verify_canaries(void)
+static t_bool verify_canaries(void)
 {
-    int i;
+    t_irt i;
     for (i = 0; i < 8; ++i) {
         if (g_canary_arena.pre_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
-            return 0;
+            return T_FALSE;
         }
         if (g_canary_arena.post_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
-            return 0;
+            return T_FALSE;
         }
     }
-    return 1;
+    return T_TRUE;
 }
 
 t_u8 *t_canary_scratch(void)
@@ -162,7 +162,7 @@ void t_hot_assert(t_bool ok)
 
 void t_secure_zero(void *ptr, size_t len)
 {
-    volatile unsigned char *p;
+    volatile t_u8 *p;
     size_t i;
     /* A NULL buffer is only valid when there is nothing to zero. */
     t_assert((ptr != NULL) || (len == 0U));
@@ -170,7 +170,7 @@ void t_secure_zero(void *ptr, size_t len)
         return;
     }
     /* SAFETY: ptr is non-NULL and owns len bytes; volatile keeps the stores. */
-    p = (volatile unsigned char *)ptr;
+    p = (volatile t_u8 *)ptr;
     for (i = 0U; i < len; ++i) {
         p[i] = 0U;
     }
@@ -181,7 +181,7 @@ void t_emit_u32(const char *tag, t_u32 val)
     com1_puts("T_DIFF:");
     com1_puts(tag != NULL ? tag : "anon");
     com1_putc('=');
-    com1_put_u32((unsigned long)val);
+    com1_put_u32(val);
     com1_putc('\n');
 }
 
@@ -190,7 +190,7 @@ void t_emit_i32(const char *tag, t_i32 val)
     com1_puts("T_DIFF:");
     com1_puts(tag != NULL ? tag : "anon");
     com1_putc('=');
-    com1_put_i32((long)val);
+    com1_put_i32(val);
     com1_putc('\n');
 }
 
@@ -207,7 +207,7 @@ t_u8 t_nondet_u8(void)
 int main(void)
 {
     volatile t_u16 stack_head_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
-    int rc;
+    t_irt rc;
     volatile t_u16 stack_tail_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
 
     com1_init();
@@ -216,7 +216,7 @@ int main(void)
 
     rc = t_dos_user_main();
 
-    if ((verify_canaries() == 0) ||
+    if ((verify_canaries() == T_FALSE) ||
         (stack_head_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) ||
         (stack_tail_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO))) {
         com1_puts("T_DOS_CANARY_CORRUPT\n");
@@ -225,23 +225,23 @@ int main(void)
     }
 
     com1_puts("T_DOS_EXIT:");
-    com1_put_i32((long)rc);
+    com1_put_i32((t_i32)rc);
     com1_putc('\n');
     qemu_halt_code(rc == 0 ? 0x10 : 0x11);
     return rc;
 }
 
 /* Four upper-case hex digits, most significant first (iterative). */
-static void com1_put_hex4(unsigned int v)
+static void com1_put_hex4(t_urt v)
 {
     static const char digits[] = "0123456789ABCDEF";
-    unsigned int shift;
+    t_urt shift;
     for (shift = 16U; shift > 0U; shift -= 4U) {
         com1_putc(digits[(v >> (shift - 4U)) & 0x0FU]);
     }
 }
 
-void t_dos_report_fault(unsigned int cs, unsigned int ip, unsigned int base)
+void t_dos_report_fault(t_urt cs, t_urt ip, t_urt base)
 {
     com1_puts("T_DOS_FAULT:DIV_BY_ZERO cs=");
     com1_put_hex4(cs);

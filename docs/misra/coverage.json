@@ -111,61 +111,69 @@
   },
   {
    "id": "Dir 4.5",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-5"
+   ],
+   "fixture": "testdata/misra25/d4_5",
    "owner_checkpoint": "8.12",
-   "note": "No gate checks this yet."
+   "note": "Checks same-scope identifiers and slice-wide file, external and macro names for typographic collisions."
   },
   {
    "id": "Dir 4.6",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-6"
+   ],
+   "fixture": "testdata/misra25/d4_6",
    "owner_checkpoint": "8.13",
-   "note": "No gate checks this yet."
+   "note": "Reports declarations written with basic integer types instead of sized typedefs."
   },
   {
    "id": "Dir 4.7",
-   "status": "unenforced",
-   "evidence_kind": [
-    "review"
-   ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
-  },
-  {
-   "id": "Dir 4.8",
-   "status": "unenforced",
-   "evidence_kind": [
-    "review"
-   ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.14",
-   "note": "No gate checks this yet."
-  },
-  {
-   "id": "Dir 4.9",
-   "status": "enforced",
+   "status": "partial",
    "evidence_kind": [
     "static-decidable",
     "review"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R17-7"
+   ],
+   "fixture": "testdata/misra25/r17_7/neg_status",
+   "owner_checkpoint": "10.1",
+   "note": "T-M25-R17-7 catches discarded returns; status-enum enforcement lands in 10.1."
+  },
+  {
+   "id": "Dir 4.8",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-M25-D4-8"
+   ],
+   "fixture": "testdata/misra25/d4_8",
+   "owner_checkpoint": "8.14",
+   "note": "Flags units passing only pointers to a slice header's complete type; size or storage counts."
+  },
+  {
+   "id": "Dir 4.9",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
     "T-L1-NO-FN-MACRO"
    ],
-   "fixture": "testdata/negative/04_fn_macro",
-   "owner_checkpoint": "",
-   "note": "Function-like macro fixture fails tartarus-lint."
+   "fixture": "testdata/misra25/d4_9",
+   "owner_checkpoint": "8.15",
+   "note": "Tier 0 bans every function-like macro; the Dir 4.9 claim covers C89 to C17."
   },
   {
    "id": "Dir 4.10",
@@ -208,36 +216,49 @@
   },
   {
    "id": "Dir 4.13",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic",
+    "formal"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-D4-13",
+    "T-L4-HANDLE-LEAK",
+    "T-L5-HANDLE-LEAK"
+   ],
+   "fixture": "testdata/misra25/d4_13/neg_leak_on_error_path",
+   "owner_checkpoint": "8.21a",
+   "note": "t_os handles: lint per function, T_OS_LEAK marker, L5 balance (fixtures 104, 105)."
   },
   {
    "id": "Dir 4.14",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-14"
+   ],
+   "fixture": "testdata/misra25/d4_14/neg_index",
    "owner_checkpoint": "8.11",
-   "note": "No gate checks this yet."
+   "note": "Intraprocedural t_os/t_host taint; any dominating comparison clears it. Review ranges, aliases, cross-function flows."
   },
   {
    "id": "Dir 4.15",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-D4-15",
+    "T-L4-ASAN-UBSAN"
+   ],
+   "fixture": "testdata/misra25/d4_15",
    "owner_checkpoint": "8.10",
-   "note": "No gate checks this yet."
+   "note": "T-M25-D4-15 guards float ops; L4-asan-ubsan flags float-cast-overflow and divide-by-zero (mech-ieee-detected)."
   },
   {
    "id": "Rule 1.1",
@@ -340,16 +361,18 @@
   },
   {
    "id": "Rule 2.6",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
-    "compiler"
+    "compiler",
+    "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-M25-R2-6"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/unused/neg_unused_label",
    "owner_checkpoint": "8.29",
-   "note": "gcc -Wunused-label."
+   "note": "Native check per function; an unused attribute does not silence it. gcc -Wunused-label as well."
   },
   {
    "id": "Rule 2.7",
@@ -368,14 +391,16 @@
   },
   {
    "id": "Rule 2.8",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R2-8"
+   ],
+   "fixture": "testdata/misra25/unused/neg_unused_static",
    "owner_checkpoint": "8.29",
-   "note": "No gate checks this yet."
+   "note": "Native check over all sources and tests of a slice; public-header objects are its interface."
   },
   {
    "id": "Rule 3.1",
@@ -384,7 +409,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-3.1"
    ],
    "fixture": "testdata/compiler_evidence/rule_3.1",
    "owner_checkpoint": "",
@@ -392,14 +418,17 @@
   },
   {
    "id": "Rule 4.1",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-MISRA-4.1",
+    "T-M25-R4-1"
+   ],
+   "fixture": "testdata/misra25/r4_1/neg_hex_runon",
    "owner_checkpoint": "8.30",
-   "note": "No gate checks this yet."
+   "note": "Native token check before string concatenation, plus the Cppcheck addon."
   },
   {
    "id": "Rule 4.2",
@@ -408,7 +437,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-4.2"
    ],
    "fixture": "",
    "owner_checkpoint": "",
@@ -416,16 +446,17 @@
   },
   {
    "id": "Rule 5.1",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-M25-R5-1",
     "T-MISRA-5.1"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r5_1/neg_collision_at_31",
    "owner_checkpoint": "8.28",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "Native length and case-sensitive prefix checks across translation units and dependency headers."
   },
   {
    "id": "Rule 5.2",
@@ -535,14 +566,18 @@
   },
   {
    "id": "Rule 5.10",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R5-10",
+    "T-MISRA-5.10"
+   ],
+   "fixture": "testdata/misra25/reserved/neg_declare_exit",
    "owner_checkpoint": "8.27",
-   "note": "No gate checks this yet."
+   "note": "Native finding: A declaration uses a name reserved for the compiler or the C library."
   },
   {
    "id": "Rule 6.1",
@@ -574,14 +609,16 @@
   },
   {
    "id": "Rule 6.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R6-3"
+   ],
+   "fixture": "testdata/misra25/r6_3/neg_union_bitfield",
    "owner_checkpoint": "8.31",
-   "note": "No gate checks this yet."
+   "note": "Checks direct union members and bit-fields exposed through anonymous structs."
   },
   {
    "id": "Rule 7.1",
@@ -644,7 +681,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-8.1"
    ],
    "fixture": "testdata/compiler_evidence/rule_8.1",
    "owner_checkpoint": "",
@@ -708,14 +746,17 @@
   },
   {
    "id": "Rule 8.6",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-8.6"
+   ],
    "fixture": "",
    "owner_checkpoint": "13.22",
-   "note": "No card names this yet; owner unclear, final self-audit (13.22)."
+   "note": "Cppcheck addon reports it (CP 8.16); final self-audit (13.22) owns a fixture."
   },
   {
    "id": "Rule 8.7",
@@ -800,29 +841,29 @@
   },
   {
    "id": "Rule 8.18",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
     "T-L1-NO-TENTATIVE-DEF"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.2",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/r8_18_19/neg_8_18",
+   "owner_checkpoint": "",
+   "note": "Headers, non-static .c and duplicate tentative definitions fail T-L1-NO-TENTATIVE-DEF."
   },
   {
    "id": "Rule 8.19",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
     "T-L1-NO-TENTATIVE-DEF"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.2",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/r8_18_19/neg_8_19_obj",
+   "owner_checkpoint": "",
+   "note": "Extern object and function declarations in .c files fail T-L1-NO-TENTATIVE-DEF."
   },
   {
    "id": "Rule 9.1",
@@ -837,9 +878,9 @@
     "T-MISRA-9.1",
     "T-L4-MSAN"
    ],
-   "fixture": "testdata/negative/12_uninit_msan",
-   "owner_checkpoint": "",
-   "note": "Uninitialized-read fixture fails MSan. clang -Wuninitialized."
+   "fixture": "testdata/misra25/legacy/neg_9_1",
+   "owner_checkpoint": "8.16",
+   "note": "Uninitialized-read fixture fails L4-msan (CP 8.16); clang -Wuninitialized also warns."
   },
   {
    "id": "Rule 9.2",
@@ -882,14 +923,18 @@
   },
   {
    "id": "Rule 10.2",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R10-2",
+    "T-MISRA-10.2"
+   ],
+   "fixture": "testdata/misra25/essential/neg_char_add",
    "owner_checkpoint": "8.22",
-   "note": "No gate checks this yet."
+   "note": "Native: character +/- only as digit or letter offsets, or constant offsets stored back."
   },
   {
    "id": "Rule 10.3",
@@ -923,14 +968,18 @@
   },
   {
    "id": "Rule 10.5",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R10-5",
+    "T-MISRA-10.5"
+   ],
+   "fixture": "testdata/misra25/essential/neg_cast_bool",
    "owner_checkpoint": "8.22",
-   "note": "No gate checks this yet."
+   "note": "Native: casts into or out of Boolean, into another enum, char to or from floating."
   },
   {
    "id": "Rule 10.6",
@@ -973,25 +1022,33 @@
   },
   {
    "id": "Rule 11.1",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R11-1",
+    "T-MISRA-11.1"
+   ],
+   "fixture": "testdata/misra25/conversions/neg_fnptr_to_voidptr",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Native: any conversion to or from a function pointer, except decay, null and void."
   },
   {
    "id": "Rule 11.2",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R11-2",
+    "T-MISRA-11.2"
+   ],
+   "fixture": "testdata/misra25/conversions/neg_incomplete_cast",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Native: conversions to or from pointers to types incomplete at that point."
   },
   {
    "id": "Rule 11.3",
@@ -1010,16 +1067,16 @@
   },
   {
    "id": "Rule 11.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-11.4"
+    "T-M25-R11-4"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.7",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "fixture": "testdata/misra25/r11_4/neg_mmio_style",
+   "owner_checkpoint": "",
+   "note": "Pointer and arithmetic conversions in either direction, including MMIO addresses. Null pointer constants are allowed."
   },
   {
    "id": "Rule 11.5",
@@ -1077,14 +1134,16 @@
   },
   {
    "id": "Rule 11.11",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.3",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R11-11"
+   ],
+   "fixture": "testdata/misra25/r11_11/neg_if",
+   "owner_checkpoint": "",
+   "note": "T-M25-R11-11 checks implicit pointer tests in conditions and logical expressions."
   },
   {
    "id": "Rule 12.1",
@@ -1142,25 +1201,31 @@
   },
   {
    "id": "Rule 12.5",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R12-5"
+   ],
+   "fixture": "testdata/misra25/r12_5/neg_sizeof_param",
    "owner_checkpoint": "8.33",
-   "note": "No gate checks this yet."
+   "note": "Checks the declared type of the parameter, through typedefs, parentheses and casts."
   },
   {
    "id": "Rule 13.2",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R13-2",
+    "T-L4-DIFF-DIVERGENCE"
+   ],
+   "fixture": "testdata/misra25/r13_2/neg_args_shared_global",
    "owner_checkpoint": "8.32",
-   "note": "No gate checks this yet."
+   "note": "T-M25-R13-2 checks one source file; L4-diff-exec compares gcc and clang runs."
   },
   {
    "id": "Rule 13.3",
@@ -1217,14 +1282,18 @@
   },
   {
    "id": "Rule 14.1",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R14-1",
+    "T-MISRA-14.1"
+   ],
+   "fixture": "testdata/misra25/essential/neg_float_loop",
    "owner_checkpoint": "8.22",
-   "note": "No gate checks this yet."
+   "note": "Native: a floating object deciding a loop exit and modified in the loop."
   },
   {
    "id": "Rule 14.2",
@@ -1342,9 +1411,9 @@
    "enforcing_rule_ids": [
     "T-MISRA-15.6"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.40",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "fixture": "testdata/fix/T-MISRA-15.6/before",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; it does not report an unbraced switch body."
   },
   {
    "id": "Rule 15.7",
@@ -1355,9 +1424,9 @@
    "enforcing_rule_ids": [
     "T-MISRA-15.7"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.40",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "fixture": "testdata/fix/T-MISRA-15.7/before",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only."
   },
   {
    "id": "Rule 16.1",
@@ -1454,14 +1523,18 @@
   },
   {
    "id": "Rule 17.1",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-17.1"
+   ],
+   "fixture": "testdata/misra25/banned/neg_stdarg",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20) will enforce this."
+   "note": "Banned-library table (CP 8.20): <stdarg.h> header and va_* macros."
   },
   {
    "id": "Rule 17.2",
@@ -1485,7 +1558,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-17.3"
    ],
    "fixture": "testdata/compiler_evidence/rule_17.3",
    "owner_checkpoint": "",
@@ -1520,16 +1594,16 @@
   },
   {
    "id": "Rule 17.7",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-MISRA-17.7"
+    "T-M25-R17-7"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r17_7/neg_plain",
    "owner_checkpoint": "8.4",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "note": "T-M25-R17-7 flags discarded non-void return values with a suggested (void) fix."
   },
   {
    "id": "Rule 17.8",
@@ -1547,25 +1621,29 @@
   },
   {
    "id": "Rule 17.12",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R17-12"
+   ],
+   "fixture": "testdata/misra25/conversions/neg_bare_designator",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Native: a function name only as a call's callee or under unary &."
   },
   {
    "id": "Rule 17.13",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R17-13"
+   ],
+   "fixture": "testdata/misra25/r17_13/neg_const_typedef_fn",
    "owner_checkpoint": "8.24",
-   "note": "No gate checks this yet."
+   "note": "Native: no const or volatile on a function type, wherever the type is written."
   },
   {
    "id": "Rule 18.1",
@@ -1584,25 +1662,31 @@
   },
   {
    "id": "Rule 18.2",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.8",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R18-2"
+   ],
+   "fixture": "testdata/misra25/r18_2_3/neg_sub_two_arrays",
+   "owner_checkpoint": "",
+   "note": "Conservative same-object provenance check; flags unknown pointer subtraction."
   },
   {
    "id": "Rule 18.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.8",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R18-3"
+   ],
+   "fixture": "testdata/misra25/r18_2_3/neg_lt_unknown",
+   "owner_checkpoint": "",
+   "note": "Conservative same-object provenance check; flags unknown pointer ordering."
   },
   {
    "id": "Rule 18.4",
@@ -1633,82 +1717,105 @@
   },
   {
    "id": "Rule 18.6",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.9",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R18-6"
+   ],
+   "fixture": "testdata/misra25/r18_6/neg_return",
+   "owner_checkpoint": "",
+   "note": "Intraprocedural check for escaping automatic addresses; callee-stored pointers are not tracked."
   },
   {
    "id": "Rule 18.9",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R18-9"
+   ],
+   "fixture": "testdata/misra25/conversions/neg_temp_array",
    "owner_checkpoint": "8.23",
-   "note": "No gate checks this yet."
+   "note": "Native: no array-to-pointer conversion of an array that is not an lvalue."
   },
   {
    "id": "Rule 19.1",
    "status": "partial",
    "evidence_kind": [
-    "dynamic"
+    "static-decidable",
+    "dynamic",
+    "formal"
    ],
    "enforcing_rule_ids": [
-    "T-L4-ASAN-UBSAN"
+    "T-M25-R19-1",
+    "T-L4-ASAN-UBSAN",
+    "T-L5-CBMC"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r19_1/neg_memcpy_shift",
    "owner_checkpoint": "8.34",
-   "note": "Detected, but no negative fixture proves it yet."
+   "note": "CBMC checks memcpy overlap on bounded harness paths (neg_cbmc_overlap), excluding general record assignments."
   },
   {
    "id": "Rule 19.2",
-   "status": "unenforced",
+   "status": "disapplied",
+   "replaced_by": "T-L1-TAGGED-UNION",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.6",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-L1-TAGGED-UNION"
+   ],
+   "fixture": "testdata/misra25/tagged_union",
+   "owner_checkpoint": "",
+   "note": "Disapplied by Tier 0 GRP; replaced by T-L1-TAGGED-UNION."
   },
   {
    "id": "Rule 19.3",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.5",
-   "note": "No gate checks this yet."
+   "enforcing_rule_ids": [
+    "T-M25-R19-3"
+   ],
+   "fixture": "testdata/misra25/r19_3/neg_cross_read",
+   "owner_checkpoint": "8.6",
+   "note": "Same-function union tracking via T-M25-R19-3; pointer/param cases closed by 8.6."
   },
   {
    "id": "Rule 20.1",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R20-1",
+    "T-MISRA-20.1"
+   ],
+   "fixture": "testdata/misra25/preproc/neg_late_include",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Native finding: An include appears after program text in the same file."
   },
   {
    "id": "Rule 20.2",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R20-2",
+    "T-MISRA-20.2"
+   ],
+   "fixture": "testdata/misra25/preproc/neg_bad_header_name",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Native finding: A header name contains a quote, backslash or comment opener."
   },
   {
    "id": "Rule 20.3",
@@ -1718,7 +1825,8 @@
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.3"
    ],
    "fixture": "testdata/compiler_evidence/rule_20.3",
    "owner_checkpoint": "5.12",
@@ -1754,14 +1862,17 @@
   },
   {
    "id": "Rule 20.6",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R20-6"
+   ],
+   "fixture": "testdata/misra25/preproc/neg_directive_in_arg",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Native finding: A directive occurs inside a macro argument."
   },
   {
    "id": "Rule 20.7",
@@ -1778,14 +1889,18 @@
   },
   {
    "id": "Rule 20.8",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R20-8",
+    "T-MISRA-20.8"
+   ],
+   "fixture": "testdata/misra25/preproc/neg_if_two",
    "owner_checkpoint": "8.26",
-   "note": "No gate checks this yet."
+   "note": "Native finding: A conditional directive evaluates to a value outside 0 and 1."
   },
   {
    "id": "Rule 20.9",
@@ -1794,7 +1909,8 @@
     "compiler"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.9"
    ],
    "fixture": "",
    "owner_checkpoint": "",
@@ -1816,25 +1932,31 @@
   },
   {
    "id": "Rule 20.11",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.11"
+   ],
    "fixture": "",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Cppcheck addon reports it (CP 8.16); T-L1-PP-ALLOWLIST (5.12) also covers it."
   },
   {
    "id": "Rule 20.12",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
+   "enforcing_rule_ids": [
+    "T-MISRA-20.12"
+   ],
    "fixture": "",
    "owner_checkpoint": "5.12",
-   "note": "Preprocessor allow-list T-L1-PP-ALLOWLIST (5.12) covers this; card lacks the number."
+   "note": "Cppcheck addon reports it (CP 8.16); T-L1-PP-ALLOWLIST (5.12) also covers it."
   },
   {
    "id": "Rule 20.13",
@@ -1844,7 +1966,8 @@
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.13"
    ],
    "fixture": "testdata/compiler_evidence/rule_20.13",
    "owner_checkpoint": "5.12",
@@ -1858,7 +1981,8 @@
     "review"
    ],
    "enforcing_rule_ids": [
-    "T-GCC-*"
+    "T-GCC-*",
+    "T-MISRA-20.14"
    ],
    "fixture": "testdata/compiler_evidence/rule_20.14",
    "owner_checkpoint": "5.12",
@@ -1866,14 +1990,18 @@
   },
   {
    "id": "Rule 20.15",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R20-15",
+    "T-MISRA-20.15"
+   ],
+   "fixture": "testdata/misra25/reserved/neg_define_gnu_source",
    "owner_checkpoint": "8.27",
-   "note": "No gate checks this yet."
+   "note": "Native finding: #define or #undef of a reserved name, feature-test macros included."
   },
   {
    "id": "Rule 21.3",
@@ -1891,45 +2019,49 @@
   },
   {
    "id": "Rule 21.4",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
     "T-L1-BANNED-LIBC",
     "T-MISRA-21.4"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/banned/neg_setjmp_h",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (CP 8.20): <setjmp.h>, setjmp, longjmp; t_ctx pending (9.14)."
   },
   {
    "id": "Rule 21.5",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
     "T-L1-NO-SIGNAL",
     "T-MISRA-21.5"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/banned/neg_signal_h",
+   "owner_checkpoint": "8.20",
+   "note": "Banned-library table (CP 8.20): <signal.h>; signal()/raise() via T-L1-NO-SIGNAL."
   },
   {
    "id": "Rule 21.6",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable"
    ],
    "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
     "T-L1-BANNED-LIBC",
+    "T-M25-OS-CONFINE",
     "T-MISRA-21.6"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/os_confine/neg_stdio",
+   "owner_checkpoint": "8.21",
+   "note": "Tier 0 bans <stdio.h> and its names; Tiers 1-3 (outside this plan) get Cppcheck's finding."
   },
   {
    "id": "Rule 21.7",
@@ -1960,29 +2092,37 @@
   },
   {
    "id": "Rule 21.9",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.9"
+   ],
+   "fixture": "testdata/misra25/banned/neg_qsort",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20) will enforce this."
+   "note": "Banned-library table (CP 8.20): qsort/bsearch; hint names t_sort."
   },
   {
    "id": "Rule 21.10",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
+    "T-L1-BANNED-LIBC",
+    "T-M25-OS-CONFINE",
+    "T-MISRA-21.10"
+   ],
+   "fixture": "testdata/misra25/banned/neg_time_h",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20); OS confinement (8.21) also covers it."
+   "note": "Banned-library table (CP 8.20): <time.h>; its names via T-M25-OS-CONFINE (8.21)."
   },
   {
    "id": "Rule 21.13",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "static-decidable",
     "review"
@@ -1990,31 +2130,39 @@
    "enforcing_rule_ids": [
     "T-L1-CTYPE-CAST"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/legacy/neg_21_13",
+   "owner_checkpoint": "8.16",
+   "note": "Raw char passed to isdigit fails tartarus-lint (glibc macros off for analysis)."
   },
   {
    "id": "Rule 21.14",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.14"
+   ],
+   "fixture": "testdata/misra25/banned/neg_memcmp_string",
    "owner_checkpoint": "8.20",
-   "note": "Banned-library table (8.20) will enforce this."
+   "note": "Banned-library table (CP 8.20): memcmp on plain-char data, stricter than the guideline."
   },
   {
    "id": "Rule 21.15",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R21-15",
+    "T-MISRA-21.15"
+   ],
+   "fixture": "testdata/misra25/r21_15/neg_u8_to_struct",
    "owner_checkpoint": "8.25",
-   "note": "No gate checks this yet."
+   "note": "Native: memcpy, memmove and memcmp arguments, as written, point to compatible types."
   },
   {
    "id": "Rule 21.16",
@@ -2023,7 +2171,8 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-L1-NO-MEMCMP-STRUCT"
+    "T-L1-NO-MEMCMP-STRUCT",
+    "T-MISRA-21.16"
    ],
    "fixture": "testdata/negative/09_memcmp_struct",
    "owner_checkpoint": "",
@@ -2031,51 +2180,63 @@
   },
   {
    "id": "Rule 21.17",
-   "status": "partial",
+   "status": "enforced",
    "evidence_kind": [
     "dynamic"
    ],
    "enforcing_rule_ids": [
     "T-L4-ASAN-UBSAN"
    ],
-   "fixture": "",
-   "owner_checkpoint": "",
-   "note": "Detected, but no negative fixture proves it yet."
+   "fixture": "testdata/misra25/legacy/neg_21_17",
+   "owner_checkpoint": "8.16",
+   "note": "memcpy past its source object fails L4-asan-ubsan (CP 8.16)."
   },
   {
    "id": "Rule 21.18",
    "status": "partial",
    "evidence_kind": [
-    "dynamic"
+    "static-decidable",
+    "dynamic",
+    "formal"
    ],
    "enforcing_rule_ids": [
-    "T-L4-ASAN-UBSAN"
+    "T-M25-R21-18",
+    "T-L4-ASAN-UBSAN",
+    "T-L5-CBMC"
    ],
-   "fixture": "",
+   "fixture": "testdata/misra25/r21_18/neg_const_overrun",
    "owner_checkpoint": "8.35",
-   "note": "Detected, but no negative fixture proves it yet."
+   "note": "Constant counts checked statically, zero included. ASan and CBMC cover run-time counts."
   },
   {
    "id": "Rule 21.19",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R21-19",
+    "T-MISRA-21.19"
+   ],
+   "fixture": "testdata/misra25/r21_19_20/neg_getenv_write_tier1",
    "owner_checkpoint": "8.36",
-   "note": "No gate checks this yet."
+   "note": "Follows results through local aliases. Results passed between functions or stored in objects need review."
   },
   {
    "id": "Rule 21.20",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R21-20",
+    "T-MISRA-21.20"
+   ],
+   "fixture": "testdata/misra25/r21_19_20/neg_strerror_stale_tier1",
    "owner_checkpoint": "8.36",
-   "note": "No gate checks this yet."
+   "note": "Straight-line code in one function. Branches that disagree, loops and other functions need review."
   },
   {
    "id": "Rule 21.21",
@@ -2084,7 +2245,8 @@
     "static-decidable"
    ],
    "enforcing_rule_ids": [
-    "T-L1-BANNED-LIBC"
+    "T-L1-BANNED-LIBC",
+    "T-MISRA-21.21"
    ],
    "fixture": "",
    "owner_checkpoint": "",
@@ -2105,113 +2267,157 @@
   },
   {
    "id": "Rule 22.1",
-   "status": "unenforced",
+   "status": "partial",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
-   "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_unistd_in_core",
+   "owner_checkpoint": "8.21a",
+   "note": "OS resources confined to core/t_os; the handle-leak gate (8.21a) completes it."
   },
   {
    "id": "Rule 22.2",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
-    "review"
+    "static-decidable",
+    "dynamic"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R22-2",
+    "T-L4-ASAN-UBSAN",
+    "T-L1-NO-MALLOC"
+   ],
+   "fixture": "testdata/misra25/r22_2/neg_double_free_tier1",
    "owner_checkpoint": "8.37",
-   "note": "No gate checks this yet."
+   "note": "Tier 0 by construction: T-L1-NO-MALLOC. Tiers 1-3: T-M25-R22-2, with ASan at run time."
   },
   {
    "id": "Rule 22.3",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_stdio",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "No stdio stream can exist in Tier 0: <stdio.h> and FILE are banned."
   },
   {
    "id": "Rule 22.4",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R22-4",
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/r22_4_6/neg_write_readonly_tier1",
    "owner_checkpoint": "8.38",
-   "note": "No gate checks this yet."
+   "note": "Tier 0 by construction: no stdio. Tiers 1-3: T-M25-R22-4 plus review."
   },
   {
    "id": "Rule 22.5",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R22-5",
+    "T-MISRA-22.5",
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/r22_4_6/neg_deref_file_tier1",
    "owner_checkpoint": "8.38",
-   "note": "No gate checks this yet."
+   "note": "Tier 0 by construction: no stdio. Tiers 1-3: T-M25-R22-5 plus review."
   },
   {
    "id": "Rule 22.6",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-R22-6",
+    "T-L1-BANNED-HEADER",
+    "T-M25-OS-CONFINE"
+   ],
+   "fixture": "testdata/misra25/r22_4_6/neg_use_after_close_tier1",
    "owner_checkpoint": "8.38",
-   "note": "No gate checks this yet."
+   "note": "Tier 0 by construction: no stdio. Tiers 1-3: T-M25-R22-6 plus review."
   },
   {
    "id": "Rule 22.7",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
+    "T-MISRA-22.7"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_stdio",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "EOF is banned in Tier 0; Cppcheck covers Tiers 1-3."
   },
   {
    "id": "Rule 22.8",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
+    "T-MISRA-22.8"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_errno_unset_t_os",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "errno is confined to core/t_os, where Cppcheck checks its use."
   },
   {
    "id": "Rule 22.9",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
+    "T-MISRA-22.9"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_errno_untested_t_os",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "errno is confined to core/t_os, where Cppcheck checks its use."
   },
   {
    "id": "Rule 22.10",
-   "status": "unenforced",
+   "status": "enforced",
    "evidence_kind": [
+    "static-decidable",
     "review"
    ],
-   "enforcing_rule_ids": [],
-   "fixture": "",
+   "enforcing_rule_ids": [
+    "T-M25-OS-CONFINE",
+    "T-MISRA-22.10"
+   ],
+   "fixture": "testdata/misra25/os_confine/neg_errno_stale_t_os",
    "owner_checkpoint": "8.21",
-   "note": "OS confinement rule T-M25-OS-CONFINE (8.21) will enforce this."
+   "note": "errno is confined to core/t_os, where Cppcheck checks its use."
   }
  ]
 }

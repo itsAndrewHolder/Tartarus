@@ -24,7 +24,7 @@ static void bench_work(void *ctx, t_u32 count)
 int main(void)
 {
     static t_u32 samples[21];
-    const t_bench_config config = { bench_work, 1000U, 4U, (t_u32)384000UL };
+    const t_bench_config config = { &bench_work, 1000U, 4U, (t_u32)384000UL };
     t_bench_result result;
 
     if (!t_bench_run(&config, NULL, samples, 21U, &result)) {
