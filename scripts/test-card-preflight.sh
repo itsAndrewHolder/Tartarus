@@ -168,7 +168,12 @@ check_base() {
 	st="$WORK/stamps"
 	mkdir -p "$st"
 	head=$(git rev-parse HEAD)
-	mbase=$(git merge-base HEAD main)
+	local main_ref=main
+	if ! git rev-parse --verify --quiet "main^{commit}" >/dev/null &&
+		git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null; then
+		main_ref=origin/main
+	fi
+	mbase=$(git merge-base HEAD "$main_ref")
 	old=$(git rev-parse "$mbase~1")
 	plan_line() { TARTARUS_STAMP_DIR="$st" scripts/card-preflight.sh 8.21d --root "$FX" --plan 2>&1 | sed -n 1p; }
 	ndel() { sed -n 's/.* \([0-9][0-9]*\) deleted path(s)$/\1/p'; }

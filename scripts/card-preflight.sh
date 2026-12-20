@@ -103,8 +103,13 @@ git rev-parse --is-inside-work-tree >/dev/null 2>&1 || {
 }
 BASE_WHY="given"
 if [ -z "$BASE" ]; then
-	MBASE=$(git merge-base HEAD main) || {
-		echo "card-preflight: no merge-base of HEAD and main; pass --base" >&2
+	MAIN_REF=main
+	if ! git rev-parse --verify --quiet "main^{commit}" >/dev/null &&
+		git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null; then
+		MAIN_REF=origin/main
+	fi
+	MBASE=$(git merge-base HEAD "$MAIN_REF") || {
+		echo "card-preflight: no merge-base of HEAD and $MAIN_REF; pass --base" >&2
 		exit 2
 	}
 	BASE=$MBASE

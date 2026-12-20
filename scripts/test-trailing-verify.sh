@@ -664,7 +664,8 @@ printf 'pass\n' >"$SR/mode"
 SW=$(git_commit "$SR" "lock wait")
 LOCK=$(bash "$TV" timing-lock)
 exec 8>>"$LOCK"
-flock -n 8 || fail "11c: could not take the timing lock"
+# Wait briefly for 11b2's exiting runner process to close fd 9 after cleanup.
+flock -w 10 8 || fail "11c: could not take the timing lock"
 bash "$TV" start "$SW" --root "$SR" >/dev/null 2>&1 || fail "11c: start failed"
 wlog=$(bash "$TV" status "$SW" --root "$SR")
 wlog=${wlog#running }

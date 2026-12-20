@@ -406,7 +406,7 @@ expect_stderr_contains "refusing symlink" "T7 dir symlink msg"
 
 # CRLF refusal
 F7C=$(make_fixture_root f7_crlf)
-printf '# M7\r\n### CP 7.1: CRLF\r\n**Verify.**\r\n```bash\r\ntrue\r\n```\r\n' >"$F7C/docs/v0.4.0/checkpoints/M7.md"
+printf '# M7\r\n### CP 7.1: CRLF\r\n**Verify.**\r\n%sbash\r\ntrue\r\n%s\r\n' '```' '```' >"$F7C/docs/v0.4.0/checkpoints/M7.md"
 run_cv 7.1 --root "$F7C"
 expect_rc 1 "T7 crlf refusal"
 expect_stderr_contains "refusing CRLF" "T7 crlf msg"
@@ -744,7 +744,7 @@ grep -Fq 'card-verify 7.1: timing (island ' "$OUT_FILE" || fail "T17: no timing 
 grep -Eq '^  1 +[0-9]+\.[0-9] .* sleep 1$' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T17: no table row for card line 1"; }
 grep -Eq '^  S[0-9]+ .*make verify-run' "$OUT_FILE" || { cat "$OUT_FILE" >&2; fail "T17: no spine row"; }
 set -- "$TARTARUS_CARD_TIMING_DIR"/7.1-*.json
-[ "$#" -eq 1 ] && [ -f "$1" ] || fail "T17: expected one timing JSON, got: $*"
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then fail "T17: expected one timing JSON, got: $*"; fi
 python3 -I - "$1" <<'PYCHK' || fail "T17: timing JSON check failed"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -833,13 +833,13 @@ touch "$HOME/t19-ran"
 ```
 EOF
 rm -f "$HOME/t19-ran"
-before=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+before=$(find "$HOME/.cache/tartarus/runs" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
 run_cv 7.1 --root "$F19" --full
 expect_rc 1 "T19 preflight fail"
 expect_stderr_contains 'card-verify 7.1: fail spine step: scripts/card-preflight.sh' "T19 names the spine step"
 [ ! -e "$HOME/t19-ran" ] || fail "T19: a card line ran after the preflight failed"
 grep -Fq 'spine 4/4' "$OUT_FILE" && fail "T19: verify-run started after the preflight failed"
-after=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+after=$(find "$HOME/.cache/tartarus/runs" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
 [ "$before" -eq "$after" ] || fail "T19: a cache directory was left behind"
 
 # ---------------------------------------------------------------------------
@@ -862,7 +862,7 @@ EOF
 BASE20=0123456789abcdef0123456789abcdef01234567
 FIXTURE_LAST_PASS="$BASE20"
 export FIXTURE_LAST_PASS
-before20=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+before20=$(find "$HOME/.cache/tartarus/runs" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
 run_cv 7.1 --root "$F20"
 unset FIXTURE_LAST_PASS 2>/dev/null || true
 expect_rc 0 "T20 fast affected pass"
@@ -872,7 +872,7 @@ if grep -Fq "verify-run: gate cache" "$ERR_FILE"; then
     cat "$ERR_FILE" >&2
     fail "T20: the fast spine ran make verify-run"
 fi
-after20=$(ls "$HOME/.cache/tartarus/runs" 2>/dev/null | wc -l)
+after20=$(find "$HOME/.cache/tartarus/runs" -mindepth 1 -maxdepth 1 2>/dev/null | wc -l)
 [ "$before20" -eq "$after20" ] || fail "T20: the fast spine kept a gate cache"
 
 # ---------------------------------------------------------------------------
@@ -995,7 +995,7 @@ fi
 # CP 8.21j: the spine itself starts with a wait (a trailing run's timing step
 # never shares the host with the spine), and waits again before the card lines.
 pline=$(grep -n -F 'card-verify: spine 1/4: scripts/card-preflight.sh 7.1' "$OUT_FILE" | head -n 1 | cut -d: -f1)
-[ -n "$pline" ] && [ "$wline" -lt "$pline" ] || { cat "$OUT_FILE" >&2; fail "T24: the spine did not wait before the preflight (wait $wline, preflight $pline)"; }
+if [ -z "$pline" ] || [ "$wline" -ge "$pline" ]; then cat "$OUT_FILE" >&2; fail "T24: the spine did not wait before the preflight (wait $wline, preflight $pline)"; fi
 [ "$(grep -c -F 'fixture: wait-idle' "$OUT_FILE")" -eq 2 ] || { cat "$OUT_FILE" >&2; fail "T24: expected two waits (spine start, before the card lines)"; }
 
 # ---------------------------------------------------------------------------
@@ -1027,7 +1027,7 @@ rm -rf "$TARTARUS_CARD_TIMING_DIR"
 run_cv 7.1 --root "$F25"
 expect_rc 0 "T25 fast spine field"
 set -- "$TARTARUS_CARD_TIMING_DIR"/7.1-*.json
-[ "$#" -eq 1 ] && [ -f "$1" ] || fail "T25: expected one fast timing JSON, got: $*"
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then fail "T25: expected one fast timing JSON, got: $*"; fi
 python3 -I - "$1" <<'PYCHK' || fail "T25: fast timing JSON does not say spine=fast"
 import json, sys
 d = json.load(open(sys.argv[1]))
@@ -1037,7 +1037,7 @@ rm -rf "$TARTARUS_CARD_TIMING_DIR"
 run_cv 7.2 --root "$F25" --full
 expect_rc 0 "T25 full spine field"
 set -- "$TARTARUS_CARD_TIMING_DIR"/7.2-*.json
-[ "$#" -eq 1 ] && [ -f "$1" ] || fail "T25: expected one full timing JSON, got: $*"
+if [ "$#" -ne 1 ] || [ ! -f "$1" ]; then fail "T25: expected one full timing JSON, got: $*"; fi
 python3 -I - "$1" <<'PYCHK' || fail "T25: full timing JSON does not say spine=full"
 import json, sys
 d = json.load(open(sys.argv[1]))
