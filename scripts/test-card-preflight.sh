@@ -167,14 +167,14 @@ check_base() {
 	local st head mbase old line want
 	st="$WORK/stamps"
 	mkdir -p "$st"
-	head=$(git rev-parse HEAD)
+	head=$(git -C "$FX" rev-parse HEAD)
 	local main_ref=main
-	if ! git rev-parse --verify --quiet "main^{commit}" >/dev/null &&
-		git rev-parse --verify --quiet "origin/main^{commit}" >/dev/null; then
+	if ! git -C "$FX" rev-parse --verify --quiet "main^{commit}" >/dev/null &&
+		git -C "$FX" rev-parse --verify --quiet "origin/main^{commit}" >/dev/null; then
 		main_ref=origin/main
 	fi
-	mbase=$(git merge-base HEAD "$main_ref")
-	old=$(git rev-parse "$mbase~1")
+	mbase=$(git -C "$FX" merge-base HEAD "$main_ref")
+	old=$(git -C "$FX" rev-parse "$mbase~1")
 	plan_line() { TARTARUS_STAMP_DIR="$st" scripts/card-preflight.sh 8.21d --root "$FX" --plan 2>&1 | sed -n 1p; }
 	ndel() { sed -n 's/.* \([0-9][0-9]*\) deleted path(s)$/\1/p'; }
 	line=$(plan_line)
