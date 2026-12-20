@@ -856,3 +856,46 @@ func TestNoFnMacroDir49Scope(t *testing.T) {
 		t.Errorf("c99_strict Dir 4.9 category = %q %v, want advisory", cat, ok)
 	}
 }
+
+// TestFeatureMacroRuleAndFingerprint (CP 8.44, Q39b): T-L0-FEATURE-MACRO is
+// registered at L0 with capability-probe guidance, FixKind none, and
+// rule/file/symbol fingerprinting.
+func TestFeatureMacroRuleAndFingerprint(t *testing.T) {
+	doc, ok := LookupRule("T-L0-FEATURE-MACRO")
+	if !ok {
+		t.Fatal("T-L0-FEATURE-MACRO missing from registry")
+	}
+	if doc.Layer != "L0" || doc.FixKind != FixKindNone || !slices.Equal(doc.FingerprintInputs, []string{"rule", "file", "symbol"}) {
+		t.Fatalf("unexpected T-L0-FEATURE-MACRO metadata: %+v", doc)
+	}
+	if !strings.Contains(strings.ToLower(doc.Hint), "probe") || !strings.Contains(strings.ToLower(doc.NoMechanicalFix), "probe") {
+		t.Fatalf("T-L0-FEATURE-MACRO hint/reason must point at the capability probe: %+v", doc)
+	}
+	ds := []Diagnostic{
+		{
+			Gate:    "L0-manifest",
+			RuleID:  "T-L0-FEATURE-MACRO",
+			File:    "tartarus.json",
+			Message: "feature-test macro '_POSIX_C_SOURCE' is forbidden in Tier 0 manifest defines: capabilities must come from the lane qualification probe",
+		},
+		{
+			Gate:    "triage-compdb",
+			RuleID:  "T-L0-FEATURE-MACRO",
+			File:    "tartarus.json",
+			Message: "feature-test macro '_POSIX_C_SOURCE' is forbidden in Tier 0 legacy_oracle.cflags: capabilities must come from the lane qualification probe",
+		},
+		{
+			Gate:    "L0-manifest",
+			RuleID:  "T-L0-FEATURE-MACRO",
+			File:    "tartarus.json",
+			Message: "feature-test macro '_GNU_SOURCE' is forbidden in Tier 0 manifest defines: capabilities must come from the lane qualification probe",
+		},
+	}
+	FingerprintAll(ds)
+	if ds[0].Fingerprint == "" || ds[0].Fingerprint != ds[1].Fingerprint {
+		t.Fatalf("same rule/file/symbol must share fingerprint: %q vs %q", ds[0].Fingerprint, ds[1].Fingerprint)
+	}
+	if ds[0].Fingerprint == ds[2].Fingerprint {
+		t.Fatalf("different feature-test macros must have distinct fingerprints: %q", ds[0].Fingerprint)
+	}
+}

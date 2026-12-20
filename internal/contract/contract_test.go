@@ -3,8 +3,10 @@ package contract
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -550,5 +552,218 @@ func TestStampMemMismatch(t *testing.T) {
 	}
 	if !strings.Contains(string(src), "spanText(content, st.mem) != Cfg_.memory") {
 		t.Fatal("tartarus-lint checkStampV2 must compare the stamp's mem= with --memory")
+	}
+}
+
+// TestFeatureTestMacrosHeaderInSync (CP 8.44): the Go canonical list
+// (FeatureTestMacros + FeatureTestMacroPrefixes) and the generated C++ header
+// read by tools/tartarus-lint/src/checks_misra25.cpp must never diverge.
+func TestFeatureTestMacrosHeaderInSync(t *testing.T) {
+	if len(FeatureTestMacros) == 0 || len(FeatureTestMacroPrefixes) == 0 {
+		t.Fatal("FeatureTestMacros and FeatureTestMacroPrefixes must be non-empty")
+	}
+	if !sort.StringsAreSorted(FeatureTestMacros) {
+		t.Fatalf("FeatureTestMacros must stay sorted: %v", FeatureTestMacros)
+	}
+	if !sort.StringsAreSorted(FeatureTestMacroPrefixes) {
+		t.Fatalf("FeatureTestMacroPrefixes must stay sorted: %v", FeatureTestMacroPrefixes)
+	}
+	seen := make(map[string]bool, len(FeatureTestMacros))
+	for _, m := range FeatureTestMacros {
+		if seen[m] {
+			t.Fatalf("duplicate entry %q in FeatureTestMacros", m)
+		}
+		seen[m] = true
+	}
+	for _, must := range []string{"_POSIX_C_SOURCE", "_GNU_SOURCE", "_XOPEN_SOURCE", "_DEFAULT_SOURCE", "_BSD_SOURCE", "__STDC_WANT_LIB_EXT1__", "_ISOC11_SOURCE"} {
+		if !IsFeatureTestMacro(must) {
+			t.Fatalf("IsFeatureTestMacro(%q) = false, want true", must)
+		}
+	}
+
+	hdrPath := filepath.Join("..", "..", "tools", "tartarus-lint", "src", "feature_macros_gen.h")
+	want := RenderFeatureMacrosHeader()
+	if os.Getenv("TARTARUS_UPDATE_FEATURE_MACROS") == "1" {
+		if err := os.WriteFile(hdrPath, []byte(want), 0644); err != nil {
+			t.Fatalf("write %s: %v", hdrPath, err)
+		}
+	}
+	gotBytes, err := os.ReadFile(hdrPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", hdrPath, err)
+	}
+	if string(gotBytes) != want {
+		t.Fatalf("%s is out of sync with internal/contract/features.go; regenerate with TARTARUS_UPDATE_FEATURE_MACROS=1 go test ./internal/contract -run '^TestFeatureTestMacrosHeaderInSync$'", hdrPath)
+	}
+	// Verify checks_misra25.cpp reads the generated header instead of keeping a private copy.
+	cppPath := filepath.Join("..", "..", "tools", "tartarus-lint", "src", "checks_misra25.cpp")
+	cppBytes, err := os.ReadFile(cppPath)
+	if err != nil {
+		t.Fatalf("read %s: %v", cppPath, err)
+	}
+	cpp := string(cppBytes)
+	for _, needle := range []string{
+		`#include "feature_macros_gen.h"`,
+		"tartarus::kFeatureTestMacroPrefixes",
+		"tartarus::kFeatureTestMacros",
+	} {
+		if !strings.Contains(cpp, needle) {
+			t.Fatalf("%s missing %q", cppPath, needle)
+		}
+	}
+}
+
+// TestFeatureMacroRejectedTier0Defines (CP 8.44, Q39b): Tier 0 manifests reject
+// every feature-test macro in defines (NAME and NAME=value) with T-L0-FEATURE-MACRO,
+// while non-feature-test Tier 0 defines still report T-L0-MANIFEST (CP 5.12a).
+func TestFeatureMacroRejectedTier0Defines(t *testing.T) {
+	names := append([]string(nil), FeatureTestMacros...)
+	names = append(names, "_ISOC99_SOURCE", "_ISOC11_SOURCE", "_ISOC23_SOURCE", "__STDC_WANT_LIB_EXT1__")
+
+	for _, name := range names {
+		for _, def := range []string{name, name + "=200809L"} {
+			body := manifestJSON(2, "greenfield", "tartarus_core", fmt.Sprintf(`,
+  "defines": [%q]`, def))
+			dir := writeManifestSlice(t, body)
+			_, err := LoadManifest(dir)
+			if err == nil {
+				t.Fatalf("Tier 0 manifest accepted feature-test define %q", def)
+			}
+			if got := ManifestRuleID(err); got != FeatureMacroRuleID {
+				t.Fatalf("Tier 0 feature-test define %q rule = %q, want %q (err=%v)", def, got, FeatureMacroRuleID, err)
+			}
+			var fmErr *FeatureMacroError
+			if !errors.As(err, &fmErr) || fmErr.Macro != name {
+				t.Fatalf("Tier 0 feature-test define %q FeatureMacroError = %+v, want Macro=%q", def, fmErr, name)
+			}
+		}
+	}
+
+	// Non-feature-test define on Tier 0 is still refused by CP 5.12a under T-L0-MANIFEST.
+	nonFeatureDir := writeManifestSlice(t, manifestJSON(2, "greenfield", "tartarus_core", `,
+  "defines": ["FEATURE_X=1"]`))
+	_, err := LoadManifest(nonFeatureDir)
+	if err == nil {
+		t.Fatal("Tier 0 manifest must reject FEATURE_X=1")
+	}
+	if got := ManifestRuleID(err); got != "T-L0-MANIFEST" {
+		t.Fatalf("non-feature-test Tier 0 define rule = %q, want T-L0-MANIFEST (err=%v)", got, err)
+	}
+}
+
+// TestFeatureMacroRejectedTier0CFlags (CP 8.44, Q39b): Tier 0 manifests reject
+// feature-test macros in legacy_oracle.cflags and in any extra-flag field, and
+// both negative fixtures on disk fail with T-L0-FEATURE-MACRO.
+func TestFeatureMacroRejectedTier0CFlags(t *testing.T) {
+	cflagCases := []struct {
+		name      string
+		extraJSON string
+		wantMacro string
+	}{
+		{
+			name:      "oracle_attached_D",
+			extraJSON: `, "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-D_GNU_SOURCE"]}`,
+			wantMacro: "_GNU_SOURCE",
+		},
+		{
+			name:      "oracle_attached_D_val",
+			extraJSON: `, "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-D_POSIX_C_SOURCE=200809L"]}`,
+			wantMacro: "_POSIX_C_SOURCE",
+		},
+		{
+			name:      "oracle_split_D",
+			extraJSON: `, "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-D", "_BSD_SOURCE"]}`,
+			wantMacro: "_BSD_SOURCE",
+		},
+		{
+			name:      "oracle_U",
+			extraJSON: `, "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-U_DEFAULT_SOURCE"]}`,
+			wantMacro: "_DEFAULT_SOURCE",
+		},
+		{
+			name:      "oracle_Wp",
+			extraJSON: `, "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-Wp,-D_XOPEN_SOURCE=700"]}`,
+			wantMacro: "_XOPEN_SOURCE",
+		},
+		{
+			name:      "oracle_Xpreprocessor",
+			extraJSON: `, "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-Xpreprocessor", "-D__STDC_WANT_LIB_EXT1__=1"]}`,
+			wantMacro: "__STDC_WANT_LIB_EXT1__",
+		},
+		{
+			name:      "top_level_cflags",
+			extraJSON: `, "cflags": ["-D_GNU_SOURCE"]`,
+			wantMacro: "_GNU_SOURCE",
+		},
+		{
+			name:      "top_level_extra_flags",
+			extraJSON: `, "extra_flags": ["-D", "_POSIX_C_SOURCE=200809L"]`,
+			wantMacro: "_POSIX_C_SOURCE",
+		},
+	}
+
+	for _, tc := range cflagCases {
+		t.Run(tc.name, func(t *testing.T) {
+			mode, triage := "greenfield", "tartarus_core"
+			if strings.Contains(tc.extraJSON, "legacy_oracle") {
+				mode, triage = "brownfield", "extract_core"
+			}
+			dir := writeManifestSlice(t, manifestJSON(2, mode, triage, tc.extraJSON))
+			_, err := LoadManifest(dir)
+			if err == nil {
+				t.Fatalf("Tier 0 manifest accepted %s", tc.name)
+			}
+			if got := ManifestRuleID(err); got != FeatureMacroRuleID {
+				t.Fatalf("%s rule = %q, want %q (err=%v)", tc.name, got, FeatureMacroRuleID, err)
+			}
+			var fmErr *FeatureMacroError
+			if !errors.As(err, &fmErr) || fmErr.Macro != tc.wantMacro {
+				t.Fatalf("%s FeatureMacroError = %+v, want Macro=%q", tc.name, fmErr, tc.wantMacro)
+			}
+		})
+	}
+
+	// Verify both checked-in negative fixtures fail LoadManifest with T-L0-FEATURE-MACRO.
+	for _, fx := range []struct {
+		dir       string
+		wantMacro string
+	}{
+		{"106_feature_macro_define", "_POSIX_C_SOURCE"},
+		{"107_feature_macro_cflag", "_GNU_SOURCE"},
+	} {
+		_, err := LoadManifest(filepath.Join("..", "..", "testdata", "negative", fx.dir))
+		if err == nil {
+			t.Fatalf("fixture %s unexpectedly loaded", fx.dir)
+		}
+		if got := ManifestRuleID(err); got != FeatureMacroRuleID {
+			t.Fatalf("fixture %s rule = %q, want %q (err=%v)", fx.dir, got, FeatureMacroRuleID, err)
+		}
+		if !strings.Contains(err.Error(), fx.wantMacro) {
+			t.Fatalf("fixture %s error %q does not name %q", fx.dir, err, fx.wantMacro)
+		}
+	}
+}
+
+// TestFeatureMacroAllowedTier1To3 (CP 8.44, Q39b): Tiers 1-3 keep their
+// feature-test macros in defines and cflags/extra-flag fields.
+func TestFeatureMacroAllowedTier1To3(t *testing.T) {
+	tiers := []string{ComplianceC89LP64, ComplianceC11Strict, ComplianceGNU11Linux}
+	for _, tier := range tiers {
+		t.Run(tier, func(t *testing.T) {
+			body := manifestJSON(2, "brownfield", "extract_core", fmt.Sprintf(`,
+  "compliance": %q,
+  "compliance_reason": "Tier 1-3 slice intentionally keeps platform feature-test macros",
+  "defines": ["_POSIX_C_SOURCE=200809L", "__STDC_WANT_LIB_EXT1__=1"],
+  "cflags": ["-D_GNU_SOURCE"],
+  "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-D_GNU_SOURCE"]}`, tier))
+			dir := writeManifestSlice(t, body)
+			m, err := LoadManifest(dir)
+			if err != nil {
+				t.Fatalf("tier %s manifest with feature-test macros rejected: %v", tier, err)
+			}
+			if len(m.Defines) != 2 || m.LegacyOracle == nil || len(m.LegacyOracle.CFlags) != 1 {
+				t.Fatalf("tier %s manifest dropped defines/cflags: defines=%v oracle=%+v", tier, m.Defines, m.LegacyOracle)
+			}
+		})
 	}
 }

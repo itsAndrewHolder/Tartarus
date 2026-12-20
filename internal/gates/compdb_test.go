@@ -718,3 +718,57 @@ func TestParseCompdbAndDeterminism(t *testing.T) {
 		t.Fatalf("expected per-slice tartarus.mix_c.json reconciliation to fire T-L0-COMPDB-DIALECT, got code=%d diags=%+v", mCode, mRep.Diagnostics)
 	}
 }
+
+// TestCompdbFeatureTestMacros (CP 8.44, Q39b): compile_commands.json imports
+// reject feature-test macros for Tier 0 slices with T-L0-FEATURE-MACRO, while
+// Tiers 1-3 keep their flags.
+func TestCompdbFeatureTestMacros(t *testing.T) {
+	t.Run("tier0_rejected", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFixtureFile(t, filepath.Join(dir, "core", "a.c"), "int a(void) { return 1; }\n")
+		writeFixtureFile(t, filepath.Join(dir, "core", "tartarus.json"), `{"schema_version":2,"compliance":"portable"}`)
+		writeFixtureFile(t, filepath.Join(dir, "compile_commands.json"), `[
+		  {"directory":".","file":"core/a.c","command":"cc -std=c89 -D_POSIX_C_SOURCE=200809L -Wp,-D__STDC_WANT_LIB_EXT1__=1 -Xpreprocessor -D_GNU_SOURCE -c core/a.c"}
+		]`)
+		rep, code := runCompdb(t, CompdbOptions{CompdbPath: filepath.Join(dir, "compile_commands.json"), RootDir: dir})
+		if code != 1 {
+			t.Fatalf("Tier 0 compdb with feature-test macros exit = %d, want 1 (diags=%+v)", code, rep.Diagnostics)
+		}
+		fms := compdbDiags(rep, contract.FeatureMacroRuleID)
+		if len(fms) != 3 {
+			t.Fatalf("got %d %s diagnostics, want 3: %+v", len(fms), contract.FeatureMacroRuleID, rep.Diagnostics)
+		}
+		for _, want := range []string{"_POSIX_C_SOURCE", "__STDC_WANT_LIB_EXT1__", "_GNU_SOURCE"} {
+			found := false
+			for _, d := range fms {
+				if strings.Contains(d.Message, want) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("missing %s diagnostic for %q in %+v", contract.FeatureMacroRuleID, want, fms)
+			}
+		}
+	})
+
+	t.Run("tier1_kept", func(t *testing.T) {
+		dir := t.TempDir()
+		writeFixtureFile(t, filepath.Join(dir, "tier1", "a.c"), "int a(void) { return 1; }\n")
+		writeFixtureFile(t, filepath.Join(dir, "tier1", "tartarus.json"), `{"schema_version":2,"compliance":"c11_strict","compliance_reason":"uses C11 and POSIX"}`)
+		writeFixtureFile(t, filepath.Join(dir, "compile_commands.json"), `[
+		  {"directory":".","file":"tier1/a.c","command":"cc -std=c11 -D_POSIX_C_SOURCE=200809L -D_GNU_SOURCE -c tier1/a.c"}
+		]`)
+		rep, code := runCompdb(t, CompdbOptions{CompdbPath: filepath.Join(dir, "compile_commands.json"), RootDir: dir})
+		if code != 0 {
+			t.Fatalf("Tier 1 compdb with feature-test macros exit = %d, want 0 (diags=%+v)", code, rep.Diagnostics)
+		}
+		if fms := compdbDiags(rep, contract.FeatureMacroRuleID); len(fms) != 0 {
+			t.Fatalf("Tier 1 compdb must not emit %s: %+v", contract.FeatureMacroRuleID, fms)
+		}
+		s := sliceForGroup(t, rep, "tier1")
+		if !hasString(s.Defines, "_POSIX_C_SOURCE=200809L") || !hasString(s.Defines, "_GNU_SOURCE") {
+			t.Fatalf("Tier 1 compdb must preserve feature-test defines, got %v", s.Defines)
+		}
+	})
+}

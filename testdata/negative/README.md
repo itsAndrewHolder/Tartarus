@@ -92,3 +92,5 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `66_unchecked_write` | `e2e` (`TestTartarusCoreFullDisk`) | none yet: no v0.4.0 gate flags a discarded `fwrite`/`putchar` return (Rule 17.7 checking lands in M8) | `tartarus-core cscan` of this file into `/dev/full` exits 2 |
 | `69_assert_form_hot_side_effect` | `verify --fast` | `L1-tartarus-lint` | `T-L1-ASSERT-FORM`, hot condition has a side effect (CP 5.8) |
 | `70_assert_site_collision` | `build` | assertion staging | Colliding conditions name both sites and a `site_salts` fix (CP 5.8) |
+| `106_feature_macro_define` | `verify` | `L0-manifest` | `T-L0-FEATURE-MACRO` (Tier 0 `defines: ["_POSIX_C_SOURCE=200809L"]`, CP 8.44) |
+| `107_feature_macro_cflag` | `verify` | `L0-manifest` | `T-L0-FEATURE-MACRO` (Tier 0 `legacy_oracle.cflags: ["-D_GNU_SOURCE"]`, CP 8.44) |

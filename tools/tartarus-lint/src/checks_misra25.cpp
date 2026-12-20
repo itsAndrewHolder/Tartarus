@@ -1,4 +1,5 @@
 #include "checks_misra25.h"
+#include "feature_macros_gen.h"
 #include "reserved_names.h"
 #include "llvm/ADT/StringExtras.h"
 
@@ -10602,17 +10603,15 @@ static std::string reservedReason(const std::string &name, NameUse use, unsigned
 }
 
 // The macros that ask a system's headers for more declarations.
+// Defined once in internal/contract/features.go -> feature_macros_gen.h (CP 8.44).
 static bool isFeatureTestMacro(llvm::StringRef name) {
-    if (name.starts_with("__STDC_WANT_") || name.starts_with("_ISOC")) return true;
-    static const std::set<llvm::StringRef> names = {
-        "_ALL_SOURCE", "_ATFILE_SOURCE", "_BSD_SOURCE", "_DARWIN_C_SOURCE", "_DEFAULT_SOURCE",
-        "_DYNAMIC_STACK_SIZE_SOURCE", "_FILE_OFFSET_BITS", "_FORTIFY_SOURCE", "_GNU_SOURCE",
-        "_LARGEFILE64_SOURCE", "_LARGEFILE_SOURCE", "_NETBSD_SOURCE", "_OPENBSD_SOURCE",
-        "_POSIX_C_SOURCE", "_POSIX_SOURCE", "_REENTRANT", "_SVID_SOURCE", "_THREAD_SAFE",
-        "_TIME_BITS", "_XOPEN_SOURCE", "_XOPEN_SOURCE_EXTENDED", "__BSD_VISIBLE",
-        "__EXTENSIONS__",
-    };
-    return names.count(name) != 0;
+    for (std::size_t i = 0; i < tartarus::kFeatureTestMacroPrefixCount; ++i) {
+        if (name.starts_with(tartarus::kFeatureTestMacroPrefixes[i])) return true;
+    }
+    for (std::size_t i = 0; i < tartarus::kFeatureTestMacroCount; ++i) {
+        if (name == tartarus::kFeatureTestMacros[i]) return true;
+    }
+    return false;
 }
 
 static void checkR2015(Misra25Ctx &ctx) {

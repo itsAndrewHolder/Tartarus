@@ -501,6 +501,16 @@ func computeFingerprint(d Diagnostic) string {
 		}
 		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
 	}
+	// CP 8.44: T-L0-FEATURE-MACRO fingerprints by rule, file, and macro symbol.
+	if d.RuleID == "T-L0-FEATURE-MACRO" {
+		sym := fingerprintMessage(d.Message)
+		if rest, ok := strings.CutPrefix(d.Message, "feature-test macro '"); ok {
+			if i := strings.IndexByte(rest, '\''); i > 0 {
+				sym = rest[:i]
+			}
+		}
+		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), sym}, "|")
+	}
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:])[:16]
 }

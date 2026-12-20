@@ -294,7 +294,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.41 | Add the line-wrap fix producer (`T-L1-LINE-LEN` comments) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | done |
 | 8.42 | Extend `tartarus audit` with the tier and contagion report (`--tiers`) | 2.13, 3.11, 8.19 | Q39; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
-| 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | todo |
+| 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | done |
 
 ## M9: Concurrency, threads, embedded safety and bug-class closure (23)
 

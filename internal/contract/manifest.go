@@ -503,6 +503,9 @@ func loadManifest(sliceDir string, resolveHostPaths, legacyMemory bool) (*Manife
 	if err := m.validate(sliceDir, resolveHostPaths); err != nil {
 		return nil, err
 	}
+	if err := checkManifestFlagFields(data, m.EffectiveCompliance()); err != nil {
+		return nil, err
+	}
 	m.Memory = declared
 	m.Dir = sliceDir
 	return &m, nil
@@ -767,6 +770,11 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 		for _, idir := range m.LegacyOracle.IncludeDirs {
 			if err := validateRelDir(sliceDir, idir); err != nil {
 				return fmt.Errorf("legacy_oracle include_dir: %w", err)
+			}
+		}
+		if compliance == CompliancePortable {
+			if macro, _, ok := FindFeatureTestMacroInFlags(m.LegacyOracle.CFlags); ok {
+				return &FeatureMacroError{Macro: macro, Where: "legacy_oracle.cflags"}
 			}
 		}
 		for _, cf := range m.LegacyOracle.CFlags {
@@ -1199,6 +1207,9 @@ func validateDefine(def string, portable bool) error {
 		}
 	}
 	if portable {
+		if macro, ok := FeatureTestMacroFromDefine(def); ok {
+			return &FeatureMacroError{Macro: macro, Where: "manifest defines"}
+		}
 		return fmt.Errorf("define %q: portable (Tier 0) slices take no defines; write the constant as an enum or a typed const (T-L1-OBJ-MACRO-ENUM)", def)
 	}
 	return nil

@@ -232,6 +232,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the findings a deviation covered need real code fixes",
 	},
+	"T-L0-FEATURE-MACRO": {
+		ID:         "T-L0-FEATURE-MACRO",
+		FaultClass: FaultContract, Layer: "L0",
+		Summary:           "A Tier 0 manifest or build flag sets a feature-test macro.",
+		Rationale:         "Feature-test macros (_POSIX_C_SOURCE, _GNU_SOURCE, _XOPEN_SOURCE, _DEFAULT_SOURCE, _BSD_SOURCE, __STDC_WANT_*, _ISOC*, and similar names) alter which declarations system headers expose, hiding capability differences across lanes (Q39b). Tier 0 slices rely on lane qualification probes (arch/<lane>/os_decls.json) and core/t_os instead; Tiers 1-3 may keep their feature-test flags.",
+		Hint:              "Remove the feature-test macro from tartarus.json defines/cflags and compile_commands.json flags; query the lane capability probe (arch/<lane>/os_decls.json) and use core/t_os for OS interfaces, or move the slice to Tiers 1-3 if it requires platform extensions.",
+		Example:           "Bad:  \"defines\": [\"_POSIX_C_SOURCE=200809L\"]\nGood: no feature-test macros in Tier 0; use core/t_os and arch/<lane>/os_decls.json",
+		FingerprintInputs: []string{"rule", "file", "symbol"}, FixKind: FixKindNone,
+		NoMechanicalFix: "capability must come from a lane qualification probe and cannot be substituted mechanically",
+	},
 	"T-L0-CLEANROOM-SPEC": {
 		ID:         "T-L0-CLEANROOM-SPEC",
 		FaultClass: FaultContract, Layer: "L0",

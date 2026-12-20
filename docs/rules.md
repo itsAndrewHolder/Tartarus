@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 3549180d6ce636cda2bc63b87b0ee3d55e5daad17ac1b792418efee9570ff71a -->
+<!-- source-sha256: d82761ae63318b623cce9987b4726651ca7bfd1df2578e41a832d690ab47bf03 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **288 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **289 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -26,7 +26,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **288 static rules** a
 | `T-CLANG-<flag> / T-CLANG++-<flag>` | `L1` | Strict C89 Clang or C++ polyglot header diagnostic. | Run `tartarus explain T-CLANG-<flag>` and fix the reported compiler error or warning. |
 | `T-L4-<GATE>-COMPILE` | `L4` | Compilation failed while building a Layer 4 lane or sanitizer target. | Fix the compiler error reported in the diagnostic message, then rerun the failed gate via its `repro` command. |
 
-## Layer L0 (41 rules)
+## Layer L0 (42 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -53,6 +53,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **288 static rules** a
 | `T-L0-DEVIATION-FORBIDDEN` | `L0` | A Tier 0 slice records a deviation or permit (a deviations/ directory or a deviation/permit key in tartarus.json). | Remove the deviations/ directory or the deviation/permit key and fix the findings it covered. _(fix: `none`)_ | - |
 | `T-L0-EXEC-ORACLE-DIFF` | `L0` | Candidate executable output or exit status differed from the reference executable on a locked exec_oracle corpus case. | Inspect the reported case name and first differing line, then fix the candidate executable so its normalized stdout, stderr, and exit status match the reference. _(fix: `none`)_ | - |
 | `T-L0-EXEC-ORACLE-RUN` | `L0` | An exec_oracle corpus case could not be prepared or one of the commands failed to start or timed out in the sandbox. | Verify exec_oracle.reference_cmd, candidate_cmd, and corpus_dir/<case>/args run cleanly inside the Tartarus sandbox without timing out. _(fix: `none`)_ | - |
+| `T-L0-FEATURE-MACRO` | `L0` | A Tier 0 manifest or build flag sets a feature-test macro. | Remove the feature-test macro from tartarus.json defines/cflags and compile_commands.json flags; query the lane capability probe (arch/<lane>/os_decls.json) and use core/t_os for OS interfaces, or move the slice to Tiers 1-3 if it requires platform extensions. _(fix: `none`)_ | - |
 | `T-L0-HEADER-C89` | `L0` | Slice header failed compilation under the slice's C standard. | Fix header syntax not permitted by the slice's C standard (e.g., at Tier 0 remove // comments, <stdint.h>, inline, or trailing commas). _(fix: `none`)_ | - |
 | `T-L0-HEADER-POLYGLOT` | `L0` | Slice header carries extern "C" (Tier 0) or failed C++17 compilation through the generated <slice>.hpp. | Delete the #ifdef __cplusplus extern "C" block from the Tier 0 header, avoid C++ keywords (class, new, template), and include the generated <slice>.hpp from C++. _(fix: `none`)_ | - |
 | `T-L0-INTERNAL` | `L0` | Internal sandbox setup error during Layer 0 execution. | Check container /tmp permissions and disk space. _(fix: `none`)_ | - |

@@ -67,14 +67,20 @@ func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
 func loadGateSlice(sub, sliceDir, depsDir string, depNames, spillDepNames []string) (*contract.Manifest, *diag.Report) {
 	m, err := contract.LoadManifestInSandbox(sliceDir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		rep := diag.Report{
 			Status: diag.StatusFail,
 			Phase:  sub,
 			Diagnostics: []diag.Diagnostic{{
 				Gate:     "L0-manifest",
 				Tool:     "tartarus-runner",
-				RuleID:   contract.ManifestRuleID(err),
+				RuleID:   ruleID,
 				Severity: "error",
+				File:     file,
 				Message:  err.Error(),
 			}},
 		}
@@ -232,6 +238,11 @@ func main() {
 		}
 		m, err := contract.LoadManifest(*sliceDir)
 		if err != nil {
+			ruleID := contract.ManifestRuleID(err)
+			file := ""
+			if ruleID == contract.FeatureMacroRuleID {
+				file = contract.ManifestFilename
+			}
 			rep := gates.MigrateReport{
 				ReportSchema: diag.ReportSchemaVersion,
 				Status:       diag.StatusFail,
@@ -241,8 +252,8 @@ func main() {
 				DryRun:       true,
 				Edits:        []gates.MigrateEdit{},
 				Diagnostics: []diag.Diagnostic{{
-					Gate: "L0-manifest", Tool: "tartarus-runner", RuleID: contract.ManifestRuleID(err),
-					Severity: "error", Message: err.Error(),
+					Gate: "L0-manifest", Tool: "tartarus-runner", RuleID: ruleID,
+					Severity: "error", File: file, Message: err.Error(),
 				}},
 			}
 			enc := json.NewEncoder(os.Stdout)

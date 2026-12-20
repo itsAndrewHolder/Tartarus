@@ -169,11 +169,14 @@ recorded oracle trace.
 "test_exit": {"test_tp_halt.c": 3}
 ```
 
-`portable` (Tier 0) slices may not `define` a feature-test macro
-(`_POSIX_C_SOURCE`, `_XOPEN_SOURCE`, `_GNU_SOURCE`, `_DEFAULT_SOURCE`,
-`_BSD_SOURCE`, `_ISOC99_SOURCE`, `_ISOC11_SOURCE`, `_LARGEFILE64_SOURCE`,
-`_FILE_OFFSET_BITS`) nor a reserved name (`_` plus an uppercase letter, or a
-leading `__`): a `-D` switch would reach interfaces the guidelines ban.
+`portable` (Tier 0) slices reject feature-test macros (`_POSIX_C_SOURCE`,
+`_GNU_SOURCE`, `_XOPEN_SOURCE`, `_DEFAULT_SOURCE`, `_BSD_SOURCE`,
+`__STDC_WANT_*`, `_ISOC*`, and the rest of `contract.FeatureTestMacros`) in
+`defines`, `cflags`/extra-flag fields, and `compile_commands.json` imports with
+`T-L0-FEATURE-MACRO` (CP 8.44, Q39b): capabilities come from the lane
+qualification probe (`arch/<lane>/os_decls.json`) and `core/t_os`. Other
+`defines` on `portable` slices are rejected under `T-L0-MANIFEST` (CP 5.12a).
+Tiers 1–3 keep their `defines` and feature-test flags.
 
 ### Provenance stamps (Stamp v2)
 

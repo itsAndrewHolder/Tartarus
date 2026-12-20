@@ -477,6 +477,8 @@ var negativeFixtures = []struct {
 	{"82_asm_inline", "L1-asm-isolation", "T-L1-ASM-INLINE"},
 	{"83_asm_undocumented", "L1-asm-isolation", "T-L1-ASM-UNDOCUMENTED"},
 	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
+	{"106_feature_macro_define", "L0-manifest", "T-L0-FEATURE-MACRO"},
+	{"107_feature_macro_cflag", "L0-manifest", "T-L0-FEATURE-MACRO"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must

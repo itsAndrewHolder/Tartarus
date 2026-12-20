@@ -308,6 +308,11 @@
       "checkpoint": "8.38",
       "bytes": 374984,
       "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.38 (d8b625a09250, 3682162499 bytes, up from 3681787515). Native stream checks for Rules 22.4-22.6. No new component."
+    },
+    {
+      "checkpoint": "8.44",
+      "bytes": -6080,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.44 (28507c583448, 3682156419 bytes, down from 3682162499). Shared generated feature_macros_gen.h array replaces std::set in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

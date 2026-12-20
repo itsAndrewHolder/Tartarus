@@ -1124,12 +1124,17 @@ func cmdCheck(args []string) int {
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		return outputReport(diag.Report{
 			Status: diag.StatusFail,
 			Phase:  *phase,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
-				Severity: "error", Message: err.Error(),
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: ruleID,
+				Severity: "error", File: file, Message: err.Error(),
 			}},
 		}, *asJSON)
 	}
@@ -1801,11 +1806,16 @@ func cmdAmend(args []string) int {
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
-				Severity: "error", Message: err.Error(),
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: ruleID,
+				Severity: "error", File: file, Message: err.Error(),
 			}},
 		}, *asJSON)
 	}
@@ -2804,11 +2814,16 @@ func cmdRatchet(args []string) int {
 
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
+		ruleID := contract.ManifestRuleID(err)
+		file := ""
+		if ruleID == contract.FeatureMacroRuleID {
+			file = contract.ManifestFilename
+		}
 		return outputReport(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseRatchet,
 			Diagnostics: []diag.Diagnostic{{
-				Gate: "L0-manifest", Tool: "tartarus", RuleID: contract.ManifestRuleID(err),
-				Severity: "error", Message: err.Error(),
+				Gate: "L0-manifest", Tool: "tartarus", RuleID: ruleID,
+				Severity: "error", File: file, Message: err.Error(),
 			}},
 		}, *asJSON)
 	}
