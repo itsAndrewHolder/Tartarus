@@ -31,11 +31,12 @@ import (
 type Producer func(d diag.Diagnostic, src []byte) *diag.Fix
 
 // producers is the registry: rule ID -> producer. The brace producers (CP 8.40)
-// are in braces.go; CP 8.41 adds the line-wrap producer.
+// are in braces.go, the comment wrapper (CP 8.41) in wrap.go.
 var producers = map[string]Producer{
-	"T-MISRA-10.3": produceMisra103,
-	"T-MISRA-15.6": produceMisra156,
-	"T-MISRA-15.7": produceMisra157,
+	"T-L1-LINE-LEN": produceLineLen,
+	"T-MISRA-10.3":  produceMisra103,
+	"T-MISRA-15.6":  produceMisra156,
+	"T-MISRA-15.7":  produceMisra157,
 }
 
 // ProducerRules lists the rule IDs that have a producer, sorted.

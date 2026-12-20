@@ -750,10 +750,9 @@ var ruleRegistry = map[string]RuleDoc{
 		FaultClass: FaultStatic, Layer: "L1",
 		Summary:           "Source line exceeds the 100-column limit.",
 		Rationale:         "Keeps C89 code readable for humans and diff tools without horizontal scrolling.",
-		Hint:              "Wrap long declarations, expressions, or string literals to <= 100 columns.",
+		Hint:              "Wrap to <= 100 columns. tartarus fix --apply wraps comment lines; break code, strings and directives yourself, where it reads best.",
 		Example:           "Bad:  /* 110-char line */\nGood: /* Split across two <=100-col lines */",
-		FingerprintInputs: fpStd, FixKind: FixKindNone,
-		NoMechanicalFix: "wrapping long expressions requires choosing formatting that preserves readability",
+		FingerprintInputs: fpStd, FixKind: FixKindMachine,
 	},
 	"T-L1-STACK-FRAME": {
 		ID:         "T-L1-STACK-FRAME",

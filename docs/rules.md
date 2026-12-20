@@ -11,7 +11,7 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: a3b40c67c46e498054bad6cf8d45fe8b827f3409fab862ff25da939ee4965788 -->
+<!-- source-sha256: 3549180d6ce636cda2bc63b87b0ee3d55e5daad17ac1b792418efee9570ff71a -->
 
 Generated from `internal/diag/rules.go` (`ruleRegistry`): **288 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
@@ -108,7 +108,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **288 static rules** a
 | `T-L1-GOTO-POLICY` | `L1` | Backward or non-cleanup goto detected. | Use bounded loops for iteration, and name forward teardown labels 'cleanup*'. _(fix: `none`)_ | - |
 | `T-L1-HEADER-POLYGLOT` | `L1` | Header is missing #ifndef/#define/#endif guards, uses #pragma once, or (Tier 0) carries extern "C". | Use #ifndef NAME_H / #define NAME_H / #endif; from C++, include the <slice>.hpp that tartarus export generates. _(fix: `none`)_ | - |
 | `T-L1-KERNEL-NO-FLOAT` | `L1` | Floating-point type or operation used in a gnu11_kernel slice. | Replace float/double types and operations with integer or fixed-point arithmetic. _(fix: `none`)_ | - |
-| `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap long declarations, expressions, or string literals to <= 100 columns. _(fix: `none`)_ | - |
+| `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap to <= 100 columns. tartarus fix --apply wraps comment lines; break code, strings and directives yourself, where it reads best. _(fix: `machine`)_ | - |
 | `T-L1-NO-BITFIELD-PACK` | `L1` | #pragma pack, __attribute__((packed)), or signed bit-field detected. | Order struct fields naturally and serialize/deserialize wire bytes explicitly. _(fix: `none`)_ | - |
 | `T-L1-NO-FN-MACRO` | `L1` | Forbidden function-like macro, #undef, #, or ## token-pasting detected (enforces Dir 4.9). | Replace function-like macros with typed static/public C89 functions. _(fix: `none`)_ | - |
 | `T-L1-NO-MALLOC` | `L1` | Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used, by its own name, a __builtin_ name or its address. | Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): malloc/alloca/__builtin_alloca -> t_arena_alloc, calloc -> t_arena_alloc_zero, aligned_alloc -> t_arena_alloc_aligned (core/t_arena/t_arena.h); realloc -> t_vec_reserve (core/t_vec/t_vec.h); free -> t_pool_free (core/t_pool/t_pool.h). _(fix: `none`)_ | - |

@@ -291,7 +291,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.38 | Check stream lifecycle (Mandatory 22.4–22.6) | 8.1 | Q6, D17 (Tier 0 holds by construction: no `<stdio.h>`, 8.21) | new in Rev 8 | done |
 | 8.39 | Gate C90 Mandatory coverage: every Mandatory rule has an enforcing owner (verification only, no new detector) | 2.16, 8.16, 8.19, 8.21, 8.33, 8.34, 8.35, 8.36, 8.37, 8.38 | Q39, Q6 | 8.19 (modified) | done |
 | 8.40 | Add the brace-structure fix producers (15.6, 15.7) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | done |
-| 8.41 | Add the line-wrap fix producer (`T-L1-LINE-LEN` comments) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | todo |
+| 8.41 | Add the line-wrap fix producer (`T-L1-LINE-LEN` comments) | 1.5, 8.1, 8.18 | D14 | split from 8.18 | done |
 | 8.42 | Extend `tartarus audit` with the tier and contagion report (`--tiers`) | 2.13, 3.11, 8.19 | Q39; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | todo |
