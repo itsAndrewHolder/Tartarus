@@ -198,6 +198,9 @@ func TestMisra25(t *testing.T) {
 			if slug == "r21_19_20" {
 				t.Run("probe", func(t *testing.T) { checkLibraryResults(t, image) })
 			}
+			if slug == "r22_2" {
+				t.Run("probe", func(t *testing.T) { checkFreedMemory(t, image) })
+			}
 			if slug == "r19_1" {
 				t.Run("probe", func(t *testing.T) { checkOverlap(t, image) })
 			}
@@ -260,6 +263,9 @@ func TestMisra25(t *testing.T) {
 						if slug == "r21_18" {
 							checkExactCountGates(t, bin, workDir, image)
 						}
+						if dirName == "pos_free_once_tier1" {
+							checkOnlyAllocationBan(t, bin, workDir, image)
+						}
 						return
 					}
 
@@ -291,6 +297,9 @@ func TestMisra25(t *testing.T) {
 							t.Fatalf("expected %q, got %+v", want, matched)
 						}
 						t.Log(matched.Tool, matched.Message)
+					}
+					if slug == "r22_2" && gate == "L4-asan-ubsan" && !strings.Contains(matched.Message, "attempting free on address which was not malloc") {
+						t.Fatalf("expected ASan's invalid-free report, got %+v", matched)
 					}
 					if slug == "r19_1" && dirName == "neg_cbmc_overlap" {
 						if matched.Tool != "cbmc" || !strings.Contains(matched.Message, "memcpy src/dst overlap") {
@@ -3333,6 +3342,239 @@ out:
 }
 `
 	checkCopyLines(t, image, stale, "T-M25-R21-20")
+}
+
+// checkOnlyAllocationBan (CP 8.37): no storage policy lets a slice call the
+// allocator, in any tier (CP 7.1, Q39), so a Tier 1 slice that releases its
+// memory correctly is still refused at Layer 1. The ban must be the only
+// reason: Rule 22.2 itself has nothing to say.
+func checkOnlyAllocationBan(t *testing.T, bin, workDir, image string) {
+	t.Helper()
+	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify",
+		"--fast", "--image", image, "--json")
+	if code == 0 {
+		t.Fatalf("a slice that calls malloc passed Layer 1:\n%s", out)
+	}
+	banned := false
+	for _, d := range rep.Diagnostics {
+		switch d.RuleID {
+		case "T-L1-NO-MALLOC":
+			banned = true
+		case "T-MISRA-21.3":
+		default:
+			t.Errorf("unexpected finding %s at %s:%d: %s", d.RuleID, d.File, d.Line, d.Message)
+		}
+	}
+	if !banned {
+		t.Fatalf("T-L1-NO-MALLOC did not report the allocator calls:\n%s", out)
+	}
+}
+
+// checkFreedMemory (CP 8.37): which calls to free and realloc are given
+// memory no allocator returned, the middle of a block, or a block already
+// released (Rule 22.2).
+func checkFreedMemory(t *testing.T, image string) {
+	const head = `#include <stdlib.h>
+#include <string.h>
+struct node { int tag; struct node *next; char text[8]; };
+extern void use(void *p);
+extern void fill(char **p);
+extern char *take(void);
+extern int pick(void);
+static char pool[16];
+`
+	const origins = head + `void objects(int n, struct node *parm)
+{
+    char buf[8];
+    struct node s;
+    static int kept;
+    char *p = buf;
+    char *q;
+    void *a = __builtin_alloca(8);
+    free(buf); /* want */
+    free(&s); /* want */
+    free(&s.next); /* want */
+    free(s.text); /* want */
+    free(&kept); /* want */
+    free(pool); /* want */
+    free((void *)&pool[4]); /* want */
+    free("text"); /* want */
+    free((void *)objects); /* want */
+    free(p); /* want */
+    free(a); /* want */
+    (free)(&n); /* want */
+    __builtin_free(&n); /* want */
+    q = strcpy(buf, "x");
+    free(q); /* want */
+    free(strchr(buf, 'x')); /* want */
+    q = (char *)realloc(buf, 4U); /* want */
+    free(q);
+    p = (n > 8) ? (char *)malloc(16U) : buf;
+    if (p != buf) { free(p); }
+    p = buf;
+    if (n > 8) { p = (char *)malloc(16U); }
+    if (n > 8) { free(p); }
+    p = buf;
+    while (pick() != 0) { p = (char *)malloc(4U); }
+    free(p);
+    free(NULL);
+    free(0);
+    s.next = parm;
+    free(s.next);
+    free(parm->next);
+    free(parm);
+}
+void offsets(char *given, struct node *parm, size_t n)
+{
+    char *p = (char *)malloc(16U);
+    struct node *d = (struct node *)malloc(sizeof(*d));
+    char *q = p;
+    free(p + 1); /* want */
+    free(&p[2]); /* want */
+    q++;
+    free(q); /* want */
+    q--;
+    q += 4;
+    q -= 4;
+    if (n == 1U) { free(q); return; }
+    if (n == 2U) { free(p + n); return; }
+    if (n == 3U) { free(&p[0]); return; }
+    if (n == 4U) { free(&d->next); return; } /* want */
+    if (n == 5U) { free(&d->tag); return; }
+    if (n == 6U) { free(d->next); free(d); return; }
+    if (n == 7U) { free(strchr(p, 'x')); return; }
+    if (n == 8U) { (void)realloc(p + 1, 4U); return; } /* want */
+    free(given - 8);
+    free(given); /* want */
+    free((char *)parm - sizeof(int));
+}
+`
+	checkCopyLines(t, image, origins, "T-M25-R22-2")
+
+	const twice = head + `void line(char *a, char *b, struct node *s)
+{
+    char *p = (char *)malloc(4U);
+    char *alias = p;
+    free(p);
+    free(p); /* want */
+    free(alias); /* want */
+    p = NULL;
+    free(p);
+    p = take();
+    free(p);
+    p = take();
+    free(p);
+    free(a);
+    free(b);
+    free(a); /* want */
+    free(a + 1); /* want */
+    (void)realloc(b, 4U); /* want */
+    free(s->next);
+    free(s->next);
+}
+void followed_address(void)
+{
+    char *p = (char *)malloc(4U);
+    fill(&p);
+    free(p);
+    fill(&p);
+    free(p);
+}
+void branches(char *a, char *b, char *c, char *d, int n)
+{
+    if (n == 1) { free(a); }
+    free(a); /* want */
+    if (n == 2) { free(b); }
+    if (n != 2) { free(b); }
+    if (n == 3) { free(c); } else { free(c); }
+    if (n == 4) { free(c); } /* want */
+    if (n == 5) { free(d); return; }
+    if (n == 6) { free(d); d = NULL; }
+    free(d);
+}
+void grown(char *a, char *b, char *c, char *d)
+{
+    char *q = (char *)realloc(a, 8U);
+    if (q == NULL) { free(a); return; }
+    free(q);
+    q = (char *)realloc(b, 8U);
+    free(b); /* want */
+    c = (char *)realloc(c, 8U);
+    free(c);
+    free(q);
+    q = (char *)realloc(NULL, 8U);
+    free(q);
+    q = (char *)realloc(d, 8U);
+    if (q != NULL) { d = q; }
+    free(d);
+}
+void loops(struct node *head, char *a, int n)
+{
+    struct node *p, *next;
+    int i;
+    for (p = head; p != NULL; p = next) { next = p->next; free(p); }
+    while (head != NULL) { p = head->next; free(head); head = p; }
+    free(head);
+    for (i = 0; i < n; ++i) { char *t = (char *)malloc(4U); free(t); }
+    do { free(a); a = take(); } while (pick() != 0);
+    free(a);
+    switch (n) {
+    case 1: free(p); break;
+    case 2: free(p); free(p); break; /* want */
+    default: free(p); break;
+    }
+}
+int cleanup(int n)
+{
+    char *a = (char *)malloc(4U);
+    char *b = NULL;
+    if (a == NULL) { goto out; }
+    b = (char *)malloc(4U);
+    if (b == NULL) { free(a); return 1; }
+    use(b);
+    if (n != 0) { free(b); b = NULL; goto out; }
+    free(b);
+    free(a);
+    return 0;
+out:
+    free(b);
+    free(a);
+    if (n == 2) { free(a); } /* want */
+    return 1;
+}
+typedef int lanes __attribute__((vector_size(16)));
+int vector(lanes v) { return v[1]; }
+void quiet(char *a, int n)
+{
+    free(a);
+    n += (int)sizeof(*a) + (int)sizeof(free(a), 1);
+    if (n == 0) { exit(1); }
+    abort();
+    free(a);
+}
+`
+	checkCopyLines(t, image, twice, "T-M25-R22-2")
+
+	// Tier 0 rests on the ban, so every way to reach the allocator counts.
+	const banned = head + `typedef void (*release_fn)(void *p);
+void probe(char *p, size_t n)
+{
+    release_fn const direct = &free; /* want */
+    release_fn const other = n > 1U ? free : use; /* want */
+    void *(*const get)(size_t) = malloc; /* want */
+    p = (char *)__builtin_malloc(n); /* want */
+    __builtin_free(p); /* want */
+    (free)(p); /* want */
+    (*free)(p); /* want */
+    (&free)(p); /* want */
+    ((release_fn)free)(p); /* want */
+    p = (char *)get(n);
+    direct(p);
+    other(p);
+    use(p);
+}
+`
+	checkCopyLines(t, image, banned, "T-L1-NO-MALLOC")
 }
 
 func checkCopyLines(t *testing.T, image, body, rule string) {

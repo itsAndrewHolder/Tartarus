@@ -1361,6 +1361,7 @@
     "ASan"
    ],
    "evidence": [
+    "rule:T-M25-R22-2",
     "rule:T-L1-NO-MALLOC",
     "rule:T-L4-ASAN-UBSAN",
     "flag:-fsanitize=address,undefined,unsigned-integer-overflow"

@@ -1388,5 +1388,56 @@
     "rule": "T-M25-R21-20",
     "file": "r21_19_20.c",
     "line": 0
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_free_local_tier1",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 8
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_double_free_tier1",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 14
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_asan_invalid_free_tier1",
+    "rule": "T-L4-ASAN-UBSAN",
+    "file": "r22_2.c",
+    "line": 11,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_2",
+    "kind": "neg",
+    "dir": "neg_tier0_no_alloc",
+    "rule": "T-L1-NO-MALLOC",
+    "file": "r22_2.c",
+    "line": 7,
+    "hint": "caller-owned bounded buffers"
+  },
+  {
+    "slug": "r22_2",
+    "kind": "pos",
+    "dir": "pos_free_once_tier1",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 0,
+    "gate": "L4-asan-ubsan"
+  },
+  {
+    "slug": "r22_2",
+    "kind": "pos",
+    "dir": "pos_free_once_shell",
+    "rule": "T-M25-R22-2",
+    "file": "r22_2.c",
+    "line": 0
   }
 ]

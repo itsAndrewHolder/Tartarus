@@ -941,9 +941,42 @@ bool TartarusASTVisitor::VisitEnumConstantDecl(clang::EnumConstantDecl *ECD) {
     return true;
 }
 
+// noteAllocator reports a heap function the storage policy forbids, by its
+// library name or the compiler's __builtin_ spelling of it.
+void TartarusASTVisitor::noteAllocator(const std::string &name, clang::SourceLocation loc) {
+    llvm::StringRef library(name);
+    library.consume_front("__builtin_");
+    if (!isMallocFamilyName(library.str())) {
+        return;
+    }
+    if (Cfg_.memory == "no_alloc") {
+        addDiag("T-L1-NO-MALLOC", loc,
+                "Dynamic allocation '" + name + "' is forbidden in no_alloc mode.",
+                "Pass caller-owned bounded buffers instead of heap allocation.");
+    } else if (Cfg_.memory == "static" || Cfg_.memory == "paged") {
+        // CP 7.1 (Q39): no heap under any storage policy; containers live
+        // on caller-supplied or static storage.
+        addDiag("T-L1-NO-MALLOC", loc,
+                "Dynamic allocation '" + name + "' is forbidden in " + Cfg_.memory + " mode.",
+                "Use t_arena or a typed static-capacity container over caller-supplied storage "
+                "(compliant-mechanism catalogue mech-static-containers).");
+    } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(loc), Cfg_)) {
+        addDiag("T-L1-NO-MALLOC", loc,
+                "Direct libc heap call '" + name + "' is forbidden in explicit_allocator mode.",
+                "Route allocations through an injected caller allocator interface.");
+    }
+}
+
 bool TartarusASTVisitor::VisitDeclRefExpr(clang::DeclRefExpr *DRE) {
     if (Cfg_.quarantine || !DRE || !locInSlice(DRE->getBeginLoc(), false)) {
         return true;
+    }
+    // CP 8.37: a heap function whose address is taken can be called unseen.
+    // VisitCallExpr, which runs first, reports the direct calls.
+    if (const auto *FD = llvm::dyn_cast<clang::FunctionDecl>(DRE->getDecl())) {
+        if (!DirectCallees_.count(DRE)) {
+            noteAllocator(FD->getNameAsString(), DRE->getBeginLoc());
+        }
     }
     std::string file = getFileForLoc(DRE->getBeginLoc());
     if (!isTestFile(file, Cfg_)) {
@@ -983,6 +1016,13 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
     const clang::FunctionDecl *Callee = CE->getDirectCallee();
     if (!Callee) {
         return true;
+    }
+    const clang::Expr *Named = CE->getCallee()->IgnoreParenImpCasts();
+    while (const auto *Op = llvm::dyn_cast<clang::UnaryOperator>(Named)) { // (*f)(x), (&f)(x)
+        Named = Op->getSubExpr()->IgnoreParenImpCasts();
+    }
+    if (const auto *Ref = llvm::dyn_cast<clang::DeclRefExpr>(Named)) {
+        DirectCallees_.insert(Ref);
     }
     std::string cname = Callee->getNameAsString();
     if (!Cfg_.quarantine && normalizeComplianceTier(Cfg_.compliance) == "tier0" &&
@@ -1040,24 +1080,7 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         }
     }
 
-    if (isMallocFamilyName(cname)) {
-        if (Cfg_.memory == "no_alloc") {
-            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
-                    "Dynamic allocation '" + cname + "' is forbidden in no_alloc mode.",
-                    "Pass caller-owned bounded buffers instead of heap allocation.");
-        } else if (Cfg_.memory == "static" || Cfg_.memory == "paged") {
-            // CP 7.1 (Q39): no heap under any storage policy; containers live
-            // on caller-supplied or static storage.
-            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
-                    "Dynamic allocation '" + cname + "' is forbidden in " + Cfg_.memory + " mode.",
-                    "Use t_arena or a typed static-capacity container over caller-supplied storage "
-                    "(compliant-mechanism catalogue mech-static-containers).");
-        } else if (Cfg_.memory == "explicit_allocator" && !isTestFile(getFileForLoc(CE->getBeginLoc()), Cfg_)) {
-            addDiag("T-L1-NO-MALLOC", CE->getBeginLoc(),
-                    "Direct libc heap call '" + cname + "' is forbidden in explicit_allocator mode.",
-                    "Route allocations through an injected caller allocator interface.");
-        }
-    }
+    noteAllocator(cname, CE->getBeginLoc());
 
     if (!locInSlice(CE->getBeginLoc(), true)) {
         return true;

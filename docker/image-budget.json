@@ -298,6 +298,11 @@
       "checkpoint": "8.36",
       "bytes": 394252,
       "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.36 (f1b24573bc13, 3681339814 bytes, up from 3680945562). Native Rule 21.19 and 21.20 checks and four Tier 0 ban rows in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "8.37",
+      "bytes": 447701,
+      "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.37 (eef3b183c237, 3681787515 bytes, up from 3681339814). Native Rule 22.2 check in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

@@ -2565,9 +2565,16 @@
       "tier0_category": "mandatory",
       "status": "unenforced",
       "evidence_kind": [
-        "review"
+        "static-decidable",
+        "dynamic"
       ],
-      "evidence": [],
+      "evidence": [
+        "T-M25-R22-2",
+        "T-L4-ASAN-UBSAN",
+        "T-L1-NO-MALLOC",
+        "testdata/misra25/r22_2/neg_double_free_tier1",
+        "no completed L4-asan-ubsan in the report"
+      ],
       "owner_checkpoint": "8.37"
     },
     {

@@ -18,7 +18,7 @@ Look one weakness up with `tartarus explain --cwe <id>`.
 
 MITRE's ranking of the most dangerous weaknesses, in rank order.
 
-25 weaknesses: 4 proven by a Tartarus fixture, 1 through a MISRA guideline Tartarus enforces, 2 through a partly enforced guideline, 0 candidates only, 18 with no coverage.
+25 weaknesses: 4 proven by a Tartarus fixture, 2 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 0 candidates only, 18 with no coverage.
 
 | Rank | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- | :- |
@@ -28,7 +28,7 @@ MITRE's ranking of the most dangerous weaknesses, in rank order.
 | 4 | CWE-862 | An action runs with no check that the caller is permitted. | - | - | - | none |
 | 5 | CWE-787 | A write stores bytes outside the object being written. | Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-L2-DOS-CANARY` (gate; `testdata/negative/16_dos_canary`)<br>`T-L4-ASAN-UBSAN` (gate; `testdata/negative/61_asan_located`) | `T-L5-CBMC` (fixture: proof finds an index that writes past an array) | proven |
 | 6 | CWE-22 | A file path built from outside data can climb out of its intended directory. | - | - | - | none |
-| 7 | CWE-416 | Memory is still used after it has been handed back. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (unenforced) | - | `T-L4-ASAN-UBSAN` (fixture: heap buffer released, then read)<br>`T-L5-CBMC` (fixture: proof finds a use after release) | MISRA, partial |
+| 7 | CWE-416 | Memory is still used after it has been handed back. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (enforced) | - | `T-L4-ASAN-UBSAN` (fixture: heap buffer released, then read)<br>`T-L5-CBMC` (fixture: proof finds a use after release) | MISRA, enforced |
 | 8 | CWE-125 | A read fetches bytes outside the object being read. | Rule 1.3 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-L4-ASAN-UBSAN` (gate; `testdata/negative/15_oob_asan`, `testdata/misra25/legacy/neg_21_17`) | `T-L5-CBMC` (fixture: proof finds an index that reads past an array) | proven |
 | 9 | CWE-78 | Outside data reaches a shell or operating-system command line. | - | - | - | none |
 | 10 | CWE-94 | Outside data becomes program text that is then run. | - | - | - | none |
@@ -52,11 +52,11 @@ MITRE's ranking of the most dangerous weaknesses, in rank order.
 
 Every weakness in CWE's memory-safety grouping.
 
-37 weaknesses: 11 proven by a Tartarus fixture, 16 through a MISRA guideline Tartarus enforces, 6 through a partly enforced guideline, 0 candidates only, 4 with no coverage.
+37 weaknesses: 11 proven by a Tartarus fixture, 22 through a MISRA guideline Tartarus enforces, 3 through a partly enforced guideline, 0 candidates only, 1 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
-| CWE-119 | Memory is touched outside the object it belongs to. | Dir 4.7 (partial)<br>Dir 4.11 (unenforced)<br>Rule 1.3 (partial)<br>Rule 9.1 (enforced)<br>Rule 11.1 (enforced)<br>Rule 11.2 (enforced)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial)<br>Rule 22.2 (unenforced) | - | - | MISRA, enforced |
+| CWE-119 | Memory is touched outside the object it belongs to. | Dir 4.7 (partial)<br>Dir 4.11 (unenforced)<br>Rule 1.3 (partial)<br>Rule 9.1 (enforced)<br>Rule 11.1 (enforced)<br>Rule 11.2 (enforced)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
 | CWE-120 | Data is copied into a buffer without comparing its length to the room available. | Rule 1.3 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-M25-D4-14` (lint; `testdata/misra25/d4_14/neg_copy_len`) | - | proven |
 | CWE-121 | A write runs past an array that lives on the stack. | Rule 1.3 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-L4-ASAN-UBSAN` (gate; `testdata/negative/61_asan_located`) | - | proven |
 | CWE-122 | A write runs past a block obtained from the allocator. | Rule 1.3 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | - | `T-L4-ASAN-UBSAN` (fixture: heap buffer written one past its end) | MISRA, enforced |
@@ -71,18 +71,18 @@ Every weakness in CWE's memory-safety grouping.
 | CWE-188 | Code assumes how fields or bytes are laid out in memory. | Dir 1.1 (unenforced)<br>Rule 19.2 (disapplied) | - | - | none |
 | CWE-198 | Bytes of a multi-byte value are taken in the wrong order. | Dir 1.1 (unenforced) | `T-L4-DIFF-DIVERGENCE` (gate; `testdata/negative/19_endian_divergence`) | - | proven |
 | CWE-244 | Freed heap memory still holds secrets because it was not wiped first. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 21.3 (partial) | - | - | MISRA, partial |
-| CWE-401 | Allocated memory is never given back once it stops being needed. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (unenforced) | - | - | MISRA, partial |
-| CWE-415 | One allocation is handed back to the allocator twice. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (unenforced) | `T-L4-GCC-ANALYZER` (gate; `testdata/negative/42_gnu_analyzer_double_free`) | `T-L4-ASAN-UBSAN` (fixture: one heap pointer released twice at run time) | proven |
-| CWE-416 | Memory is still used after it has been handed back. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (unenforced) | - | `T-L4-ASAN-UBSAN` (fixture: heap buffer released, then read)<br>`T-L5-CBMC` (fixture: proof finds a use after release) | MISRA, partial |
+| CWE-401 | Allocated memory is never given back once it stops being needed. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
+| CWE-415 | One allocation is handed back to the allocator twice. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (enforced) | `T-L4-GCC-ANALYZER` (gate; `testdata/negative/42_gnu_analyzer_double_free`) | `T-L4-ASAN-UBSAN` (fixture: one heap pointer released twice at run time) | proven |
+| CWE-416 | Memory is still used after it has been handed back. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (enforced) | - | `T-L4-ASAN-UBSAN` (fixture: heap buffer released, then read)<br>`T-L5-CBMC` (fixture: proof finds a use after release) | MISRA, enforced |
 | CWE-466 | A function hands back a pointer that points outside the expected buffer. | Rule 18.1 (enforced) | - | - | MISRA, enforced |
 | CWE-562 | A function hands back the address of one of its own locals. | Rule 18.9 (enforced) | `T-M25-R18-6` (lint; `testdata/misra25/r18_6/neg_return`) | - | proven |
 | CWE-587 | A pointer is given a hard-coded numeric address. | Rule 11.4 (enforced) | `T-M25-R11-4` (lint; `testdata/misra25/r11_4/neg_mmio_style`) | - | proven |
-| CWE-590 | A free call is given memory the heap never handed out. | Rule 22.2 (unenforced) | - | - | none |
-| CWE-680 | An integer overflow in a size calculation leads to a too-small buffer and an overrun. | Dir 4.1 (partial)<br>Dir 4.7 (partial)<br>Dir 4.11 (unenforced)<br>Rule 1.3 (partial)<br>Rule 9.1 (enforced)<br>Rule 11.1 (enforced)<br>Rule 11.2 (enforced)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial)<br>Rule 22.2 (unenforced) | - | - | MISRA, enforced |
+| CWE-590 | A free call is given memory the heap never handed out. | Rule 22.2 (enforced) | - | - | MISRA, enforced |
+| CWE-680 | An integer overflow in a size calculation leads to a too-small buffer and an overrun. | Dir 4.1 (partial)<br>Dir 4.7 (partial)<br>Dir 4.11 (unenforced)<br>Rule 1.3 (partial)<br>Rule 9.1 (enforced)<br>Rule 11.1 (enforced)<br>Rule 11.2 (enforced)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
 | CWE-690 | A result that can be null is used without checking, then dereferenced. | Dir 4.1 (partial)<br>Dir 4.7 (partial) | - | - | MISRA, partial |
-| CWE-761 | A free call is given a pointer to the middle of an allocation. | Rule 22.2 (unenforced) | - | - | none |
-| CWE-762 | Memory is released with a routine that does not match how it was obtained. | Dir 4.13 (enforced)<br>Rule 22.2 (unenforced) | - | - | MISRA, enforced |
-| CWE-763 | A release routine is given a pointer it should not receive. | Rule 22.2 (unenforced) | - | - | none |
+| CWE-761 | A free call is given a pointer to the middle of an allocation. | Rule 22.2 (enforced) | - | - | MISRA, enforced |
+| CWE-762 | Memory is released with a routine that does not match how it was obtained. | Dir 4.13 (enforced)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
+| CWE-763 | A release routine is given a pointer it should not receive. | Rule 22.2 (enforced) | - | - | MISRA, enforced |
 | CWE-786 | Memory just ahead of a buffer's start is accessed. | Rule 18.1 (enforced) | - | - | MISRA, enforced |
 | CWE-787 | A write stores bytes outside the object being written. | Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-L2-DOS-CANARY` (gate; `testdata/negative/16_dos_canary`)<br>`T-L4-ASAN-UBSAN` (gate; `testdata/negative/61_asan_located`) | `T-L5-CBMC` (fixture: proof finds an index that writes past an array) | proven |
 | CWE-788 | Memory just past a buffer's end is accessed. | Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | - | - | MISRA, enforced |
@@ -92,7 +92,7 @@ Every weakness in CWE's memory-safety grouping.
 | CWE-822 | A pointer value from outside is trusted and dereferenced. | Dir 4.7 (partial)<br>Dir 4.14 (partial)<br>Rule 11.1 (enforced)<br>Rule 11.2 (enforced)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial) | - | - | MISRA, enforced |
 | CWE-823 | A pointer is moved by an offset that lands outside its object. | Rule 18.1 (enforced) | - | - | MISRA, enforced |
 | CWE-824 | A pointer is followed before it was ever given a value. | Rule 9.1 (enforced) | - | - | MISRA, enforced |
-| CWE-825 | A pointer is followed after the memory it named has gone away. | Rule 1.3 (partial)<br>Rule 22.2 (unenforced) | - | - | MISRA, partial |
+| CWE-825 | A pointer is followed after the memory it named has gone away. | Rule 1.3 (partial)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
 
 ## Other tracked weaknesses
 

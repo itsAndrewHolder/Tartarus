@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 7c30cf941ae9bb08580f83b9f827d7e0ba102e55ab245705a1c58c322dd35303 -->
+<!-- source-sha256: 9b6d0d234cbe1aec828e0cb0577a288d6302521f508041abed2e86d42ac0563a -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **283 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **284 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **283 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (108 rules)
+## Layer L1 (109 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -111,7 +111,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **283 static rules** a
 | `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap long declarations, expressions, or string literals to <= 100 columns. _(fix: `none`)_ | - |
 | `T-L1-NO-BITFIELD-PACK` | `L1` | #pragma pack, __attribute__((packed)), or signed bit-field detected. | Order struct fields naturally and serialize/deserialize wire bytes explicitly. _(fix: `none`)_ | - |
 | `T-L1-NO-FN-MACRO` | `L1` | Forbidden function-like macro, #undef, #, or ## token-pasting detected (enforces Dir 4.9). | Replace function-like macros with typed static/public C89 functions. _(fix: `none`)_ | - |
-| `T-L1-NO-MALLOC` | `L1` | Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used. | Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): malloc/alloca/__builtin_alloca -> t_arena_alloc, calloc -> t_arena_alloc_zero, aligned_alloc -> t_arena_alloc_aligned (core/t_arena/t_arena.h); realloc -> t_vec_reserve (core/t_vec/t_vec.h); free -> t_pool_free (core/t_pool/t_pool.h). _(fix: `none`)_ | - |
+| `T-L1-NO-MALLOC` | `L1` | Direct libc heap allocation (malloc/calloc/realloc/free/alloca) used, by its own name, a __builtin_ name or its address. | Pass caller-owned bounded buffers (no_alloc) or use static/paged containers over caller-supplied storage (mech-static-containers): malloc/alloca/__builtin_alloca -> t_arena_alloc, calloc -> t_arena_alloc_zero, aligned_alloc -> t_arena_alloc_aligned (core/t_arena/t_arena.h); realloc -> t_vec_reserve (core/t_vec/t_vec.h); free -> t_pool_free (core/t_pool/t_pool.h). _(fix: `none`)_ | - |
 | `T-L1-NO-MEMCMP-STRUCT` | `L1` | memcmp() called on a struct/union pointer. | Compare struct fields explicitly field-by-field. _(fix: `none`)_ | - |
 | `T-L1-NO-RECURSION` | `L1` | Direct or mutual recursion detected. | Replace the recursion with an explicit worklist on t_vec (core/t_vec): put the locals of one call in a frame struct, generate a vec instance for it (tartarus gen container --kind vec --type <frame_t> --type-header <file.h>), then loop while the worklist is not empty: pop a frame, and to descend push that frame back with its next step before pushing the child (see the worklist comment in the generated t_vec.h). A full worklist returns FULL instead of overflowing the stack. _(fix: `none`)_ | CWE-674 (T) |
 | `T-L1-NO-SIGNAL` | `L1` | signal() or raise() called in a non-quarantine slice (including <signal.h> is T-L1-BANNED-HEADER). | Return explicit error status codes synchronously instead of signal handlers; for watched signals (INT, TERM, HUP, USR1, USR2, ALRM) use signal -> t_os_signal_watch, raise -> t_os_raise (core/t_os/t_os.h) and poll with t_os_flag_take. _(fix: `none`)_ | - |
@@ -172,6 +172,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **283 static rules** a
 | `T-M25-R21-18` | `L1` | A string.h count is zero or exceeds an object's available bytes (Rule 21.18). | Pass a positive count no larger than the available bytes at each pointer. _(fix: `none`)_ | - |
 | `T-M25-R21-19` | `L1` | A library result reaches a pointer that allows writes, or is written through (Rule 21.19). | Use a pointer to const and make a private copy before editing. _(fix: `suggested`)_ | - |
 | `T-M25-R21-20` | `L1` | A library result is used after a later call that may have overwritten it (Rule 21.20). | Copy the data before the next call or reacquire the pointer before use. _(fix: `none`)_ | - |
+| `T-M25-R22-2` | `L1` | free or realloc is given memory that no allocator returned, or that is already released (Rule 22.2). | Release only the pointer the allocator returned, once, and set it to NULL afterwards. _(fix: `none`)_ | CWE-119 (M), CWE-401 (M), CWE-415 (M), CWE-416 (M), CWE-590 (M), CWE-680 (M), CWE-761 (M), CWE-762 (M), CWE-763 (M), CWE-825 (M) |
 | `T-M25-R4-1` | `L1` | Text follows a numeric escape inside a literal (Rule 4.1). | Check the intended digits. Split the string or encode the next character as another escape. _(fix: `suggested`)_ | - |
 | `T-M25-R5-1` | `L1` | An external name exceeds the lane limit or shares its significant prefix with another name (Rule 5.1). | Keep the slice prefix and shorten the suffix so each external name is unique within the lane limit. _(fix: `none`)_ | - |
 | `T-M25-R5-10` | `L1` | A declaration uses a name reserved for the compiler or the C library (Rule 5.10). | Include the standard header when the library's own name is meant; otherwise pick a name with the slice's prefix and no leading underscore. _(fix: `none`)_ | - |
