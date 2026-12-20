@@ -6,7 +6,9 @@
 package cardpreflight
 
 import (
+	"context"
 	"os"
+	"os/exec"
 	"testing"
 	"time"
 
@@ -29,6 +31,18 @@ func TestCardPreflight(t *testing.T) {
 	limit := 9 * time.Minute
 	if d, ok := t.Deadline(); ok && time.Until(d) < limit {
 		limit = time.Until(d) - 10*time.Second
+	}
+	image := os.Getenv("TARTARUS_IMAGE")
+	if image == "" {
+		image = "tartarus:dev"
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	if err := exec.CommandContext(ctx, "docker", "image", "inspect", image).Run(); err != nil {
+		// ci.yml has no Docker image (nightly owns the image); still run the
+		// image-free cases (base + closure) before skipping the image-dependent ones.
+		scripttest.Run(t, "../..", limit, "test-card-preflight: all 1 planted faults caught, and the base rule holds", "bash", "scripts/test-card-preflight.sh", "base", "closure")
+		t.Skipf("Docker image %s not available (%v); image-free preflight cases passed", image, err)
 	}
 	scripttest.Run(t, "../..", limit, "test-card-preflight: all 6 planted faults caught, and the base rule holds", "bash", "scripts/test-card-preflight.sh")
 }
