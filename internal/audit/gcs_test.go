@@ -185,6 +185,11 @@ func TestGCSStrictPassesWhenAllCompliant(t *testing.T) {
 	if len(rg.Rows) != 173 || rg.ExitCode(false) != 0 || rg.ExitCode(true) != 1 {
 		t.Fatalf("real tables: %d rows, exit %d/%d (want 173, 0, 1)", len(rg.Rows), rg.ExitCode(false), rg.ExitCode(true))
 	}
+	for _, r := range rg.Rows {
+		if strings.HasPrefix(r.ID, "Rule 22.1") && r.ID != "Rule 22.1" && r.ID != "Rule 22.10" {
+			t.Errorf("C90 GCS must exclude C11-only guideline %s", r.ID)
+		}
+	}
 }
 
 // TestGateForC23Forward (CP 2.15a): T-C23-FORWARD is credited to its own

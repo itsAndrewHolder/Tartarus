@@ -156,8 +156,15 @@ func Build(in Inputs) GCS {
 		own[f.Guideline] = append(own[f.Guideline], f)
 	}
 	for _, cr := range in.Coverage.Rows {
+		gl, hasGL := in.Table.Lookup(cr.ID)
+		// Tier 0 GCS is the C90 guideline summary (173 rows); non-C90
+		// guidelines (such as C11 thread rules 22.11-22.15) are tracked in
+		// coverage.json for explain --misra and per-dialect floor reports.
+		if hasGL && !gl.AppliesTo.C90 {
+			continue
+		}
 		r := Row{ID: cr.ID, EvidenceKind: append([]string{}, cr.EvidenceKind...), Evidence: []string{}}
-		if gl, ok := in.Table.Lookup(cr.ID); ok {
+		if hasGL {
 			r.Kind = gl.Kind
 		}
 		res := in.Tier0[cr.ID]

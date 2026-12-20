@@ -325,6 +325,14 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		wrappedThunks = append(wrappedThunks, w.Decls...)
 	}
 	thunkNote := thunkWrapNote(p.Sanitizer, wrappedThunks, unwrappedThunks)
+	if p.Sanitizer == "tsan" && !isCxxCompiler(p.Compiler) && hasC11OrLaterStdFlag(p.CompileArgs) {
+		bridgeObj, bMs, bOut := compileTsanC11Bridge(ctx, sliceDir, tmpDir, p)
+		asmMs += bMs
+		if bOut != nil {
+			return *bOut, TraceResult{Gate: p.Gate, Arch: p.Arch}
+		}
+		asmObjs = append(asmObjs, bridgeObj)
+	}
 
 	var compRes cmdResult
 	if isCxxCompiler(p.Compiler) {
@@ -498,6 +506,131 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	}, tr
 }
 
+// hasC11OrLaterStdFlag reports whether compileArgs selects a C11/C17/C23 (or gnu11/gnu17) C standard.
+func hasC11OrLaterStdFlag(compileArgs []string) bool {
+	for _, a := range compileArgs {
+		switch a {
+		case "-std=c11", "-std=c17", "-std=c23", "-std=gnu11", "-std=gnu17":
+			return true
+		}
+	}
+	return false
+}
+
+// tsanC11ThreadsBridgeSource routes C11 <threads.h> calls through public
+// pthread_* symbols under L4-tsan on glibc 2.41 + Clang 20: glibc's built-in
+// thrd_create/mtx_*/cnd_* call internal __pthread_* symbols that bypass
+// Clang 20's TSan pthread interceptors, leaving worker threads with a null
+// ThreadState pointer (SEGV at 0x18) and hiding mutex/join happens-before edges.
+const tsanC11ThreadsBridgeSource = `#define _POSIX_C_SOURCE 200809L
+#include <errno.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <threads.h>
+
+_Static_assert(sizeof(thrd_t) == sizeof(pthread_t), "thrd_t size");
+_Static_assert(sizeof(mtx_t) == sizeof(pthread_mutex_t), "mtx_t size");
+_Static_assert(sizeof(cnd_t) == sizeof(pthread_cond_t), "cnd_t size");
+
+struct t_tsan_thrd_box {
+    thrd_start_t func;
+    void *arg;
+};
+
+static void *t_tsan_thrd_trampoline(void *raw) {
+    struct t_tsan_thrd_box box = *(struct t_tsan_thrd_box *)raw;
+    free(raw);
+    return (void *)(intptr_t)box.func(box.arg);
+}
+
+int thrd_create(thrd_t *thr, thrd_start_t func, void *arg) {
+    struct t_tsan_thrd_box *box;
+    int rc;
+    if (!thr || !func) { return thrd_error; }
+    box = (struct t_tsan_thrd_box *)malloc(sizeof(*box));
+    if (!box) { return thrd_nomem; }
+    box->func = func;
+    box->arg = arg;
+    rc = pthread_create((pthread_t *)thr, NULL, t_tsan_thrd_trampoline, box);
+    if (rc != 0) { free(box); return thrd_error; }
+    return thrd_success;
+}
+
+int thrd_join(thrd_t thr, int *res) {
+    void *ret = NULL;
+    if (pthread_join((pthread_t)thr, &ret) != 0) { return thrd_error; }
+    if (res) { *res = (int)(intptr_t)ret; }
+    return thrd_success;
+}
+
+int thrd_detach(thrd_t thr) {
+    return pthread_detach((pthread_t)thr) == 0 ? thrd_success : thrd_error;
+}
+
+int mtx_init(mtx_t *mtx, int type) {
+    pthread_mutexattr_t attr;
+    int rc;
+    if (pthread_mutexattr_init(&attr) != 0) { return thrd_error; }
+    if ((type & mtx_recursive) != 0) {
+        (void)pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
+    }
+    rc = pthread_mutex_init((pthread_mutex_t *)mtx, &attr);
+    (void)pthread_mutexattr_destroy(&attr);
+    return rc == 0 ? thrd_success : thrd_error;
+}
+
+void mtx_destroy(mtx_t *mtx) { (void)pthread_mutex_destroy((pthread_mutex_t *)mtx); }
+int mtx_lock(mtx_t *mtx) { return pthread_mutex_lock((pthread_mutex_t *)mtx) == 0 ? thrd_success : thrd_error; }
+int mtx_trylock(mtx_t *mtx) {
+    int rc = pthread_mutex_trylock((pthread_mutex_t *)mtx);
+    return rc == 0 ? thrd_success : (rc == EBUSY ? thrd_busy : thrd_error);
+}
+int mtx_timedlock(mtx_t *restrict mtx, const struct timespec *restrict ts) {
+    int rc = pthread_mutex_timedlock((pthread_mutex_t *)mtx, ts);
+    return rc == 0 ? thrd_success : (rc == ETIMEDOUT ? thrd_timedout : thrd_error);
+}
+int mtx_unlock(mtx_t *mtx) { return pthread_mutex_unlock((pthread_mutex_t *)mtx) == 0 ? thrd_success : thrd_error; }
+
+int cnd_init(cnd_t *cond) { return pthread_cond_init((pthread_cond_t *)cond, NULL) == 0 ? thrd_success : thrd_error; }
+void cnd_destroy(cnd_t *cond) { (void)pthread_cond_destroy((pthread_cond_t *)cond); }
+int cnd_signal(cnd_t *cond) { return pthread_cond_signal((pthread_cond_t *)cond) == 0 ? thrd_success : thrd_error; }
+int cnd_broadcast(cnd_t *cond) { return pthread_cond_broadcast((pthread_cond_t *)cond) == 0 ? thrd_success : thrd_error; }
+int cnd_wait(cnd_t *cond, mtx_t *mtx) {
+    return pthread_cond_wait((pthread_cond_t *)cond, (pthread_mutex_t *)mtx) == 0 ? thrd_success : thrd_error;
+}
+int cnd_timedwait(cnd_t *restrict cond, mtx_t *restrict mtx, const struct timespec *restrict ts) {
+    int rc = pthread_cond_timedwait((pthread_cond_t *)cond, (pthread_mutex_t *)mtx, ts);
+    return rc == 0 ? thrd_success : (rc == ETIMEDOUT ? thrd_timedout : thrd_error);
+}
+`
+
+func compileTsanC11Bridge(ctx context.Context, sliceDir, tmpDir string, p buildProfile) (string, int64, *gateOutput) {
+	srcPath := filepath.Join(tmpDir, fmt.Sprintf("%s%s-c11-bridge.c", p.Gate, p.BinSuffix))
+	objPath := filepath.Join(tmpDir, fmt.Sprintf("%s%s-c11-bridge.o", p.Gate, p.BinSuffix))
+	if err := os.WriteFile(srcPath, []byte(tsanC11ThreadsBridgeSource), 0o600); err != nil {
+		out := gateOutput{
+			Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, Summary: "write C11 TSan bridge failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: p.Gate, Tool: p.Compiler, RuleID: p.RuleID + "-COMPILE",
+				Severity: "error", Message: err.Error(),
+			}},
+		}
+		return "", 0, &out
+	}
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler,
+		"-std=c11", "-O1", "-g", tsanSanitizer, "-c", srcPath, "-o", objPath)
+	if res.ExitCode != 0 {
+		out := gateOutput{
+			Gate:     diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: res.Duration.Milliseconds(), Summary: "C11 TSan bridge compile failed"},
+			Diags:    buildDiags(p.Gate, p.Compiler, p.RuleID+"-COMPILE", res),
+			RunClass: buildFaultClass(res),
+		}
+		return "", res.Duration.Milliseconds(), &out
+	}
+	return objPath, res.Duration.Milliseconds(), nil
+}
+
 func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, sizes *sizeRun) gateOutput {
 	const gateName = "L4-win-llp64"
 	if contract.IsCxxTier(m.EffectiveCompliance()) && !toolAvailable("x86_64-w64-mingw32-g++") {
@@ -511,6 +644,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	}
 	winTmp := filepath.Join(tmpDir, "win")
 	_ = os.MkdirAll(winTmp, 0755)
+	c11CompatDir := stageWinC11CompatHeaders(winTmp, m)
 
 	var totalMs int64
 	var diags []diag.Diagnostic
@@ -535,6 +669,9 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			"-Wconversion", "-Wsign-conversion", "-Wpointer-to-int-cast", "-Wint-to-pointer-cast",
 			"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
 		)
+		if c11CompatDir != "" {
+			mgwArgs = append(mgwArgs, "-idirafter", c11CompatDir)
+		}
 		mgwArgs = append(mgwArgs, depIncs...)
 		mgwArgs = append(mgwArgs, "-c", src, "-o", obj)
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, mingwBin, mgwArgs...)
@@ -576,7 +713,10 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			obj := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.obj", i))
 			clArgs := append([]string{
 				"-m64", "/W4", "/WX", "/TC", "/nologo", "/c",
-				"-D_CRT_SECURE_NO_WARNINGS", "/clang:" + fpContractOff,
+				"-D_CRT_SECURE_NO_WARNINGS",
+				"-D_UCRT_DISABLE_CLANG_WARNINGS=",
+				"-D_UCRT_RESTORE_CLANG_WARNINGS=",
+				"/clang:" + fpContractOff,
 			}, clangClStdArgs(m)...)
 			clArgs = append(clArgs,
 				"/I"+laneIncludeDir(lanes.LaneWinLLP64ClangCL),
@@ -623,7 +763,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
 		mingwDropped := 0
 		for _, src := range sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL) {
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", winMSVCSyntaxArgs(m, sliceDir, depIncs, src)...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", winMSVCSyntaxArgs(m, sliceDir, depIncs, c11CompatDir, src)...)
 			totalMs += res.Duration.Milliseconds()
 			if res.ExitCode != 0 {
 				ds, dropped := winMSVCDiagnostics(gateName, filepath.Base(src), res.Stderr)
@@ -665,7 +805,7 @@ const winMSVCErrorLimit = "-ferror-limit=200"
 // winMSVCSyntaxArgs is the clang-20 command line of the default public
 // image's LLP64 syntax check: the MSVC target with the mingw-w64 headers
 // standing in for the MSVC SDK.
-func winMSVCSyntaxArgs(m *contract.Manifest, sliceDir string, depIncs []string, src string) []string {
+func winMSVCSyntaxArgs(m *contract.Manifest, sliceDir string, depIncs []string, c11CompatDir, src string) []string {
 	args := append([]string{"--target=x86_64-pc-windows-msvc"}, cStdArgs(m)...)
 	args = append(args, fpContractOff,
 		"-Wall", "-Wextra", "-Werror",
@@ -673,10 +813,107 @@ func winMSVCSyntaxArgs(m *contract.Manifest, sliceDir string, depIncs []string, 
 		"-I"+laneIncludeDir(lanes.LaneWinLLP64MinGW), "-I"+includeDir(), "-I"+sliceDir,
 	)
 	args = append(args, depIncs...)
-	return append(args,
-		"-isystem", "/usr/x86_64-w64-mingw32/include",
-		winMSVCErrorLimit, "-fsyntax-only", src,
-	)
+	args = append(args, "-isystem", "/usr/x86_64-w64-mingw32/include")
+	if c11CompatDir != "" {
+		args = append(args, "-idirafter", c11CompatDir)
+	}
+	return append(args, winMSVCErrorLimit, "-fsyntax-only", src)
+}
+
+// winC11CompatThreadsHeader supplies compile-only ISO C11 7.26 declarations
+// for Windows LLP64 mingw-w64 / clang-msvc syntax checks (Debian's mingw-w64
+// sysroot does not ship C11 threads declarations). Staged only for C11+ slices
+// and searched via -idirafter so any native header always wins.
+const winC11CompatThreadsHeader = `#ifndef TARTARUS_WIN_C11_COMPAT_THREADS_H
+#define TARTARUS_WIN_C11_COMPAT_THREADS_H
+
+#include <time.h>
+
+#ifndef __cplusplus
+#ifndef thread_local
+#define thread_local _Thread_local
+#endif
+#endif
+
+#define ONCE_FLAG_INIT { 0 }
+#define TSS_DTOR_ITERATIONS 4
+
+typedef struct {
+    int _state;
+} once_flag;
+
+typedef unsigned long long thrd_t;
+typedef struct {
+    void *_opaque[8];
+} mtx_t;
+typedef struct {
+    void *_opaque[8];
+} cnd_t;
+typedef unsigned int tss_t;
+
+typedef int (*thrd_start_t)(void *);
+typedef void (*tss_dtor_t)(void *);
+
+enum {
+    mtx_plain = 0,
+    mtx_recursive = 1,
+    mtx_timed = 2
+};
+
+enum {
+    thrd_success = 0,
+    thrd_busy = 1,
+    thrd_error = 2,
+    thrd_nomem = 3,
+    thrd_timedout = 4
+};
+
+void call_once(once_flag *flag, void (*func)(void));
+
+int cnd_broadcast(cnd_t *cond);
+void cnd_destroy(cnd_t *cond);
+int cnd_init(cnd_t *cond);
+int cnd_signal(cnd_t *cond);
+int cnd_timedwait(cnd_t *restrict cond, mtx_t *restrict mtx,
+                  const struct timespec *restrict ts);
+int cnd_wait(cnd_t *cond, mtx_t *mtx);
+
+void mtx_destroy(mtx_t *mtx);
+int mtx_init(mtx_t *mtx, int type);
+int mtx_lock(mtx_t *mtx);
+int mtx_timedlock(mtx_t *restrict mtx, const struct timespec *restrict ts);
+int mtx_trylock(mtx_t *mtx);
+int mtx_unlock(mtx_t *mtx);
+
+int thrd_create(thrd_t *thr, thrd_start_t func, void *arg);
+thrd_t thrd_current(void);
+int thrd_detach(thrd_t thr);
+int thrd_equal(thrd_t thr0, thrd_t thr1);
+_Noreturn void thrd_exit(int res);
+int thrd_join(thrd_t thr, int *res);
+int thrd_sleep(const struct timespec *duration, struct timespec *remaining);
+void thrd_yield(void);
+
+int tss_create(tss_t *key, tss_dtor_t dtor);
+void tss_delete(tss_t key);
+void *tss_get(tss_t key);
+int tss_set(tss_t key, void *val);
+
+#endif /* TARTARUS_WIN_C11_COMPAT_THREADS_H */
+`
+
+func stageWinC11CompatHeaders(winTmp string, m *contract.Manifest) string {
+	if !hasC11OrLaterStdFlag(cStdArgs(m)) {
+		return ""
+	}
+	dir := filepath.Join(winTmp, "c11compat")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return ""
+	}
+	if err := os.WriteFile(filepath.Join(dir, "threads.h"), []byte(winC11CompatThreadsHeader), 0o600); err != nil {
+		return ""
+	}
+	return dir
 }
 
 // winMSVCSummary names the mingw header diagnostics dropped, so a drop is

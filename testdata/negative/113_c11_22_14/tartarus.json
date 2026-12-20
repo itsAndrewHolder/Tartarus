@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_22_14",
+  "purpose": "Negative test fixture 113_c11_22_14: mutex locked before dominating mtx_init (Rule 22.14, CP 9.3)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict negative fixture for MISRA Rule 22.14 (CP 9.3)",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_22_14.h",
+  "sources": ["c11_22_14.c"],
+  "tests": ["test_c11_22_14.c"],
+  "formal_harnesses": []
+}

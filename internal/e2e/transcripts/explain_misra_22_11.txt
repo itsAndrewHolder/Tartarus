@@ -1,0 +1,28 @@
+# CP 9.3 (Q41): explain --misra reports C11 Rule 22.11 as enforced with its
+# native rule id and negative fixture.
+name: explain_misra_22_11
+fixture: none
+timeout: 60
+$ tartarus explain --misra 22.11 --json
+exit: 0
+--- stdout
+{
+  "id": "Rule 22.11",
+  "category": "required",
+  "severity": "required",
+  "status": "enforced",
+  "evidence_kind": [
+    "static-decidable",
+    "review"
+  ],
+  "enforcing_rule_ids": [
+    "T-L1-MISRA-22-11"
+  ],
+  "fixture": "testdata/negative/110_c11_22_11",
+  "owner_checkpoint": "9.3",
+  "summary": "Never join or detach a thread twice.",
+  "note": "C11/C17 strict slices: native checker flags double or mixed join/detach.",
+  "cwe": [],
+  "cwe_misra": [],
+  "cwe_tartarus": []
+}

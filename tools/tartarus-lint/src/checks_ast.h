@@ -48,6 +48,9 @@ public:
     bool VisitInitListExpr(clang::InitListExpr *IL);
 
     void finalizeTranslationUnit();
+    const std::map<const clang::FunctionDecl *, LockSummary> &lockSummaries() const {
+        return Summaries_;
+    }
 
 private:
     clang::ASTContext &Ctx_;

@@ -485,6 +485,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--mode=" + m.Concurrency,
 		"--env=" + m.Env,
 		"--memory=" + m.Memory,
+		"--dialect=" + m.EffectiveSourceDialect(),
 		"--slice-dir=" + sliceDir,
 		"--slice-name=" + m.Name,
 		"--slice-mode=" + m.Mode,
@@ -772,6 +773,7 @@ func runL1QuarantineShell(
 		"--mode=" + m.Concurrency,
 		"--env=" + m.Env,
 		"--memory=" + m.Memory,
+		"--dialect=" + dialect,
 		"--slice-dir=" + sliceDir,
 		"--header=" + filepath.Clean(m.Header),
 	}

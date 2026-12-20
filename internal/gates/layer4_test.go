@@ -219,13 +219,20 @@ func TestWinMSVCSummaryNamesDrops(t *testing.T) {
 // default of 20, so mingw header errors cannot hide the slice's own.
 func TestWinMSVCSyntaxArgs(t *testing.T) {
 	m := &contract.Manifest{Name: "t_x"}
-	args := winMSVCSyntaxArgs(m, "/workspace/src", []string{"-I/dep"}, "/workspace/src/t_x.c")
+	args := winMSVCSyntaxArgs(m, "/workspace/src", []string{"-I/dep"}, "", "/workspace/src/t_x.c")
 	joined := " " + strings.Join(args, " ") + " "
 	for _, want := range []string{" --target=x86_64-pc-windows-msvc ", " " + fpContractOff + " ", " -Werror ", " -I/dep ",
 		" -isystem /usr/x86_64-w64-mingw32/include ", " -fsyntax-only /workspace/src/t_x.c "} {
 		if !strings.Contains(joined, want) {
 			t.Fatalf("args %q lack %q", args, want)
 		}
+	}
+	if strings.Contains(joined, " -idirafter ") {
+		t.Fatalf("C89 args %q must not include -idirafter compat dir", args)
+	}
+	c11Args := winMSVCSyntaxArgs(m, "/workspace/src", []string{"-I/dep"}, "/tmp/c11compat", "/workspace/src/t_x.c")
+	if !strings.Contains(" "+strings.Join(c11Args, " ")+" ", " -idirafter /tmp/c11compat ") {
+		t.Fatalf("C11 args %q lack -idirafter /tmp/c11compat", c11Args)
 	}
 	limits := 0
 	for _, a := range args {

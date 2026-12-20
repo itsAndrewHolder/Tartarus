@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_on_tier0",
+  "purpose": "Negative test fixture 115_c11_on_tier0: C11 Rule 22.11 source under Tier 0 portable produces dialect error, not 22.x findings (CP 9.3)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_on_tier0.h",
+  "sources": ["c11_on_tier0.c"],
+  "tests": ["test_c11_on_tier0.c"],
+  "formal_harnesses": []
+}

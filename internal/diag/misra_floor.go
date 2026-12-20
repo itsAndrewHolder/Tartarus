@@ -127,9 +127,19 @@ func BuildFloorCoverage(compliance string, diags []Diagnostic) *FloorCoverage {
 	}
 
 	findingRules := make(map[string]bool, len(diags))
+	findingGuidelines := make(map[string]bool, len(diags))
 	for _, d := range diags {
 		if strings.HasPrefix(d.RuleID, "T-MISRA-") {
 			findingRules[d.RuleID] = true
+		}
+		if doc, ok := LookupRule(d.RuleID); ok && doc.Claim == ClaimMisra {
+			for _, g := range doc.Guidelines {
+				if strings.HasPrefix(g, "Dir ") || strings.HasPrefix(g, "Rule ") {
+					findingGuidelines[g] = true
+				} else {
+					findingGuidelines["Rule "+g] = true
+				}
+			}
 		}
 	}
 
@@ -142,7 +152,7 @@ func BuildFloorCoverage(compliance string, diags []Diagnostic) *FloorCoverage {
 				status = r.Status
 			}
 		}
-		if findingRules[guidelineToRuleID(string(id))] {
+		if findingRules[guidelineToRuleID(string(id))] || findingGuidelines[string(id)] {
 			status = "finding"
 		}
 		rows = append(rows, FloorGuideline{ID: id, Status: status})

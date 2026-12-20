@@ -116,3 +116,47 @@ func TestWaiverRequiresReason(t *testing.T) {
 		t.Fatalf("expected valid waiver to pass, got %v", err)
 	}
 }
+
+func TestC11ThreadRulesFloorAndSeverity(t *testing.T) {
+	rules := []struct {
+		ruleID    string
+		guideline string
+		category  string
+	}{
+		{"T-L1-MISRA-22-11", "Rule 22.11", "required"},
+		{"T-L1-MISRA-22-12", "Rule 22.12", "mandatory"},
+		{"T-L1-MISRA-22-13", "Rule 22.13", "required"},
+		{"T-L1-MISRA-22-14", "Rule 22.14", "mandatory"},
+		{"T-L1-MISRA-22-15", "Rule 22.15", "required"},
+	}
+	for _, tc := range rules {
+		doc, ok := LookupRule(tc.ruleID)
+		if !ok {
+			t.Fatalf("%s not registered", tc.ruleID)
+		}
+		if doc.Claim != ClaimMisra {
+			t.Errorf("%s claim = %q, want %q", tc.ruleID, doc.Claim, ClaimMisra)
+		}
+		if !reflect.DeepEqual(doc.Dialects, []string{"c11", "c17"}) {
+			t.Errorf("%s dialects = %v, want [c11 c17]", tc.ruleID, doc.Dialects)
+		}
+		cat, ok := MisraCategoryForCompliance(tc.ruleID, "c11_strict")
+		if !ok || cat != tc.category {
+			t.Errorf("%s category on c11_strict = (%q, %v), want (%q, true)", tc.ruleID, cat, ok, tc.category)
+		}
+	}
+
+	cov := BuildFloorCoverage("c11_strict", []Diagnostic{{RuleID: "T-L1-MISRA-22-11"}})
+	byID := map[GuidelineID]string{}
+	for _, g := range cov.Guidelines {
+		byID[g.ID] = g.Status
+	}
+	if byID["Rule 22.11"] != "finding" {
+		t.Errorf("Rule 22.11 status with finding = %q, want finding", byID["Rule 22.11"])
+	}
+	for _, id := range []GuidelineID{"Rule 22.12", "Rule 22.13", "Rule 22.14", "Rule 22.15"} {
+		if byID[id] != "enforced" {
+			t.Errorf("%s status on c11_strict floor = %q, want enforced", id, byID[id])
+		}
+	}
+}

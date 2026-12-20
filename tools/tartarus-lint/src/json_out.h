@@ -101,6 +101,8 @@ struct LintConfig {
     // CP 3.8: the manifest's compliance tier, set only for schema_version 2
     // manifests. Empty keeps the schema=1 presence check.
     std::string compliance;
+    // CP 9.3: source C/C++ dialect from the manifest (e.g. c89, c99, c11, c17, c23).
+    std::string dialect;
     std::set<std::string> taint_sanitizers;
     unsigned ext_ident_limit = 0;
     std::set<std::string> ext_ident_headers;

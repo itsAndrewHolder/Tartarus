@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_22_12",
+  "purpose": "Negative test fixture 111_c11_22_12: non-API sizeof on mtx_t (Rule 22.12, CP 9.3)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict negative fixture for MISRA Rule 22.12 (CP 9.3)",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_22_12.h",
+  "sources": ["c11_22_12.c"],
+  "tests": ["test_c11_22_12.c"],
+  "formal_harnesses": []
+}

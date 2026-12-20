@@ -481,6 +481,12 @@ var negativeFixtures = []struct {
 	{"107_feature_macro_cflag", "L0-manifest", "T-L0-FEATURE-MACRO"},
 	{"108_indirect_selfdeadlock", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
 	{"109_abba_two_tus", "L1-tartarus-lint", "T-L1-LOCK-ORDER"},
+	{"110_c11_22_11", "L1-tartarus-lint", "T-L1-MISRA-22-11"},
+	{"111_c11_22_12", "L1-tartarus-lint", "T-L1-MISRA-22-12"},
+	{"112_c11_22_13", "L1-tartarus-lint", "T-L1-MISRA-22-13"},
+	{"113_c11_22_14", "L1-tartarus-lint", "T-L1-MISRA-22-14"},
+	{"114_c11_22_15", "L1-tartarus-lint", "T-L1-MISRA-22-15"},
+	{"115_c11_on_tier0", "L1-gcc", "T-GCC--Wdeclaration-after-statement"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -878,6 +884,13 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if rep.LockOrder == nil || len(rep.LockOrder.Edges) < 2 || len(rep.LockOrder.Cycles) < 1 {
 					t.Fatalf("expected lock_order edges and cycle on report, got %+v", rep.LockOrder)
+				}
+			}
+			if tc.dir == "115_c11_on_tier0" {
+				for _, d := range rep.Diagnostics {
+					if strings.HasPrefix(d.RuleID, "T-L1-MISRA-22-") {
+						t.Fatalf("Tier 0 portable slice must never emit C11 22.x finding, got %+v", d)
+					}
 				}
 			}
 			if strings.Contains(tc.dir, "_recursion_") {

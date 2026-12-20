@@ -323,6 +323,11 @@
       "checkpoint": "9.2",
       "bytes": 80651,
       "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.2 (a77006a72d4f, 3682287899 bytes, up from 3682207248). Per-TU lock-order edge JSON export and canonical cross-TU keys in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "9.3",
+      "bytes": 524665,
+      "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.3 (812144130cd6, 3682812564 bytes, up from 3682287899). C11 thread-object checks for Rules 22.11-22.15 in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

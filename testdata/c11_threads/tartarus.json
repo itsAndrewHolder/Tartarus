@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_threads",
+  "purpose": "Positive C11 threads fixture satisfying MISRA Rules 22.11-22.15 (CP 9.3)",
+  "unverified_boundary": "Single caller invokes c11_threads_run sequentially; worker thread joins before teardown",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict positive fixture exercising <threads.h> under Rules 22.11-22.15 (CP 9.3)",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_threads.h",
+  "sources": ["c11_threads.c"],
+  "tests": ["test_c11_threads.c"],
+  "formal_harnesses": []
+}

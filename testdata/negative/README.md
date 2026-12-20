@@ -96,3 +96,9 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `107_feature_macro_cflag` | `verify` | `L0-manifest` | `T-L0-FEATURE-MACRO` (Tier 0 `legacy_oracle.cflags: ["-D_GNU_SOURCE"]`, CP 8.44) |
 | `108_indirect_selfdeadlock` | `verify` | `L1-tartarus-lint` | `T-L1-CONCURRENT-LOCK` (A -> B re-acquires the same mutex through a pointer parameter) |
 | `109_abba_two_tus` | `verify` | `L1-tartarus-lint` | `T-L1-LOCK-ORDER` (cross-TU ABBA lock-order cycle: `a.c` locks `m1` then `m2`, `b.c` locks `m2` then `m1`, CP 9.2) |
+| `110_c11_22_11` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-11` (`c11_strict` thread both detached and joined, Rule 22.11, CP 9.3) |
+| `111_c11_22_12` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-12` (`c11_strict` `sizeof(mtx_t)` non-API access, Rule 22.12, CP 9.3) |
+| `112_c11_22_13` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-13` (`c11_strict` automatic storage duration `mtx_t`, Rule 22.13, CP 9.3) |
+| `113_c11_22_14` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-14` (`c11_strict` `mtx_lock` without dominating `mtx_init`, Rule 22.14, CP 9.3) |
+| `114_c11_22_15` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-22-15` (`c11_strict` `mtx_destroy` while mutex is locked, Rule 22.15, CP 9.3) |
+| `115_c11_on_tier0` | `verify` | `L1-gcc` | `T-GCC--Wdeclaration-after-statement` (`portable` Tier 0 rejects C11 source with dialect error and no `T-L1-MISRA-22-*` finding, CP 9.3) |

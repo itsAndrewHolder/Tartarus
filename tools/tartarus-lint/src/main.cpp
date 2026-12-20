@@ -1,6 +1,7 @@
 #include "checks_ast.h"
 #include "checks_misra25.h"
 #include "checks_pp.h"
+#include "checks_threads.h"
 #include "json_out.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
@@ -138,6 +139,12 @@ llvm::cl::opt<std::string> OptCompliance(
     llvm::cl::init(""),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<std::string> OptDialect(
+    "dialect",
+    llvm::cl::desc("Source C/C++ dialect from the manifest (e.g. c89, c99, c11, c17, c23)"),
+    llvm::cl::init(""),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptTaintSanitizers(
     "taint-sanitizer", llvm::cl::desc("Validated input function (repeatable)"),
     llvm::cl::cat(TartarusLintCat));
@@ -183,17 +190,20 @@ public:
                         tartarus::CrossTUState &CrossTU,
                         std::shared_ptr<tartarus::Misra25PPState> M25PPState)
         : Visitor_(Ctx, Cfg, Diags, CrossTU),
+          ThreadsVisitor_(Ctx, Cfg, Diags, Visitor_.lockSummaries()),
           M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         Visitor_.finalizeTranslationUnit();
+        ThreadsVisitor_.run();
         M25Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         M25Visitor_.runRules();
     }
 
 private:
     tartarus::TartarusASTVisitor Visitor_;
+    tartarus::ThreadsVisitor ThreadsVisitor_;
     tartarus::Misra25Visitor M25Visitor_;
 };
 
@@ -787,6 +797,7 @@ int main(int argc, const char **argv) {
     cfg.max_func_lines = OptMaxFuncLines;
     cfg.max_complexity = OptMaxComplexity;
     cfg.compliance = OptCompliance;
+    cfg.dialect = OptDialect;
     cfg.taint_sanitizers.insert(OptTaintSanitizers.begin(), OptTaintSanitizers.end());
     cfg.taint_headers.insert(OptTaintHeaders.begin(), OptTaintHeaders.end());
     cfg.resource_acquirers.insert(OptResourceAcquire.begin(), OptResourceAcquire.end());

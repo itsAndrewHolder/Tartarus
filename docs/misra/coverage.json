@@ -2418,6 +2418,75 @@
    "fixture": "testdata/misra25/os_confine/neg_errno_stale_t_os",
    "owner_checkpoint": "8.21",
    "note": "errno is confined to core/t_os, where Cppcheck checks its use."
+  },
+  {
+   "id": "Rule 22.11",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-11"
+   ],
+   "fixture": "testdata/negative/110_c11_22_11",
+   "owner_checkpoint": "9.3",
+   "note": "C11/C17 strict slices: native checker flags double or mixed join/detach."
+  },
+  {
+   "id": "Rule 22.12",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-12"
+   ],
+   "fixture": "testdata/negative/111_c11_22_12",
+   "owner_checkpoint": "9.3",
+   "note": "C11/C17 strict slices: native checker flags non-API access to thread objects."
+  },
+  {
+   "id": "Rule 22.13",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-13"
+   ],
+   "fixture": "testdata/negative/112_c11_22_13",
+   "owner_checkpoint": "9.3",
+   "note": "C11/C17 strict slices: native checker rejects automatic or heap thread objects."
+  },
+  {
+   "id": "Rule 22.14",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-14"
+   ],
+   "fixture": "testdata/negative/113_c11_22_14",
+   "owner_checkpoint": "9.3",
+   "note": "C11/C17 strict slices: native checker requires dominating init before sync use."
+  },
+  {
+   "id": "Rule 22.15",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable",
+    "review"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-22-15"
+   ],
+   "fixture": "testdata/negative/114_c11_22_15",
+   "owner_checkpoint": "9.3",
+   "note": "C11/C17 strict slices: native checker flags destroy while locked or unjoined."
   }
  ]
 }

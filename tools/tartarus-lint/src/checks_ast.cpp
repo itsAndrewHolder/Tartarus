@@ -1,5 +1,6 @@
 #include "checks_ast.h"
 #include "checks_misra25.h"
+#include "checks_threads.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
 extern "C" {
@@ -769,6 +770,9 @@ bool TartarusASTVisitor::isMutexVarDecl(const clang::VarDecl *VD) const {
     if (!VD) {
         return false;
     }
+    if (threadsRulesActive(Ctx_, Cfg_) && isC11ThreadOrSyncType(VD->getType())) {
+        return true;
+    }
     std::string ts = VD->getType().getAsString();
     std::string cts = VD->getType().getCanonicalType().getAsString();
     return ts.find("t_mutex_t") != std::string::npos ||
@@ -1515,7 +1519,7 @@ void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *F
             std::string cn = Callee->getNameAsString();
             if (cn == "t_mutex_init" || cn == "t_mutex_destroy" ||
                 cn == "t_mutex_lock" || cn == "t_mutex_unlock" ||
-                (Ctx_.getLangOpts().C11 && (cn == "mtx_lock" || cn == "mtx_unlock"))) {
+                (threadsRulesActive(Ctx_, Cfg_) && isC11SyncApiCallName(cn))) {
                 return;
             }
         }
@@ -1678,6 +1682,8 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
         for (const clang::FunctionDecl *fn : SliceFuncs_) {
             checkLockDiscipline(fn);
         }
+    } else if (threadsRulesActive(Ctx_, Cfg_)) {
+        buildSummaries();
     }
 
     // 1. Tarjan / DFS cycle detection for T-L1-NO-RECURSION. Q22 (CP 7.7): it
