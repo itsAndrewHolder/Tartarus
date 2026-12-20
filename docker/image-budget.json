@@ -313,6 +313,11 @@
       "checkpoint": "8.44",
       "bytes": -6080,
       "reason": "Measured 2026-12-19 on tartarus:dev rebuilt for CP 8.44 (28507c583448, 3682156419 bytes, down from 3682162499). Shared generated feature_macros_gen.h array replaces std::set in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "9.1",
+      "bytes": 50829,
+      "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.1 (6df42a8b2bce, 3682207248 bytes, up from 3682156419). Mutex identities and inter-procedural summaries in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

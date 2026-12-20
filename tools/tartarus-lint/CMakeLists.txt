@@ -88,6 +88,7 @@ add_executable(tartarus-lint
     src/json_out.cpp
     src/checks_pp.cpp
     src/checks_ast.cpp
+    src/concurrency.cpp
     src/checks_misra25.cpp
 )
 

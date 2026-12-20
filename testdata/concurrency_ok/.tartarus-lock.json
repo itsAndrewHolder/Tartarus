@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "concurrency_ok",
+  "locked_at": "2026-12-20T15:19:19Z",
+  "manifest_hash": "1345a4c841e01b51eb86def32db0ca42925d787d62825d692a6adc990f812c7f",
+  "header_file": "concurrency_ok.h",
+  "header_hash": "ee69360949ce56beae48ba6163ece0da1104e3de7658080849131b931084f534",
+  "test_hashes": {
+    "test_concurrency_ok.c": "bdd472ae337c7de97fdd1816660a29a14fefbfb22b2222ea710f2e5d34fa5754"
+  },
+  "lock_digest": "f009f1df1e811f7eccaaa346bffcc25041a43052e779bb3e47686611d1a1f220"
+}

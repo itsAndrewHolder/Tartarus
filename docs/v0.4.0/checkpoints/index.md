@@ -300,7 +300,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
-| 9.1 | Track mutex identity inter-procedurally | 8.1 | — | 9.1 | todo |
+| 9.1 | Track mutex identity inter-procedurally | 8.1 | — | 9.1 | done |
 | 9.2 | Build the cross-TU lock-order graph (Dir 5.2) | 9.1 | — | 9.2 | todo |
 | 9.3 | Check Rules 22.11–22.15 | 9.1, 4.3 | Q41 | 9.3 (modified) | todo |
 | 9.4 | Check Rules 22.16–22.20 | 9.3 | Q41 | 9.4 | todo |

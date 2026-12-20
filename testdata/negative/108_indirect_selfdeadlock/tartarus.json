@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "selfdead",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 108_indirect_selfdeadlock",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "header": "selfdead.h",
+  "sources": [
+    "selfdead.c"
+  ],
+  "tests": [
+    "test_selfdead.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -479,6 +479,7 @@ var negativeFixtures = []struct {
 	{"84_asm_undeclared", "L1-asm-isolation", "T-L1-ASM-UNDECLARED"},
 	{"106_feature_macro_define", "L0-manifest", "T-L0-FEATURE-MACRO"},
 	{"107_feature_macro_cflag", "L0-manifest", "T-L0-FEATURE-MACRO"},
+	{"108_indirect_selfdeadlock", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -851,6 +852,18 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if tc.dir == "108_indirect_selfdeadlock" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && d.File == "selfdead.c" && d.Line == 17 && d.Fingerprint != "" &&
+						strings.Contains(d.Message, "Self-deadlock") && strings.Contains(d.Message, "A -> B") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing fingerprinted A -> B self-deadlock: %+v", rep.Diagnostics)
+				}
+			}
 			if strings.Contains(tc.dir, "_recursion_") {
 				assertRecursionDiags(t, rep, tc.gate)
 			}

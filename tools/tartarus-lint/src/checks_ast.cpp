@@ -1503,35 +1503,19 @@ bool TartarusASTVisitor::VisitDoStmt(clang::DoStmt *DS) {
     return true;
 }
 
-std::string TartarusASTVisitor::exprToKey(const clang::Expr *E) const {
-    if (!E) {
-        return "";
-    }
-    E = stripAllCasts(E);
-    if (const auto *UO = llvm::dyn_cast<clang::UnaryOperator>(E)) {
-        if (UO->getOpcode() == clang::UO_AddrOf) {
-            E = stripAllCasts(UO->getSubExpr());
-        }
-    }
-    std::string buf;
-    llvm::raw_string_ostream os(buf);
-    clang::PrintingPolicy PP(Ctx_.getLangOpts());
-    E->printPretty(os, nullptr, PP);
-    return os.str();
-}
-
 void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *FD,
                                                     const clang::Stmt *S,
-                                                    const std::vector<std::string> &HeldLocks) {
+                                                    const HeldLocksList &HeldLocks) {
     (void)FD;
-    if (!S || !HeldLocks.empty()) {
+    if (Building_ || !S || !HeldLocks.empty()) {
         return;
     }
     if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
         if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
             std::string cn = Callee->getNameAsString();
             if (cn == "t_mutex_init" || cn == "t_mutex_destroy" ||
-                cn == "t_mutex_lock" || cn == "t_mutex_unlock") {
+                cn == "t_mutex_lock" || cn == "t_mutex_unlock" ||
+                (Ctx_.getLangOpts().C11 && (cn == "mtx_lock" || cn == "mtx_unlock"))) {
                 return;
             }
         }
@@ -1555,7 +1539,7 @@ void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *F
 
 void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
                                       const clang::Stmt *S,
-                                      std::vector<std::string> &HeldLocks,
+                                      HeldLocksList &HeldLocks,
                                       bool &AlwaysReturns) {
     if (!S) {
         AlwaysReturns = false;
@@ -1577,11 +1561,14 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
 
     if (const auto *RS = llvm::dyn_cast<clang::ReturnStmt>(S)) {
         checkExprForUnlockedShared(FD, RS->getRetValue(), HeldLocks);
-        if (!HeldLocks.empty()) {
+        applyLockCalls(FD, RS->getRetValue(), HeldLocks);
+        if (Building_) {
+            Building_->exitWith(HeldLocks);
+        } else if (!HeldLocks.empty()) {
             addDiag("T-L1-CONCURRENT-LOCK", RS->getBeginLoc(),
                     "Function '" + FD->getNameAsString() +
-                        "' returns while mutex '" + HeldLocks.back() + "' is still locked.",
-                    "Call t_mutex_unlock() on every exit path before returning.");
+                        "' returns while mutex '" + HeldLocks.back().label + "' is still locked.",
+                    "Call t_mutex_unlock() on every exit path before returning." + HeldLocks.back().detail());
         }
         AlwaysReturns = true;
         return;
@@ -1589,8 +1576,9 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
 
     if (const auto *IS = llvm::dyn_cast<clang::IfStmt>(S)) {
         checkExprForUnlockedShared(FD, IS->getCond(), HeldLocks);
-        std::vector<std::string> thenLocks = HeldLocks;
-        std::vector<std::string> elseLocks = HeldLocks;
+        applyLockCalls(FD, IS->getCond(), HeldLocks);
+        HeldLocksList thenLocks = HeldLocks;
+        HeldLocksList elseLocks = HeldLocks;
         bool thenRet = false;
         bool elseRet = false;
         walkLockStmt(FD, IS->getThen(), thenLocks, thenRet);
@@ -1606,11 +1594,19 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
         } else if (thenRet && elseRet) {
             AlwaysReturns = true;
         } else {
-            if (thenLocks != elseLocks) {
+            if (!Building_ && thenLocks != elseLocks) {
                 addDiag("T-L1-CONCURRENT-LOCK", IS->getBeginLoc(),
                         "Imbalanced mutex lock state across if/else branches in '" +
                             FD->getNameAsString() + "'.",
                         "Ensure both branches leave the same locks held.");
+            }
+            if (Building_) {
+                // A conditional acquisition cannot protect the caller.
+                auto missing = [&](const MutexId &id) {
+                    return std::find(elseLocks.begin(), elseLocks.end(), id) == elseLocks.end();
+                };
+                thenLocks.erase(std::remove_if(thenLocks.begin(), thenLocks.end(), missing),
+                                thenLocks.end());
             }
             HeldLocks = thenLocks;
             AlwaysReturns = false;
@@ -1618,61 +1614,32 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
         return;
     }
 
-    if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
-        if (const clang::FunctionDecl *Callee = CE->getDirectCallee()) {
-            std::string cn = Callee->getNameAsString();
-            if (cn == "t_mutex_lock" && CE->getNumArgs() >= 1) {
-                std::string key = exprToKey(CE->getArg(0));
-                if (std::find(HeldLocks.begin(), HeldLocks.end(), key) != HeldLocks.end()) {
-                    addDiag("T-L1-CONCURRENT-LOCK", CE->getBeginLoc(),
-                            "Self-deadlock: mutex '" + key + "' is already locked in this path.",
-                            "Do not re-acquire a mutex that is already held.");
-                } else {
-                    for (const std::string &prev : HeldLocks) {
-                        LockOrderEdges_[prev].insert(key);
-                    }
-                    HeldLocks.push_back(key);
-                }
-                AlwaysReturns = false;
-                return;
-            }
-            if (cn == "t_mutex_unlock" && CE->getNumArgs() >= 1) {
-                std::string key = exprToKey(CE->getArg(0));
-                auto it = std::find(HeldLocks.begin(), HeldLocks.end(), key);
-                if (it == HeldLocks.end()) {
-                    addDiag("T-L1-CONCURRENT-LOCK", CE->getBeginLoc(),
-                            "Unlocking mutex '" + key + "' without holding it first.",
-                            "Pair every t_mutex_unlock() with a prior t_mutex_lock().");
-                } else {
-                    HeldLocks.erase(it);
-                }
-                AlwaysReturns = false;
-                return;
-            }
-        }
-    }
-
     // Walk nested statements/expressions for mutex calls and shared variable accesses
     if (llvm::isa<clang::ForStmt>(S) || llvm::isa<clang::WhileStmt>(S) ||
         llvm::isa<clang::DoStmt>(S)) {
-        std::vector<std::string> loopLocks = HeldLocks;
         bool loopRet = false;
         const clang::Stmt *body = nullptr;
         if (const auto *FS = llvm::dyn_cast<clang::ForStmt>(S)) {
             checkExprForUnlockedShared(FD, FS->getInit(), HeldLocks);
+            applyLockCalls(FD, FS->getInit(), HeldLocks);
             checkExprForUnlockedShared(FD, FS->getCond(), HeldLocks);
+            applyLockCalls(FD, FS->getCond(), HeldLocks);
             checkExprForUnlockedShared(FD, FS->getInc(), HeldLocks);
+            applyLockCalls(FD, FS->getInc(), HeldLocks);
             body = FS->getBody();
         } else if (const auto *WS = llvm::dyn_cast<clang::WhileStmt>(S)) {
             checkExprForUnlockedShared(FD, WS->getCond(), HeldLocks);
+            applyLockCalls(FD, WS->getCond(), HeldLocks);
             body = WS->getBody();
         } else if (const auto *DS = llvm::dyn_cast<clang::DoStmt>(S)) {
             body = DS->getBody();
             checkExprForUnlockedShared(FD, DS->getCond(), HeldLocks);
+            applyLockCalls(FD, DS->getCond(), HeldLocks);
         }
         if (body) {
+            HeldLocksList loopLocks = HeldLocks;
             walkLockStmt(FD, body, loopLocks, loopRet);
-            if (!loopRet && loopLocks != HeldLocks) {
+            if (!Building_ && !loopRet && loopLocks != HeldLocks) {
                 addDiag("T-L1-CONCURRENT-LOCK", S->getBeginLoc(),
                         "Loop body alters mutex lock state without restoring it at loop end.",
                         "Lock and unlock consistently around or within each iteration.");
@@ -1683,6 +1650,7 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
     }
 
     checkExprForUnlockedShared(FD, S, HeldLocks);
+    applyLockCalls(FD, S, HeldLocks);
     AlwaysReturns = false;
 }
 
@@ -1690,20 +1658,23 @@ void TartarusASTVisitor::checkLockDiscipline(const clang::FunctionDecl *FD) {
     if (!FD || !FD->hasBody()) {
         return;
     }
-    std::vector<std::string> heldLocks;
+    HeldLocksList heldLocks;
     bool alwaysReturns = false;
     walkLockStmt(FD, FD->getBody(), heldLocks, alwaysReturns);
-    if (!alwaysReturns && !heldLocks.empty()) {
+    if (Building_ && !alwaysReturns) {
+        Building_->exitWith(heldLocks);
+    } else if (!alwaysReturns && !heldLocks.empty()) {
         addDiag("T-L1-CONCURRENT-LOCK", FD->getBody()->getEndLoc(),
                 "Function '" + FD->getNameAsString() +
-                    "' finishes while mutex '" + heldLocks.back() + "' remains locked.",
-                "Ensure every lock acquired in a function is unlocked before exiting.");
+                    "' finishes while mutex '" + heldLocks.back().label + "' remains locked.",
+                "Ensure every lock acquired in a function is unlocked before exiting." + heldLocks.back().detail());
     }
 }
 
 void TartarusASTVisitor::finalizeTranslationUnit() {
     // Run concurrent lock discipline after all file-scope and static-local SharedVars_ are collected.
     if (Cfg_.mode == "concurrent") {
+        buildSummaries();
         for (const clang::FunctionDecl *fn : SliceFuncs_) {
             checkLockDiscipline(fn);
         }
@@ -1786,13 +1757,13 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
 
     // 2. Lock-order cycle detection for T-L1-CONCURRENT-LOCK
     if (Cfg_.mode == "concurrent" && !LockOrderEdges_.empty()) {
-        std::map<std::string, int> state; // 0=unvisited, 1=visiting, 2=done
-        std::function<bool(const std::string &)> hasLockCycle =
-            [&](const std::string &u) -> bool {
+        std::map<MutexId, int> state; // 0=unvisited, 1=visiting, 2=done
+        std::function<bool(const MutexId &)> hasLockCycle =
+            [&](const MutexId &u) -> bool {
                 state[u] = 1;
                 auto it = LockOrderEdges_.find(u);
                 if (it != LockOrderEdges_.end()) {
-                    for (const std::string &v : it->second) {
+                    for (const MutexId &v : it->second) {
                         if (state[v] == 1) {
                             return true;
                         }
@@ -1813,7 +1784,7 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
                 d.line = 1;
                 d.column = 1;
                 d.message = "Inconsistent multi-lock acquisition order detected (lock order inversion around '" +
-                            kv.first + "').";
+                            kv.first.label + "').";
                 d.hint = "Establish a strict global rank order for acquiring multiple mutexes.";
                 Diags_.push_back(d);
                 break;

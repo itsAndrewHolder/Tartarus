@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "concurrency_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive concurrency fixture: two distinct mutexes locked through helpers without a self-deadlock (CP 9.1)",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "header": "concurrency_ok.h",
+  "sources": [
+    "concurrency_ok.c"
+  ],
+  "tests": [
+    "test_concurrency_ok.c"
+  ],
+  "unverified_boundary": "concurrency_ok_run initializes and destroys both mutexes itself; helpers are never called concurrently",
+  "max_retries": 10,
+  "max_amendments": 3
+}

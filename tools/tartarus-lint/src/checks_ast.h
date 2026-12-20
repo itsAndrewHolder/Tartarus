@@ -6,6 +6,7 @@
 #include "clang/Frontend/CompilerInstance.h"
 
 #include "json_out.h"
+#include "concurrency.h"
 
 #include <cstdint>
 #include <map>
@@ -61,7 +62,10 @@ private:
     // Shared variables and lock order graph for T-L1-CONCURRENT-LOCK
     std::set<const clang::VarDecl *> SharedVars_;
     std::set<const clang::DeclRefExpr *> DirectCallees_;
-    std::map<std::string, std::set<std::string>> LockOrderEdges_;
+    LockEdges LockOrderEdges_;
+    std::map<const clang::FunctionDecl *, LockSummary> Summaries_;
+    LockSummary *Building_ = nullptr;
+    void buildSummaries();
 
     void noteAllocator(const std::string &name, clang::SourceLocation loc);
     void noteBooleanAssertArgument(clang::SourceLocation loc, const clang::Expr *arg,
@@ -94,13 +98,13 @@ private:
     void checkLockDiscipline(const clang::FunctionDecl *FD);
     void walkLockStmt(const clang::FunctionDecl *FD,
                       const clang::Stmt *S,
-                      std::vector<std::string> &HeldLocks,
+                      HeldLocksList &HeldLocks,
                       bool &AlwaysReturns);
-    std::string exprToKey(const clang::Expr *E) const;
+    void applyLockCalls(const clang::FunctionDecl *, const clang::Stmt *, HeldLocksList &);
     bool isMutexVarDecl(const clang::VarDecl *VD) const;
     void checkExprForUnlockedShared(const clang::FunctionDecl *FD,
                                     const clang::Stmt *S,
-                                    const std::vector<std::string> &HeldLocks);
+                                    const HeldLocksList &HeldLocks);
 };
 
 } // namespace tartarus

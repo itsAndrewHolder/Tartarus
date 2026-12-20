@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "selfdead",
+  "locked_at": "2026-12-20T15:19:20Z",
+  "manifest_hash": "9ee8dd583f746f0c57eba309947435d823bf03995109e17b98f9321a373d260d",
+  "header_file": "selfdead.h",
+  "header_hash": "da49d3af539bca3e247af96d76a7a93d3389ab41ec3e5b18715460c609a72b30",
+  "test_hashes": {
+    "test_selfdead.c": "34eb89d5d0d2dd28d7c98629919c8ff05ec5fd984be88d7feae1302da688bbf5"
+  },
+  "lock_digest": "611935bb11a335332d6aa244472a20bfd43d751a94868ea87b45bdb16b891bb0"
+}
