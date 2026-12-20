@@ -15,6 +15,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
@@ -4547,3 +4548,150 @@ int run(int c, int d, int (*tab[2])(void), struct outer *h, volatile int *vp)
     return sum(r, c, d) + (int)sizeof(int[bump()]) + (int)__real__ z;
 }
 `
+
+// TestMisra25Mandatory joins the facts, coverage and two fixture inventories,
+// then repairs negative-only cases in private copies. A transcript cannot
+// select or generate these pairs from the current owners.
+func TestMisra25Mandatory(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+	table, err := misra.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	coverage, err := misra.LoadCoverage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	read := func(name string, v any) {
+		t.Helper()
+		b, err := os.ReadFile(filepath.Join(root, "testdata", name, "expect.json"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, v); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var rows []misra25ExpectRow
+	read("misra25", &rows)
+	var compiler struct {
+		Items []struct{ Guideline, Dir, Gate, Rule string }
+	}
+	read("compiler_evidence", &compiler)
+	neg := map[string]misra25ExpectRow{}
+	pos := map[string]misra25ExpectRow{}
+	for _, r := range rows {
+		path := "testdata/misra25/" + r.Slug + "/" + r.fixtureDirName()
+		if r.Kind == "neg" {
+			neg[path] = r
+		}
+		if r.Kind == "pos" && pos[r.Rule].Slug == "" {
+			pos[r.Rule] = r
+		}
+	}
+	for _, r := range compiler.Items {
+		neg["testdata/compiler_evidence/"+r.Dir] = misra25ExpectRow{Rule: r.Rule, Gate: r.Gate, File: "ev.c"}
+	}
+	// CP 2.16 and 8.16 shipped only negatives. Change just the violation.
+	type repair struct{ file, old, new string }
+	fix := map[string]repair{
+		"Rule 9.1":   {"r9_1.c", "table[0] = 10;", "table[0] = 10;\n    table[1] = 10;"},
+		"Rule 17.3":  {"ev.c", "(t_u32)ev_undeclared(a)", "a"},
+		"Rule 17.4":  {"ev.c", "    }\n}", "    }\n    return 0U;\n}"},
+		"Rule 21.13": {"r21_13.c", "isdigit(c)", "isdigit((unsigned char)c)"},
+		"Rule 21.17": {"test_r21_17.c", "dst, src, 8U", "dst, src, 4U"},
+	}
+	count := 0
+	for _, g := range table.Guidelines {
+		if !g.AppliesTo.C90 || g.Category != misra.CatMandatory {
+			continue
+		}
+		count++
+		c, ok := coverage.Row(g.ID)
+		r, found := neg[c.Fixture]
+		if !ok || !found || !c.HasMandatoryOwner() {
+			t.Fatalf("missing negative evidence for %s", g.ID)
+		}
+		for _, kind := range []string{"neg", "pos"} {
+			t.Run(g.ID+"/"+kind, func(t *testing.T) {
+				t.Parallel()
+				dir := t.TempDir()
+				path := c.Fixture
+				edit, repairNeeded := fix[g.ID]
+				if kind == "pos" && !repairNeeded {
+					control := pos[r.Rule]
+					path = "testdata/misra25/" + control.Slug + "/" + control.fixtureDirName()
+					if control.Slug == "" {
+						t.Fatalf("missing positive control for %s", r.Rule)
+					}
+				}
+				copyDir(t, filepath.Join(root, path), dir)
+				if kind == "pos" && repairNeeded {
+					file := filepath.Join(dir, edit.file)
+					b, err := os.ReadFile(file)
+					if err != nil {
+						t.Fatal(err)
+					}
+					if strings.Count(string(b), edit.old) != 1 {
+						t.Fatalf("stale repair for %s", file)
+					}
+					if err := os.WriteFile(file, []byte(strings.Replace(string(b), edit.old, edit.new, 1)), 0644); err != nil {
+						t.Fatal(err)
+					}
+				}
+				lockSliceDir(t, dir)
+				gate := r.gateName()
+				if kind == "pos" && !repairNeeded {
+					control := pos[r.Rule]
+					// The Tier 1 free-once control must trigger only the
+					// independent allocation ban. Also require its ASan pass.
+					if control.fixtureDirName() == "pos_free_once_tier1" {
+						checkOnlyAllocationBan(t, bin, dir, image)
+						gate = control.gateName()
+					}
+				}
+				code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", gate, "--no-cache", "--image", image, "--json")
+				if kind == "pos" {
+					if code != 0 || rep.Status != diag.StatusPass || !slices.ContainsFunc(rep.Gates, func(gr diag.GateResult) bool { return gr.Name == gate && gr.Status == diag.StatusPass }) {
+						t.Fatalf("positive failed: %s", out)
+					}
+					return
+				}
+				if code == 0 || !slices.ContainsFunc(rep.Gates, func(gr diag.GateResult) bool { return gr.Name == gate && gr.Status == diag.StatusFail }) {
+					t.Fatalf("expected %s failure: %s", gate, out)
+				}
+				for _, d := range rep.Diagnostics {
+					if d.Gate == gate && d.RuleID == r.Rule && diag.CleanSlicePath(d.File) == r.File && (r.Line == 0 || d.Line == r.Line) {
+						return
+					}
+				}
+				t.Fatalf("missing %s in %s: %s", r.Rule, r.File, out)
+			})
+		}
+	}
+	if count != 14 {
+		t.Fatalf("ran %d Mandatory pairs", count)
+	}
+	t.Run("c23", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "dialect_c23"), dir)
+		code, out := runTartarus(t, bin, "audit", dir, "--gcs", "--json", "--image", image)
+		var g struct {
+			Claim   string
+			Rows    []json.RawMessage
+			Summary map[string]int
+			Floor   json.RawMessage `json:"misra_floor"`
+			Waivers json.RawMessage `json:"dialect_waivers"`
+		}
+		if code != 0 || json.Unmarshal([]byte(out), &g) != nil || g.Claim != "none" || g.Rows == nil || len(g.Rows) != 0 || g.Floor != nil || g.Waivers != nil || len(g.Summary) == 0 {
+			t.Fatalf("unexpected C23 GCS: %s", out)
+		}
+		for k, v := range g.Summary {
+			if v != 0 {
+				t.Errorf("C23 %s = %d", k, v)
+			}
+		}
+	})
+}

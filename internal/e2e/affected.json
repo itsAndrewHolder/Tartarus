@@ -148,6 +148,7 @@
         "testdata/misra25/**"
       ],
       "tests": [
+        "TestMisra25Mandatory",
         "TestMisra25",
         "TestFix"
       ],
@@ -167,6 +168,7 @@
         "testdata/dialect_c23/**"
       ],
       "tests": [
+        "TestMisra25Mandatory",
         "TestC23ColumnRunsTartarusRulesOnly"
       ],
       "why": "C23 dialect fixture used by C23 Tartarus-only claim E2E (CP 8.1)"
@@ -185,6 +187,7 @@
         "testdata/compiler_evidence/**"
       ],
       "tests": [
+        "TestMisra25Mandatory",
         "TestC23KeywordFixture",
         "TestCompilerEvidence"
       ],

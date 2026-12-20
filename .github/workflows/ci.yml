@@ -52,6 +52,12 @@ jobs:
       - name: Go unit tests
         run: go test ./cmd/... ./internal/...
 
+      - name: mandatory-coverage
+        run: |
+          set -euo pipefail
+          go test ./internal/misra -run Mandatory -count=1 -v
+          go run ./cmd/tartarus audit . --gcs --json | jq -e '.summary.mandatory == 14 and .summary.unenforced_mandatory == 0 and .summary.deviations == 0'
+
       - name: Own findings only shrink (CP 2.12)
         run: |
           git fetch --no-tags --depth=1 origin main:refs/remotes/origin/main

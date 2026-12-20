@@ -4640,6 +4640,21 @@ func cmdAudit(args []string) int {
 		fmt.Fprintln(os.Stderr, "audit:", err)
 		return 2
 	}
+	// Repository mode inventories ownership without running slice checks.
+	if _, statErr := os.Stat(filepath.Join(dir, contract.ManifestFilename)); os.IsNotExist(statErr) && *asJSON && !*strict && *reportPath == "" && audit.IsProjectRoot(dir) {
+		summary, err := audit.RepositoryGCS(dir, in.Table, in.Coverage)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "audit:", err)
+			return 2
+		}
+		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"summary": summary}); err != nil {
+			return 2
+		}
+		if summary.Mandatory != 14 || summary.Unenforced != 0 || summary.Deviations != 0 {
+			return 1
+		}
+		return 0
+	}
 	m, err := contract.LoadManifest(dir)
 	switch {
 	case err != nil && contract.ManifestRuleID(err) == "T-L0-DEVIATION-FORBIDDEN":

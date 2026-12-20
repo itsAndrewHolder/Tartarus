@@ -167,3 +167,19 @@ func (t *Table) tier0() map[string]Resolved {
 	})
 	return t.tier0Res
 }
+
+// HasMandatoryOwner checks the coverage declaration. The Mandatory fixture
+// tests separately verify registration and replay the named evidence.
+func (r CoverageRow) HasMandatoryOwner() bool {
+	if len(r.EnforcingRuleIDs) == 0 || r.Fixture == "" || len(r.EvidenceKind) == 0 {
+		return false
+	}
+	if r.Status == StatusEnforced {
+		return true
+	}
+	kinds := map[string]bool{}
+	for _, k := range r.EvidenceKind {
+		kinds[k] = true
+	}
+	return r.Status == StatusPartial && len(kinds) >= 2 && (kinds[EvidenceFormal] || kinds[EvidenceDynamic] || kinds[EvidenceReview])
+}
