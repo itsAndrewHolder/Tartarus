@@ -1937,7 +1937,7 @@ unsigned probe(unsigned flag, unsigned *a) {
 }
 `
 	for name, body := range map[string]string{"probe.c": src, "t_os.h": "unsigned t_os_count(void); void t_os_read(unsigned *);\n"} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2009,7 +2009,7 @@ typedef int sum_fn(int total, int tota1);
 		"second.c": "int modem;\nextern int modem;\n",
 	}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2111,7 +2111,7 @@ probe_word probe_alias;
 __typeof__(unsigned short) probe_typeof;
 int main(int argc, char **argv) { (void)argc; (void)argv; return (int)probe_result(); }
 `
-	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	release := acquireProcessSlot(t)
@@ -2331,7 +2331,7 @@ int main(void) {
     return n + (int)u32 + (int)dbl + (int)c + (int)u8 + (int)anon + (int)q[0];
 }
 `
-	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	want := map[int]string{}
@@ -2477,7 +2477,7 @@ int main(void) {
     return (int)x + (int)fp->v + (int)g();
 }
 `
-	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	rules := map[string]bool{"T-M25-R11-1": true, "T-M25-R11-2": true, "T-M25-R17-12": true, "T-M25-R18-9": true}
@@ -2624,7 +2624,7 @@ const	 probe_fn *w3; /* want */
 	noFix := map[spot]bool{}
 	lines := map[string][]string{}
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		lines[name] = strings.Split(body, "\n")
@@ -2652,7 +2652,7 @@ const	 probe_fn *w3; /* want */
 		ctxErr := ctx.Err()
 		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil {
+		if err != nil || ctxErr != nil || (runErr != nil && strings.TrimSpace(out) == "") {
 			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
 		}
 		got := map[spot]int{}
@@ -2767,7 +2767,7 @@ int b = PICK(
 	}
 	dir := t.TempDir()
 	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -2782,7 +2782,7 @@ int b = PICK(
 		ctxErr := ctx.Err()
 		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil {
+		if err != nil || ctxErr != nil || (runErr != nil && strings.TrimSpace(out) == "") {
 			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
 		}
 		type site struct {
@@ -2975,7 +2975,7 @@ _done: /* want 5.10 */
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -3708,7 +3708,7 @@ void branch(FILE *f, int n)
 func checkCopyLines(t *testing.T, image, body, rule string) {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	lines := strings.Split(body, "\n")
@@ -3723,7 +3723,7 @@ func checkCopyLines(t *testing.T, image, body, rule string) {
 		ctxErr := ctx.Err()
 		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil {
+		if err != nil || ctxErr != nil || (runErr != nil && strings.TrimSpace(out) == "") {
 			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
 		}
 		got := make([]int, len(lines)+1)
@@ -3764,11 +3764,11 @@ func checkCopyLines(t *testing.T, image, body, rule string) {
 func checkSizedTypesHeaderSkip(t *testing.T, image string) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "tartarus_types.h"),
-		[]byte("typedef unsigned int probe_u32;\n"), 0o600); err != nil {
+		[]byte("typedef unsigned int probe_u32;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(dir, "probe.c"),
-		[]byte("#include \"tartarus_types.h\"\nprobe_u32 probe_value;\n"), 0o600); err != nil {
+		[]byte("#include \"tartarus_types.h\"\nprobe_u32 probe_value;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -3836,7 +3836,7 @@ func checkStructHidingUses(t *testing.T, image string) {
 		"--test-file=test_unit.c", "--test-file=test_record.c", "--test-file=test_box.h"}
 	var names []string
 	for name, body := range units {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 		if strings.HasSuffix(name, ".c") {
@@ -3933,7 +3933,7 @@ func TestMisraAddonInventory(t *testing.T) {
 // unreferenced dependency, a cross-TU redeclaration and a block extern.
 func checkExternalIdentifiers(t *testing.T, image string) {
 	dir := t.TempDir()
-	if err := os.Mkdir(filepath.Join(dir, "slice"), 0700); err != nil {
+	if err := os.Mkdir(filepath.Join(dir, "slice"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range map[string]string{
@@ -3941,7 +3941,7 @@ func checkExternalIdentifiers(t *testing.T, image string) {
 		"slice/a.c": "extern int record;\nstatic int sampler;\nvoid SAMPLE(void);\n",
 		"slice/b.c": "extern int record;\nint samples;\nvoid f(void) { extern int records; }\n",
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0600); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -4083,10 +4083,10 @@ local_idle: /* want 2.6 */
 	dir := t.TempDir()
 	for name, body := range files {
 		path := filepath.Join(dir, name)
-		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -4155,7 +4155,7 @@ int f = L'\x41B';
 int g = L'\12!';
 `
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	release := acquireProcessSlot(t)
@@ -4198,7 +4198,7 @@ func checkSizeofParameters(t *testing.T, image string) {
 		t.Run(std, func(t *testing.T) {
 			t.Parallel()
 			dir := t.TempDir()
-			if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0o644); err != nil {
 				t.Fatal(err)
 			}
 			release := acquireProcessSlot(t)
@@ -4290,7 +4290,7 @@ func checkEvaluationOrder(t *testing.T, image string) {
 
 func probeEvaluationOrder(t *testing.T, image, std, source string) {
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(dir, "a.c"), []byte(source), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	want, gcc := map[int]bool{}, map[int]bool{}
