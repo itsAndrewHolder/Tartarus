@@ -63,9 +63,14 @@ private:
     std::set<const clang::VarDecl *> SharedVars_;
     std::set<const clang::DeclRefExpr *> DirectCallees_;
     LockEdges LockOrderEdges_;
+    std::vector<LockOrderEdgeRecord> LockOrderRecords_;
+    std::vector<std::string> LockOrderNotes_;
     std::map<const clang::FunctionDecl *, LockSummary> Summaries_;
     LockSummary *Building_ = nullptr;
     void buildSummaries();
+    void recordLockOrderEdge(const MutexId &from, const MutexId &to,
+                             const clang::FunctionDecl *fn, clang::SourceLocation loc);
+    void writeLockOrderJSON();
 
     void noteAllocator(const std::string &name, clang::SourceLocation loc);
     void noteBooleanAssertArgument(clang::SourceLocation loc, const clang::Expr *arg,

@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "lockorder_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Positive lock-order fixture: two translation units acquire m1 then m2 in the same order (CP 9.2)",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "header": "lockorder_ok.h",
+  "sources": [
+    "a.c",
+    "b.c"
+  ],
+  "tests": [
+    "test_lockorder_ok.c"
+  ],
+  "unverified_boundary": "lockorder_ok_run initializes and destroys both mutexes itself; steps are exercised sequentially",
+  "max_retries": 10,
+  "max_amendments": 3
+}

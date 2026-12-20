@@ -1201,6 +1201,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "lock placement and ordering require reasoning about the whole concurrency design",
 	},
+	"T-L1-LOCK-ORDER": {
+		ID:         "T-L1-LOCK-ORDER",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Cross-translation-unit lock-order cycle (ABBA deadlock hazard, Dir 5.2).",
+		Rationale:         "Acquiring the same mutexes in opposite orders across translation units can deadlock concurrent threads.",
+		Hint:              "Establish a single global lock acquisition order across all translation units so every call path acquires mutexes in the same order.",
+		Example:           "a.c: t_mutex_lock(&m1); t_mutex_lock(&m2);\nb.c: t_mutex_lock(&m1); t_mutex_lock(&m2);",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "resolving a cross-TU lock-order cycle requires redesigning the slice lock hierarchy across files",
+	},
 	"T-L1-QUARANTINE-UNJUSTIFIED": {
 		ID:         "T-L1-QUARANTINE-UNJUSTIFIED",
 		FaultClass: FaultStatic, Layer: "L1",

@@ -318,6 +318,11 @@
       "checkpoint": "9.1",
       "bytes": 50829,
       "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.1 (6df42a8b2bce, 3682207248 bytes, up from 3682156419). Mutex identities and inter-procedural summaries in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "9.2",
+      "bytes": 80651,
+      "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.2 (a77006a72d4f, 3682287899 bytes, up from 3682207248). Per-TU lock-order edge JSON export and canonical cross-TU keys in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

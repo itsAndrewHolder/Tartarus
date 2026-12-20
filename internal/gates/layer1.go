@@ -22,17 +22,21 @@ type gateOutput struct {
 	// rule default: "" for a pass. Negative probes compare it with the class
 	// they expect.
 	RunClass string
+	// LockOrder (CP 9.2) holds the merged cross-TU lock graph from L1-tartarus-lint.
+	LockOrder *diag.LockOrderReport
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
-	return runLayer1(ctx, sliceDir, m, false)
+	gs, ds, _ := runLayer1WithLockOrder(ctx, sliceDir, m, false)
+	return gs, ds
 }
 
-func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic) {
+func runLayer1WithLockOrder(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport) {
 	if m.Triage == "foreign_quarantine" {
-		return runLayer1Quarantine(ctx, sliceDir, m)
+		gs, ds := runLayer1Quarantine(ctx, sliceDir, m)
+		return gs, ds, nil
 	}
 	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
 	tests := sliceTestPaths(sliceDir, m)
@@ -100,11 +104,15 @@ func runLayer1(ctx context.Context, sliceDir string, m *contract.Manifest, asser
 
 	gates := make([]diag.GateResult, 0, len(outputs))
 	var diags []diag.Diagnostic
+	var lockOrder *diag.LockOrderReport
 	for _, o := range outputs {
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
+		if o.LockOrder != nil {
+			lockOrder = o.LockOrder
+		}
 	}
-	return gates, diags
+	return gates, diags, lockOrder
 }
 
 func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
@@ -551,6 +559,22 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	for _, sf := range m.SpillFiles() {
 		args = append(args, "--test-file="+filepath.Clean(sf))
 	}
+	var lockOrderDir string
+	if m.Concurrency == "concurrent" {
+		dir, mkErr := os.MkdirTemp("", "tartarus-lockorder-*")
+		if mkErr != nil {
+			return gateOutput{
+				Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "create lock-order temp dir failed"},
+				Diags: []diag.Diagnostic{{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+					Severity: "error", Message: "create lock-order temp dir: " + mkErr.Error(),
+				}},
+			}
+		}
+		lockOrderDir = dir
+		defer os.RemoveAll(lockOrderDir)
+		args = append(args, "--outdir="+lockOrderDir)
+	}
 	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)
 	// CP 8.16: glibc's <ctype.h> expands isdigit(c) and friends into a table
@@ -584,6 +608,20 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	// CP 8.1: apply MISRA C:2025 tier severity in Go (Tier 0 GRP vs Tiers 1-3).
 	diag.ApplyComplianceSeverity(ds, m.EffectiveCompliance())
+	// CP 9.2: merge per-TU lock-order edges and detect cross-TU cycles (Dir 5.2).
+	var lockOrder *diag.LockOrderReport
+	if lockOrderDir != "" {
+		lo, loDiags, loErr := runLockOrderMerge(lockOrderDir)
+		if loErr != nil {
+			ds = append(ds, diag.Diagnostic{
+				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: "lock-order merge failed: " + loErr.Error(),
+			})
+		} else {
+			lockOrder = lo
+			ds = append(ds, loDiags...)
+		}
+	}
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
 		for _, rel := range sliceSuppressionFiles(m) {
@@ -630,9 +668,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 				Severity: "error", Message: strings.TrimSpace(res.Stderr),
 			}}
 		}
-		return gateOutput{Gate: g, Diags: ds}
+		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder}
 	}
-	return gateOutput{Gate: g, Diags: ds}
+	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder}
 }
 
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {

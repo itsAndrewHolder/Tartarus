@@ -95,3 +95,4 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `106_feature_macro_define` | `verify` | `L0-manifest` | `T-L0-FEATURE-MACRO` (Tier 0 `defines: ["_POSIX_C_SOURCE=200809L"]`, CP 8.44) |
 | `107_feature_macro_cflag` | `verify` | `L0-manifest` | `T-L0-FEATURE-MACRO` (Tier 0 `legacy_oracle.cflags: ["-D_GNU_SOURCE"]`, CP 8.44) |
 | `108_indirect_selfdeadlock` | `verify` | `L1-tartarus-lint` | `T-L1-CONCURRENT-LOCK` (A -> B re-acquires the same mutex through a pointer parameter) |
+| `109_abba_two_tus` | `verify` | `L1-tartarus-lint` | `T-L1-LOCK-ORDER` (cross-TU ABBA lock-order cycle: `a.c` locks `m1` then `m2`, `b.c` locks `m2` then `m1`, CP 9.2) |

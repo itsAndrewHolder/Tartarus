@@ -92,7 +92,8 @@
       "type": "array",
       "items": {"$ref": "#/$defs/gnuInventoryEntry"}
     },
-    "sandbox": {"$ref": "#/$defs/sandbox"}
+    "sandbox": {"$ref": "#/$defs/sandbox"},
+    "lock_order": {"$ref": "#/$defs/lockOrder"}
   },
   "$defs": {
     "sandbox": {
@@ -107,6 +108,54 @@
         "island": {"type": "string", "description": "CP 7.15a: the CPU list every container was pinned to (TARTARUS_HOST_RESERVE_CPUS keeps the rest for the desktop)."},
         "bench_cpu": {"type": "integer", "minimum": 0, "description": "CP 7.15a: the CPU timing runs are pinned to (TARTARUS_BENCH_CPU)."},
         "deadline_used_max": {"type": "number", "minimum": 0, "x-tartarus-timing": true, "description": "CP 7.15a: the largest fraction of its deadline any sandbox container used; reported, never a failure."}
+      }
+    },
+    "lockOrder": {
+      "description": "CP 9.2: merged cross-TU lock acquisition graph (Dir 5.2) emitted for concurrent slices.",
+      "type": "object",
+      "required": ["edges"],
+      "additionalProperties": false,
+      "properties": {
+        "edges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/lockOrderEdge"}
+        },
+        "cycles": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/lockOrderCycle"}
+        },
+        "notes": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "lockOrderEdge": {
+      "type": "object",
+      "required": ["from", "to", "file", "line", "function"],
+      "additionalProperties": false,
+      "properties": {
+        "from": {"type": "string", "minLength": 1},
+        "to": {"type": "string", "minLength": 1},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0},
+        "function": {"type": "string"},
+        "unresolved": {"type": "boolean"}
+      }
+    },
+    "lockOrderCycle": {
+      "type": "object",
+      "required": ["nodes", "edges"],
+      "additionalProperties": false,
+      "properties": {
+        "nodes": {
+          "type": "array",
+          "items": {"type": "string", "minLength": 1}
+        },
+        "edges": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/lockOrderEdge"}
+        }
       }
     },
     "status": {

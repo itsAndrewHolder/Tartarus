@@ -3,6 +3,7 @@
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Expr.h"
+#include "json_out.h"
 #include <algorithm>
 #include <functional>
 #include <string>
@@ -59,9 +60,29 @@ struct LockSummary {
     }
 };
 
+struct CanonicalLockKey {
+    std::string key;
+    bool unresolved = false;
+};
+
+struct LockOrderEdgeRecord {
+    std::string from;
+    std::string to;
+    std::string file;
+    unsigned line = 0;
+    std::string function;
+    bool unresolved = false;
+
+    auto key() const { return std::tie(from, to, file, line, function, unresolved); }
+    bool operator<(const LockOrderEdgeRecord &b) const { return key() < b.key(); }
+    bool operator==(const LockOrderEdgeRecord &b) const { return key() == b.key(); }
+};
+
 MutexId mutexId(const clang::Expr *arg, const clang::ASTContext &ctx);
 MutexId bindMutex(const MutexId &id, const clang::CallExpr *call,
                   const clang::ASTContext &ctx);
+CanonicalLockKey canonicalLockKey(const MutexId &id, const clang::ASTContext &ctx,
+                                  const LintConfig &cfg);
 
 } // namespace tartarus
 #endif

@@ -458,6 +458,7 @@ type VerifyInvocation struct {
 	Traces    []TraceResult
 	Sizes     []diag.LaneSize
 	SizeDiags []diag.Diagnostic
+	LockOrder *diag.LockOrderReport `json:"lock_order,omitempty"`
 }
 
 type VerifyInvocations map[string]VerifyInvocation

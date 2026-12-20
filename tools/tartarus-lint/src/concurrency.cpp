@@ -1,7 +1,11 @@
 #include "concurrency.h"
 #include "checks_ast.h"
+#include "clang/Basic/SourceManager.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/JSON.h"
 #include "llvm/Support/raw_ostream.h"
 #include <algorithm>
+#include <system_error>
 
 namespace tartarus {
 namespace {
@@ -9,6 +13,78 @@ const clang::Expr *addressed(const clang::Expr *arg) {
     auto *op = llvm::dyn_cast<clang::UnaryOperator>(arg->IgnoreParenCasts());
     return op && op->getOpcode() == clang::UO_AddrOf
         ? op->getSubExpr()->IgnoreParenCasts() : nullptr;
+}
+
+std::string presumedFile(clang::SourceLocation loc, const clang::ASTContext &ctx,
+                         const LintConfig &cfg, unsigned *lineOut = nullptr) {
+    const auto &sm = ctx.getSourceManager();
+    clang::SourceLocation exp = sm.getExpansionLoc(loc);
+    clang::PresumedLoc pl = sm.getPresumedLoc(exp);
+    if (!pl.isValid()) {
+        if (lineOut) {
+            *lineOut = 0;
+        }
+        return "";
+    }
+    if (lineOut) {
+        *lineOut = pl.getLine();
+    }
+    return makeRelativeFile(pl.getFilename(), cfg);
+}
+
+std::string recordTypeName(const clang::RecordDecl *rd, const clang::ASTContext &ctx,
+                           const LintConfig &cfg) {
+    if (!rd) {
+        return "<unknown>";
+    }
+    const auto *def = rd->getDefinition() ? rd->getDefinition() : rd;
+    if (!def->getName().empty()) {
+        return def->getNameAsString();
+    }
+    if (const auto *td = def->getTypedefNameForAnonDecl()) {
+        return td->getNameAsString();
+    }
+    unsigned line = 0;
+    std::string rel = presumedFile(def->getLocation(), ctx, cfg, &line);
+    return "<anon@" + rel + ":" + std::to_string(line) + ">";
+}
+
+std::string formatFieldKey(const clang::FieldDecl *fd, const clang::ASTContext &ctx,
+                           const LintConfig &cfg) {
+    return recordTypeName(fd->getParent(), ctx, cfg) + "::" + fd->getNameAsString();
+}
+
+const clang::FieldDecl *extractLeafField(const clang::Expr *arg) {
+    if (!arg) {
+        return nullptr;
+    }
+    const clang::Expr *e = addressed(arg);
+    if (!e) {
+        e = arg->IgnoreParenCasts();
+    }
+    if (const auto *member = llvm::dyn_cast<clang::MemberExpr>(e)) {
+        return llvm::dyn_cast<clang::FieldDecl>(member->getMemberDecl());
+    }
+    return nullptr;
+}
+
+std::string sanitizeTUFilename(std::string rel) {
+    while (rel.rfind("./", 0) == 0) {
+        rel.erase(0, 2);
+    }
+    std::string out;
+    out.reserve(rel.size());
+    for (char ch : rel) {
+        if (ch == '/' || ch == '\\') {
+            out += "__";
+        } else {
+            out.push_back(ch);
+        }
+    }
+    if (out.empty()) {
+        return "tu";
+    }
+    return out;
 }
 } // namespace
 
@@ -66,6 +142,46 @@ MutexId bindMutex(const MutexId &id, const clang::CallExpr *call,
         return actual;
     }
     return {nullptr, {}, arg, call, actual.label};
+}
+
+CanonicalLockKey canonicalLockKey(const MutexId &id, const clang::ASTContext &ctx,
+                                  const LintConfig &cfg) {
+    if (!id.fields.empty()) {
+        return {formatFieldKey(id.fields.back(), ctx, cfg), false};
+    }
+    if (id.opaque) {
+        if (const auto *field = extractLeafField(id.opaque)) {
+            return {formatFieldKey(field, ctx, cfg), false};
+        }
+        unsigned line = 0;
+        clang::SourceLocation loc = id.site ? id.site->getBeginLoc() : id.opaque->getBeginLoc();
+        std::string rel = presumedFile(loc, ctx, cfg, &line);
+        return {"unresolved:" + rel + ":" + std::to_string(line) + ":" + id.label, true};
+    }
+    if (const auto *vd = llvm::dyn_cast_or_null<clang::VarDecl>(id.root)) {
+        if (const auto *param = llvm::dyn_cast<clang::ParmVarDecl>(vd)) {
+            unsigned line = 0;
+            std::string rel = presumedFile(param->getLocation(), ctx, cfg, &line);
+            return {"unresolved:" + rel + ":" + std::to_string(line) + ":" +
+                        param->getNameAsString(),
+                    true};
+        }
+        if (vd->isExternallyVisible()) {
+            return {vd->getNameAsString(), false};
+        }
+        std::string rel = presumedFile(vd->getCanonicalDecl()->getLocation(), ctx, cfg);
+        if (vd->isStaticLocal() || !vd->hasGlobalStorage()) {
+            std::string fnName;
+            if (const auto *fn =
+                    llvm::dyn_cast_or_null<clang::FunctionDecl>(vd->getParentFunctionOrMethod())) {
+                fnName = fn->getNameAsString();
+            }
+            const std::string prefix = vd->hasGlobalStorage() ? "static:" : "local:";
+            return {prefix + rel + ":" + fnName + ":" + vd->getNameAsString(), false};
+        }
+        return {"static:" + rel + ":" + vd->getNameAsString(), false};
+    }
+    return {"unresolved:" + id.label, true};
 }
 
 // Only locks held on every exit may protect a subsequent shared access.
@@ -135,6 +251,9 @@ void TartarusASTVisitor::applyLockCalls(const clang::FunctionDecl *fn,
         }
         for (const auto &prev : held) {
             edges[prev].insert(id);
+            if (!Building_) {
+                recordLockOrderEdge(prev, id, fn, call->getBeginLoc());
+            }
         }
     };
 
@@ -186,6 +305,10 @@ void TartarusASTVisitor::applyLockCalls(const clang::FunctionDecl *fn,
                 deadlock(second, callee->getNameAsString());
             } else {
                 edges[first].insert(second);
+                if (!Building_ && (llvm::isa_and_nonnull<clang::ParmVarDecl>(from.root) ||
+                                   llvm::isa_and_nonnull<clang::ParmVarDecl>(to.root))) {
+                    recordLockOrderEdge(first, second, fn, call->getBeginLoc());
+                }
             }
         }
     }
@@ -210,5 +333,94 @@ void TartarusASTVisitor::applyLockCalls(const clang::FunctionDecl *fn,
             held.push_back(actual);
         }
     }
+}
+
+void TartarusASTVisitor::recordLockOrderEdge(const MutexId &from, const MutexId &to,
+                                             const clang::FunctionDecl *fn,
+                                             clang::SourceLocation loc) {
+    CanonicalLockKey fk = canonicalLockKey(from, Ctx_, Cfg_);
+    CanonicalLockKey tk = canonicalLockKey(to, Ctx_, Cfg_);
+    unsigned line = 0;
+    std::string file = presumedFile(loc, Ctx_, Cfg_, &line);
+    if (file.empty()) {
+        file = makeRelativeFile(getFileForLoc(loc), Cfg_);
+    }
+    std::string funcName = fn ? fn->getNameAsString() : "";
+    bool unresolved = fk.unresolved || tk.unresolved;
+    LockOrderRecords_.push_back(
+        LockOrderEdgeRecord{fk.key, tk.key, file, line, funcName, unresolved});
+    if (unresolved) {
+        LockOrderNotes_.push_back(
+            "edge " + fk.key + " -> " + tk.key + " at " + file + ":" + std::to_string(line) +
+            " (" + funcName + ") passes through an unresolved mutex identity");
+    }
+}
+
+void TartarusASTVisitor::writeLockOrderJSON() {
+    if (Cfg_.outdir.empty() || Cfg_.mode != "concurrent") {
+        return;
+    }
+    const auto &sm = Ctx_.getSourceManager();
+    auto entry = sm.getFileEntryRefForID(sm.getMainFileID());
+    if (!entry) {
+        return;
+    }
+    std::string mainPath = entry->getName().str();
+    if (!isPathInSlice(mainPath, Cfg_)) {
+        return;
+    }
+    std::string tuRel = makeRelativeFile(mainPath, Cfg_);
+    if (Cfg_.ext_ident_headers.count(tuRel) != 0) {
+        return;
+    }
+    std::string outPath = Cfg_.outdir + "/lockorder." + sanitizeTUFilename(tuRel) + ".json";
+
+    std::sort(LockOrderRecords_.begin(), LockOrderRecords_.end());
+    LockOrderRecords_.erase(std::unique(LockOrderRecords_.begin(), LockOrderRecords_.end()),
+                            LockOrderRecords_.end());
+    std::sort(LockOrderNotes_.begin(), LockOrderNotes_.end());
+    LockOrderNotes_.erase(std::unique(LockOrderNotes_.begin(), LockOrderNotes_.end()),
+                          LockOrderNotes_.end());
+
+    llvm::json::Array edgesArr;
+    for (const auto &rec : LockOrderRecords_) {
+        llvm::json::Object obj;
+        obj["from"] = rec.from;
+        obj["to"] = rec.to;
+        obj["file"] = rec.file;
+        obj["line"] = static_cast<int64_t>(rec.line);
+        obj["function"] = rec.function;
+        if (rec.unresolved) {
+            obj["unresolved"] = true;
+        }
+        edgesArr.push_back(std::move(obj));
+    }
+
+    llvm::json::Object root;
+    root["tu"] = tuRel;
+    root["edges"] = std::move(edgesArr);
+    if (!LockOrderNotes_.empty()) {
+        llvm::json::Array notesArr;
+        for (const auto &note : LockOrderNotes_) {
+            notesArr.push_back(note);
+        }
+        root["notes"] = std::move(notesArr);
+    }
+
+    std::error_code ec;
+    llvm::raw_fd_ostream out(outPath, ec, llvm::sys::fs::OF_Text);
+    if (ec) {
+        LintDiagnostic d;
+        d.rule_id = "T-LINT-ERROR";
+        d.severity = "error";
+        d.file = tuRel;
+        d.line = 1;
+        d.column = 1;
+        d.message = "Failed to write lock-order edge file '" + outPath + "': " + ec.message();
+        d.hint = "Ensure the --outdir directory exists and is writable.";
+        Diags_.push_back(std::move(d));
+        return;
+    }
+    out << llvm::json::Value(std::move(root)) << "\n";
 }
 } // namespace tartarus

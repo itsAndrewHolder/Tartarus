@@ -61,6 +61,12 @@ llvm::cl::opt<std::string> OptSliceDir(
     llvm::cl::init("."),
     llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<std::string> OptOutDir(
+    "outdir",
+    llvm::cl::desc("Optional output directory for per-TU lock-order edge JSON files"),
+    llvm::cl::init(""),
+    llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptOwnedRoots(
     "owned-root",
     llvm::cl::desc("Root of Tartarus-owned C and headers"),
@@ -761,6 +767,7 @@ int main(int argc, const char **argv) {
     cfg.env = OptEnv;
     cfg.memory = OptMemory;
     cfg.slice_dir = OptSliceDir;
+    cfg.outdir = OptOutDir;
     if (!OptExtIdentLimit) {
         llvm::errs() << "--ext-ident-limit must be positive\n";
         return 2;

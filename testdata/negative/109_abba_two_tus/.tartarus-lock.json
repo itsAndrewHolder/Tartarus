@@ -1,0 +1,14 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "abba",
+  "locked_at": "2026-12-20T18:11:27Z",
+  "manifest_hash": "67535bc3737cbfbfa34ce234691d53d56e63bb90efd2feee9efc192a787b265b",
+  "header_file": "abba.h",
+  "header_hash": "7e2e87360dc821dd1e292aeba8d2fb34e8e3a0cdef9bd43a4017e91c509c826a",
+  "test_hashes": {
+    "test_abba.c": "11aa180604d17fd5a9e8e353aa3002af3aacb9766b2479f02a50d37b969e2641"
+  },
+  "lock_digest": "222ecac4653270b0194ea755117a680d011961ffeb484638cdfb29c435960d90"
+}

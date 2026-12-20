@@ -480,6 +480,7 @@ var negativeFixtures = []struct {
 	{"106_feature_macro_define", "L0-manifest", "T-L0-FEATURE-MACRO"},
 	{"107_feature_macro_cflag", "L0-manifest", "T-L0-FEATURE-MACRO"},
 	{"108_indirect_selfdeadlock", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"109_abba_two_tus", "L1-tartarus-lint", "T-L1-LOCK-ORDER"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -862,6 +863,21 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if !found {
 					t.Fatalf("missing fingerprinted A -> B self-deadlock: %+v", rep.Diagnostics)
+				}
+			}
+			if tc.dir == "109_abba_two_tus" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && d.Fingerprint != "" &&
+						strings.Contains(d.Message, "a.c:13") && strings.Contains(d.Message, "b.c:10") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing fingerprinted cross-TU ABBA diagnostic naming a.c:13 and b.c:10: %+v", rep.Diagnostics)
+				}
+				if rep.LockOrder == nil || len(rep.LockOrder.Edges) < 2 || len(rep.LockOrder.Cycles) < 1 {
+					t.Fatalf("expected lock_order edges and cycle on report, got %+v", rep.LockOrder)
 				}
 			}
 			if strings.Contains(tc.dir, "_recursion_") {

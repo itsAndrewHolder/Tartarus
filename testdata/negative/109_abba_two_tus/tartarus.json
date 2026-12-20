@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "name": "abba",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 109_abba_two_tus: cross-TU ABBA lock-order cycle (CP 9.2)",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "header": "abba.h",
+  "sources": [
+    "a.c",
+    "b.c"
+  ],
+  "tests": [
+    "test_abba.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

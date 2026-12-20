@@ -309,3 +309,46 @@ func TestSchemaRejectsBadReports(t *testing.T) {
 		t.Fatalf("valid report rejected: %v", errs)
 	}
 }
+
+// TestSchemaLockOrder verifies schemas/report.v2.json accepts valid lock_order
+// reports and rejects malformed ones (CP 9.2).
+func TestSchemaLockOrder(t *testing.T) {
+	rep := Report{
+		Status: StatusPass,
+		Phase:  PhaseVerify,
+		Slice:  "lockorder_ok",
+		Gates:  []GateResult{{Name: "L1-tartarus-lint", Status: StatusPass}},
+		LockOrder: &LockOrderReport{
+			Edges: []LockOrderEdge{{
+				From: "m1", To: "m2", File: "a.c", Line: 11, Function: "lockorder_ok_step_a",
+			}},
+			Cycles: []LockOrderCycle{{
+				Nodes: []string{"m1", "m2", "m1"},
+				Edges: []LockOrderEdge{
+					{From: "m1", To: "m2", File: "a.c", Line: 11, Function: "abba_step_a"},
+					{From: "m2", To: "m1", File: "b.c", Line: 10, Function: "abba_step_b"},
+				},
+			}},
+			Notes: []string{"edge unresolved:a.c:12:m -> m2 passes through an unresolved mutex identity"},
+		},
+	}
+	rep.SortAndDedupe()
+	validateReportAgainstSchema(t, rep)
+
+	root, err := LoadSchemaFile(filepath.Join("..", "..", "schemas", "report.v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bad map[string]any
+	if err := json.Unmarshal(raw, &bad); err != nil {
+		t.Fatal(err)
+	}
+	bad["lock_order"].(map[string]any)["extra"] = true
+	if errs := ValidateJSON(root, bad); len(errs) == 0 {
+		t.Fatal("validator accepted unknown lock_order property")
+	}
+}

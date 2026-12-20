@@ -1791,6 +1791,10 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
             }
         }
     }
+
+    if (Cfg_.mode == "concurrent" && !Cfg_.outdir.empty()) {
+        writeLockOrderJSON();
+    }
 }
 
 } // namespace tartarus

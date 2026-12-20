@@ -78,6 +78,7 @@ struct LintConfig {
     std::string env;        // "freestanding" or "hosted"
     std::string memory;     // "no_alloc", "static", "paged"; "explicit_allocator" (adopted)
     std::string slice_dir;  // canonical directory prefix for slice files
+    std::string outdir;     // optional directory for per-TU artifacts (lockorder.<tu>.json)
     std::vector<std::string> owned_roots;
     // CP 8.13: the generated sized-type headers (tartarus gen lanetypes) that
     // define t_u8 .. t_i32, t_u64n and the syscall/runtime words, passed by

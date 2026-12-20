@@ -292,6 +292,31 @@ type Report struct {
 	GNUInventory []GNUInventoryEntry `json:"gnu_inventory,omitempty"`
 	// Sandbox (CP 7.12a): the check container's resolved size.
 	Sandbox *SandboxInfo `json:"sandbox,omitempty"`
+	// LockOrder (CP 9.2): merged cross-TU lock acquisition graph for concurrent slices.
+	LockOrder *LockOrderReport `json:"lock_order,omitempty"`
+}
+
+// LockOrderEdge records one directed lock-acquisition edge ("while holding From, acquire To").
+type LockOrderEdge struct {
+	From       string `json:"from"`
+	To         string `json:"to"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Function   string `json:"function"`
+	Unresolved bool   `json:"unresolved,omitempty"`
+}
+
+// LockOrderCycle records a cross-TU lock-order cycle detected by Tarjan SCC.
+type LockOrderCycle struct {
+	Nodes []string        `json:"nodes"`
+	Edges []LockOrderEdge `json:"edges"`
+}
+
+// LockOrderReport is the merged cross-TU lock-order graph emitted on concurrent slices (CP 9.2).
+type LockOrderReport struct {
+	Edges  []LockOrderEdge  `json:"edges"`
+	Cycles []LockOrderCycle `json:"cycles,omitempty"`
+	Notes  []string         `json:"notes,omitempty"`
 }
 
 // SandboxInfo is the check container size (TARTARUS_SANDBOX_CPUS and
