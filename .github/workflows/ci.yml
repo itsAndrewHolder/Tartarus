@@ -27,6 +27,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Set up Go
         uses: actions/setup-go@v7
@@ -57,6 +59,24 @@ jobs:
           set -euo pipefail
           go test ./internal/misra -run Mandatory -count=1 -v
           go run ./cmd/tartarus audit . --gcs --json | jq -e '.summary.mandatory == 14 and .summary.unenforced_mandatory == 0 and .summary.deviations == 0'
+
+      - name: No unsigned loosening (CP 8.11a)
+        if: github.event_name == 'pull_request'
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin +main:refs/remotes/origin/main
+          git branch -f main refs/remotes/origin/main
+          BASE=$(git merge-base HEAD main)
+          if git cat-file -e main:scripts/strictness-check.sh 2>/dev/null; then
+            TMP_GUARD=$(mktemp -d)
+            trap 'rm -rf "$TMP_GUARD"' EXIT
+            git show main:scripts/strictness-check.sh > "$TMP_GUARD/strictness-check.sh"
+            chmod +x "$TMP_GUARD/strictness-check.sh"
+            "$TMP_GUARD/strictness-check.sh" --root "$PWD" --base "$BASE"
+          else
+            # Bootstrap on the M8 PR before main carries scripts/strictness-check.sh.
+            scripts/strictness-check.sh --root "$PWD" --base "$BASE"
+          fi
 
       - name: Own findings only shrink (CP 2.12)
         run: |
