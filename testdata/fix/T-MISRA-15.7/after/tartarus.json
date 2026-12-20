@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r15_7",
+  "purpose": "End an else-if chain for Rule 15.7",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r15_7.h",
+  "sources": ["r15_7.c"],
+  "tests": ["test_r15_7.c"],
+  "formal_harnesses": []
+}

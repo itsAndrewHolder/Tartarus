@@ -1411,9 +1411,9 @@
    "enforcing_rule_ids": [
     "T-MISRA-15.6"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.40",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "fixture": "testdata/fix/T-MISRA-15.6/before",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only; it does not report an unbraced switch body."
   },
   {
    "id": "Rule 15.7",
@@ -1424,9 +1424,9 @@
    "enforcing_rule_ids": [
     "T-MISRA-15.7"
    ],
-   "fixture": "",
-   "owner_checkpoint": "8.40",
-   "note": "Cppcheck addon only; no negative fixture yet."
+   "fixture": "testdata/fix/T-MISRA-15.7/before",
+   "owner_checkpoint": "",
+   "note": "Cppcheck addon only."
   },
   {
    "id": "Rule 16.1",

@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: e2e34bbba1c836179fd7422c34a88d5498a53a0877b42ad435bdca5265856c26 -->
+<!-- source-sha256: a3b40c67c46e498054bad6cf8d45fe8b827f3409fab862ff25da939ee4965788 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **287 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **288 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -72,7 +72,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **287 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (112 rules)
+## Layer L1 (113 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -184,7 +184,8 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **287 static rules** a
 | `T-MISRA-10.4` | `L1` | Binary operator mixes mismatched essential types (e.g. signed vs unsigned). | Cast or declare both operands with the exact same essential type before operating. _(fix: `none`)_ | - |
 | `T-MISRA-10.8` | `L1` | Composite expression cast directly to a wider or different essential type. | Compute the composite expression in a typed local variable before casting. _(fix: `none`)_ | - |
 | `T-MISRA-15.4` | `L1` | Loop has multiple early exit statements (break or goto). | Fold exit conditions into the loop's while/for predicate or a single status variable. _(fix: `none`)_ | - |
-| `T-MISRA-15.7` | `L1` | if / else-if chain lacks a terminating else branch. | Add a trailing 'else { ... }' branch at the end of every if / else-if chain. _(fix: `none`)_ | - |
+| `T-MISRA-15.6` | `L1` | Body of if/else/for/while is not enclosed in braces. | Wrap the body in { }; tartarus fix --apply does it when the body is one plain statement. _(fix: `machine`)_ | - |
+| `T-MISRA-15.7` | `L1` | if / else-if chain lacks a terminating else branch. | End the chain with 'else { ... }'; tartarus fix proposes an empty one: decide what it should do. _(fix: `suggested`)_ | - |
 | `T-MISRA-17.8` | `L1` | Function parameter variable is modified directly inside the function body. | Copy the parameter into a local variable and mutate the local instead. _(fix: `none`)_ | - |
 | `T-STAMP-TIER-MISMATCH` | `L1` | A file's schema=2 provenance stamp disagrees with the manifest's compliance tier. | Make line 1 match tartarus.json: compliance=portable for a portable slice, or compliance=non_portable profile=<compliance> reason=<why> otherwise ('tartarus fix --apply' writes it for a missing stamp). _(fix: `none`)_ | - |
 | `T-STAMP-UNJUSTIFIED` | `L1` | A file is stamped non_portable, but nothing in it needs the stamped profile. | Restamp the file compliance=portable and move it to a portable slice, or use the construct the profile exists for; the message names the scanner class found and the minimum evidence. _(fix: `none`)_ | - |

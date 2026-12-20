@@ -851,6 +851,8 @@ func TestCxxParseSmoke(t *testing.T) {
 // unchanged. TestMachineFixRulesHaveFixtures (internal/fix) makes sure every
 // machine-fix rule has such a fixture. A rule's ambiguous/ fixture, when
 // present, must stay byte-identical and be listed under no_mechanical_fix.
+// A suggested rule's fixture (CP 8.40, 15.7) must come through --apply
+// unchanged, and its proposal must equal suggested.diff in both modes.
 func TestFix(t *testing.T) {
 	t.Parallel()
 	bin, image, root := requireE2E(t)
@@ -877,6 +879,38 @@ func TestFix(t *testing.T) {
 	}
 	for _, ent := range rules {
 		rule := ent.Name()
+		if doc, ok := diag.LookupRule(rule); ok && doc.FixKind == diag.FixKindSuggested {
+			t.Run(rule, func(t *testing.T) {
+				dir := t.TempDir()
+				copyDir(t, filepath.Join(fixRoot, rule, "before"), dir)
+				lockSliceDir(t, dir)
+				sum := hashTree(t, dir)
+				proposal := read(t, filepath.Join(fixRoot, rule), "suggested.diff")
+				code, out := runTartarus(t, bin, "fix", dir, "--image", image)
+				if code != 0 || !strings.Contains(out, "[suggested]") || !strings.Contains(out, proposal) ||
+					!strings.Contains(out, "no machine fixes to apply") {
+					t.Fatalf("dry run (exit %d) must print the proposal:\n%s\ngot:\n%s", code, proposal, out)
+				}
+				code, _, out = runTartarusJSON(t, bin, "fix", dir, "--apply", "--image", image, "--json")
+				var result struct {
+					Applied   bool
+					Edits     []struct{}
+					Suggested []struct {
+						RuleID string `json:"rule_id"`
+					}
+					SuggestedDiff string `json:"suggested_diff"`
+				}
+				if err := json.Unmarshal([]byte(out), &result); err != nil || code != 0 || result.Applied ||
+					len(result.Edits) != 0 || len(result.Suggested) != 1 || result.Suggested[0].RuleID != rule ||
+					result.SuggestedDiff != proposal {
+					t.Fatalf("fix --apply on a suggested fix (%v, exit %d):\n%s", err, code, out)
+				}
+				if hashTree(t, dir) != sum {
+					t.Fatal("fix changed a file for a suggested fix")
+				}
+			})
+			continue
+		}
 		t.Run(rule, func(t *testing.T) {
 			before := filepath.Join(fixRoot, rule, "before")
 			names, err := os.ReadDir(before)

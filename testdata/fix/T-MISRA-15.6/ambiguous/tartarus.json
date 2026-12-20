@@ -1,0 +1,17 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "r15_6",
+  "purpose": "Wrap branch and loop bodies for Rule 15.6",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "r15_6.h",
+  "sources": ["r15_6.c"],
+  "tests": ["test_r15_6.c"],
+  "formal_harnesses": []
+}

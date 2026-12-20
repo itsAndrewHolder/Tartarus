@@ -1579,9 +1579,10 @@
         "static-decidable"
       ],
       "evidence": [
-        "T-MISRA-15.6"
+        "T-MISRA-15.6",
+        "testdata/fix/T-MISRA-15.6/before"
       ],
-      "owner_checkpoint": "8.40"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 15.7",
@@ -1593,9 +1594,10 @@
         "static-decidable"
       ],
       "evidence": [
-        "T-MISRA-15.7"
+        "T-MISRA-15.7",
+        "testdata/fix/T-MISRA-15.7/before"
       ],
-      "owner_checkpoint": "8.40"
+      "owner_checkpoint": ""
     },
     {
       "id": "Rule 16.1",

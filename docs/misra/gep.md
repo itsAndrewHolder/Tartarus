@@ -110,8 +110,8 @@ Tier 0: mandatory 134, required 36, disapplied 3, advisory 0. Coverage: enforced
 | Rule 15.3 | required | mandatory | partial | T-L1-GOTO-POLICY, T-MISRA-15.3 | static-decidable | owner needed | Detected, but no negative fixture proves it yet. |
 | Rule 15.4 | advisory | required | partial | T-MISRA-15.4 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 15.5 | disapplied | disapplied | unenforced | — | review | — (disapplied) | Disapplied in MISRA C:2025 and the GRP; the addon finding is dropped. |
-| Rule 15.6 | required | mandatory | partial | T-MISRA-15.6 | static-decidable | CP 8.40 | Cppcheck addon only; no negative fixture yet. |
-| Rule 15.7 | required | mandatory | partial | T-MISRA-15.7 | static-decidable | CP 8.40 | Cppcheck addon only; no negative fixture yet. |
+| Rule 15.6 | required | mandatory | partial | T-MISRA-15.6 | static-decidable | owner needed | Cppcheck addon only; it does not report an unbraced switch body. |
+| Rule 15.7 | required | mandatory | partial | T-MISRA-15.7 | static-decidable | owner needed | Cppcheck addon only. |
 | Rule 16.1 | required | mandatory | partial | T-MISRA-16.1 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 16.2 | required | mandatory | partial | T-MISRA-16.2 | static-decidable | owner needed | Cppcheck addon only; no negative fixture yet. |
 | Rule 16.3 | required | mandatory | partial | T-CLANG-*, T-MISRA-16.3 | compiler, static-decidable | owner needed | clang -Wimplicit-fallthrough. |
