@@ -1046,6 +1046,17 @@
       ],
       "reason": "Andrew approved this on 2026-12-21, choosing \"Sign L-078\" when asked at the CP 9.9 user stop. The guard reads the page table of the caller's t_page space, and the tier rule (internal/contract/tiers.go, CP 7.1) forbids a no_alloc slice from depending on the paged core/t_page, so paged is the only truthful policy; static would misstate what the slice touches. The slice allocates nothing, owns no space and never spills: spilling stays with the caller's space, whose secret mode still refuses any backend. Every other paged core slice predates the strictness check, so this is the first new slice it flags.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHIYagYh45UGDHLpJbuWTWu5wN3Q4ZbHcGF7KhdCVEzcNQ\nq33aDCjp9qBxQv+LyvkR6HnD0Kbr/6oJkDP8Hokwo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-079",
+      "date": "2026-12-21",
+      "checkpoint": "9.9",
+      "kind": "f",
+      "what": "CP 9.9's Verify block (now a done card) runs `timeout 900 ./bin/tartarus gen check --all` in place of `timeout 900 ./bin/tartarus gen check`.",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M9.md:431 CP 9.9 Verify lost: timeout 900 ./bin/tartarus gen check"
+      ],
+      "reason": "The card's original line could never pass: `gen check` with no slice exits 2 with a usage error ('expected exactly 1 slice directory'), so under the Verify block's `set -euo pipefail` it would fail every run. The replacement checks every generated file in the tree (38 checks at the CP 9.9 close), including the regenerated t_pool and t_vec instances the card covers. Nothing a working version of the old line could check is lost. The guard flagged it only after the close: checkpoint-close.sh runs strictness-check before it flips the row to done (STATE.md, \"Found during CP 9.9\"). Staged for Andrew's signature, which is his ruling."
     }
   ]
 }
