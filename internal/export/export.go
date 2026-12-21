@@ -691,6 +691,7 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 		"tartarus.h":            true,
 		"tartarus_types.h":      true,
 		"tartarus_sys.h":        true,
+		"tartarus_thread.h":     true,
 		"tartarus_sync.h":       true,
 		"tartarus_wire.h":       true,
 		filepath.Base(m.Header): true,
@@ -772,6 +773,13 @@ func exportAmalgamated(opts Options, ver string, m *contract.Manifest, lf *contr
 	tb.WriteString("#ifndef TARTARUS_SYS_H\n#define TARTARUS_SYS_H\n")
 	tb.WriteString(sysBody)
 	tb.WriteString("\n#endif /* TARTARUS_SYS_H */\n\n")
+	threadBody, err := laneThreadBody(opts.Lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	tb.WriteString("#ifndef TARTARUS_THREAD_H\n#define TARTARUS_THREAD_H\n")
+	tb.WriteString(threadBody)
+	tb.WriteString("\n#endif /* TARTARUS_THREAD_H */\n\n")
 	for _, d := range deps {
 		if !embeddedDepInHeader[d.Name] {
 			continue
@@ -1060,6 +1068,14 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 	if err := writeFile("tartarus_sys.h", sysH); err != nil {
 		return nil, nil, err
 	}
+	// CP 9.12: lane physical thread stack minimum for thread-pool exports.
+	threadH, err := laneThreadHeader(opts.Lane)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := writeFile("tartarus_thread.h", threadH); err != nil {
+		return nil, nil, err
+	}
 	if err := writeFile("tartarus.h", TartarusH); err != nil {
 		return nil, nil, err
 	}
@@ -1306,6 +1322,27 @@ func laneSysHeader(lane string) (string, error) {
 func laneSysBody(lane string) (string, error) {
 	l, _ := lanes.Get(lane)
 	text, err := gen.LaneSysBody(l)
+	if err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
+	}
+	return text, nil
+}
+
+// laneThreadHeader is the generated tartarus_thread.h of the export's lane (CP 9.12).
+func laneThreadHeader(lane string) (string, error) {
+	l, _ := lanes.Get(lane)
+	text, err := gen.LaneThreadHeader(l)
+	if err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
+	}
+	return text, nil
+}
+
+// laneThreadBody is the guarded body of the lane's tartarus_thread.h, for the
+// amalgamated header.
+func laneThreadBody(lane string) (string, error) {
+	l, _ := lanes.Get(lane)
+	text, err := gen.LaneThreadBody(l)
 	if err != nil {
 		return "", &ExportError{RuleID: "T-EXPORT-LANE", Err: err}
 	}

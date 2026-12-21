@@ -700,6 +700,62 @@
    }
   }
  },
+ "core/t_threads": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   }
+  }
+ },
  "core/t_topo": {
   "variants": null,
   "lanes": {

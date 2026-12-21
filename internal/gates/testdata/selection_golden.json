@@ -6150,6 +6150,465 @@
    }
   }
  },
+ "core/t_threads": {
+  "variants": [
+   "i386-gcc|t_u64_pair.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_os_sys_fcntl_libc.c+t_os_sys_clock_gettime_sys.c+t_os_sys_nanosleep_sys.c+t_os_sys_futex_sys.c+t_os_sys_rt_sigaction_sys.c+t_os_sys_kill_sys.c+t_os_sys_pipe2_sys.c+t_os_sys_socket_sys.c+t_os_sys_bind_sys.c+t_os_sys_listen_sys.c+t_os_sys_accept4_sys.c+t_os_sys_connect_sys.c+t_os_sys_sendto_sys.c+t_os_sys_recvfrom_sys.c+t_os_sys_shutdown_sys.c+t_os_sys_getsockopt_sys.c+t_os_sys_poll_sys.c+t_os_sys_sched_getaffinity_sys.c+t_os_sys_sched_setaffinity_sys.c",
+   "x86_64-gcc|t_u64_native.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_os_sys_fcntl_libc.c+t_os_sys_clock_gettime_sys.c+t_os_sys_nanosleep_sys.c+t_os_sys_futex_sys.c+t_os_sys_rt_sigaction_sys.c+t_os_sys_kill_sys.c+t_os_sys_pipe2_sys.c+t_os_sys_socket_sys.c+t_os_sys_bind_sys.c+t_os_sys_listen_sys.c+t_os_sys_accept4_sys.c+t_os_sys_connect_sys.c+t_os_sys_sendto_sys.c+t_os_sys_recvfrom_sys.c+t_os_sys_shutdown_sys.c+t_os_sys_getsockopt_sys.c+t_os_sys_poll_sys.c+t_os_sys_sched_getaffinity_sys.c+t_os_sys_sched_setaffinity_sys.c",
+   "win-llp64-mingw|t_u64_pair.c+t_f64_binary64.c+t_os_none.c",
+   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c+t_atomic_dos.c",
+   "leon3-bare|t_u64_pair.c+t_f64_binary64.c+t_os_uart.c"
+  ],
+  "lanes": {
+   "(parse-only)": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_f64/t_f64_x87.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_open_sys.c",
+     "core/t_os/t_os_sys_read_sys.c",
+     "core/t_os/t_os_sys_write_sys.c",
+     "core/t_os/t_os_sys_close_sys.c",
+     "core/t_os/t_os_sys_lseek_sys.c",
+     "core/t_os/t_os_sys_unlink_sys.c",
+     "core/t_os/t_os_sys_getpid_sys.c",
+     "core/t_os/t_os_sys_exit_sys.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_fcntl_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_uart.c",
+     "core/t_os/t_os_none.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "analysis": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_none.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "dos16": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_uart.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "dos32": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_x87.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_uart.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "i386-gcc": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.i386.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "leon3-bare": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_uart.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "sparc-user": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "win-llp64-clang-cl": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_none.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "win-llp64-mingw": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_pair.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_none.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "x86_64-clang": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "x86_64-gcc": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   },
+   "x86_64-musl": {
+    "slice": [
+     "core/t_threads/t_threads.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_ring/t_ring.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
+    ],
+    "all_kinds": [
+     "t_threads.c"
+    ]
+   }
+  }
+ },
  "core/t_topo": {
   "variants": [
    "i386-gcc|",

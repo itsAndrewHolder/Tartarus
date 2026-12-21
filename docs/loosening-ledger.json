@@ -1082,6 +1082,30 @@
       ],
       "reason": "Andrew approved on 2026-12-21. CP 9.11 adds sched_getaffinity and sched_setaffinity to arch/os/syscalls.tbl and arch/os/syscall_numbers.tbl under the CP 8.21b one-stub-per-CPU model: zero executable instructions are added (aliases on t_os_sys_call: plus two .rodata call numbers), and hand-written assembly remains frozen at 1 file / 156 lines. Widening packList in internal/osgen/emit_cpu.go to hide the 3 wrap lines would game the guard, so the +3 generated line count is recorded honestly.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEfOWIYOS5J4UqZ2qI/w3w3KupSnRb/Epu7cYKeE4VizRq\ndkoPoLkhMiU4dol571MpCbgmflnNKgxIiZE9XcogY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-082",
+      "date": "2026-12-21",
+      "checkpoint": "9.12",
+      "kind": "f",
+      "what": "Narrow CP 9.12's Verify grep from 'pthread|threads\\.h|CreateThread' to 'pthread|<threads\\.h>|\"threads\\.h\"|CreateThread' so it rejects C11 <threads.h>/\"threads.h\" without false-matching core/t_threads/t_threads.c's own #include \"t_threads.h\".",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M9.md:594 CP 9.12 Verify lost: ! grep -En 'pthread|threads\\.h|CreateThread' core/t_threads/t_threads.c core/t_threads/t_threads.h || false"
+      ],
+      "reason": "Andrew approved on 2026-12-21 (CP 9.12 ruling c). The original unanchored regex 'threads\\.h' matched substring 't_threads.h' inside #include \"t_threads.h\" at core/t_threads/t_threads.c:2, making the Verify block unsatisfiable. The narrowed pattern still rejects pthread, <threads.h>, \"threads.h\" and CreateThread; five positive/negative regression checks passed.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIKEd+Fyj6wu3jyCOl2dNLN49VGrcbrxgQ26vSbRF9Iwgj\nEHhP7lKoKbFMzosohMQvXHeGS3K2HndHLpjdyUnAY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-083",
+      "date": "2026-12-21",
+      "checkpoint": "9.12",
+      "kind": "g",
+      "what": "Add \"t_threads\" to checkHostDependency's t_os allowlist in internal/contract/manifest.go:2095 alongside \"t_host\", \"t_spill\", \"t_page_policy\".",
+      "paths": [
+        "internal/contract/manifest.go:2095 case \"t_host\", \"t_spill\", \"t_page_policy\", \"t_threads\":"
+      ],
+      "reason": "Andrew approved on 2026-12-21 (CP 9.12 ruling 6, extending L-008). Q25 specifies that core/t_threads is a library slice and the sole caller of t_os thread adapters (t_os_thread_*, t_os_wait/notify). Every other library remains refused from depending on t_os (and t_threads remains refused from depending on t_host), verified by unit tests in internal/contract/host_test.go.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIASxcy2uN/PHgx8UVC+SPrSA9yCFQM/ijabKxfTehTEy/\nmeoLGecsDeCfHEau7VjV6VpJ2H2lbhsp17RfGTMQk=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

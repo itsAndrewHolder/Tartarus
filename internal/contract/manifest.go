@@ -2083,7 +2083,8 @@ func FileSHA256(sliceDir, relPath string) (string, error) {
 }
 
 // Check resolved names, including shared dependencies reached by a second edge.
-// Page policy owns the OS-facing part of the spill adapter.
+// Page policy owns the OS-facing part of the spill adapter; t_threads owns the
+// parked OS thread pool boundary (Q25, CP 9.12).
 func (m *Manifest) checkHostDependency(dep *Manifest) error {
 	if m.EffectiveKind() == "executable" {
 		return nil
@@ -2091,7 +2092,7 @@ func (m *Manifest) checkHostDependency(dep *Manifest) error {
 	switch dep.Name {
 	case "t_os":
 		switch m.Name {
-		case "t_host", "t_spill", "t_page_policy":
+		case "t_host", "t_spill", "t_page_policy", "t_threads":
 			return nil
 		}
 	case "t_host":

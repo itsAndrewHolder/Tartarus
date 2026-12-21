@@ -179,6 +179,7 @@ func TestSparc64Lane(t *testing.T) {
 			"toolchain_source": SourcePinned, "os_backend": OSPosix,
 			"u64_backend": U64Native, "unsigned_long_bits": "64", "float_eval": FloatEvalBinary64,
 			"sync_backend": SyncPthreads, "mutex_size": "40", "mutex_align": "8",
+			"thread_min_stack": "24576",
 		}
 		for key, w := range want {
 			if got, ok := l.Fact(key); !ok || got != w {
@@ -224,5 +225,24 @@ func TestSparc64Lane(t *testing.T) {
 	}
 	if k.TraceArch == k32.TraceArch || kern.AsmArch == s32.AsmArch {
 		t.Errorf("the two SPARC rows must have their own trace arch and asm_arch")
+	}
+}
+
+// TestThreadMinStackRecord (CP 9.12): independently pins the SPARC POSIX
+// 24576 B physical stack minimum, 16384 B on all other POSIX lanes, and 0 on
+// non-POSIX lanes.
+func TestThreadMinStackRecord(t *testing.T) {
+	for _, l := range All() {
+		want := 0
+		if l.OSBackend == OSPosix {
+			if l.AsmArch == "sparc" || l.AsmArch == "sparc64" {
+				want = 24576
+			} else {
+				want = 16384
+			}
+		}
+		if l.ThreadMinStack != want {
+			t.Errorf("lane %s: ThreadMinStack = %d, want %d", l.Name, l.ThreadMinStack, want)
+		}
 	}
 }

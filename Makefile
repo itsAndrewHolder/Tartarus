@@ -210,7 +210,7 @@ dogfood: build
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase contract --image $(IMAGE) --json >/dev/null || exit 1; \
 		cp core/t_json/t_json.c "$$TMPD/core/red_tjson/t_json.c"; \
 		./bin/tartarus check "$$TMPD/core/red_tjson" --phase verify --only L0-core-lock-verify --image $(IMAGE) --json | jq -e '.status == "pass" and any(.gates[]; .name == "L0-core-lock-verify" and .status == "pass")' >/dev/null || exit 1; \
-		DIRS=; for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_os t_host t_page_policy t_spill t_atomic t_spinlock t_page_shared t_pool t_vec t_map t_str t_fmt t_sb t_opt t_topo t_ring t_list t_sort t_prng; do \
+		DIRS=; for s in t_rtmath t_cscan t_json t_sha256 t_diff t_pcheck t_lock t_u64 t_f64 t_fixed t_arena t_page t_os t_host t_page_policy t_spill t_atomic t_spinlock t_page_shared t_pool t_vec t_map t_str t_fmt t_sb t_opt t_topo t_ring t_threads t_list t_sort t_prng; do \
 			cp -a "core/$$s" "$$TMPD/core/$$s" || exit 1; \
 			rm -f "$$TMPD/core/$$s/.tartarus-state.json"; \
 			DIRS="$$DIRS $$TMPD/core/$$s"; \

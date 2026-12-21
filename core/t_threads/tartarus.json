@@ -1,0 +1,42 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_threads",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Fixed-capacity parked OS thread pool created at start-up with Q27 logical stack-size classes (4096/8192/16384 B), explicit T_THREADS_FULL backpressure (no hidden queueing), generational joinable handles, and explicit t_ring queue example.",
+  "env": "freestanding",
+  "concurrency": "concurrent",
+  "memory": "static",
+  "compliance": "portable",
+  "deps": [
+    "../t_os",
+    "../t_atomic",
+    "../t_spinlock",
+    "../t_ring"
+  ],
+  "header": "t_threads.h",
+  "sources": [
+    "t_threads.c"
+  ],
+  "source_when": {
+    "example_queue.c": {
+      "os_backend": "posix"
+    }
+  },
+  "tests": [
+    "test_t_threads.c",
+    "example_queue.c"
+  ],
+  "benches": [
+    "bench_t_threads.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_threads.c"
+  ],
+  "cbmc_unwind": 16,
+  "unverified_boundary": "OS thread creation, scheduling, priority/affinity enforcement and stack reservation depend on the POSIX runtime behind core/t_os. Physical worker stacks request T_LANE_THREAD_MIN_STACK (24576 B on SPARC POSIX per glibc PTHREAD_STACK_MIN, 16384 B on other POSIX lanes) while Q27 logical classes (4096/8192/16384 B) and the 16384 B proven workload ceiling govern stack.by_entry[] routing. Callers own pool and cfg storage, keep cfg immutable through pool lifetime and arg live through join, discard handles before 4096 reuses per slot, and serialize lifecycle operations (init/shutdown/reinit_after_fork). Fork lifecycle is fork-before-init or shutdown-then-fork (single-threaded) plus t_threads_reinit_after_fork in the child; forking a live pool is exec-only. CBMC proves sequential slot bookkeeping, routing, FULL, DONE-reuse-only-after-join and 4095-reuse non-repeat; weak-memory interleavings on non-TSO hardware are deferred to v0.4.1 lane:litmus. Host POSIX fork+reinit and stub T_OS_UNSUPPORTED tests run in internal/slicetest.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

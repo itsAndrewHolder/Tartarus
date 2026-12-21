@@ -79,8 +79,9 @@ func TestGenCheck(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		// CP 8.21: plus one t_kernel_abi.h per kernel lane and the analysis copy.
-		if !res.Pass() || res.CheckedFiles != 2*len(lanes.All())+4+len(KernelABILanes())+1 {
+		// CP 8.21 + 9.12: types, sys and thread headers per lane, plus host copies,
+		// paging table, generated.json, and kernel ABI headers.
+		if !res.Pass() || res.CheckedFiles != 3*len(lanes.All())+5+len(KernelABILanes())+1 {
 			t.Fatalf("committed lane headers drifted (%d files checked): %+v", res.CheckedFiles, res.Diffs)
 		}
 		for _, l := range lanes.All() {
@@ -606,6 +607,29 @@ func TestPagingLaneNumbers(t *testing.T) {
 		}
 		if !strings.Contains(rows[i+8], "/* "+l.Name+" */") {
 			t.Fatalf("paging row %d: %s", i+1, rows[i+8])
+		}
+		threadBody, terr := LaneThreadBody(l)
+		if terr != nil {
+			t.Fatalf("%s thread body: %v", l.Name, terr)
+		}
+		wantStack := 16384
+		if l.OSBackend == lanes.OSPosix {
+			wantStack = l.ThreadMinStack
+			bad := l
+			bad.ThreadMinStack = 0
+			if _, berr := LaneThreadBody(bad); !errors.Is(berr, ErrUsage) {
+				t.Fatalf("%s missing thread_min_stack: got %v, want ErrUsage", l.Name, berr)
+			}
+		}
+		if !strings.Contains(threadBody, fmt.Sprintf("T_LANE_THREAD_MIN_STACK = %d }", wantStack)) {
+			t.Fatalf("%s missing T_LANE_THREAD_MIN_STACK = %d", l.Name, wantStack)
+		}
+		sysBody, serr := LaneSysBody(l)
+		if serr != nil {
+			t.Fatalf("%s sys body: %v", l.Name, serr)
+		}
+		if strings.Contains(sysBody, "T_LANE_THREAD_MIN_STACK") {
+			t.Fatalf("%s tartarus_sys.h should not declare T_LANE_THREAD_MIN_STACK", l.Name)
 		}
 	}
 }

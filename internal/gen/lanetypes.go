@@ -39,6 +39,16 @@ func LaneSysFile(lane string) string {
 	return "include/lanes/" + lane + "/tartarus_sys.h"
 }
 
+// LaneThreadHostFile is the host lane's copy of the lane thread-stack header
+// (CP 9.12).
+const LaneThreadHostFile = "include/tartarus_thread.h"
+
+// LaneThreadFile returns the repo-relative path of lane's generated
+// tartarus_thread.h (CP 9.12).
+func LaneThreadFile(lane string) string {
+	return "include/lanes/" + lane + "/tartarus_thread.h"
+}
+
 // laneIntWidths gives the C89 integer types of each data model (Dir 1.1):
 // the 16-bit and 32-bit exact-width types and the width in bytes of long,
 // which backs the mutex storage words.
@@ -261,6 +271,42 @@ func LaneSysHeader(l lanes.Lane) (string, error) {
 		"\n#endif /* TARTARUS_SYS_H */\n", nil
 }
 
+// LaneThreadBody returns the text between the include guard lines of lane's
+// tartarus_thread.h (CP 9.12): the lane's minimum physical OS thread stack
+// reservation (24576 B on SPARC POSIX per glibc PTHREAD_STACK_MIN, 16384 B
+// elsewhere). Kept in its own header rather than tartarus_types.h or
+// tartarus_sys.h so slices outside core/t_threads never see an extra enum.
+func LaneThreadBody(l lanes.Lane) (string, error) {
+	minStack := l.ThreadMinStack
+	if l.OSBackend == lanes.OSPosix {
+		if minStack < 16384 {
+			return "", fmt.Errorf("%w: posix lane %s has thread_min_stack %d (< 16384)", ErrUsage, l.Name, minStack)
+		}
+	} else if minStack <= 0 {
+		minStack = 16384
+	}
+	return fmt.Sprintf(`
+/*
+ * Thread-pool lane facts for lane %s, generated from the lane registry
+ * (CP 9.12). Only thread-pool implementations include this header.
+ */
+
+/* Minimum physical OS thread stack reservation in bytes for this lane. */
+enum { T_LANE_THREAD_MIN_STACK = %d };
+`, l.Name, minStack), nil
+}
+
+// LaneThreadHeader returns the whole generated tartarus_thread.h for lane.
+func LaneThreadHeader(l lanes.Lane) (string, error) {
+	body, err := LaneThreadBody(l)
+	if err != nil {
+		return "", err
+	}
+	return BannerPrefix + LaneTypesKind + " (lane " + l.Name + "); do not edit. */\n" +
+		"#ifndef TARTARUS_THREAD_H\n#define TARTARUS_THREAD_H\n" + body +
+		"\n#endif /* TARTARUS_THREAD_H */\n", nil
+}
+
 // LaneTypesOutput is one generated file recorded in include/generated.json.
 type LaneTypesOutput struct {
 	Lane        string `json:"lane"`
@@ -307,6 +353,9 @@ func renderLaneTypes() ([]RenderedFile, error) {
 		if err := add(l, LaneSysFile(l.Name), LaneSysHeader); err != nil {
 			return nil, err
 		}
+		if err := add(l, LaneThreadFile(l.Name), LaneThreadHeader); err != nil {
+			return nil, err
+		}
 	}
 	// CP 8.21: the kernel ABI header of every kernel lane, and the analysis
 	// lane's copy that scripts/lint-runtimes.sh parses the init with.
@@ -333,6 +382,9 @@ func renderLaneTypes() ([]RenderedFile, error) {
 		return nil, err
 	}
 	if err := add(host, LaneSysHostFile, LaneSysHeader); err != nil {
+		return nil, err
+	}
+	if err := add(host, LaneThreadHostFile, LaneThreadHeader); err != nil {
 		return nil, err
 	}
 	js, err := json.MarshalIndent(rec, "", "  ")

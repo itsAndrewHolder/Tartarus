@@ -165,6 +165,12 @@ type Lane struct {
 	MutexSize        int    `json:"mutex_size,omitempty"`
 	MutexAlign       int    `json:"mutex_align,omitempty"`
 	ThreadNativeType string `json:"thread_native_type,omitempty"`
+	// ThreadMinStack is the lane's minimum physical OS thread stack reservation
+	// in bytes for POSIX lanes (CP 9.12, Andrew ruling 2026-12-21): 24576 on
+	// SPARC POSIX (glibc PTHREAD_STACK_MIN), 16384 on other POSIX lanes, 0 on
+	// non-POSIX lanes. Q27 logical stack classes (4096/8192/16384 B) remain
+	// unchanged across all lanes.
+	ThreadMinStack int `json:"thread_min_stack,omitempty"`
 	// U64Backend is the lane's t_u64 backend (CP 6.5): the build compiles a
 	// slice source whose manifest source_when says u64_backend=<this> and
 	// skips the other backend's source. UnsignedLongBits is the width of
@@ -538,7 +544,7 @@ var registry = []Lane{
 		Name: LaneI386, DataModel: DataModelILP32, Endian: EndianLittle,
 		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
 		Arch: "i386", AsmArch: "i386", Toolchain: "gcc", Disassembler: "objdump",
-		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4, ThreadMinStack: 16384,
 		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
@@ -552,7 +558,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		AsmArch:         "x86_64",
 		Toolchain:       "gcc",
-		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8, ThreadMinStack: 16384,
 		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
@@ -565,7 +571,7 @@ var registry = []Lane{
 		Arch:            "x86_64",
 		AsmArch:         "x86_64",
 		Toolchain:       "clang-20",
-		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8, ThreadMinStack: 16384,
 		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
@@ -579,8 +585,8 @@ var registry = []Lane{
 		AsmArch:         "x86_64",
 		Toolchain:       "musl-gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		ThreadNativeType: "struct __pthread *",
-		U64Backend:       U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		ThreadNativeType: "struct __pthread *", ThreadMinStack: 16384,
+		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,
@@ -660,7 +666,7 @@ var registry = []Lane{
 		AsmArch:         "sparc",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc32plus",
-		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4, ThreadMinStack: 24576,
 		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	// The real-kernel lanes (CP 7.13d): the same programs as the user-mode
@@ -679,7 +685,7 @@ var registry = []Lane{
 		AsmArch:         "sparc",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc64",
-		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		SyncBackend:     SyncPthreads, MutexSize: 24, MutexAlign: 4, ThreadMinStack: 24576,
 		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 		Kernel: &Kernel{
 			// Measured (CP 7.13d): on QEMU's sun4u this kernel registers
@@ -695,7 +701,7 @@ var registry = []Lane{
 		AlignFaults: AlignFaultsLenient, ToolchainSource: SourcePinned,
 		Arch: "i386", AsmArch: "i386", Toolchain: "gcc", Disassembler: "objdump",
 		Emulator:    "qemu-system-i386",
-		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4,
+		SyncBackend: SyncPthreads, MutexSize: 24, MutexAlign: 4, ThreadMinStack: 16384,
 		U64Backend: U64Pair, UnsignedLongBits: 32, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 		Kernel: &Kernel{
 			Image: "linux-i386", Release: "6.18.67", Machine: []string{"-M", "pc", "-m", "512"},
@@ -722,7 +728,7 @@ var registry = []Lane{
 		AsmArch:         "sparc64",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-sparc64",
-		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8, ThreadMinStack: 24576,
 		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	// sparc64-kernel is the native 64-bit ABI of the same sun4u kernel
@@ -741,7 +747,7 @@ var registry = []Lane{
 		AsmArch:         "sparc64",
 		Toolchain:       "sparc64-linux-gnu-gcc",
 		Emulator:        "qemu-system-sparc64",
-		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
+		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8, ThreadMinStack: 24576,
 		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 		Kernel: &Kernel{
 			Image: "linux-sparc64", Release: "6.18.67", Machine: []string{"-M", "sun4u", "-m", "512"},

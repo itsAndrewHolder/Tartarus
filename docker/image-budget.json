@@ -363,6 +363,11 @@
       "checkpoint": "9.11",
       "bytes": 4636,
       "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.11 (09eea37f3397, 3684067986 bytes, up from 3684063350 on pre-9.11 0030c1991ae4). Generated Linux affinity bindings, sanitizer hooks, syscall tables, arch/lanes.json thread_native_type and lane types."
+    },
+    {
+      "checkpoint": "9.12",
+      "bytes": 71380,
+      "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.12 (7a2983deed00, 3684139366 bytes, up from 3684067986 on pre-9.12 09eea37f3397). Adds arch/lanes.json thread_min_stack (24576 B on SPARC POSIX, 16384 B on other POSIX) and generated T_LANE_THREAD_MIN_STACK in dedicated include/lanes/*/tartarus_thread.h (plus host include/tartarus_thread.h). No new component."
     }
   ],
   "wine_allowance_bytes": 0
