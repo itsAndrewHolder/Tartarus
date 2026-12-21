@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_12_6",
+  "purpose": "Direct access to atomic struct and union members (CP 9.7)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "Direct access to atomic struct and union members",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_12_6.h",
+  "sources": [
+    "c11_12_6.c"
+  ],
+  "tests": [
+    "test_c11_12_6.c"
+  ],
+  "formal_harnesses": []
+}

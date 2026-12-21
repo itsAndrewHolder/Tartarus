@@ -683,11 +683,16 @@ t_u32 d23_check(const t_u32 *ptr) {`,
 // container GCC 14 does not).
 func TestC23ParseSmoke(t *testing.T) {
 	t.Parallel()
-	bin, image, _ := requireE2E(t)
+	bin, image, root := requireE2E(t)
+	atomics, err := os.ReadFile(filepath.Join(root, "testdata", "dialect_c23", "atomics_c23.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	workDir := t.TempDir()
 	files := map[string]string{
-		"emb.bin": "abc",
+		"emb.bin":       "abc",
+		"atomics_c23.c": string(atomics),
 		"tartarus.json": `{
   "schema_version": 2,
   "tartarus_version": "` + version.Number + `",
@@ -702,7 +707,7 @@ func TestC23ParseSmoke(t *testing.T) {
   "env": "freestanding",
   "memory": "no_alloc",
   "header": "c23smoke.h",
-  "sources": ["c23smoke.c"],
+  "sources": ["c23smoke.c", "atomics_c23.c"],
   "tests": ["test_c23smoke.c"],
   "formal_harnesses": []
 }
@@ -797,7 +802,7 @@ int main(void)
 	}
 	for _, d := range rep.Diagnostics {
 		if d.RuleID == "T-LINT-PARSE" || d.RuleID == "T-M25-D4-5" || d.RuleID == "T-M25-D4-6" ||
-			d.RuleID == "T-M25-D4-8" {
+			d.RuleID == "T-M25-D4-8" || d.RuleID == "T-L1-MISRA-12-6" || d.RuleID == "T-L1-MISRA-11-10" {
 			t.Fatalf("unexpected C23 parse smoke diagnostic:\n%s", out)
 		}
 	}

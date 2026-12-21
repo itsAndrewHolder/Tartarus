@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_atomics_on_tier0",
+  "purpose": "Atomic declarations after a statement under portable C90 (CP 9.7)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_atomics_on_tier0.h",
+  "sources": [
+    "c11_atomics_on_tier0.c"
+  ],
+  "tests": [
+    "test_c11_atomics_on_tier0.c"
+  ],
+  "formal_harnesses": []
+}

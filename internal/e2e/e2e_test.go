@@ -496,6 +496,9 @@ var negativeFixtures = []struct {
 	{"122_atomic_unordered", "L1-tartarus-lint", "T-L1-ATOMIC-ORDER-EXPLICIT"},
 	{"123_relaxed_publish", "L1-tartarus-lint", "T-L1-RELAXED-PUBLISH"},
 	{"124_c11_21_25", "L1-tartarus-lint", "T-L1-MISRA-21-25"},
+	{"125_c11_12_6", "L1-tartarus-lint", "T-L1-MISRA-12-6"},
+	{"126_c11_11_10", "L1-tartarus-lint", "T-L1-MISRA-11-10"},
+	{"127_c11_atomics_on_tier0", "L1-gcc", "T-GCC--Wpedantic"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -930,6 +933,13 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if rep.LockOrder == nil || len(rep.LockOrder.Edges) < 2 || len(rep.LockOrder.Cycles) < 1 {
 					t.Fatalf("expected lock_order edges and cycle on report, got %+v", rep.LockOrder)
+				}
+			}
+			if tc.dir == "127_c11_atomics_on_tier0" {
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == "T-L1-MISRA-12-6" || d.RuleID == "T-L1-MISRA-11-10" {
+						t.Fatalf("unexpected atomic finding under portable C90: %+v", d)
+					}
 				}
 			}
 			if tc.dir == "115_c11_on_tier0" {

@@ -102,6 +102,7 @@ struct Misra25PPState {
         std::string type;
     };
     std::vector<QualifiedFunction> qualifiedFunctions;
+    std::vector<clang::SourceLocation> atomicVoidLocations;
 };
 
 // Some facts exist only as compiler diagnostics: an invalid conversion is

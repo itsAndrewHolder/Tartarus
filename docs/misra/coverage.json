@@ -2584,6 +2584,32 @@
    "fixture": "testdata/negative/124_c11_21_25",
    "owner_checkpoint": "9.6",
    "note": "C11/C17 strict slices: every atomic operation and fence passes the constant memory_order_seq_cst."
+  },
+  {
+   "id": "Rule 12.6",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-12-6"
+   ],
+   "fixture": "testdata/negative/125_c11_12_6",
+   "owner_checkpoint": "9.7",
+   "note": "C11/C17 strict slices: select members only on non-atomic records."
+  },
+  {
+   "id": "Rule 11.10",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-11-10"
+   ],
+   "fixture": "testdata/negative/126_c11_11_10",
+   "owner_checkpoint": "9.7",
+   "note": "C11/C17 strict slices: void cannot be the value type of an atomic object."
   }
  ]
 }

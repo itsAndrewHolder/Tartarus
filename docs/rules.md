@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 0edec95512d274faf2b3c4696421153575029734f019c6505a060aacd51b22f8 -->
+<!-- source-sha256: fae0802b9a27a4ab7c8236adfa24d1ff2fa8168bac6993765b285de18d1fbe45 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **305 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **307 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **305 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (129 rules)
+## Layer L1 (131 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -112,6 +112,8 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **305 static rules** a
 | `T-L1-KERNEL-NO-FLOAT` | `L1` | Floating-point type or operation used in a gnu11_kernel slice. | Replace float/double types and operations with integer or fixed-point arithmetic. _(fix: `none`)_ | - |
 | `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap to <= 100 columns. tartarus fix --apply wraps comment lines; break code, strings and directives yourself, where it reads best. _(fix: `machine`)_ | - |
 | `T-L1-LOCK-ORDER` | `L1` | Cross-translation-unit lock-order cycle (ABBA deadlock hazard, Dir 5.2). | Establish a single global lock acquisition order across all translation units so every call path acquires mutexes in the same order. _(fix: `none`)_ | - |
+| `T-L1-MISRA-11-10` | `L1` | Atomic qualification of void (Rule 11.10). | For an atomic pointer, qualify the pointer itself with _Atomic(void *). _(fix: `none`)_ | - |
+| `T-L1-MISRA-12-6` | `L1` | Direct member access on an atomic struct or union (Rule 12.6). | Load the whole record into a plain value before selecting a member. Update the whole object atomically. _(fix: `none`)_ | - |
 | `T-L1-MISRA-21-25` | `L1` | C11 atomic operation or fence with an order other than memory_order_seq_cst (Rule 21.25). | Pass memory_order_seq_cst, or use the plain form (atomic_load, atomic_store, atomic_fetch_add) that implies it. _(fix: `none`)_ | - |
 | `T-L1-MISRA-21-26` | `L1` | C11 timed lock on a mutex without timed support (Rule 21.26). | Include mtx_timed at initialization or use an ordinary lock. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-11` | `L1` | C11 thread object is joined or detached more than once, or both joined and detached (Rule 22.11). | Ensure each started thrd_t is either joined once or detached once on every execution path. _(fix: `none`)_ | - |

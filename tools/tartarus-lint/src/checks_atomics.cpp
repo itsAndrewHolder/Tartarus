@@ -548,8 +548,10 @@ void reportRelaxedPublish(const AtomicsCrossTU &Cross, std::vector<LintDiagnosti
 AtomicsVisitor::AtomicsVisitor(clang::ASTContext &Ctx,
                                const LintConfig &Cfg,
                                std::vector<LintDiagnostic> &Diags,
-                               AtomicsCrossTU &Cross)
-    : Ctx_(Ctx), Cfg_(Cfg), Diags_(Diags), Cross_(Cross) {}
+                               AtomicsCrossTU &Cross,
+                               const std::vector<clang::SourceLocation> &AtomicVoidLocations)
+    : Ctx_(Ctx), Cfg_(Cfg), Diags_(Diags), Cross_(Cross),
+      AtomicVoidLocations_(AtomicVoidLocations) {}
 
 bool AtomicsVisitor::locInSlice(clang::SourceLocation Loc) const {
     const clang::SourceManager &SM = Ctx_.getSourceManager();
@@ -598,7 +600,34 @@ void AtomicsVisitor::addDiag(const std::string &RuleID, clang::SourceLocation Lo
 
 void AtomicsVisitor::run() {
     misraActive_ = threadsRulesActive(Ctx_, Cfg_);
+    if (misraActive_) {
+        for (auto loc : AtomicVoidLocations_) {
+            addDiag("T-L1-MISRA-11-10", loc, "Atomic qualification of void (Rule 11.10).",
+                    "Use a complete value type or make the pointer atomic with _Atomic(void *).");
+        }
+    }
     TraverseDecl(Ctx_.getTranslationUnitDecl());
+}
+
+// Clang inserts AtomicToNonAtomic on both dot and arrow bases. Look
+// through implicit conversions only. A loaded snapshot is a plain record.
+bool AtomicsVisitor::VisitMemberExpr(clang::MemberExpr *ME) {
+    if (!misraActive_ || ME->isImplicitAccess()) return true;
+    const auto *base = ME->getBase()->IgnoreParens();
+    // Preserve array decay in array->field and pointer loads in p->field.
+    if (const auto *cast = llvm::dyn_cast<clang::ImplicitCastExpr>(base)) {
+        if (cast->getCastKind() == clang::CK_AtomicToNonAtomic) base = cast->getSubExpr();
+    }
+    auto type = base->getType();
+    if (ME->isArrow()) type = type->getPointeeType();
+    if (type.isNull()) return true;
+    const auto *atomic = type->getAs<clang::AtomicType>();
+    if (atomic && atomic->getValueType()->isRecordType()) {
+        addDiag("T-L1-MISRA-12-6", ME->getMemberLoc(),
+                "Direct member access on an atomic struct or union (Rule 12.6).",
+                "Load a whole snapshot before reading fields. Update the whole object atomically.");
+    }
+    return true;
 }
 
 bool AtomicsVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {

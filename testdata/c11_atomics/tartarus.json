@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_atomics",
+  "purpose": "Whole-record atomic load and atomic pointer to void (CP 9.7)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "Whole-record atomic load and atomic pointer to void",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_atomics.h",
+  "sources": [
+    "c11_atomics.c"
+  ],
+  "tests": [
+    "test_c11_atomics.c"
+  ],
+  "formal_harnesses": []
+}

@@ -343,6 +343,11 @@
       "checkpoint": "9.6",
       "bytes": 724721,
       "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.6 (e3465bafe159, 3683699504 bytes, up from 3682974783). tartarus-lint grows 601840 bytes (the atomic-order visitor and its publication collector, two RecursiveASTVisitor instantiations); the rest is the new fixtures, limitations.json and docs copied into the image. No new component."
+    },
+    {
+      "checkpoint": "9.7",
+      "bytes": 507,
+      "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.7 (efc5d4a88949, 3683700011 bytes, up from 3683699504). Atomic member access and atomic void checks in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

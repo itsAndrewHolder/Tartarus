@@ -123,4 +123,45 @@ scripts/docker-bounded.sh run --rm --network none -v "$work:/probe:ro" \
     -std=c11 -I/opt/tartarus/include >"$work/report.json" || true
 none T-L1-MISRA-21-25
 
-echo 'atomic twins: three ORDER-EXPLICIT sites, one RELAXED-PUBLISH, three Rule 21.25 sites (C11, C17); twins clean'
+# CP 9.7: require every site, including a typedef of void and an arrow
+# through an atomic union alias. Reuse the same inputs for the C23 boundary.
+for dialect in c11 c17 c23; do
+    for name in c11_12_6 c11_11_10 c11_atomics; do
+        case "$name" in
+            c11_12_6) dir=testdata/negative/125_c11_12_6 ;;
+            c11_11_10) dir=testdata/negative/126_c11_11_10 ;;
+            c11_atomics) dir=testdata/c11_atomics ;;
+        esac
+        lint "$dialect" "${dialect}_strict" "$dir" "$dir/$name.c"
+        if [[ $dialect == c23 || $name == c11_atomics ]]; then
+            none T-L1-MISRA-12-6 T-L1-MISRA-11-10 T-LINT-PARSE
+        elif [[ $name == c11_12_6 ]]; then
+            expect T-L1-MISRA-12-6 "$name.c" 13 14 16 16 17
+            none T-L1-MISRA-11-10
+        else
+            expect T-L1-MISRA-11-10 "$name.c" 5 6 7
+            none T-L1-MISRA-12-6
+        fi
+    done
+done
+
+# Clang 20 rejects a constexpr atomic and a braced scalar atomic_bool,
+# and its C23 header drops ATOMIC_VAR_INIT. Exercise lint recovery separately
+# from the compile-clean C23 smoke source, including the legacy macro form.
+cat >"$work/probe.c" <<'EOF'
+#include <stdatomic.h>
+#ifndef ATOMIC_VAR_INIT
+#define ATOMIC_VAR_INIT(x) (x)
+#endif
+constexpr atomic_uint fixed = 1U;
+atomic_bool ready = { false };
+atomic_uint legacy = ATOMIC_VAR_INIT(0U);
+EOF
+scripts/docker-bounded.sh run --rm --network none -v "$work:/probe:ro" \
+    --entrypoint tartarus-lint "$image" --dialect=c23 --compliance=c23_strict \
+    --env=hosted --slice-dir=/probe --mode=pure /probe/probe.c -- \
+    -std=c23 -I/opt/tartarus/include >"$work/report.json" || true
+jq -e 'type == "array"' "$work/report.json" >/dev/null
+none T-L1-MISRA-12-6 T-L1-MISRA-11-10 T-LINT-PARSE
+
+echo 'atomic twins: ORDER-EXPLICIT, RELAXED-PUBLISH, Rules 21.25, 12.6 and 11.10 verified'

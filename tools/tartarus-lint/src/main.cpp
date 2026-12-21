@@ -193,7 +193,7 @@ public:
                         std::shared_ptr<tartarus::Misra25PPState> M25PPState)
         : Visitor_(Ctx, Cfg, Diags, CrossTU),
           ThreadsVisitor_(Ctx, Cfg, Diags, Visitor_.lockSummaries()),
-          AtomicsVisitor_(Ctx, Cfg, Diags, AtomicsCross),
+          AtomicsVisitor_(Ctx, Cfg, Diags, AtomicsCross, M25PPState->atomicVoidLocations),
           M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {

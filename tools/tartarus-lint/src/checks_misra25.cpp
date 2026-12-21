@@ -292,6 +292,22 @@ void Misra25Diagnostics::HandleDiagnostic(clang::DiagnosticsEngine::Level level,
                                           const clang::Diagnostic &info) {
     clang::DiagnosticConsumer::HandleDiagnostic(level, info);
     const unsigned id = info.getID();
+    // Clang recovers _Atomic(void) as int and drops the qualifier on
+    // _Atomic void. Preserve the semantic type check before either recovery.
+    if (id == clang::diag::err_atomic_specifier_bad_type) {
+        if (auto current = state.lock()) {
+            for (unsigned i = 0; i < info.getNumArgs(); ++i) {
+                if (info.getArgKind(i) != clang::DiagnosticsEngine::ak_qualtype) continue;
+                auto type = clang::QualType::getFromOpaquePtr(
+                    reinterpret_cast<void *>(info.getRawArg(i)));
+                if (!type.isNull() && type->isVoidType()) {
+                    current->atomicVoidLocations.push_back(info.getLocation());
+                    break;
+                }
+            }
+        }
+        return;
+    }
     // Clang executes or rejects embedded directives while gathering the
     // arguments, before MacroExpands can see their tokens.
     if (id == clang::diag::ext_embedded_directive || id == clang::diag::err_embedded_directive) {

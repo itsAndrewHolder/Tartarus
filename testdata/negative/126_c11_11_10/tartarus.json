@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_11_10",
+  "purpose": "Atomic void declarations and typedefs (CP 9.7)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "Atomic void declarations and typedefs",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_11_10.h",
+  "sources": [
+    "c11_11_10.c"
+  ],
+  "tests": [
+    "test_c11_11_10.c"
+  ],
+  "formal_harnesses": []
+}

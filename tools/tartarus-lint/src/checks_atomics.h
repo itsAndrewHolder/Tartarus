@@ -47,13 +47,15 @@ public:
     AtomicsVisitor(clang::ASTContext &Ctx,
                    const LintConfig &Cfg,
                    std::vector<LintDiagnostic> &Diags,
-                   AtomicsCrossTU &Cross);
+                   AtomicsCrossTU &Cross,
+                   const std::vector<clang::SourceLocation> &AtomicVoidLocations);
 
     void run();
 
     bool VisitFunctionDecl(clang::FunctionDecl *FD);
     bool VisitDeclRefExpr(clang::DeclRefExpr *DRE);
     bool VisitCallExpr(clang::CallExpr *CE);
+    bool VisitMemberExpr(clang::MemberExpr *ME);
     bool VisitAtomicExpr(clang::AtomicExpr *AE);
 
 private:
@@ -61,6 +63,8 @@ private:
     const LintConfig &Cfg_;
     std::vector<LintDiagnostic> &Diags_;
     AtomicsCrossTU &Cross_;
+    // Owned by the translation unit's shared Misra25PPState.
+    const std::vector<clang::SourceLocation> &AtomicVoidLocations_;
     bool misraActive_ = false;
     std::set<std::tuple<std::string, std::string, unsigned, unsigned, std::string>> Reported_;
 
