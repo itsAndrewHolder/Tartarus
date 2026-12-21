@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "atomics_ok",
+  "locked_at": "2026-12-21T02:22:43Z",
+  "manifest_hash": "d6e10dea7116e4f6526942d8793a37ce9baeb25bf5eb05822e12b0183cac7bb7",
+  "header_file": "atomics_ok.h",
+  "header_hash": "221790d033399831a338bf4d6fcf62f8c3a253dd6efa98fb42de5ba97212c64f",
+  "test_hashes": {
+    "test_atomics_ok.c": "eb3fce2a2f278e7550b5145255198b8e6148d5a5061d1538831ceb1f0cd1c4de"
+  },
+  "formal_hashes": {
+    "formal_atomics_ok.c": "b9908ce392c441ceb1055ab700817c4a0c49e010add3d714f4a82f42928fdcb1"
+  },
+  "dep_locks": {
+    "t_atomic": "a9d7a780bd28ca669e0cfb426c0c17890924bc9cc362ecbf3b24c9d1553abee4"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "lock_digest": "c9f0ea88333e884518a50b639df18b568c0b26035a81d4b8f7fdccacfaa1fd57"
+}

@@ -5,6 +5,9 @@
   "report": "check --phase verify --fast on the slice",
   "suppressions": 0,
   "ub_ledger": "tartarus audit --ub: 97 C90 undefined behaviours, covered 67, residual 30",
+  "limitations": [
+    "weak-memory: not model checked in v0.4.0; ordering enforced statically"
+  ],
   "summary": {
     "compliant": 62,
     "disapplied-by-GRP": 3,

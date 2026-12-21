@@ -2571,6 +2571,19 @@
    "fixture": "testdata/negative/121_c11_21_26",
    "owner_checkpoint": "9.4",
    "note": "C11/C17 strict slices: Timed lock on a mutex without timed support. Review indirect calls."
+  },
+  {
+   "id": "Rule 21.25",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-MISRA-21-25"
+   ],
+   "fixture": "testdata/negative/124_c11_21_25",
+   "owner_checkpoint": "9.6",
+   "note": "C11/C17 strict slices: every atomic operation and fence passes the constant memory_order_seq_cst."
   }
  ]
 }

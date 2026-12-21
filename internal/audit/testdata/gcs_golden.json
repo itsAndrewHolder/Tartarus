@@ -4,6 +4,9 @@
   "slice": "synthetic",
   "report": "fabricated report",
   "suppressions": 0,
+  "limitations": [
+    "weak-memory: not model checked in v0.4.0; ordering enforced statically"
+  ],
   "summary": {
     "compliant": 1,
     "disapplied-by-GRP": 1,

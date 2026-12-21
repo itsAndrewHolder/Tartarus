@@ -59,6 +59,7 @@ type GCS struct {
 	Deviation    string         `json:"deviation,omitempty"`
 	Suppressions int            `json:"suppressions"`
 	UBLedger     string         `json:"ub_ledger,omitempty"`
+	Limitations  []string       `json:"limitations"`
 	Summary      map[string]int `json:"summary"`
 	Rows         []Row          `json:"rows"`
 }
@@ -95,13 +96,14 @@ type Inputs struct {
 func Build(in Inputs) GCS {
 	if in.Compliance == contract.ComplianceC23Strict {
 		g := GCS{
-			Schema:   1,
-			Standard: "MISRA C:2025 (none: c23_strict is outside MISRA C:2025 scope)",
-			Claim:    "none",
-			Slice:    in.Slice,
-			Report:   in.ReportFrom,
-			Summary:  map[string]int{},
-			Rows:     []Row{},
+			Schema:      1,
+			Standard:    "MISRA C:2025 (none: c23_strict is outside MISRA C:2025 scope)",
+			Claim:       "none",
+			Slice:       in.Slice,
+			Report:      in.ReportFrom,
+			Limitations: Limitations(),
+			Summary:     map[string]int{},
+			Rows:        []Row{},
 		}
 		for _, s := range Statuses {
 			g.Summary[s] = 0
@@ -117,7 +119,8 @@ func Build(in Inputs) GCS {
 	g := GCS{
 		Schema: 1, Standard: "MISRA C:2025 (C90 subset)", Slice: in.Slice,
 		Report: in.ReportFrom, Deviation: in.Deviation,
-		Summary: map[string]int{},
+		Limitations: Limitations(),
+		Summary:     map[string]int{},
 	}
 	if in.UB != nil {
 		g.UBLedger = UBSummary(in.UB)
@@ -463,6 +466,7 @@ func (g GCS) WriteText(w io.Writer) {
 	if g.Suppressions > 0 {
 		fmt.Fprintf(w, "SUPPRESSIONS (T-L1-SUPPRESSION): %d\n", g.Suppressions)
 	}
+	WriteLimitations(w, g.Limitations)
 	total := 0
 	for _, s := range Statuses {
 		fmt.Fprintf(w, "  %-18s %3d\n", s, g.Summary[s])

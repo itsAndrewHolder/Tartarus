@@ -201,7 +201,7 @@ When reimplementing an open-source reference C library cleanly under Tartarus (`
 ## 7. CLI Command Reference
 
 <!-- BEGIN GENERATED: skill-commands (source: tartarus help --json; generator: scripts/gen-skill-commands.sh; do not edit) -->
-<!-- source-sha256: 63afd1ab55174f6a8e6d40be0ab4b52d9f5daa7beede5d1caf76dae64e8ea9d1 -->
+<!-- source-sha256: 8f6e6121984269547d8cd1d016ff1041a81f0703f8d599dc2104baacd8bea99d -->
 
 Generated from `tartarus help --json` (26 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
 
@@ -220,7 +220,7 @@ Generated from `tartarus help --json` (26 commands). Run `tartarus help <command
 | `ratchet` | Initialize or inspect a shrink-only L1 baseline on a brownfield slice | `tartarus ratchet <init\|status> <dir> [--max-diagnostics 50] [--format text\|json\|sarif] [--image tartarus:dev] [--json]` |
 | `export` | Export a verified slice as standalone 2-file C89/C++ or --modular bundle | `tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89\|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--image tartarus:dev] [--json]` |
 | `explain` | Show rationale, C89 example, and fix for any Tartarus rule ID | `tartarus explain <RULE_ID> [--misra-texts <file>] [--json]`<br>`tartarus explain --list [--json]`<br>`tartarus explain --tiers [--json]`<br>`tartarus explain --misra <guideline id> [--misra-texts <file>] [--json]`<br>`tartarus explain --misra --list [--json]` |
-| `audit` | Guideline Compliance Summary (--gcs), contract-lock report (--locks), clean-room audit (--clean-room), or UB ledger (--ub) | `tartarus audit <dir> --gcs [--report <file>] [--strict] [--image tartarus:dev] [--json]`<br>`tartarus audit <dir> --clean-room [--upstream <path>] [--json]`<br>`tartarus audit <path> --locks [--json]`<br>`tartarus audit --ub [--json]` |
+| `audit` | Guideline Compliance Summary (--gcs, the default; <dir> defaults to . and a project root gives the repository summary), contract-lock report (--locks), clean-room audit (--clean-room), or UB ledger (--ub); every report states Tartarus's limitations | `tartarus audit [<dir>] [--gcs] [--report <file>] [--strict] [--image tartarus:dev] [--json]`<br>`tartarus audit <dir> --clean-room [--upstream <path>] [--json]`<br>`tartarus audit <path> --locks [--json]`<br>`tartarus audit --ub [--json]` |
 | `review` | Record a review attestation for a non-mechanical directive | `tartarus review <dir> --directive <id> --evidence "<text>" [--reviewer <name>] [--json]` |
 | `upgrade` | Migrate a slice to a newer release (dry run unless --apply) | `tartarus upgrade <dir> --to 0.4.0 [--apply] [--renames] [--json]` |
 | `repin` | Re-lock a slice on its dependencies' amended locks (own contract unchanged; no budget spent) | `tartarus repin <dir> --deps --reason "<why>" [--json]`<br>_Refuses unless the slice's own contract matches its lock byte for byte, every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain. Re-pin bottom-up._ |

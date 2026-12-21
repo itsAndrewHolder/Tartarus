@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "note": "CP 9.6 (Q26): what Tartarus does not verify, printed by every tartarus audit report (limitations[] in JSON). Text is the printed line; detail says how the gap is handled today and what may close it.",
+  "limitations": [
+    {
+      "id": "weak-memory",
+      "text": "weak-memory: not model checked in v0.4.0; ordering enforced statically",
+      "detail": "Atomic ordering is checked by static rules only (T-L1-ATOMIC-ORDER-EXPLICIT, T-L1-RELAXED-PUBLISH, T-L1-MISRA-21-25); no checker explores weak-memory reorderings. Later versions may add litmus tests or CBMC weak-memory support.",
+      "owner_checkpoint": "9.6"
+    }
+  ]
+}

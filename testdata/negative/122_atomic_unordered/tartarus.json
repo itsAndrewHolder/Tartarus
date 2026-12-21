@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "atomic_unordered",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 122_atomic_unordered (CP 9.6): an unsuffixed forwarding wrapper and a function pointer hide the memory order of t_atomic_u32 operations, so L1-tartarus-lint reports T-L1-ATOMIC-ORDER-EXPLICIT.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "atomic_unordered.h",
+  "sources": [
+    "atomic_unordered.c"
+  ],
+  "tests": [
+    "test_atomic_unordered.c"
+  ],
+  "formal_harnesses": [
+    "formal_atomic_unordered.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Inherits core/t_atomic boundary; single-thread fixture whose only defect is the hidden memory order.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../../core/t_atomic"
+  ]
+}

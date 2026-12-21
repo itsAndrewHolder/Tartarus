@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: b230eaad75f1dfb54201eb5c06e31c3847484da264a4c25f75ca4616bb7ed12d -->
+<!-- source-sha256: 0edec95512d274faf2b3c4696421153575029734f019c6505a060aacd51b22f8 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **302 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **305 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **302 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (126 rules)
+## Layer L1 (129 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -95,6 +95,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **302 static rules** a
 | `T-L1-ASM-UNDOCUMENTED` | `L1` | An isolated assembly file has no valid @tartarus-asm annotation in its first comment block. | Start the file with a comment containing @tartarus-asm arch=<arch> reason=<why C cannot do this> symbols=<a,b>; arch must match the file name. _(fix: `suggested`)_ | - |
 | `T-L1-ASSERT-DENSITY` | `L1` | Function > 10 logical lines lacks a t_assert(...) invariant check. | Add a real defensive t_assert(...) precondition or loop postcondition. _(fix: `none`)_ | - |
 | `T-L1-ASSERT-FORM` | `L1` | Tier 0 assertions are t_assert or t_hot_assert expression statements taking one t_bool. | Use t_assert for a condition with side effects. Convert integer conditions using (condition) != 0. _(fix: `machine`)_ | - |
+| `T-L1-ATOMIC-ORDER-EXPLICIT` | `L1` | t_atomic_u32 operation whose memory order is not visible at the call site (no order suffix, an unsuffixed forwarding wrapper, or a call through a function pointer). | Call the operation by its order-suffixed name: t_atomic_u32_load_acquire, t_atomic_u32_store_release, the _acqrel read-modify-writes, t_atomic_u32_fence_seqcst (_relaxed only where nothing is published). _(fix: `none`)_ | - |
 | `T-L1-BANNED-HEADER` | `L1` | Banned standard header included: <stdarg.h> (Rule 17.1), <setjmp.h> (Rule 21.4), <signal.h> (Rule 21.5) or <time.h> (Rule 21.10). | Use Tier 0 core/ replacements: <stdarg.h> -> t_sb_append_str (core/t_sb/t_sb.h); <signal.h> -> t_os_signal_watch, <time.h> -> t_os_clock_mono (core/t_os/t_os.h); <stdio.h> -> t_host_read_file (core/t_host/t_host.h); replace <setjmp.h> with status codes returned up the call chain. _(fix: `none`)_ | - |
 | `T-L1-BANNED-LIBC` | `L1` | Banned standard library facility used: unsafe or nondeterministic calls (strcpy, sprintf, atoi, rand, system, ...), qsort/bsearch (Rule 21.9), <time.h> functions (Rule 21.10), <stdarg.h> or setjmp macros (Rules 17.1, 21.4), memcmp on character data (Rule 21.14), or, in Tier 0 only, strcmp/strncmp, getenv, setlocale, localeconv or strerror (Rules 21.19, 21.20). | Use bounded Tier 0 replacements: gets -> t_host_read_file, getenv -> t_host_getenv (core/t_host/t_host.h); strcpy/strcat/va_start/va_arg/va_copy/va_end -> t_sb_append_str, sprintf -> t_sb_append_u32_dec, vsprintf -> t_sb_append_bytes (core/t_sb/t_sb.h); scanf/fscanf/sscanf/vscanf/vfscanf/vsscanf -> t_str_cur_init, atoi/atol -> t_str_parse_i32, strtok -> t_str_split_next, memcmp -> t_str_eq, strcmp/strncmp -> t_str_cmp (core/t_str/t_str.h); rand -> t_prng_u32, srand -> t_prng_seed (core/t_prng/t_prng.h); tmpnam/mktemp -> t_os_temp_open, clock/difftime -> t_os_clock_mono, time/mktime/strftime/localtime/gmtime/asctime/ctime -> t_os_clock_real (core/t_os/t_os.h); qsort -> t_sort_records, bsearch -> t_sort_search (core/t_sort/t_sort.h); setlocale/localeconv -> mech-explicit-state (testdata/mechanism_ok/explicit_conventions); strerror -> mech-explicit-state (testdata/mechanism_ok/status_text). _(fix: `none`)_ | - |
 | `T-L1-BOUNDED-LOOP` | `L1` | Unbounded, constant-true, or non-progressing loop detected. | Use an explicit counter/capacity upper bound modified on every iteration. _(fix: `none`)_ | - |
@@ -111,6 +112,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **302 static rules** a
 | `T-L1-KERNEL-NO-FLOAT` | `L1` | Floating-point type or operation used in a gnu11_kernel slice. | Replace float/double types and operations with integer or fixed-point arithmetic. _(fix: `none`)_ | - |
 | `T-L1-LINE-LEN` | `L1` | Source line exceeds the 100-column limit. | Wrap to <= 100 columns. tartarus fix --apply wraps comment lines; break code, strings and directives yourself, where it reads best. _(fix: `machine`)_ | - |
 | `T-L1-LOCK-ORDER` | `L1` | Cross-translation-unit lock-order cycle (ABBA deadlock hazard, Dir 5.2). | Establish a single global lock acquisition order across all translation units so every call path acquires mutexes in the same order. _(fix: `none`)_ | - |
+| `T-L1-MISRA-21-25` | `L1` | C11 atomic operation or fence with an order other than memory_order_seq_cst (Rule 21.25). | Pass memory_order_seq_cst, or use the plain form (atomic_load, atomic_store, atomic_fetch_add) that implies it. _(fix: `none`)_ | - |
 | `T-L1-MISRA-21-26` | `L1` | C11 timed lock on a mutex without timed support (Rule 21.26). | Include mtx_timed at initialization or use an ordinary lock. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-11` | `L1` | C11 thread object is joined or detached more than once, or both joined and detached (Rule 22.11). | Ensure each started thrd_t is either joined once or detached once on every execution path. _(fix: `none`)_ | - |
 | `T-L1-MISRA-22-12` | `L1` | C11 thread or synchronization object accessed outside the standard <threads.h> API (Rule 22.12). | Interact with thrd_t, mtx_t, cnd_t and tss_t solely through the standard <threads.h> functions (and compare threads with thrd_equal). _(fix: `none`)_ | - |
@@ -141,6 +143,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **302 static rules** a
 | `T-L1-QUARANTINE-FUNC-LEN` | `L1` | foreign_quarantine function exceeds thin-shell line limit. | Move computational logic into a verified C89 slice. _(fix: `none`)_ | - |
 | `T-L1-QUARANTINE-LOC` | `L1` | foreign_quarantine thin shell exceeds logical LOC cap. | Extract pure logic into a Tartarus C89 core slice and keep only minimal adapter glue here. _(fix: `none`)_ | - |
 | `T-L1-QUARANTINE-UNJUSTIFIED` | `L1` | foreign_quarantine slice has no statically detected non-C89, OS, GNU, or C++ dependency. | Change triage to 'tartarus_core' or 'extract_core' and verify across all 19 gates. _(fix: `none`)_ | - |
+| `T-L1-RELAXED-PUBLISH` | `L1` | Atomic store or read-modify-write without release order publishes an earlier non-atomic write to shared data that a reader acquires. | Use t_atomic_u32_store_release (or the _acqrel read-modify-write; memory_order_release in C11 code) for the flag that publishes the data. _(fix: `none`)_ | - |
 | `T-L1-SAFETY-COMMENT` | `L1` | Explicit pointer cast or pointer arithmetic lacks a nearby /* SAFETY: ... */ comment. | Prefer buf[idx] indexing, or add /* SAFETY: ... */ on the same line or within 2 lines above. _(fix: `none`)_ | - |
 | `T-L1-STACK-FRAME` | `L1` | Function local stack variables exceed 2048 bytes in freestanding mode. | Move large local buffers to caller-owned arguments or static storage (in tests). _(fix: `none`)_ | - |
 | `T-L1-STATIC-CHECK` | `L1` | Manifest static check failed. | Fix the layout or the type, or correct the manifest entry. _(fix: `none`)_ | - |

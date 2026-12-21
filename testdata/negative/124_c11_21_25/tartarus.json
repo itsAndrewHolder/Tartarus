@@ -1,0 +1,18 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11_21_25",
+  "purpose": "Negative test fixture 124_c11_21_25: C11 atomic operations and a fence with orders other than memory_order_seq_cst (Rule 21.25, CP 9.6)",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict negative fixture for MISRA Rule 21.25 (CP 9.6)",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "c11_21_25.h",
+  "sources": ["c11_21_25.c"],
+  "tests": ["test_c11_21_25.c"],
+  "formal_harnesses": []
+}

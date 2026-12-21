@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "relaxed_publish",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 123_relaxed_publish (CP 9.6): a mailbox writes its data and then sets the ready flag with t_atomic_u32_store_relaxed while the reader loads the flag with acquire, so L1-tartarus-lint reports T-L1-RELAXED-PUBLISH.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "relaxed_publish.h",
+  "sources": [
+    "relaxed_publish.c"
+  ],
+  "tests": [
+    "test_relaxed_publish.c"
+  ],
+  "formal_harnesses": [
+    "formal_relaxed_publish.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Inherits core/t_atomic boundary; the caller owns the mailbox and runs both sides on one thread, so the only defect is the publication order.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../../core/t_atomic"
+  ]
+}

@@ -70,6 +70,8 @@ type LocksReport struct {
 	Status  string       `json:"status"`
 	Locks   []LockEntry  `json:"locks"`
 	Summary LocksSummary `json:"summary"`
+	// Limitations (CP 9.6) are the stated gaps every audit report prints.
+	Limitations []string `json:"limitations"`
 }
 
 // LocksInputs are the report's inputs. CountSuppressions returns the Tier 0
@@ -90,7 +92,8 @@ func BuildLocks(in LocksInputs) (*LocksReport, error) {
 	}
 	r := &LocksReport{Schema: 1, Target: in.Target, Status: "pass", Locks: []LockEntry{},
 		Summary: LocksSummary{Attestations: map[string]int{
-			AttestFresh: 0, AttestStale: 0, AttestMissing: 0, AttestAbsent: 0}}}
+			AttestFresh: 0, AttestStale: 0, AttestMissing: 0, AttestAbsent: 0}},
+		Limitations: Limitations()}
 	for _, dir := range dirs {
 		e := lockEntry(dir, in.CountSuppressions)
 		r.Locks = append(r.Locks, e)
@@ -312,7 +315,9 @@ func (r *LocksReport) ExitCode() int {
 
 // WriteText prints the human table and the summary.
 func (r *LocksReport) WriteText(w io.Writer) {
-	fmt.Fprintf(w, "Contract-lock report: %s\n\n", r.Target)
+	fmt.Fprintf(w, "Contract-lock report: %s\n", r.Target)
+	WriteLimitations(w, r.Limitations)
+	fmt.Fprintln(w)
 	width := len("SLICE")
 	for _, e := range r.Locks {
 		if len(e.Dir) > width {

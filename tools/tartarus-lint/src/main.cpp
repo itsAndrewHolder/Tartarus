@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "checks_atomics.h"
 #include "checks_misra25.h"
 #include "checks_pp.h"
 #include "checks_threads.h"
@@ -188,15 +189,18 @@ public:
                         const tartarus::LintConfig &Cfg,
                         std::vector<tartarus::LintDiagnostic> &Diags,
                         tartarus::CrossTUState &CrossTU,
+                        tartarus::AtomicsCrossTU &AtomicsCross,
                         std::shared_ptr<tartarus::Misra25PPState> M25PPState)
         : Visitor_(Ctx, Cfg, Diags, CrossTU),
           ThreadsVisitor_(Ctx, Cfg, Diags, Visitor_.lockSummaries()),
+          AtomicsVisitor_(Ctx, Cfg, Diags, AtomicsCross),
           M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         Visitor_.finalizeTranslationUnit();
         ThreadsVisitor_.run();
+        AtomicsVisitor_.run();
         M25Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         M25Visitor_.runRules();
     }
@@ -204,6 +208,7 @@ public:
 private:
     tartarus::TartarusASTVisitor Visitor_;
     tartarus::ThreadsVisitor ThreadsVisitor_;
+    tartarus::AtomicsVisitor AtomicsVisitor_;
     tartarus::Misra25Visitor M25Visitor_;
 };
 
@@ -212,8 +217,10 @@ public:
     TartarusLintAction(const tartarus::LintConfig &Cfg,
                        std::vector<tartarus::LintDiagnostic> &Diags,
                        tartarus::CrossTUState &CrossTU,
+                       tartarus::AtomicsCrossTU &AtomicsCross,
                        tartarus::Misra25Diagnostics &Diagnostics)
-        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU), Diagnostics_(Diagnostics) {}
+        : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU), AtomicsCross_(AtomicsCross),
+          Diagnostics_(Diagnostics) {}
 
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
         clang::CompilerInstance &CI, llvm::StringRef InFile) override {
@@ -228,13 +235,14 @@ public:
             std::make_unique<tartarus::Misra25PPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_, m25PPState));
         return std::make_unique<TartarusASTConsumer>(
-            CI.getASTContext(), Cfg_, Diags_, CrossTU_, std::move(m25PPState));
+            CI.getASTContext(), Cfg_, Diags_, CrossTU_, AtomicsCross_, std::move(m25PPState));
     }
 
 private:
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
     tartarus::CrossTUState &CrossTU_;
+    tartarus::AtomicsCrossTU &AtomicsCross_;
     tartarus::Misra25Diagnostics &Diagnostics_;
 };
 
@@ -246,9 +254,11 @@ public:
         : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU) {}
 
     tartarus::Misra25Diagnostics diagnostics;
+    // CP 9.6: relaxed stores and acquiring readers of every translation unit.
+    tartarus::AtomicsCrossTU atomics;
 
     std::unique_ptr<clang::FrontendAction> create() override {
-        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_, diagnostics);
+        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_, atomics, diagnostics);
     }
 
 private:
@@ -900,6 +910,7 @@ int main(int argc, const char **argv) {
     Tool.setDiagnosticConsumer(&Factory.diagnostics);
     Tool.run(&Factory);
     tartarus::reportUnusedObjects(crossTU.objects, diags);
+    tartarus::reportRelaxedPublish(Factory.atomics, diags);
 
     if (!cfg.quarantine && !cfg.test_files.empty()) {
         for (const auto &kv : crossTU.exported_header_funcs) {

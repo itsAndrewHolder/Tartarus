@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "atomics_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Passing twin of the CP 9.6 negative fixtures 122_atomic_unordered and 123_relaxed_publish: the mailbox publishes its data with t_atomic_u32_store_release, and every atomic call (including a forwarding helper named for its order) states its memory order.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "atomics_ok.h",
+  "sources": [
+    "atomics_ok.c"
+  ],
+  "tests": [
+    "test_atomics_ok.c"
+  ],
+  "formal_harnesses": [
+    "formal_atomics_ok.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Inherits core/t_atomic boundary; the caller owns the mailbox. Weak-memory interleavings are not model checked (stated limitation of v0.4.0); ordering is enforced statically by T-L1-ATOMIC-ORDER-EXPLICIT and T-L1-RELAXED-PUBLISH.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../core/t_atomic"
+  ]
+}

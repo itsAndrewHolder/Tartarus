@@ -493,6 +493,9 @@ var negativeFixtures = []struct {
 	{"119_c11_22_19", "L1-tartarus-lint", "T-L1-MISRA-22-19"},
 	{"120_c11_22_20", "L1-tartarus-lint", "T-L1-MISRA-22-20"},
 	{"121_c11_21_26", "L1-tartarus-lint", "T-L1-MISRA-21-26"},
+	{"122_atomic_unordered", "L1-tartarus-lint", "T-L1-ATOMIC-ORDER-EXPLICIT"},
+	{"123_relaxed_publish", "L1-tartarus-lint", "T-L1-RELAXED-PUBLISH"},
+	{"124_c11_21_25", "L1-tartarus-lint", "T-L1-MISRA-21-25"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -526,6 +529,29 @@ func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file st
 	t.Fatalf("no %s/%s diagnostic", gate, ruleID)
 }
 
+// mirrorFixtureDeps copies each dependency of the slice at src, and theirs,
+// locked, to its place under mirror (the same path relative to root).
+func mirrorFixtureDeps(t *testing.T, root, mirror, src string, seen map[string]bool) {
+	t.Helper()
+	m, err := contract.LoadManifest(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, d := range m.Deps {
+		dep := filepath.Clean(filepath.Join(src, filepath.FromSlash(d)))
+		rel, err := filepath.Rel(root, dep)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			t.Fatalf("dependency %s of %s is outside the repository", d, src)
+		}
+		if seen[rel] {
+			continue
+		}
+		seen[rel] = true
+		copyLockedSlice(t, fixture(root, filepath.ToSlash(rel)), filepath.Join(mirror, rel))
+		mirrorFixtureDeps(t, root, mirror, dep, seen)
+	}
+}
+
 // Both table tests compute their own locks. Use one timestamp per test
 // process so identical fixtures have identical bytes. Only clean invocations
 // may replay; the failing gate and both sets of assertions still run.
@@ -534,7 +560,21 @@ var negativeFixtureTime = time.Now().UTC().Format(time.RFC3339)
 func negativeFixtureDir(t *testing.T, bin, image, root, name, gate string) string {
 	t.Helper()
 	dir := t.TempDir()
-	copyDir(t, filepath.Join(root, "testdata", "negative", name), dir)
+	src := filepath.Join(root, "testdata", "negative", name)
+	if gate != "L0-manifest" {
+		m, err := contract.LoadManifest(src)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(m.Deps) > 0 {
+			// CP 9.6: a fixture with core deps keeps its place under a
+			// mirror of the repository, so its relative deps resolve.
+			mirror := dir
+			dir = filepath.Join(mirror, "testdata", "negative", name)
+			mirrorFixtureDeps(t, root, mirror, src, map[string]bool{})
+		}
+	}
+	copyDir(t, src, dir)
 	if gate == "L0-manifest" {
 		return dir
 	}

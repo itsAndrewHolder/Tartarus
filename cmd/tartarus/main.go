@@ -4569,6 +4569,16 @@ func cmdAudit(args []string) int {
 		}
 		return 2
 	}
+	// CP 9.6: the GCS is the default report, and the current directory the
+	// default target, so a bare `tartarus audit` states the repository's
+	// coverage and its limitations. --locks and --clean-room keep their
+	// required path.
+	if !*locks && !*ubMode && !*cleanRoomMode {
+		*gcs = true
+		if len(pos) == 0 {
+			pos = []string{"."}
+		}
+	}
 	if *locks {
 		if len(pos) < 1 || *gcs || *ubMode || *cleanRoomMode {
 			printUsage("audit")
@@ -4656,14 +4666,21 @@ func cmdAudit(args []string) int {
 		return 2
 	}
 	// Repository mode inventories ownership without running slice checks.
-	if _, statErr := os.Stat(filepath.Join(dir, contract.ManifestFilename)); os.IsNotExist(statErr) && *asJSON && !*strict && *reportPath == "" && audit.IsProjectRoot(dir) {
+	if _, statErr := os.Stat(filepath.Join(dir, contract.ManifestFilename)); os.IsNotExist(statErr) && !*strict && *reportPath == "" && audit.IsProjectRoot(dir) {
 		summary, err := audit.RepositoryGCS(dir, in.Table, in.Coverage)
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "audit:", err)
 			return 2
 		}
-		if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"summary": summary}); err != nil {
-			return 2
+		if *asJSON {
+			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"summary": summary, "limitations": audit.Limitations()}); err != nil {
+				return 2
+			}
+		} else {
+			fmt.Printf("Repository summary: %s\n", dir)
+			fmt.Printf("  mandatory guidelines       %3d\n  unenforced mandatory       %3d\n  deviations                 %3d\n  slices                     %3d\n",
+				summary.Mandatory, summary.Unenforced, summary.Deviations, summary.Slices)
+			audit.WriteLimitations(os.Stdout, audit.Limitations())
 		}
 		if summary.Mandatory != 14 || summary.Unenforced != 0 || summary.Deviations != 0 {
 			return 1

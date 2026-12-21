@@ -17,6 +17,8 @@ type UBReport struct {
 	Counts   map[string]int `json:"counts"`
 	Covered  []misra.UBItem `json:"covered"`
 	Residual []misra.UBItem `json:"residual"`
+	// Limitations (CP 9.6) are the stated gaps every audit report prints.
+	Limitations []string `json:"limitations"`
 }
 
 // BuildUB splits the ledger.
@@ -26,6 +28,7 @@ func BuildUB(l *misra.UBLedger) UBReport {
 		Schema: 1, Source: "docs/misra/ub-ledger.json", Total: len(l.Items),
 		Counts:  map[string]int{"covered": len(cov), "residual": len(res)},
 		Covered: cov, Residual: res,
+		Limitations: Limitations(),
 	}
 }
 
@@ -39,6 +42,7 @@ func UBSummary(l *misra.UBLedger) string {
 func (r UBReport) WriteText(w io.Writer) {
 	fmt.Fprintf(w, "C90 undefined-behaviour ledger (%s)\n", r.Source)
 	fmt.Fprintf(w, "  total     %3d\n  covered   %3d\n  residual  %3d\n", r.Total, r.Counts["covered"], r.Counts["residual"])
+	WriteLimitations(w, r.Limitations)
 	if len(r.Residual) == 0 {
 		return
 	}

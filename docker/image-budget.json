@@ -338,6 +338,11 @@
       "checkpoint": "9.5",
       "bytes": 66172,
       "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.5 (15eed63b7026, 3682974783 bytes, up from 3682908611). Adds arch/ops/atomics.json, arch/ops/atomics_litmus.json, arch/dos/t_dos_irq.c, arch/linux/san/t_atomic_{asan,msan,tsan}.c, and DOS IRQ declarations in include/. No new component."
+    },
+    {
+      "checkpoint": "9.6",
+      "bytes": 724721,
+      "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.6 (e3465bafe159, 3683699504 bytes, up from 3682974783). tartarus-lint grows 601840 bytes (the atomic-order visitor and its publication collector, two RecursiveASTVisitor instantiations); the rest is the new fixtures, limitations.json and docs copied into the image. No new component."
     }
   ],
   "wine_allowance_bytes": 0
