@@ -126,6 +126,18 @@ func TestDefaultImageFallsBackWhileUnpublished(t *testing.T) {
 	}
 }
 
+func TestDefaultImageDevBuild(t *testing.T) {
+	if got := resolveDefaultImageFor(testPinnedImage, "", true); got != LocalDevImage {
+		t.Fatalf("devBuild with empty env resolved to %q, want %q", got, LocalDevImage)
+	}
+	if got := resolveDefaultImageFor(testPinnedImage, "custom:v1", true); got != "custom:v1" {
+		t.Fatalf("devBuild with TARTARUS_IMAGE resolved to %q, want custom:v1", got)
+	}
+	if got := resolveDefaultImageFor(testPinnedImage, "", false); got != testPinnedImage {
+		t.Fatalf("non-dev build resolved to %q, want %q", got, testPinnedImage)
+	}
+}
+
 func TestEnsureImageLocalNeverPulls(t *testing.T) {
 	logPath := installFakeDocker(t)
 	t.Setenv("FAKE_DOCKER_INSPECT_EXIT", "1")

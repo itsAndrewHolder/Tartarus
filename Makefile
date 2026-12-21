@@ -28,13 +28,20 @@ all: build image
 
 # All Docker builds go through the bounded helper (timeout, cgroup-limited
 # builder, orphan-cleanup trap); see scripts/docker-bounded.sh.
+# Before overwriting tartarus:dev, preserve its previous ID as tartarus:pre-last
+# unless an explicit tartarus:pre-* rollback tag already points to it.
 image: build
+	@if [ "$(IMAGE)" = "tartarus:dev" ]; then scripts/image-rollback.sh auto-save; fi
 	scripts/docker-bounded.sh build --build-arg TARTARUS_VERSION=$(VERSION_TAG) -t $(IMAGE) -f docker/Dockerfile .
 
 # CP 7.19d: the runner is built on the host, installed by digest under
 # $HOME/.cache/tartarus/runner/ and mounted read-only into every sandbox;
 # bin/tartarus pins that digest (the runner itself never holds it).
+# Local `make build` also sets devBuild=1 so `./bin/tartarus` defaults to
+# `tartarus:dev` instead of an older published GHCR digest (released binaries
+# leave devBuild unset and keep defaulting to docker/image.digest).
 RUNNER_DIGEST_VAR := github.com/itsAndrewHolder/Tartarus/internal/docker.runnerDigest
+DEV_BUILD_VAR := github.com/itsAndrewHolder/Tartarus/internal/docker.devBuild
 # CP 7.19e: the gate code closure table (internal/gates/closure_gen.json and
 # closure_gen.go, docs/gate-keys.md §3) is regenerated first, so the host
 # binary and the runner built next carry the table of their own sources;
@@ -56,7 +63,7 @@ build:
 		if command -v flock >/dev/null 2>&1; then \
 		exec 9>"$(BUILD_LINK_DIR)/lock"; flock 9 || { echo "build: lock FAILED" >&2; exit 1; }; \
 		else NEW=bin/.tartarus.link; fi; \
-		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD" -o "$$NEW" ./cmd/tartarus || \
+		go build -trimpath -ldflags "-X main.Version=$(VERSION_TAG) -X $(RUNNER_DIGEST_VAR)=$$RD -X $(DEV_BUILD_VAR)=1" -o "$$NEW" ./cmd/tartarus || \
 		{ echo "build: tartarus build FAILED" >&2; exit 1; }; \
 		cmp -s "$$NEW" bin/tartarus || \
 		{ cp "$$NEW" bin/.tartarus.new && mv -f bin/.tartarus.new bin/tartarus; } || \

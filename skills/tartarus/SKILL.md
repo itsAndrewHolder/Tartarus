@@ -43,7 +43,7 @@ Require `"status": "pass"` before trusting verification runs.
    - `L0-red-phase` fails if the test suite passes against a stub (`T-L0-RED-PHASE-FAIL`).
    - On pass, `.tartarus-lock.json` freezes `tartarus.json`, `header`, `tests`, any `formal_harnesses`, and any `negative_probes` (v2: deliberately faulty programs a named L4 gate must reject with a given `fault_class`; see docs/manifest.md). Never silently mutate locked contract files during implementation retries (`T-L0-CONTRACT-DRIFT`).
 
-**Probe before you lock.** Run the DOS lane and CBMC on a scratch copy before the contract lock. After the lock every fix to a test or harness costs an amendment (default budget 3).
+**Probe before you lock.** Run the DOS lane and CBMC on a scratch copy before the contract lock. After the lock every fix to a test or harness costs an amendment (default budget 3). Local `./bin/tartarus` built via `make build` defaults to `tartarus:dev`; if using another binary against a locally rebuilt image, pass `TARTARUS_IMAGE=tartarus:dev` or `--image tartarus:dev` so it does not select an older published digest.
 
 ## 2. Brownfield Incremental Hardening (Legacy C / GNU / C++ Repos)
 
