@@ -1,6 +1,6 @@
 # The question-and-answer session after v0.4.0 (the v0.4.1 grill-me): question list
 
-> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). **Part E (the standard library's scope) was added on 2026-12-12 from Andrew's question during CP 7.16; it is asked at the follow-up pass**, by a high-effort frontier model. Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
+> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). **Part E (the standard library's scope) was added on 2026-12-12 from Andrew's question during CP 7.16; it is asked at the follow-up pass**. **Part F (SEI CERT C coverage) was added on 2026-12-20 from Andrew's request during CP 9.6; it is asked at the follow-up pass too**, by a high-effort frontier model. Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
 >
 > **Options below are as asked on 2026-12-10.** The decision log is authoritative, including its "Later rulings" of the same day, which changed A3 (milestone order), B2b and B9 (our own simulator, a SHARC gen-1 lane) and B12 (CHERIoT first).
 >
@@ -29,7 +29,7 @@ It does not decide the questions that belong to one later release alone. Those a
    - Check each item in `draft.md` against the tree and strike what is already done. v0.4.0 has moved items in before (CP 6.12a, CP 7.12a, CP 7.13a).
    - Re-read the lessons distilled at each milestone close (question C8) for anything that changes a recommendation.
    - Answer from the code, the measurements and the stored decisions every question that is a matter of fact. Only decisions go to Andrew.
-2. **Ask Part A, then B, then C**, in the order given (the follow-up pass asks Part E and the questions the refresh adds). Later questions are dropped or reworded as earlier answers settle them.
+2. **Ask Part A, then B, then C**, in the order given (the follow-up pass asks Parts E and F and the questions the refresh adds). Later questions are dropped or reworded as earlier answers settle them.
 3. **Write back.** After the session: §6 steps 2, 4 and 5 (roadmap and drafts patched, memory note, summary). After the follow-up pass at the M14 close: all of §6.
 
 **Rules that hold during the session.** Nothing in §4 is re-asked unless Andrew reopens it. No v0.4.1 work starts before v0.4.0 is tagged and the plan pack is signed off. Git writes need Andrew's go-ahead, as always.
@@ -362,6 +362,50 @@ Source for every question: `details.md`, "The standard library's scope", which h
 **E11. May the public library shrink?** The only precedent is subsumption (`t_extmem` folded into `t_page`); E8 covers breaking header changes, not deleting or moving a public slice.
 - (Recommended) Yes, by deprecation: a slice is marked deprecated for one release (its header says where its users go), then moved to a kit or folded into another slice. Cost: one release of overlap.
 - Never: once public, always public. Simple for users, and the library only grows.
+
+### Part F: SEI CERT C coverage (added 2026-12-20, for the follow-up pass)
+
+Andrew's request (2026-12-20, during CP 9.6): find what Tartarus could still cover from the SEI CERT C coding standard. MISRA C and CERT C overlap for most language rules, but CERT C adds rules for operating-system interfaces, threads, the heap and security habits that MISRA leaves to the user. A study (private, `~/Work/.research/cert-c/`: the rule inventory, the CERT-to-MISRA C:2025 map from the CERT wiki's related-guidelines page, the mechanical join with `docs/misra/coverage.json`, and the gap analysis with the corrections below) sorted the 122 CERT C rules (recommendations left out).
+
+- **34** map only to MISRA guidelines Tartarus enforces in full.
+- Of the other **88**: **35** are caught by a Tartarus rule, sanitizer, CBMC check or lane the MISRA row does not show (for example `T-L1-LOCK-ORDER`, `L4-tsan`, `L4-tysan`, `T-L4-HANDLE-LEAK`); **14** are planned (v0.4.0 cards 9.16 to 9.20, v0.4.1 items such as the format-string rule, the unsigned-`char` rerun and the evaluation-order interpreter, and five rows the m0 guard-fire tests would prove, see F4); **36** cannot arise in Tier 0 because it bans the construct (heap, `stdio`, `<stdarg.h>`, `<assert.h>`, `errno`, signals, POSIX and Windows calls, C99 and later syntax), so they are open wherever a higher tier or an adapter allows it; **3** are gaps in every tier (F5).
+- Corrections made to the delegated study before it was used: EXP47-C and MSC38-C moved from gap to "banned in Tier 0" (`va_arg` is in the banned-library table, Rule 17.1; `<assert.h>` is refused by `T-L1-ASSERT-FORM` and `errno` by `T-M25-OS-CONFINE`); FIO30-C moved to planned (v0.4.1 m7 format-string rule); five rows called gaps are guidelines Tartarus already checks through the Cppcheck addon or `-Wcast-qual` without a failing fixture (F4).
+
+**Order and dependencies.** F1 decides what the tree may hold and goes first; F2 and F3 shape the published table; F4 to F6 place work. None changes a v0.4.0 card. Numbers are re-counted from the join script at the follow-up pass, since cards 9.7 to 9.23 move them.
+
+**F1. How is CERT C material handled in the repository?** CERT C is copyrighted text, like MISRA and CWE. The CERT wiki's own MISRA C:2025 map is the source of the guideline links; MISRA publishes its own CERT C coverage addendum, which Tartarus has not read.
+- (Recommended) The same method as MISRA and CWE: rule ids, categories and Tartarus's own one-line wording only; no CERT titles, prose or examples in the tree, in EverOS, in skills or sent to a delegate; research copies stay private. Cost: none beyond the habit already in place.
+- Keep CERT C out of the tree entirely; the study stays private research. Cost: none, but F2's table cannot exist and users cannot look a rule up.
+- Also obtain MISRA's CERT C coverage addendum (if one exists for MISRA C:2025) as a second map, handled under the licensed-standard rules. Cost: a purchase or download and one reconciliation pass (about half a checkpoint); two maps can disagree, and a disagreement becomes a row to settle.
+- Source: this study; Andrew's MISRA and CWE rulings (2026-12-15).
+
+**F2. Does Tartarus publish a CERT C coverage table?** `docs/cwe/coverage.md` (CP 8.17) already shows how: a generated page whose verdicts are `proven`, `MISRA, enforced`, `MISRA, partial`, `candidate` or `none`, and where a claim needs a fixture.
+- (Recommended) Yes: `docs/cert-c/` with an id list, Tartarus's own mapping and a generated `coverage.md`, built by the CWE page's generator, with a test that keeps it in step with `docs/misra/coverage.json` and the rule registry. CERT C conformance is never claimed; the page says which rules are caught, how, and with which fixture. Cost: about one checkpoint (generator reuse, the map file, `tartarus explain --cert <id>` if wanted). Touches: the public-repo rule that names no competitor (CERT is a standard, not a competitor, so it is allowed).
+- Publish only the rows that are caught and proven. Cost: about half a checkpoint; the gaps stay invisible, which the coverage pages so far have avoided.
+- Publish nothing; answer CERT questions from the private study. Cost: none.
+- Source: `docs/cwe/coverage.md`; `scripts/gen-cwe-coverage.sh`.
+
+**F3. Does a Tier 0 ban count as covering a CERT rule?** Thirty-six rules cannot arise in Tier 0 because the construct is banned.
+- (Recommended) No. The table shows them as "not reachable in Tier 0", names the ban rule (`T-L1-NO-MALLOC`, `T-L1-BANNED-HEADER`, `T-L1-BANNED-LIBC`, `T-L1-ASSERT-FORM`, `T-M25-OS-CONFINE`, the strict C89 dialect), and lists them as open for the tiers that allow the construct (F6). Cost: none; the table looks less complete than counting bans would.
+- Yes, a ban is coverage. Simpler numbers, but a `c99_strict` or adopted slice that uses the construct would be told it is covered when nothing checks it.
+- Source: this study, bucket C.
+
+**F4. Do the five "checked but unproven" rows get CERT-shaped failing examples in m0?** EXP32-C (volatile object reached through a non-volatile access), EXP44-C (side effect inside `sizeof`), EXP46-C (bitwise operator on a truth value), DCL41-C (a declaration before the first `case` label) and ARR39-C (pointer offset scaled twice) map to MISRA rows checked only by the Cppcheck addon or `gcc -Wcast-qual` (Rules 11.8, 13.6, 10.1, 16.1, 18.4), none with a failing fixture. The m0 guard-fire tests (`details.md`, "Prove the guards") would add MISRA-shaped examples for those rows anyway.
+- (Recommended) Yes: each of the five gets a bad file written to the CERT rule's shape in the m0 fixture table, so a fixture proves the CERT case and not only the MISRA one. Where the existing check misses it, a `tartarus-lint` rule follows in the same milestone. Cost: about half a checkpoint inside m0, plus up to one checkpoint per rule that needs writing (DCL41-C and ARR39-C are the likeliest).
+- Leave them to the generic MISRA examples. Cost: none; the CERT case may stay unproven where it differs from the MISRA example.
+- Source: `docs/misra/coverage.json` rows 10.1, 11.8, 13.6, 16.1, 18.4; `details.md`, "Prove the guards, simplify the rest".
+
+**F5. What happens to the three gaps in every tier?** No catcher and no plan: ERR34-C (a string-to-number call whose failure is not checked through its end pointer and `errno`; the `strto*` family is not banned in Tier 0), MSC41-C (passwords or keys written into source) and FIO45-C (a file checked and then used by name, so it can be swapped in between).
+- (Recommended) Close each the cheapest strict way: ERR34-C by banning the `strto*` family in Tier 0 in favour of a checked parser in the library (the replacement-table pattern of card 9.18), with a lint rule for the tiers that keep it; MSC41-C by a report-only source scan for credential-shaped literals plus a stated limitation; FIO45-C by design: `t_os` file calls work on handles only (open, then query the handle), so check-then-use by name cannot be written in Tier 0, plus a lint rule for the hosted tiers. Cost: about 3 checkpoints, placed in m7 beside the format-string rule.
+- Rules only, no API change: lint rules for ERR34-C and FIO45-C, the scan for MSC41-C. Cost: about 2 checkpoints; the class stays writable and is caught after the fact.
+- Record all three as stated limitations in `tartarus audit` (the CP 9.6 mechanism). Cost: about half a checkpoint. Touches the ruling that every bug class is caught before the pilot, so it needs Andrew's ruling as a loosening.
+- Source: this study, bucket D.
+
+**F6. When a higher tier opens something Tier 0 bans, do its CERT rules open with catchers?** Some of the 36 banned-in-Tier-0 rules have no catcher in any tier today: waiting on a condition variable without a loop or a reliable wake-up (CON38-C, CON41-C), a link checked then opened (POS35-C), a mutex that guards only part of its data or is held across a blocking call (POS49-C, POS52-C), C23 attribute promises (DCL42-C), and the heap rules (MEM31-C, MEM33-C, MEM35-C, MEM36-C) that B7's `heap` value opens. WIN30-C (matching Windows allocation and release calls) concerns the msvcrt pilot directly.
+- (Recommended) Yes, as a standing rule: a tier, `memory` value or adapter that opens a banned facility brings the catchers for the CERT and MISRA rules about it in the same card, or a signed ledger row with a target release. For v0.4.1 that means the heap rules with B7 (ASan with leak detection, which the adopted-code gates already run, should catch most of them; a fixture per rule proves it), WIN30-C before the pilot, and the four thread rules with the C11 thread checks. Cost: about 2 to 4 checkpoints across m7 and m8; it pushes back nothing that the "every class before the pilot" ruling does not already hold.
+- Decide per facility when each opens. Cost: none now; the gap list may be lost between releases.
+- Keep CERT claims to Tier 0 only and leave higher tiers to Horkos (v0.5.0). Cost: none now; users of the higher tiers, who are the ones writing OS and network code, get the least help.
+- Source: this study, bucket C; B7; the pilot ruling (every bug class caught before the msvcrt.dll pilot).
 
 ### Part D: for each later release's own grill-me (listed so none is lost)
 
