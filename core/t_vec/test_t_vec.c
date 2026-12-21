@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_vec.h"
+#include "t_arch_mock.c"
 
 /*
  * Unit tests for the generated t_vec reference instance (CP 7.6; 2 pages

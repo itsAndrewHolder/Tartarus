@@ -77,6 +77,7 @@ type ContainerRequest struct {
 	ResidentCap int    `json:"resident_cap"`
 	Codec       string `json:"codec"`
 	OutDir      string `json:"out"`
+	Shared      bool   `json:"shared,omitempty"`
 	Force       bool   `json:"force,omitempty"`
 
 	// Optional metadata populated from tartarus.json (defaults apply standalone).
@@ -202,6 +203,9 @@ func Kinds() []string {
 // ValidateContainerRequest normalizes defaults and validates req.
 func ValidateContainerRequest(req ContainerRequest) (ContainerRequest, error) {
 	req.Kind = strings.TrimSpace(req.Kind)
+	if req.Shared && req.Kind != PoolKind && req.Kind != VecKind {
+		return req, fmt.Errorf("%w: --shared requires --kind pool or vec", ErrUsage)
+	}
 	if !reKind.MatchString(req.Kind) {
 		return req, fmt.Errorf("%w: --kind %q must match ^[a-z][a-z0-9_-]*$", ErrUsage, req.Kind)
 	}
@@ -299,8 +303,11 @@ func FormatContainerCommand(req ContainerRequest, outRel string) string {
 		"--name", shellQuoteToken(req.Name),
 		"--resident-cap", strconv.Itoa(req.ResidentCap),
 		"--codec", shellQuoteToken(req.Codec),
-		"--out", shellQuoteToken(outRel),
 	)
+	if req.Shared {
+		parts = append(parts, "--shared")
+	}
+	parts = append(parts, "--out", shellQuoteToken(outRel))
 	return strings.Join(parts, " ")
 }
 
@@ -473,6 +480,11 @@ func ParseContainerArgs(args []string) (ContainerRequest, error) {
 				return req, err
 			}
 			req.OutDir = v
+		case "shared":
+			if hasVal {
+				return req, fmt.Errorf("%w: --shared takes no value", ErrUsage)
+			}
+			req.Shared = true
 		case "force":
 			if hasVal {
 				b, err := strconv.ParseBool(val)
@@ -772,6 +784,11 @@ func RenderFiles(reg *Registry, req ContainerRequest, outRel string) ([]Rendered
 	rawFiles, err := tmpl.Generate(req)
 	if err != nil {
 		return nil, "", err
+	}
+	if req.Shared {
+		if err := addShared(req, rawFiles); err != nil {
+			return nil, "", err
+		}
 	}
 	if len(rawFiles) == 0 {
 		return nil, "", fmt.Errorf("template %q produced no output files", req.Kind)

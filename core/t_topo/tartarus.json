@@ -28,7 +28,7 @@
   "cbmc_unwind": 10,
   "unverified_boundary": "Caller owns the backing arrays in t_topo_buf_t and must supply disjoint arrays of the documented lengths (not runtime-checkable in C89). CBMC proves sort soundness (output permutation, forward edges, and cycle iff cycle_node reaches itself) across three parallel harnesses (unwind 10): 6 nodes with up to 3 symbolic edges, 4 nodes with up to 4 symbolic edges (including diamonds, 4-cycles, tails and parallel edges), and a 2-node public-API harness over symbolic IDs < 32 proving t_map_u32_hash linear probing, t_topo_add_edge forward-star insertion, idempotence, FULL on nodes/edges/out_cap, UNKNOWN_NODE, repeat sort, and 2-cycle/self-loop detection. The 6-node and 4-node sort harnesses populate the dense edge arrays directly (bypassing t_topo_add_edge hash lookup) to keep SAT solving bounded. Larger graphs (300 nodes, 900 edges), wider 32-bit node IDs, multi-node hash collisions and t_topo_sort_vec are covered by test_t_topo.c, L4-diff-exec across lanes and the 20000-step model fuzzer.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 4,
   "deps": [
     "../t_map",
     "../t_vec",

@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_topo.h"
+#include "t_arch_mock.c"
 
 /*
  * Bounded CBMC proof of topological sort soundness on 4 nodes and up to 4

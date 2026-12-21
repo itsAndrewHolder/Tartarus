@@ -188,7 +188,7 @@ var cliCommands = []cliCommandDoc{
 		Name:    "gen",
 		Summary: "Generate plain C89 files from registered templates and verify with gen check",
 		Usage: []string{
-			"tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes|u32] --name <name> --resident-cap <N> [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]",
+			"tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes|u32] --name <name> --resident-cap <N> [--shared] [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]",
 			"tartarus gen check <slice> [--json]",
 			"tartarus gen check --all [--json]",
 			"tartarus gen lanetypes [--force] [--json]",

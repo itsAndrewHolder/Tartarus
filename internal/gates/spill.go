@@ -125,14 +125,23 @@ func spillFaultFile(sm *contract.Manifest) string {
 // spillBuild compiles and links one spill program on x86_64-gcc: the slice
 // sources, the extra sources (the workload or a probe), every dependency of
 // sm and, when faultFile is set, the fault backend, with the dependencies'
-// t_os calls redirected to it (except core/t_os's own objects).
-func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.Manifest, extra []string, faultFile string) (string, gateOutput, bool) {
+// t_os calls redirected to it (except core/t_os's own objects). With tsan
+// set (CP 9.9) it builds the same units with the L4-tsan compiler and flags
+// and links the generated t_atomic assembly, and on a system-call binding
+// the OS thunks, behind their ThreadSanitizer wrappers, as L4-tsan does.
+func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.Manifest, extra []string, faultFile string, tsan bool) (string, gateOutput, bool) {
 	lane := lanes.LaneX8664GCC
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, sm, lane)
 	if faultFile != "" {
 		incArgs = append(incArgs, "-I"+filepath.Dir(faultFile))
 	}
-	cflags := append(append(cStdArgs(m), fpContractOff, "-Wall", "-Wextra", "-Werror", "-O2"), incArgs...)
+	cc, prefix := "gcc", "spill"
+	base := append(cStdArgs(m), fpContractOff, "-Wall", "-Wextra", "-Werror", "-O2")
+	if tsan {
+		cc, prefix = driverForCompliance("clang", m.EffectiveCompliance()), "spill-tsan"
+		base = tsanArgsFor(m)
+	}
+	cflags := append(base, incArgs...)
 	type unit struct {
 		src    string
 		rename bool
@@ -163,9 +172,9 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		units = append(units, unit{src: s})
 	}
 	fail := func(file, stderr, summary string) (string, gateOutput, bool) {
-		ds := diag.ParseCompilerDiagnostics(spillGate, "gcc", stderr)
+		ds := diag.ParseCompilerDiagnostics(spillGate, cc, stderr)
 		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{Gate: spillGate, Tool: "gcc", RuleID: spillRuleCompile, Severity: "error",
+			ds = []diag.Diagnostic{{Gate: spillGate, Tool: cc, RuleID: spillRuleCompile, Severity: "error",
 				File: filepath.Base(file), Message: strings.TrimSpace(stderr)}}
 		}
 		return "", gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusFail, Summary: summary},
@@ -173,8 +182,8 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 	}
 	var objs []string
 	for i, u := range units {
-		obj := filepath.Join(workDir, fmt.Sprintf("spill-%d.o", i))
-		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", append(append([]string{}, cflags...), "-c", u.src, "-o", obj)...)
+		obj := filepath.Join(workDir, fmt.Sprintf("%s-%d.o", prefix, i))
+		res := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, append(append([]string{}, cflags...), "-c", u.src, "-o", obj)...)
 		if res.ExitCode != 0 {
 			return fail(u.src, res.Stderr, "compile failed")
 		}
@@ -190,21 +199,40 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		objs = append(objs, obj)
 	}
 	asm := uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lane)...), laneAsmPaths(sliceDir, sm, lane)...))
+	wrapRuntime := linksSysBinding(append(append([]string{}, own...), depSrcs...))
 	for i, s := range asm {
-		obj := filepath.Join(workDir, fmt.Sprintf("spill-asm%d.o", i))
-		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", "-c", s, "-o", obj); res.ExitCode != 0 {
+		obj := filepath.Join(workDir, fmt.Sprintf("%s-asm%d.o", prefix, i))
+		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, "-c", s, "-o", obj); res.ExitCode != 0 {
 			return fail(s, res.Stderr, "assemble failed")
 		}
 		objs = append(objs, obj)
+		if !tsan {
+			continue
+		}
+		if aw, isAtomic := atomicSanWrap(s); isAtomic {
+			wobj, wres, failed := wrapAtomicObject(ctx, sliceDir, obj, aw, "tsan", cc, base, incArgs)
+			if failed != "" {
+				return fail(s, failed+": "+wres.Stderr, "sanitizer wrapper of atomic assembly failed")
+			}
+			objs = append(objs, wobj)
+			continue
+		}
+		if w, isThunk := thunkSanWrap(s); isThunk && wrapRuntime {
+			wobj, wres, failed := wrapThunkObject(ctx, sliceDir, obj, w, cc, base, incArgs)
+			if failed != "" {
+				return fail(s, failed+": "+wres.Stderr, "sanitizer wrapper of an OS-call thunk failed")
+			}
+			objs = append(objs, wobj)
+		}
 	}
-	bin := filepath.Join(workDir, "spill")
+	bin := filepath.Join(workDir, prefix)
 	link := append(append([]string{}, objs...), "-o", bin)
-	for _, fl := range incArgs {
-		if fl == "-pthread" {
+	for _, fl := range append(append([]string{}, base...), incArgs...) {
+		if fl == "-pthread" || fl == tsanSanitizer {
 			link = append(link, fl)
 		}
 	}
-	if res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", link...); res.ExitCode != 0 {
+	if res := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, link...); res.ExitCode != 0 {
 		return fail(bin, res.Stderr, "link failed")
 	}
 	return bin, gateOutput{}, true
@@ -237,7 +265,11 @@ func spillNote(stdout, tag string) int {
 }
 
 func runSpillProgram(ctx context.Context, bin, dir, name string, permanent bool, args ...string) spillRun {
-	res := runCmd(ctx, TestRunTimeout, nil, dir, bin, args...)
+	var env []string
+	if len(args) > 0 && args[0] == spillThreadArg {
+		env = withSymbolizer([]string{spillTSanOptions})
+	}
+	res := runCmd(ctx, TestRunTimeout, env, dir, bin, args...)
 	out := res.Stdout
 	if len(out) > 4000 {
 		out = out[len(out)-4000:]
@@ -313,6 +345,40 @@ func judgeSpillRun(base []string, r spillRun) (rule, msg string) {
 	return "", ""
 }
 
+// spillThreadArg selects a workload's thread mode (CP 9.9): "thr" before the
+// usual arguments runs the operations from several threads through the
+// shared owner; spillTSanOptions are L4-tsan's run options.
+const (
+	spillThreadArg   = "thr"
+	spillTSanOptions = "TSAN_OPTIONS=halt_on_error=1:second_deadlock_stack=1"
+)
+
+// judgeSpillThreadRun returns what is wrong with a ThreadSanitizer thread
+// run, or "". Interleavings differ from run to run, so the workload itself
+// compares the final state with the sequential model of the operations that
+// succeeded and reports the comparison as its last T_DIFF line.
+func judgeSpillThreadRun(r spillRun) (rule, msg string) {
+	last := ""
+	if len(r.Lines) > 0 {
+		last = r.Lines[len(r.Lines)-1]
+	}
+	switch {
+	case strings.Contains(r.Output, "ThreadSanitizer"):
+		return spillRuleDiverge, fmt.Sprintf("%s reported a ThreadSanitizer finding. Output: %s", r.Name, r.Output)
+	case r.TimedOut:
+		return spillRuleDiverge, fmt.Sprintf("%s timed out after %s.", r.Name, TestRunTimeout)
+	case r.Exit != 0 || last != "T_DIFF:check=1":
+		return spillRuleDiverge, fmt.Sprintf("%s did not match the sequential model of its successful operations (exit %d, last T_DIFF line %q). Output: %s", r.Name, r.Exit, last, r.Output)
+	case r.Permanent && !slices.Contains(r.Lines, "T_DIFF:fault=5"):
+		return spillRuleDiverge, fmt.Sprintf("%s never returned T_PAGE_BACKEND_FAULT (no T_DIFF:fault=5 line) although its fault is permanent.", r.Name)
+	case r.Permanent && r.Paging != "DEGRADED_RESIDENT_ONLY":
+		return spillRuleDiverge, fmt.Sprintf("%s reported paging state %q, want DEGRADED_RESIDENT_ONLY.", r.Name, r.Paging)
+	case !r.Permanent && !slices.Contains(r.Lines, "T_DIFF:done=1"):
+		return spillRuleDiverge, fmt.Sprintf("%s did not finish every operation (no T_DIFF:done=1 line) although no fault is permanent. Output: %s", r.Name, r.Output)
+	}
+	return "", ""
+}
+
 // RunSpill is the L4-spill gate (CP 7.19).
 func RunSpill(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
 	if out, ok := spillApplies(m); !ok {
@@ -341,7 +407,7 @@ func RunSpill(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest
 	for _, s := range m.SpillSources() {
 		extra = append(extra, filepath.Join(sliceDir, filepath.Clean(s)))
 	}
-	bin, out, ok := spillBuild(ctx, sliceDir, workDir, m, sm, extra, fault)
+	bin, out, ok := spillBuild(ctx, sliceDir, workDir, m, sm, extra, fault, false)
 	if !ok {
 		out.Gate.DurationMs = time.Since(start).Milliseconds()
 		return out
@@ -379,9 +445,72 @@ func RunSpill(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest
 	if len(vacuous) > 0 {
 		return failOut(spillRuleVacuous, "vacuous runs", vacuous)
 	}
+	summary := fmt.Sprintf("%d runs match the all-resident trace (%d T_DIFF lines): minimum cache (%d evictions) and %d fault kinds, transient and permanent",
+		len(runs), len(base.Lines), runs[0].Evictions, len(spillFaultKinds))
+	if m.Concurrency == "concurrent" {
+		threads, tout, ok := runSpillThreads(ctx, sliceDir, workDir, m, sm, extra, fault)
+		if !ok {
+			tout.Gate.DurationMs = time.Since(start).Milliseconds()
+			return tout
+		}
+		summary += "; " + threads
+	}
 	return gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d runs match the all-resident trace (%d T_DIFF lines): minimum cache (%d evictions) and %d fault kinds, transient and permanent",
-			len(runs), len(base.Lines), runs[0].Evictions, len(spillFaultKinds))}}
+		Summary: summary}}
+}
+
+// runSpillThreads (CP 9.9) builds a concurrent slice's workload with
+// ThreadSanitizer and runs its thread mode for all, min and every fault
+// plan. Each run must be free of ThreadSanitizer findings and end with the
+// workload's comparison against the sequential model; the minimum-cache run
+// must evict and every fault plan must fire.
+func runSpillThreads(ctx context.Context, sliceDir, workDir string, m, sm *contract.Manifest, extra []string, fault string) (string, gateOutput, bool) {
+	failOut := func(rule, summary string, msgs []string) (string, gateOutput, bool) {
+		o := gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusFail, Summary: summary}, RunClass: diag.FaultTestFailure}
+		for _, msg := range msgs {
+			o.Diags = append(o.Diags, diag.Diagnostic{Gate: spillGate, Tool: "tartarus", RuleID: rule,
+				Severity: "error", File: m.Spill.Workload, Message: msg})
+		}
+		return "", o, false
+	}
+	bin, out, ok := spillBuild(ctx, sliceDir, workDir, m, sm, extra, fault, true)
+	if !ok {
+		out.Gate.Summary = "TSan thread build: " + out.Gate.Summary
+		return "", out, false
+	}
+	runs := []spillRun{
+		runSpillProgram(ctx, bin, workDir, "the all-resident TSan thread run", false, spillThreadArg, "all"),
+		runSpillProgram(ctx, bin, workDir, "the minimum-cache TSan thread run", false, spillThreadArg, "min"),
+	}
+	for _, k := range spillFaultKinds {
+		runs = append(runs,
+			runSpillProgram(ctx, bin, workDir, "the transient "+k+" TSan thread run", false, spillThreadArg, "min", k, spillFaultNth, "transient"),
+			runSpillProgram(ctx, bin, workDir, "the permanent "+k+" TSan thread run", true, spillThreadArg, "min", k, spillFaultNth, "permanent"))
+	}
+	var diverge, vacuous []string
+	for i, r := range runs {
+		if rule, msg := judgeSpillThreadRun(r); rule != "" {
+			diverge = append(diverge, msg)
+			continue
+		}
+		if i == 0 && (r.Paging != "SPILL_ALLOWED" || r.Evictions != 0) {
+			vacuous = append(vacuous, fmt.Sprintf("The all-resident TSan thread run reported paging state %q and %d evictions; want SPILL_ALLOWED and none.", r.Paging, r.Evictions))
+		}
+		if i == 1 && r.Evictions <= 0 {
+			vacuous = append(vacuous, "The minimum-cache TSan thread run evicted no page, so nothing spilled.")
+		}
+		if i > 1 && r.Hits <= 0 {
+			vacuous = append(vacuous, fmt.Sprintf("In %s the fault never fired.", r.Name))
+		}
+	}
+	if len(diverge) > 0 {
+		return failOut(spillRuleDiverge, fmt.Sprintf("%d of %d TSan thread runs failed", len(diverge), len(runs)), diverge)
+	}
+	if len(vacuous) > 0 {
+		return failOut(spillRuleVacuous, "vacuous TSan thread runs", vacuous)
+	}
+	return fmt.Sprintf("%d TSan thread runs (all, minimum cache with %d evictions, %d fault kinds transient and permanent) match the sequential model with no ThreadSanitizer finding",
+		len(runs), runs[1].Evictions, len(spillFaultKinds)), gateOutput{}, true
 }
 
 // spillProbeSlices are the core slices doc-spill builds its probe from,
@@ -462,7 +591,7 @@ func runDoctorSpill(ctx context.Context, tmpDir string, rep *diag.Report) diag.G
 		return fail("resolve the embedded slices: " + err.Error())
 	}
 	m.ResolvedDeps = deps
-	bin, out, ok := spillBuild(ctx, probeDir, probeDir, m, m, []string{probe}, "")
+	bin, out, ok := spillBuild(ctx, probeDir, probeDir, m, m, []string{probe}, "", false)
 	if !ok {
 		var msgs []string
 		for _, d := range out.Diags {

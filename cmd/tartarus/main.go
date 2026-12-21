@@ -4974,6 +4974,7 @@ func cmdGenContainer(args []string) int {
 	name := fs.String("name", "", "C89 identifier prefix and base filename")
 	residentCap := fs.Int("resident-cap", 0, "resident element capacity")
 	codec := fs.String("codec", "none", "codec functions '<encode>,<decode>' or 'none'")
+	shared := fs.Bool("shared", false, "generate shared pool or vector wrappers")
 	outDir := fs.String("out", ".", "output directory")
 	sliceDir := fs.String("slice", "", "slice directory containing tartarus.json (defaults to --out)")
 	force := fs.Bool("force", false, "overwrite hand-edited generated files")
@@ -5005,6 +5006,7 @@ func cmdGenContainer(args []string) int {
 		Name:        *name,
 		ResidentCap: *residentCap,
 		Codec:       *codec,
+		Shared:      *shared,
 		OutDir:      *outDir,
 		Force:       *force,
 	}

@@ -1,6 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_topo.h"
 #include "tartarus_bench.h"
+#include "t_arch_mock.c"
 
 /* Benchmark Kahn's topological sort on the 300-node, 900-edge Zeus-shaped DAG. */
 enum {

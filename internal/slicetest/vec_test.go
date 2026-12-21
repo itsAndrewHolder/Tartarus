@@ -32,13 +32,15 @@ func vecRun(t *testing.T, harness, vecDir, vecSrc, mode string, extraInc ...stri
 	var kv map[string]string
 	for _, ln := range vecLanes {
 		bin := filepath.Join(t.TempDir(), "vec_"+ln.name)
-		args := []string{"-std=c89", "-pedantic-errors", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + vecDir, "-I" + page}
+		sharedIncs, sharedSrcs := pageSharedArgs(ln.name, true)
+		args := append([]string{"-std=c89", "-pedantic-errors", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + vecDir, "-I" + page}, sharedIncs...)
 		for _, inc := range extraInc {
 			args = append(args, "-I"+inc)
 		}
 		args = append(args, "-I"+filepath.Join(f64Repo, "include", "lanes", ln.types), "-I"+filepath.Join(f64Repo, "include"),
 			filepath.Join("testdata", harness), filepath.Join(vecDir, vecSrc),
-			filepath.Join(page, "t_page.c"), filepath.Join(rt, "t_rtmath.c"), "-o", bin)
+			filepath.Join(page, "t_page.c"), filepath.Join(rt, "t_rtmath.c"))
+		args = append(append(args, sharedSrcs...), "-o", bin)
 		if ln.flag != "" {
 			args = append([]string{ln.flag}, args...)
 		}

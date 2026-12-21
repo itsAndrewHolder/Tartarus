@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_vec.h"
+#include "t_arch_mock.c"
 
 /*
  * Reference-model comparison harness for the fixed-capacity t_u32 vector over a

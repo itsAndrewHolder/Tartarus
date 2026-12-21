@@ -1,0 +1,40 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_page_shared",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Cross-thread guard for one t_page space: a t_spinlock and a pinned-page count, so a single-owner paging container can be shared under one lock and no pin ever crosses an unlock.",
+  "env": "freestanding",
+  "concurrency": "concurrent",
+  "memory": "paged",
+  "compliance": "portable",
+  "deps": [
+    "../t_page",
+    "../t_spinlock"
+  ],
+  "header": "t_page_shared.h",
+  "sources": [
+    "t_page_shared.c"
+  ],
+  "source_when": {
+    "test_t_page_shared_tsan.c": {
+      "os_backend": "posix"
+    }
+  },
+  "tests": [
+    "test_t_page_shared.c",
+    "test_t_page_shared_tsan.c"
+  ],
+  "benches": [
+    "bench_t_page_shared.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_page_shared.c"
+  ],
+  "cbmc_unwind": 10,
+  "unverified_boundary": "Caller binds one guard to one live space before publication, enters before every access, leaves only from the thread that entered (t_spinlock has no owner identity, so a leave from another thread with no page pinned releases the owner's lock), never re-enters while holding the guard, and stops only after every worker joined. Spill I/O runs under the lock, so a slow backend stalls every waiter up to its retry cap. CBMC covers two logical workers over 2 frames and 3 pages for 6 steps with a failing backend; four hosted threads with eviction through a test backend run under L4-tsan; the cross-thread spill workloads of the shared t_pool and t_vec run under L4-spill.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

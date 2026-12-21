@@ -54,6 +54,43 @@ func TestJudgeSpillRun(t *testing.T) {
 	}
 }
 
+// CP 9.9: a ThreadSanitizer thread run passes only without a finding, with
+// the model check as its last line, and with the fault outcome its plan asks
+// for.
+func TestJudgeSpillThreadRun(t *testing.T) {
+	run := func(permanent bool, exit int, paging, output string, lines ...string) spillRun {
+		return spillRun{Name: "the thread run", Permanent: permanent, Exit: exit, Paging: paging, Output: output, Lines: lines}
+	}
+	cases := []struct {
+		name string
+		r    spillRun
+		want string
+	}{
+		{"done", run(false, 0, "SPILL_ALLOWED", "", "T_DIFF:done=1", "T_DIFF:check=1"), ""},
+		{"stress then done", run(false, 0, "SPILL_ALLOWED", "", "T_DIFF:shared_records=4096", "T_DIFF:done=1", "T_DIFF:check=1"), ""},
+		{"tsan report", run(false, 0, "SPILL_ALLOWED", "WARNING: ThreadSanitizer: data race", "T_DIFF:done=1", "T_DIFF:check=1"), "ThreadSanitizer finding"},
+		{"model mismatch", run(false, 1, "SPILL_ALLOWED", "", "T_DIFF:done=1", "T_DIFF:check=0"), "sequential model"},
+		{"crash", run(false, 132, "SPILL_ALLOWED", "", "T_DIFF:done=1"), "sequential model"},
+		{"transient gave up", run(false, 0, "DEGRADED_RESIDENT_ONLY", "", "T_DIFF:fault=5", "T_DIFF:check=1"), "no T_DIFF:done=1"},
+		{"worker error", run(false, 0, "SPILL_ALLOWED", "", "T_DIFF:error=100", "T_DIFF:check=1"), "no T_DIFF:done=1"},
+		{"permanent ok", run(true, 0, "DEGRADED_RESIDENT_ONLY", "", "T_DIFF:fault=5", "T_DIFF:check=1"), ""},
+		{"permanent never faulted", run(true, 0, "SPILL_ALLOWED", "", "T_DIFF:done=1", "T_DIFF:check=1"), "never returned T_PAGE_BACKEND_FAULT"},
+		{"permanent not degraded", run(true, 0, "SPILL_ALLOWED", "", "T_DIFF:fault=5", "T_DIFF:check=1"), `paging state "SPILL_ALLOWED"`},
+	}
+	for _, c := range cases {
+		rule, msg := judgeSpillThreadRun(c.r)
+		if c.want == "" {
+			if rule != "" {
+				t.Errorf("%s: want pass, got %s: %s", c.name, rule, msg)
+			}
+			continue
+		}
+		if rule != spillRuleDiverge || !strings.Contains(msg, c.want) {
+			t.Errorf("%s: got %q %q, want %s containing %q", c.name, rule, msg, spillRuleDiverge, c.want)
+		}
+	}
+}
+
 // CP 7.19a: every paged container kind (pool, vec, map, sb) without a
 // workload fails; the committed t_map and t_sb declare theirs.
 func TestSpillApplies(t *testing.T) {
@@ -162,6 +199,16 @@ func TestRunSpillHost(t *testing.T) {
 				t.Fatal(err)
 			}
 			m := spillHostManifest(t, dir)
+			// CP 9.9: a concurrent slice also gets the TSan thread runs,
+			// which need the image's clang; without it the host checks the
+			// sequential runs only.
+			threads := m.Concurrency == "concurrent"
+			if cc := driverForCompliance("clang", m.EffectiveCompliance()); threads {
+				if _, err := exec.LookPath(cc); err != nil {
+					t.Logf("no %s on this host: the TSan thread runs are checked in the image (E2E)", cc)
+					m.Concurrency, threads = "single", false
+				}
+			}
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
 			out := RunSpill(ctx, dir, t.TempDir(), m)
@@ -170,6 +217,9 @@ func TestRunSpillHost(t *testing.T) {
 			}
 			if !strings.HasPrefix(out.Gate.Summary, "11 runs match the all-resident trace") {
 				t.Errorf("summary %q", out.Gate.Summary)
+			}
+			if threads && !strings.Contains(out.Gate.Summary, "12 TSan thread runs") {
+				t.Errorf("summary %q lacks the TSan thread runs", out.Gate.Summary)
 			}
 		})
 	}

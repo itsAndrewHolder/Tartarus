@@ -1,6 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_pool.h"
 #include "tartarus_bench.h"
+#include "t_arch_mock.c"
 
 /*
  * Pool throughput (CP 7.5): each iteration fills the 32-slot reference

@@ -2282,7 +2282,8 @@
  },
  "core/t_pool": {
   "variants": [
-   "analysis|"
+   "i386-gcc|",
+   "dos16|t_atomic_dos.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -2292,7 +2293,12 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2305,7 +2311,11 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2318,7 +2328,12 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2331,7 +2346,12 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2344,7 +2364,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.i386.S"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2357,7 +2384,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2370,7 +2404,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2383,7 +2424,11 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2396,7 +2441,11 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2409,7 +2458,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2422,7 +2478,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -2435,7 +2498,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_pool.c"
@@ -3144,7 +3214,8 @@
  },
  "core/t_vec": {
   "variants": [
-   "analysis|"
+   "i386-gcc|",
+   "dos16|t_atomic_dos.c"
   ],
   "lanes": {
    "(parse-only)": {
@@ -3154,7 +3225,12 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3167,7 +3243,11 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3180,7 +3260,12 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3193,7 +3278,12 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3206,7 +3296,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.i386.S"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3219,7 +3316,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3232,7 +3336,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3245,7 +3356,11 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3258,7 +3373,11 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3271,7 +3390,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3284,7 +3410,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_vec.c"
@@ -3297,7 +3430,14 @@
     "deps": [
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_vec.c"

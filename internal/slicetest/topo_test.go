@@ -44,6 +44,9 @@ func TestTopoCycleStatus(t *testing.T) {
 			filepath.Join(incRoot, "tartarus_rt_assert.c"),
 			filepath.Join(f64Repo, "arch", "linux", "t_os_sys."+laneName+".S"),
 		}
+		// CP 9.9: t_vec is shared; the topo harnesses include the HAL mock.
+		sharedIncs, sharedSrcs := pageSharedArgs(laneName, false)
+		args = append(append(args, sharedIncs...), sharedSrcs...)
 		return append(args, extra...)
 	}
 

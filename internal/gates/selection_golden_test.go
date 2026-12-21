@@ -37,7 +37,10 @@ import (
 // (container-absolute /opt/tartarus/... assembly thunks) stay absolute so
 // the golden files do not depend on the checkout directory depth. A later
 // change to any manifest's selection re-records only that manifest's rows,
-// with a note here.
+// with a note here. CP 9.9 re-records core/t_pool and core/t_vec in both
+// golden files: their new dependency core/t_page_shared brings core/t_spinlock
+// and core/t_atomic (its sources, per-CPU assembly and DOS variant); no other
+// row changed.
 const selectionGoldenFile = "testdata/selection_golden.json"
 
 // selectionAsmLanes maps each lane that assembled slice sources before CP

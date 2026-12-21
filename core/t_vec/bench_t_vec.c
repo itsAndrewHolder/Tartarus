@@ -1,6 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_vec.h"
 #include "tartarus_bench.h"
+#include "t_arch_mock.c"
 
 /*
  * Vector throughput against a plain array (CP 7.6). Each iteration fills

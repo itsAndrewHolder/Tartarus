@@ -1009,6 +1009,43 @@
       ],
       "reason": "Assembly ruling A1 (Andrew, 2026-12-17, docs/v0.4.0/STATE.md) mandates generating CP 9.5 core/t_atomic assembly from an arch/ machine-operations table (arch/ops/atomics.json) with no DOS assembly and requires a signed raise of the generated counts in docs/asm-budget.json. Every generated file is checked against the C89 reference model on every lane, verified under L1-asm-isolation, L4-asm-check, L2-dos, L3-sparc-leon3, L3-sparc-user, L3-sparc64-user, L3-kernel, L4-tsan/ASan/MSan, and L5-cbmc, and derives litmus inputs into arch/ops/atomics_litmus.json for v0.4.1 lane:litmus.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLMoKIvXEhThsOITRlqhGrcjQQQOOSSlwmN3y5BNks9c1j\n634v4Z5LbtmqCsB6TJfYMyycI36XVSm0jZSB6HTg4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-076",
+      "date": "2026-12-21",
+      "checkpoint": "9.9",
+      "kind": "e",
+      "what": "Raise max_amendments from 5 to 6 for t_pool and t_vec.",
+      "paths": [
+        "core/t_pool/tartarus.json:43 max_amendments 5 -> 6",
+        "core/t_vec/tartarus.json:43 max_amendments 5 -> 6"
+      ],
+      "reason": "Andrew approved one additional amendment per slice for CP 9.9 on 2026-12-21. Both slices used all five amendments. The generated shared wrappers, concurrent tests and spill workloads change the locked contracts.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQNWd2lnBuGF0B+jofM7P1y5HAnwiiShl5XmRYYya3N2ypK\n0Wi9YdQZ2BJLVybQw0UpykXZ2fKxNduUiHm+j0jAA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-077",
+      "date": "2026-12-21",
+      "checkpoint": "9.9",
+      "kind": "e",
+      "what": "Raise max_amendments from 3 to 4 for t_topo.",
+      "paths": [
+        "core/t_topo/tartarus.json:31 max_amendments 3 -> 4"
+      ],
+      "reason": "Andrew approved this on 2026-12-21 by pasting the CP 9.9 leaf-slice goal (ruling b): no other raise, no RepinDeps change, no gate-side HAL linking. t_topo used all three amendments. Its t_vec dependency now links the new core/t_page_shared slice, so the transitive dependency list in its lock grows (t_page_shared, t_spinlock, t_atomic), and its harnesses must include the t_spinlock HAL mock; RepinDeps refuses a changed dependency count, so only an amendment can relock it.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQImdnYB0PCR3FJICuIKfIswokfHE/6geYsgCjOjS94DawE\n+YyeZMrs75pTQe1HgqffFew2uYCV+mMAy+XM0/+Aw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-078",
+      "date": "2026-12-21",
+      "checkpoint": "9.9",
+      "kind": "e",
+      "what": "The new slice core/t_page_shared declares memory paged.",
+      "paths": [
+        "core/t_page_shared/tartarus.json:11 memory None -> paged"
+      ],
+      "reason": "Andrew approved this on 2026-12-21, choosing \"Sign L-078\" when asked at the CP 9.9 user stop. The guard reads the page table of the caller's t_page space, and the tier rule (internal/contract/tiers.go, CP 7.1) forbids a no_alloc slice from depending on the paged core/t_page, so paged is the only truthful policy; static would misstate what the slice touches. The slice allocates nothing, owns no space and never spills: spilling stays with the caller's space, whose secret mode still refuses any backend. Every other paged core slice predates the strictness check, so this is the first new slice it flags.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHIYagYh45UGDHLpJbuWTWu5wN3Q4ZbHcGF7KhdCVEzcNQ\nq33aDCjp9qBxQv+LyvkR6HnD0Kbr/6oJkDP8Hokwo=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

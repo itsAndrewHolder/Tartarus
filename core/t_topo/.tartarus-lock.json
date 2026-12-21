@@ -3,27 +3,30 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_topo",
-  "locked_at": "2026-12-18T12:28:05Z",
-  "manifest_hash": "e3a746c16bb0d88fc495f885461bd7040e132d5a76a3578488575ac9cc0cb6a0",
+  "locked_at": "2026-12-21T13:38:10Z",
+  "manifest_hash": "671ff333288685c4981ddcad570f6953d3fe2731c7fe2df4303c0db6f3b21188",
   "header_file": "t_topo.h",
   "header_hash": "9bf15d21d31624cc1b640bf1daab834426962d8434af2b1e3bbc781489cc5d63",
   "test_hashes": {
-    "test_t_topo.c": "9cf84c75e114a4bac844f16b2ff4dd80886fd07e4cb12495aa2e28ca4a97fa85"
+    "test_t_topo.c": "cc884de2ec146029b76910909c9a58953e6e362b8873cff4b6f889354a28ad54"
   },
   "formal_hashes": {
-    "formal_t_topo.c": "ba6deed1f5cd8b1afc43de4d4c23407be24eaaa82c0cf885f968c8cb3d9a0dab",
-    "formal_t_topo_args.c": "0cd9cd8b4fc316173232f809ba7516f27768fecdc253cdfbba67d5def17d7c04",
-    "formal_t_topo_dense.c": "267c98459ddc0040febc193afaac235929f4cac5e862c81424efa056719db43f"
+    "formal_t_topo.c": "71de3896ca04b0c3b3fa3fce8242a9d749c78a442c87dcbe102d686e37369660",
+    "formal_t_topo_args.c": "63053e6155465cce9fc90073206415dc876748906dd6e27759a2333786881704",
+    "formal_t_topo_dense.c": "ddbe4c7cd0176008e6706e4a0b6559038ccc36f8c0576973839c57d2dcc9e23a"
   },
   "bench_hashes": {
-    "bench_t_topo.c": "b8ea6bd47c9d64102b6ed39f646ed6e5030a121a4ca141c86a807a9ddfea9733"
+    "bench_t_topo.c": "b46c00394d4f6d200f6a40b77f831c72d95f20f6deb139730b2f734de1760174"
   },
   "dep_locks": {
+    "t_atomic": "a9d7a780bd28ca669e0cfb426c0c17890924bc9cc362ecbf3b24c9d1553abee4",
     "t_map": "10df49650c53830332f6f0ba80948ddba1b9bf2f2690a324800ceb05a60d1abc",
     "t_page": "2c2cd88d5d4ab7557c8d0629ad2cc30c2501a4eda7ee11827bc03a2f62bd24f3",
-    "t_vec": "f42f6512b5180052dc58a19483b81ec6154db1c904700fe7d756815116839399"
+    "t_page_shared": "f3c0795a01cff22d64ee964f360a9340c21893ff306ae8f76a37dfc5724153c6",
+    "t_spinlock": "0acc29bf764f42821cc8c1411e097f7a47b773608a6dd27dce05bffa4ed2f448",
+    "t_vec": "bc6dcbfd63593ce8879ddb6281d5c1e03a6bae5604cc31fb6a4407176a7c0816"
   },
   "compliance": "portable",
   "memory": "static",
-  "lock_digest": "da6c0398509c39a5cf8bc9441f0547a3c547d5c10ea311e311b35c2b0b74b5af"
+  "lock_digest": "b857477da775398b93f9422663a168e64adf866761e0dad3e3357d1a60d2126e"
 }

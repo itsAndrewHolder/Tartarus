@@ -6,7 +6,7 @@
   "triage": "tartarus_core",
   "purpose": "Generated typed vector of fixed-size elements over a caller's resident t_page space: static capacity that never reallocates (push on a full vector is FULL), push, pop, get and set by value, pinned access, len, cap, clear, reserve and epoch-checked iteration; push and pop make it the LIFO worklist that replaces recursion.",
   "env": "freestanding",
-  "concurrency": "pure",
+  "concurrency": "concurrent",
   "memory": "paged",
   "compliance": "portable",
   "kind": "library",
@@ -21,25 +21,27 @@
         "t_vec.h",
         "t_vec.c"
       ],
-      "command": "tartarus gen container --kind vec --type t_u32 --name t_vec --resident-cap 2 --codec none --out ."
+      "command": "tartarus gen container --kind vec --type t_u32 --name t_vec --resident-cap 2 --codec none --shared --out ."
     }
   ],
   "tests": [
-    "test_t_vec.c"
+    "test_t_vec.c",
+    "test_t_vec_tsan.c"
   ],
   "benches": [
     "bench_t_vec.c"
   ],
   "deps": [
-    "../t_page"
+    "../t_page",
+    "../t_page_shared"
   ],
   "formal_harnesses": [
     "formal_t_vec.c"
   ],
   "cbmc_unwind": 6,
-  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the vector's pages only through t_vec calls (one unpin per successful pin). CBMC covers a space with T_VEC_PAGES frames; the short-space capacity, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only.",
+  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the vector's pages only through t_vec calls (one unpin per successful pin). CBMC covers a space with T_VEC_PAGES frames; the short-space capacity, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only. The shared owner (t_vec_shared_*) runs each by-value call inside one t_page_shared lock; pointer access goes through t_vec_shared_enter and t_vec_shared_leave on one thread, which refuses to unlock while a page is pinned. Only the entering thread may leave (t_spinlock has no owner identity) and entry is not recursive. Four hosted threads share it under L4-tsan; its cross-thread spill workload and fault plans run as ThreadSanitizer builds under L4-spill.",
   "max_retries": 10,
-  "max_amendments": 5,
+  "max_amendments": 6,
   "spill": {
     "workload": "spill_t_vec.c",
     "generated": [
@@ -51,7 +53,7 @@
           "t_vec_min.h",
           "t_vec_min.c"
         ],
-        "command": "tartarus gen container --kind vec --type t_u32 --name t_vec_min --resident-cap 1 --codec t_spill_encode_u32,t_spill_decode_u32 --out ."
+        "command": "tartarus gen container --kind vec --type t_u32 --name t_vec_min --resident-cap 1 --codec t_spill_encode_u32,t_spill_decode_u32 --shared --out ."
       },
       {
         "tool": "tartarus gen",
@@ -61,11 +63,16 @@
           "t_vec_all.h",
           "t_vec_all.c"
         ],
-        "command": "tartarus gen container --kind vec --type t_u32 --name t_vec_all --resident-cap 8 --codec t_spill_encode_u32,t_spill_decode_u32 --out ."
+        "command": "tartarus gen container --kind vec --type t_u32 --name t_vec_all --resident-cap 8 --codec t_spill_encode_u32,t_spill_decode_u32 --shared --out ."
       }
     ],
     "deps": [
       "../t_spill"
     ]
+  },
+  "source_when": {
+    "test_t_vec_tsan.c": {
+      "os_backend": "posix"
+    }
   }
 }

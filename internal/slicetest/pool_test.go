@@ -27,10 +27,12 @@ func poolHandlesRun(t *testing.T, mode string) map[string]string {
 	var kv map[string]string
 	for _, ln := range lanes {
 		bin := filepath.Join(t.TempDir(), "pool_"+ln.name)
-		args := []string{"-std=c89", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + pool, "-I" + page,
-			"-I" + filepath.Join(f64Repo, "include", "lanes", ln.types), "-I" + filepath.Join(f64Repo, "include"),
+		sharedIncs, sharedSrcs := pageSharedArgs(ln.name, true)
+		args := append([]string{"-std=c89", "-O2", "-Wall", "-Wextra", "-Werror", "-I" + pool, "-I" + page}, sharedIncs...)
+		args = append(args, "-I"+filepath.Join(f64Repo, "include", "lanes", ln.types), "-I"+filepath.Join(f64Repo, "include"),
 			filepath.Join("testdata", "pool_handles_harness.c"), filepath.Join(pool, "t_pool.c"),
-			filepath.Join(page, "t_page.c"), filepath.Join(rt, "t_rtmath.c"), "-o", bin}
+			filepath.Join(page, "t_page.c"), filepath.Join(rt, "t_rtmath.c"))
+		args = append(append(args, sharedSrcs...), "-o", bin)
 		if ln.flag != "" {
 			args = append([]string{ln.flag}, args...)
 		}

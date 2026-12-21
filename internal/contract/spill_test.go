@@ -19,8 +19,11 @@ func spillCopy(t *testing.T, edit func(map[string]any)) string {
 		t.Fatal(err)
 	}
 	_ = os.Remove(filepath.Join(dir, LockFilename))
-	if err := os.CopyFS(filepath.Join(tmp, "t_page"), os.DirFS(filepath.Join("..", "..", "core", "t_page"))); err != nil {
-		t.Fatal(err)
+	// CP 9.9: t_pool's shared owner brings t_page_shared, t_spinlock and t_atomic.
+	for _, s := range []string{"t_page", "t_page_shared", "t_spinlock", "t_atomic"} {
+		if err := os.CopyFS(filepath.Join(tmp, s), os.DirFS(filepath.Join("..", "..", "core", s))); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if edit != nil {
 		mpath := filepath.Join(dir, ManifestFilename)
@@ -152,7 +155,12 @@ func TestResolveSpillDeps(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(own) != 1 || own[0].Name != "t_page" {
-		t.Errorf("own deps = %+v, want only t_page", own)
+	var ownNames []string
+	for _, d := range own {
+		ownNames = append(ownNames, d.Name)
+	}
+	slices.Sort(ownNames)
+	if want := []string{"t_atomic", "t_page", "t_page_shared", "t_spinlock"}; !slices.Equal(ownNames, want) {
+		t.Errorf("own deps = %v, want %v (CP 9.9: the shared owner brings t_page_shared)", ownNames, want)
 	}
 }

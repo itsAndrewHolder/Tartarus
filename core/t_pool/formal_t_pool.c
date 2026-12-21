@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_pool.h"
+#include "t_arch_mock.c"
 
 /*
  * CBMC proofs for the generated t_pool reference instance (CP 7.5). L5 runs

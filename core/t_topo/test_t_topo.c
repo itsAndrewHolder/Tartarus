@@ -3,6 +3,7 @@
 #include "t_map.h"
 #include "t_page.h"
 #include "t_vec.h"
+#include "t_arch_mock.c"
 
 /* Zeus-shaped fixture geometry (300 nodes, 900 edges; slot_cap = 1024). */
 enum {

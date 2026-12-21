@@ -332,10 +332,11 @@ func TestLocksDependencies(t *testing.T) {
 		if e := entryFor(t, r, "t_page_policy"); e.LockValid || len(e.DriftRules) != 1 || e.DriftRules[0] != "T-L0-CONTRACT-DRIFT" {
 			t.Fatalf("t_page_policy = %+v", e)
 		}
-		// t_vec: its spill dependency t_spill pins t_page too, so check stops
-		// first on the spill step (T-L0-DEPS), then the slice's own pin.
+		// t_vec: since CP 9.9 its own dependency t_page_shared pins t_page
+		// too, so check stops first on the dependency step (T-L0-DEP-DRIFT,
+		// before the spill step), then the slice's own pin.
 		if e := entryFor(t, r, "t_vec"); e.LockValid || len(e.DriftRules) != 2 ||
-			e.DriftRules[0] != "T-L0-DEPS" || e.DriftRules[1] != "T-L0-CONTRACT-DRIFT" {
+			e.DriftRules[0] != "T-L0-DEP-DRIFT" || e.DriftRules[1] != "T-L0-CONTRACT-DRIFT" {
 			t.Fatalf("t_vec = %+v", e)
 		}
 	})

@@ -1,5 +1,6 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_topo.h"
+#include "t_arch_mock.c"
 
 t_u32 t_topo_fuzz_model(t_u32 seed, t_u32 steps);
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
