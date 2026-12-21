@@ -1056,7 +1056,8 @@
       "paths": [
         "docs/v0.4.0/checkpoints/M9.md:431 CP 9.9 Verify lost: timeout 900 ./bin/tartarus gen check"
       ],
-      "reason": "The card's original line could never pass: `gen check` with no slice exits 2 with a usage error ('expected exactly 1 slice directory'), so under the Verify block's `set -euo pipefail` it would fail every run. The replacement checks every generated file in the tree (38 checks at the CP 9.9 close), including the regenerated t_pool and t_vec instances the card covers. Nothing a working version of the old line could check is lost. The guard flagged it only after the close: checkpoint-close.sh runs strictness-check before it flips the row to done (STATE.md, \"Found during CP 9.9\"). Staged for Andrew's signature, which is his ruling."
+      "reason": "The card's original line could never pass: `gen check` with no slice exits 2 with a usage error ('expected exactly 1 slice directory'), so under the Verify block's `set -euo pipefail` it would fail every run. The replacement checks every generated file in the tree (38 checks at the CP 9.9 close), including the regenerated t_pool and t_vec instances the card covers. Nothing a working version of the old line could check is lost. The guard flagged it only after the close: checkpoint-close.sh runs strictness-check before it flips the row to done (STATE.md, \"Found during CP 9.9\"). Staged for Andrew's signature, which is his ruling.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKFuZU420QJ9PiXAkQUKra5QtryPm7Zg1gX7Whgx5dZZ9v\nTiW+WBy78Sb00cVNTSwGfXBBkCBv+blA2YcfKxNwA=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }
