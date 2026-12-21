@@ -92,6 +92,7 @@ add_executable(tartarus-lint
     src/checks_threads.cpp
     src/checks_atomics.cpp
     src/checks_misra25.cpp
+    src/stackgraph.cpp
 )
 
 option(TARTARUS_LINT_SELFTEST "Compile in MISRA 2025 harness selftest rules (CP 8.1)" ON)

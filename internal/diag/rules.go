@@ -775,6 +775,16 @@ var ruleRegistry = map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "choosing which locals become caller-owned arguments is a design decision",
 	},
+	"T-L1-STACK-CALLGRAPH": {
+		ID:         "T-L1-STACK-CALLGRAPH",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "Worst-case cumulative stack depth along a call chain exceeds the profile, manifest, or lane stack budget (or is unbounded).",
+		Rationale:         "Bounds total call-chain stack usage statically so chains of individually small frames cannot overflow freestanding (4096 B), kernel (4096 B), hosted (16384 B), or per-lane stacks (Q27, asm-A4).",
+		Hint:              "Reduce local stack frames along the reported call chain, pass caller-owned buffers, or flatten deep call paths to stay within the stack ceiling.",
+		Example:           "Bad:  f1() [1800B] -> f2() [1800B] -> f3() [1800B] (> 4096B freestanding ceiling)\nGood: pass caller-owned scratch buffers so cumulative stack stays <= budget",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "reducing cumulative call-chain stack depth requires choosing buffer ownership or call structure",
+	},
 	"T-L1-SAFETY-COMMENT": {
 		ID:         "T-L1-SAFETY-COMMENT",
 		FaultClass: FaultStatic, Layer: "L1",

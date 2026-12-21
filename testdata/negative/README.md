@@ -114,3 +114,6 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `125_c11_12_6` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-12-6` (Direct access to atomic struct and union members, CP 9.7) |
 | `126_c11_11_10` | `verify` | `L1-tartarus-lint` | `T-L1-MISRA-11-10` (Atomic void declarations and typedefs, CP 9.7) |
 | `127_c11_atomics_on_tier0` | `verify` | `L1-gcc` | `T-GCC--Wpedantic` (Atomic declarations after a statement under portable C90, CP 9.7) |
+| `128_stack_chain_freestanding` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-CALLGRAPH` (six 1800 B frames = 10992 B > 4096 B freestanding ceiling; passing twin `testdata/stack_ok_freestanding`, CP 9.10) |
+| `129_stack_chain_hosted` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-CALLGRAPH` (ten 1800 B frames = 18320 B > 16384 B hosted ceiling; passing twin `testdata/stack_ok_hosted`, CP 9.10) |
+| `130_stack_budget_over` | `verify` | `L0-manifest` | `T-L0-MANIFEST` (`stack_budget: 8192` exceeds 4096 B freestanding ceiling, CP 9.10) |

@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "stack_budget_over",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative CP 9.10 fixture: manifest stack_budget above the 4096-byte freestanding ceiling must be rejected at L0-manifest",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "stack_budget": 8192,
+  "header": "stack_budget_over.h",
+  "sources": [
+    "sbo.c"
+  ],
+  "tests": [
+    "test_sbo.c"
+  ],
+  "unverified_boundary": "Negative fixture for manifest stack_budget ceiling validation",
+  "max_retries": 10,
+  "max_amendments": 3
+}

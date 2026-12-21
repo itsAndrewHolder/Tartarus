@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "stack_chain_host",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative CP 9.10 fixture: ten functions with 1800-byte frames exceed the 16384-byte hosted cumulative stack ceiling",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "c89_lp64",
+  "compliance_reason": "Hosted LP64 negative fixture exercising the 16384-byte hosted cumulative stack ceiling",
+  "header": "stack_chain_host.h",
+  "sources": [
+    "chain.c"
+  ],
+  "tests": [
+    "test_chain.c"
+  ],
+  "unverified_boundary": "Negative fixture for T-L1-STACK-CALLGRAPH on hosted profile",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "stack_ok_fs",
+  "locked_at": "2026-12-21T15:05:10Z",
+  "manifest_hash": "4df7d17e121a0a92d6dbb79365ec08b8a3380459acf4b2f253ad830a8a459d11",
+  "header_file": "stack_ok_fs.h",
+  "header_hash": "e4877ee4b00eb8e6fd5e445104196f22140ae243dc87ac1d7fef7ac3e732bce9",
+  "test_hashes": {
+    "test_stack_ok_fs.c": "0eceb20f3f0ff4465e150bf27b0854e6169ae83a87f0c94739e974c09d16eecc"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "lock_digest": "29433a5e07654dbc7d653ad55c9077d88ad24283ce32a66bddadb67090fba602"
+}

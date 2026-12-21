@@ -94,8 +94,8 @@ func invokeExecOracle(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyI
 }
 
 func invokeLayer1(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
-	gs, ds, lo := runLayer1WithLockOrder(ctx, a.lockedDir, a.original, false)
-	return VerifyInvocation{Gates: gs, Diags: ds, LockOrder: lo}
+	gs, ds, lo, sr := runLayer1WithReports(ctx, a.lockedDir, a.original, false)
+	return VerifyInvocation{Gates: gs, Diags: ds, LockOrder: lo, Stack: sr}
 }
 
 func invokeLayer2(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
@@ -301,6 +301,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	}
 	rep.Diagnostics = append(rep.Diagnostics, diffOut.Diags...)
 	rep.LockOrder = results[cacheLayer1].LockOrder
+	rep.Stack = results[cacheLayer1].Stack
 
 	if isGNUTier(compliance) {
 		invOut, inv := runL1GNUInventory(sliceDir, m)
@@ -401,6 +402,7 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 	var l1Gates []diag.GateResult
 	var l1Diags []diag.Diagnostic
 	var l1LockOrder *diag.LockOrderReport
+	var l1Stack *diag.StackReport
 	name := verifyInvocationNames[cacheLayer1]
 	if cached, ok := inputs[name]; ok && cached.cacheable() {
 		for _, g := range cached.Gates {
@@ -409,17 +411,19 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 		}
 		l1Diags = append(l1Diags, cached.Diags...)
 		l1LockOrder = cached.LockOrder
+		l1Stack = cached.Stack
 	} else {
 		callCtx, interrupted := trackCacheInterruption(ctx)
-		l1Gates, l1Diags, l1LockOrder = runLayer1WithLockOrder(callCtx, sliceDir, m, assertFixes)
+		l1Gates, l1Diags, l1LockOrder, l1Stack = runLayer1WithReports(callCtx, sliceDir, m, assertFixes)
 		if inputs != nil {
-			v := VerifyInvocation{Gates: l1Gates, Diags: l1Diags, LockOrder: l1LockOrder, Interrupted: interrupted.Load()}
+			v := VerifyInvocation{Gates: l1Gates, Diags: l1Diags, LockOrder: l1LockOrder, Stack: l1Stack, Interrupted: interrupted.Load()}
 			if v.cacheable() {
 				response.Invocations = VerifyInvocations{name: v}
 			}
 		}
 	}
 	rep.LockOrder = l1LockOrder
+	rep.Stack = l1Stack
 	rep.Gates = append(rep.Gates, l1Gates...)
 	rep.Gates = append(rep.Gates, diag.GateResult{
 		Name:    "L0-fast-mode",
@@ -486,6 +490,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	var gs []diag.GateResult
 	var ds []diag.Diagnostic
 	var lo *diag.LockOrderReport
+	var sr *diag.StackReport
 	switch {
 	case gate == "L0-core-lock-verify":
 		if out, ran := VerifyLockIntegrityWithCore(ctx, sliceDir); ran {
@@ -500,9 +505,9 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		if len(full.Gates) == 1 && full.Gates[0].Name == "L1-tartarus-lint" && full.Status == diag.StatusFail {
 			return full
 		}
-		gs, ds, lo = full.Gates, full.Diagnostics, full.LockOrder
+		gs, ds, lo, sr = full.Gates, full.Diagnostics, full.LockOrder, full.Stack
 	case strings.HasPrefix(gate, "L1-"):
-		gs, ds, lo = runLayer1WithLockOrder(ctx, sliceDir, m, false)
+		gs, ds, lo, sr = runLayer1WithReports(ctx, sliceDir, m, false)
 	case gate == "L2-dos":
 		out, _ := RunLayer2DOS(ctx, sliceDir, m)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
@@ -534,6 +539,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	}
 	if keep("L1-tartarus-lint") {
 		rep.LockOrder = lo
+		rep.Stack = sr
 	}
 	for _, g := range gs {
 		if keep(g.Name) {

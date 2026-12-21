@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "stack_chain_host",
+  "locked_at": "2026-12-21T15:07:38Z",
+  "manifest_hash": "eb255512c19a0a399a8f45d76f35608ad8b39e8ffd8c880001c86133997befef",
+  "header_file": "stack_chain_host.h",
+  "header_hash": "da1b5c2ce7f794fec89ee34263dfe76b582211b4b76abf3f17843c8683eff5c5",
+  "test_hashes": {
+    "test_chain.c": "991bff5af5c94b1640b91d85871602e3a0bb55e28acd2934c4a61a826052f688"
+  },
+  "compliance": "c89_lp64",
+  "memory": "no_alloc",
+  "lock_digest": "3c2e233381808f05c9a2a8044b6c0a7921562e68a8bf248fe416713e73251f4e"
+}

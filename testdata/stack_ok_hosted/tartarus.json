@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "stack_ok_host",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Positive CP 9.10 fixture: two-TU hosted call chain staying just under the 16384-byte ceiling (14656 bytes)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "c89_lp64",
+  "compliance_reason": "Hosted LP64 positive fixture exercising the 16384-byte hosted cumulative stack ceiling",
+  "header": "stack_ok_host.h",
+  "sources": [
+    "a.c",
+    "b.c"
+  ],
+  "tests": [
+    "test_stack_ok_host.c"
+  ],
+  "unverified_boundary": "Positive fixture for T-L1-STACK-CALLGRAPH on hosted profile",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -353,6 +353,11 @@
       "checkpoint": "9.8",
       "bytes": 4341,
       "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.8 (17c531822bb2, 3683704352 bytes, up from 3683700011 on pre-9.8 efc5d4a88949). Adds include/tartarus_arch.h hook contract in /opt/tartarus/include. No new component."
+    },
+    {
+      "checkpoint": "9.10",
+      "bytes": 358998,
+      "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.10 (0030c1991ae4, 3684063350 bytes, up from 3683704352 on pre-9.10 17c531822bb2). Adds cumulative stack call-graph pass (stackgraph.cpp) in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

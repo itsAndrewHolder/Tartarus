@@ -29,6 +29,13 @@ const (
 	HardCeilingQuarantineShellLOC   = 200
 	HardCeilingQuarantineFuncLines  = 60
 	HardCeilingQuarantineComplexity = 10
+
+	// Stack ceilings and call overhead (Q27, CP 9.10). Slices may declare a
+	// lower stack_budget in schema_version 2 manifests, never higher.
+	StackCeilingFreestanding = 4096
+	StackCeilingKernel       = 4096
+	StackCeilingHosted       = 16384
+	StackCallOverheadBytes   = 32
 )
 
 // Manifest schema versions (CP 3.1). v2 adds compliance, reason, kind, targets,
@@ -382,7 +389,10 @@ type Manifest struct {
 	CleanRoom       *CleanRoomConfig `json:"clean_room,omitempty"`
 	Adopted         *AdoptedConfig   `json:"adopted,omitempty"`
 	// CP 4.11: executable-level differential oracle (schema v2 only).
-	SizeBudget         *SizeBudget `json:"size_budget,omitempty"`
+	SizeBudget *SizeBudget `json:"size_budget,omitempty"`
+	// CP 9.10 (Q27): optional per-slice cumulative stack budget in bytes
+	// (schema v2 only, positive integer, never above the profile ceiling).
+	StackBudget        *int        `json:"stack_budget,omitempty"`
 	ExecOracle         *ExecOracle `json:"exec_oracle,omitempty"`
 	CBMCUnwind         int         `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string      `json:"unverified_boundary"`
@@ -631,6 +641,7 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 			{"adopted", m.Adopted != nil || m.Mode == ModeAdopted},
 			{"exec_oracle", m.ExecOracle != nil},
 			{"size_budget", m.SizeBudget != nil},
+			{"stack_budget", m.StackBudget != nil},
 			{"source_when", len(m.SourceWhen) > 0},
 			{"test_exit", len(m.TestExit) > 0},
 			{"open_at_halt", len(m.OpenAtHalt) > 0},
@@ -700,6 +711,9 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 		}
 	} else if len(strings.TrimSpace(m.ComplianceReason)) < 10 {
 		return fmt.Errorf("compliance %q requires compliance_reason of at least 10 characters explaining the non-portability", compliance)
+	}
+	if err := m.validateStackBudget(); err != nil {
+		return err
 	}
 	if kind := m.EffectiveKind(); !containsString(ManifestKinds, kind) {
 		return fmt.Errorf("invalid kind %q (expected library, executable, or kernel_image)", m.Kind)
@@ -1042,6 +1056,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error
 	}
 	if m.Compliance != "" {
 		return fmt.Errorf("compliance %q is forbidden when mode is 'adopted': adopted projects carry no compliance tier or MISRA claim", m.Compliance)
+	}
+	if err := m.validateStackBudget(); err != nil {
+		return err
 	}
 	if m.ComplianceReason != "" {
 		return fmt.Errorf("compliance_reason is forbidden when mode is 'adopted'")
@@ -2082,4 +2099,58 @@ func (m *Manifest) checkHostDependency(dep *Manifest) error {
 		return nil
 	}
 	return fmt.Errorf("pure-core rule: %s cannot depend on %s without kind: executable", m.Name, dep.Name)
+}
+
+// StackProfileLabel returns the Q27 profile label ("kernel", "hosted", or
+// "freestanding") used for stack ceilings and diagnostics (CP 9.10).
+func (m *Manifest) StackProfileLabel() string {
+	if m == nil {
+		return "freestanding"
+	}
+	if m.Env == "kernel" || m.EffectiveCompliance() == ComplianceGNU11Kernel {
+		return "kernel"
+	}
+	if m.Env == "hosted" {
+		return "hosted"
+	}
+	return "freestanding"
+}
+
+// StackCeiling returns the Q27 worst-case cumulative stack ceiling in bytes
+// for m's profile (4096 freestanding/kernel, 16384 hosted).
+func (m *Manifest) StackCeiling() int {
+	if m == nil {
+		return StackCeilingFreestanding
+	}
+	if m.Env == "kernel" || m.EffectiveCompliance() == ComplianceGNU11Kernel {
+		return StackCeilingKernel
+	}
+	if m.Env == "hosted" {
+		return StackCeilingHosted
+	}
+	return StackCeilingFreestanding
+}
+
+// EffectiveStackBudget returns the manifest's stack_budget if set, otherwise
+// the profile ceiling (Q27, CP 9.10).
+func (m *Manifest) EffectiveStackBudget() int {
+	if m != nil && m.StackBudget != nil && *m.StackBudget > 0 {
+		return *m.StackBudget
+	}
+	return m.StackCeiling()
+}
+
+func (m *Manifest) validateStackBudget() error {
+	if m.StackBudget == nil {
+		return nil
+	}
+	if *m.StackBudget <= 0 {
+		return fmt.Errorf("stack_budget must be a positive integer (got %d)", *m.StackBudget)
+	}
+	ceiling := m.StackCeiling()
+	if *m.StackBudget > ceiling {
+		return fmt.Errorf("stack_budget %d exceeds %s profile ceiling of %d bytes (Q27: slices may only lower their budget)",
+			*m.StackBudget, m.StackProfileLabel(), ceiling)
+	}
+	return nil
 }

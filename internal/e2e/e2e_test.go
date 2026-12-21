@@ -499,6 +499,9 @@ var negativeFixtures = []struct {
 	{"125_c11_12_6", "L1-tartarus-lint", "T-L1-MISRA-12-6"},
 	{"126_c11_11_10", "L1-tartarus-lint", "T-L1-MISRA-11-10"},
 	{"127_c11_atomics_on_tier0", "L1-gcc", "T-GCC--Wpedantic"},
+	{"128_stack_chain_freestanding", "L1-tartarus-lint", "T-L1-STACK-CALLGRAPH"},
+	{"129_stack_chain_hosted", "L1-tartarus-lint", "T-L1-STACK-CALLGRAPH"},
+	{"130_stack_budget_over", "L0-manifest", "T-L0-MANIFEST"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -933,6 +936,38 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				}
 				if rep.LockOrder == nil || len(rep.LockOrder.Edges) < 2 || len(rep.LockOrder.Cycles) < 1 {
 					t.Fatalf("expected lock_order edges and cycle on report, got %+v", rep.LockOrder)
+				}
+			}
+			if tc.dir == "128_stack_chain_freestanding" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && d.Fingerprint != "" &&
+						strings.Contains(d.Message, "stack_chain_fs_entry") &&
+						strings.Contains(d.Message, "chain_step6") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing fingerprinted freestanding stack chain diagnostic: %+v", rep.Diagnostics)
+				}
+				if rep.Stack == nil || len(rep.Stack.ByEntry) == 0 {
+					t.Fatalf("expected stack.by_entry on report, got %+v", rep.Stack)
+				}
+			}
+			if tc.dir == "129_stack_chain_hosted" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && d.Fingerprint != "" &&
+						strings.Contains(d.Message, "stack_chain_host_entry") &&
+						strings.Contains(d.Message, "host_step10") {
+						found = true
+					}
+				}
+				if !found {
+					t.Fatalf("missing fingerprinted hosted stack chain diagnostic: %+v", rep.Diagnostics)
+				}
+				if rep.Stack == nil || len(rep.Stack.ByEntry) == 0 {
+					t.Fatalf("expected stack.by_entry on report, got %+v", rep.Stack)
 				}
 			}
 			if tc.dir == "127_c11_atomics_on_tier0" {

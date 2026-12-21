@@ -47,6 +47,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `clean_room` | Locked clean-room provenance metadata (CP 4.0a, Rev 8.2): `{"spec", "upstream": {"name", "url", "commit", "license"}, "evidence_log"}`. |
 | `exec_oracle` | Locked executable-level differential oracle (CP 4.11): `{"reference_cmd", "candidate_cmd", "corpus_dir", "normalize"}`. Not allowed in `mode: adopted`. |
 | `size_budget` | Optional byte ceilings checked by `L4-size`. Set any of `text`, `rodata`, `data`, `bss`, and `regions`. Requires a contract-locked slice. |
+| `stack_budget` | Optional per-slice cumulative stack ceiling in bytes checked by `T-L1-STACK-CALLGRAPH` (CP 9.10, Q27). Must be a positive integer at most the profile ceiling (`4096` freestanding/kernel, `16384` hosted); slices may only lower their budget. |
 | `source_when` | Per-lane implementation selection (CP 6.5, CP 7.13a): `{"<listed source, tree source or test>": {"<fact>": "<value>", ...}}`. See "Selecting an implementation per lane" below; a test may carry a predicate only in a greenfield slice (CP 7.13b). |
 | `tree_sources` | Isolated assembly in the Tartarus arch tree that the slice links on the lanes its `source_when` predicate selects (CP 7.13): `["arch/<os>/<name>.<arch>.S", ...]`. See "Tree sources" below. |
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |

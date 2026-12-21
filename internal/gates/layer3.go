@@ -397,7 +397,7 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 	defer os.RemoveAll(tmpDir)
 
 	binPath := filepath.Join(tmpDir, t.bin+suffix)
-	incArgs := cIncludeRuntimeArgs(sliceDir, m, t.lane)
+	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, t.lane)
 	args := t.cflags()
 	args = append(args, incArgs...)
 	args = append(args, sliceSourcePaths(sliceDir, m, t.lane)...)

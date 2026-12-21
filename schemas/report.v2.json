@@ -93,7 +93,8 @@
       "items": {"$ref": "#/$defs/gnuInventoryEntry"}
     },
     "sandbox": {"$ref": "#/$defs/sandbox"},
-    "lock_order": {"$ref": "#/$defs/lockOrder"}
+    "lock_order": {"$ref": "#/$defs/lockOrder"},
+    "stack": {"$ref": "#/$defs/stack"}
   },
   "$defs": {
     "sandbox": {
@@ -156,6 +157,68 @@
           "type": "array",
           "items": {"$ref": "#/$defs/lockOrderEdge"}
         }
+      }
+    },
+    "stack": {
+      "description": "CP 9.10: merged cross-TU cumulative stack call graph per external entry point.",
+      "type": "object",
+      "required": ["budget_bytes", "ceiling_bytes", "call_overhead_bytes", "by_entry"],
+      "additionalProperties": false,
+      "properties": {
+        "budget_bytes": {"type": "integer", "minimum": 1},
+        "ceiling_bytes": {"type": "integer", "minimum": 1},
+        "call_overhead_bytes": {"type": "integer", "minimum": 0},
+        "lane_bounds": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/stackLaneBound"}
+        },
+        "by_entry": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/stackEntry"}
+        },
+        "notes": {
+          "type": "array",
+          "items": {"type": "string"}
+        }
+      }
+    },
+    "stackLaneBound": {
+      "type": "object",
+      "required": ["lane", "stack_bytes", "source"],
+      "additionalProperties": false,
+      "properties": {
+        "lane": {"type": "string", "minLength": 1},
+        "stack_bytes": {"type": "integer", "minimum": 1},
+        "source": {"type": "string", "minLength": 1}
+      }
+    },
+    "stackEntry": {
+      "type": "object",
+      "required": ["entry", "file", "line", "worst_bytes", "path"],
+      "additionalProperties": false,
+      "properties": {
+        "entry": {"type": "string", "minLength": 1},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0},
+        "worst_bytes": {"type": "integer", "minimum": 0},
+        "unbounded": {"type": "boolean"},
+        "unbounded_reason": {"type": "string"},
+        "path": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/stackPathFrame"}
+        }
+      }
+    },
+    "stackPathFrame": {
+      "type": "object",
+      "required": ["function", "file", "line", "frame_bytes", "overhead_bytes"],
+      "additionalProperties": false,
+      "properties": {
+        "function": {"type": "string", "minLength": 1},
+        "file": {"type": "string"},
+        "line": {"type": "integer", "minimum": 0},
+        "frame_bytes": {"type": "integer", "minimum": 0},
+        "overhead_bytes": {"type": "integer", "minimum": 0}
       }
     },
     "status": {

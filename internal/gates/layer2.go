@@ -32,6 +32,16 @@ func RunLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest) (g
 // dosBothSummary is the L2-dos summary when a slice ran in both modes.
 const dosBothSummary = "16-bit real mode + 32-bit DOS/32A"
 
+// dos16StackBytes is the 16-bit DOS stack size passed to wlink
+// (option stack=8192) and read by T-L1-STACK-CALLGRAPH (CP 9.10, A4).
+const dos16StackBytes = 8192
+
+// dosSkippedForConcurrentHosted reports the L2-dos skip rule shared between
+// runLayer2DOS and applicableLaneStackBounds (CP 9.10, A4).
+func dosSkippedForConcurrentHosted(m *contract.Manifest) bool {
+	return m.Env == "hosted" && m.Concurrency == "concurrent"
+}
+
 func runLayer2DOSBoth(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
 	// CP 7.13b: each test program the DOS lanes select runs in both modes.
 	progs := testPrograms(sliceDir, m, lanes.LaneDOS16)
@@ -108,7 +118,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		// variant or a C backend selected on asm_arch=dos (CP 9.5, A1).
 		return asmSkip("L2-dos", "dos", "dos")
 	}
-	if m.Env == "hosted" && m.Concurrency == "concurrent" {
+	if dosSkippedForConcurrentHosted(m) {
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:    "L2-dos",
@@ -525,7 +535,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	if use32 {
 		linkArgs = append(linkArgs, "option", "stub=/opt/watcom/binw/dos32a.exe")
 	} else {
-		linkArgs = append(linkArgs, "option", "stack=8192")
+		linkArgs = append(linkArgs, "option", fmt.Sprintf("stack=%d", dos16StackBytes))
 	}
 	linkArgs = append(linkArgs, "name", exeOut)
 	for _, o := range objs {

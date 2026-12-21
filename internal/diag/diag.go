@@ -294,6 +294,8 @@ type Report struct {
 	Sandbox *SandboxInfo `json:"sandbox,omitempty"`
 	// LockOrder (CP 9.2): merged cross-TU lock acquisition graph for concurrent slices.
 	LockOrder *LockOrderReport `json:"lock_order,omitempty"`
+	// Stack (CP 9.10): merged cross-TU cumulative stack call graph per external entry.
+	Stack *StackReport `json:"stack,omitempty"`
 }
 
 // LockOrderEdge records one directed lock-acquisition edge ("while holding From, acquire To").
@@ -317,6 +319,43 @@ type LockOrderReport struct {
 	Edges  []LockOrderEdge  `json:"edges"`
 	Cycles []LockOrderCycle `json:"cycles,omitempty"`
 	Notes  []string         `json:"notes,omitempty"`
+}
+
+// StackPathFrame records one function along an entry point's worst-case call chain (CP 9.10).
+type StackPathFrame struct {
+	Function      string `json:"function"`
+	File          string `json:"file"`
+	Line          int    `json:"line"`
+	FrameBytes    uint64 `json:"frame_bytes"`
+	OverheadBytes uint64 `json:"overhead_bytes"`
+}
+
+// StackEntry records the worst-case cumulative stack usage from one external-linkage entry point (CP 9.10).
+type StackEntry struct {
+	Entry           string           `json:"entry"`
+	File            string           `json:"file"`
+	Line            int              `json:"line"`
+	WorstBytes      uint64           `json:"worst_bytes"`
+	Unbounded       bool             `json:"unbounded,omitempty"`
+	UnboundedReason string           `json:"unbounded_reason,omitempty"`
+	Path            []StackPathFrame `json:"path"`
+}
+
+// StackLaneBound records one applicable lane's real stack size checked by T-L1-STACK-CALLGRAPH (CP 9.10, A4).
+type StackLaneBound struct {
+	Lane       string `json:"lane"`
+	StackBytes uint64 `json:"stack_bytes"`
+	Source     string `json:"source"`
+}
+
+// StackReport is the merged cross-TU cumulative stack report emitted by L1-tartarus-lint (CP 9.10).
+type StackReport struct {
+	BudgetBytes       uint64           `json:"budget_bytes"`
+	CeilingBytes      uint64           `json:"ceiling_bytes"`
+	CallOverheadBytes uint64           `json:"call_overhead_bytes"`
+	LaneBounds        []StackLaneBound `json:"lane_bounds,omitempty"`
+	ByEntry           []StackEntry     `json:"by_entry"`
+	Notes             []string         `json:"notes,omitempty"`
 }
 
 // SandboxInfo is the check container size (TARTARUS_SANDBOX_CPUS and

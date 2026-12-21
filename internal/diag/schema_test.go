@@ -352,3 +352,52 @@ func TestSchemaLockOrder(t *testing.T) {
 		t.Fatal("validator accepted unknown lock_order property")
 	}
 }
+
+// TestSchemaStack verifies schemas/report.v2.json accepts valid stack reports
+// and rejects malformed ones (CP 9.10).
+func TestSchemaStack(t *testing.T) {
+	rep := Report{
+		Status: StatusPass,
+		Phase:  PhaseVerify,
+		Slice:  "stack_ok_freestanding",
+		Gates:  []GateResult{{Name: "L1-tartarus-lint", Status: StatusPass}},
+		Stack: &StackReport{
+			BudgetBytes:       4096,
+			CeilingBytes:      4096,
+			CallOverheadBytes: 32,
+			LaneBounds: []StackLaneBound{
+				{Lane: "dos16", StackBytes: 8192, Source: "internal/gates/layer2.go:dos16StackBytes"},
+				{Lane: "leon3-bare", StackBytes: 65536, Source: "arch/leon3/leon3.ld:_stack_limit"},
+			},
+			ByEntry: []StackEntry{{
+				Entry:      "stack_ok_run",
+				File:       "a.c",
+				Line:       10,
+				WorstBytes: 3664,
+				Path: []StackPathFrame{
+					{Function: "stack_ok_run", File: "a.c", Line: 10, FrameBytes: 1800, OverheadBytes: 32},
+					{Function: "stack_ok_leaf", File: "b.c", Line: 8, FrameBytes: 1800, OverheadBytes: 32},
+				},
+			}},
+		},
+	}
+	rep.SortAndDedupe()
+	validateReportAgainstSchema(t, rep)
+
+	root, err := LoadSchemaFile(filepath.Join("..", "..", "schemas", "report.v2.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := json.Marshal(rep)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var bad map[string]any
+	if err := json.Unmarshal(raw, &bad); err != nil {
+		t.Fatal(err)
+	}
+	bad["stack"].(map[string]any)["extra"] = true
+	if errs := ValidateJSON(root, bad); len(errs) == 0 {
+		t.Fatal("validator accepted unknown stack property")
+	}
+}

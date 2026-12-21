@@ -41,3 +41,10 @@ var OSDecls embed.FS
 //
 //go:embed linux/t_os_sys.*.S
 var TreeSources embed.FS
+
+// Leon3LinkerScript is arch/leon3/leon3.ld (CP 9.10, Assembly ruling A4):
+// single source of truth for the LEON3 stack and trap-stack sizes until the
+// v0.4.1 memory-map table generates the linker script.
+//
+//go:embed leon3/leon3.ld
+var Leon3LinkerScript []byte

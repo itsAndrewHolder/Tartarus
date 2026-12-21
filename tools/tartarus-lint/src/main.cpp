@@ -4,6 +4,7 @@
 #include "checks_pp.h"
 #include "checks_threads.h"
 #include "json_out.h"
+#include "stackgraph.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
 extern "C" {
@@ -191,7 +192,9 @@ public:
                         tartarus::CrossTUState &CrossTU,
                         tartarus::AtomicsCrossTU &AtomicsCross,
                         std::shared_ptr<tartarus::Misra25PPState> M25PPState)
-        : Visitor_(Ctx, Cfg, Diags, CrossTU),
+        : Cfg_(Cfg),
+          Diags_(Diags),
+          Visitor_(Ctx, Cfg, Diags, CrossTU),
           ThreadsVisitor_(Ctx, Cfg, Diags, Visitor_.lockSummaries()),
           AtomicsVisitor_(Ctx, Cfg, Diags, AtomicsCross, M25PPState->atomicVoidLocations),
           M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
@@ -199,6 +202,7 @@ public:
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         Visitor_.finalizeTranslationUnit();
+        tartarus::runStackGraphPass(Ctx, Cfg_, Diags_);
         ThreadsVisitor_.run();
         AtomicsVisitor_.run();
         M25Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
@@ -206,6 +210,8 @@ public:
     }
 
 private:
+    const tartarus::LintConfig &Cfg_;
+    std::vector<tartarus::LintDiagnostic> &Diags_;
     tartarus::TartarusASTVisitor Visitor_;
     tartarus::ThreadsVisitor ThreadsVisitor_;
     tartarus::AtomicsVisitor AtomicsVisitor_;

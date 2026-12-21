@@ -1,0 +1,16 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "stack_chain_fs",
+  "locked_at": "2026-12-21T15:05:09Z",
+  "manifest_hash": "dac9796fec21a03b23886c4ff0129e5b7030c4b571f41cf3afe94a2b83ef9ce8",
+  "header_file": "stack_chain_fs.h",
+  "header_hash": "1097edd688214951e4b106715fb29cb64943c299726fb6ea1c26cfce7b09c92b",
+  "test_hashes": {
+    "test_chain.c": "24dbca457f04197a2e808f4ea6ecc634f3e66810ba375a121264ec31b367f483"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "lock_digest": "0c52b17e57252a80d4f9878419ea0ddb1065c67b229df997eb1e246d17a9c405"
+}

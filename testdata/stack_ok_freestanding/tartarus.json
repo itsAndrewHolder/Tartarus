@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "stack_ok_fs",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Positive CP 9.10 fixture: two-TU freestanding call chain staying just under the 4096-byte ceiling (3664 bytes)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "stack_ok_fs.h",
+  "sources": [
+    "a.c",
+    "b.c"
+  ],
+  "tests": [
+    "test_stack_ok_fs.c"
+  ],
+  "unverified_boundary": "Positive fixture for T-L1-STACK-CALLGRAPH on freestanding profile",
+  "max_retries": 10,
+  "max_amendments": 3
+}

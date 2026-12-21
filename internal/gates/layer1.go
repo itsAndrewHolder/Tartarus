@@ -24,19 +24,21 @@ type gateOutput struct {
 	RunClass string
 	// LockOrder (CP 9.2) holds the merged cross-TU lock graph from L1-tartarus-lint.
 	LockOrder *diag.LockOrderReport
+	// Stack (CP 9.10) holds the merged cross-TU cumulative stack graph from L1-tartarus-lint.
+	Stack *diag.StackReport
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
-	gs, ds, _ := runLayer1WithLockOrder(ctx, sliceDir, m, false)
+	gs, ds, _, _ := runLayer1WithReports(ctx, sliceDir, m, false)
 	return gs, ds
 }
 
-func runLayer1WithLockOrder(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport) {
+func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
 	if m.Triage == "foreign_quarantine" {
 		gs, ds := runLayer1Quarantine(ctx, sliceDir, m)
-		return gs, ds, nil
+		return gs, ds, nil, nil
 	}
 	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
 	tests := sliceTestPaths(sliceDir, m)
@@ -110,14 +112,18 @@ func runLayer1WithLockOrder(ctx context.Context, sliceDir string, m *contract.Ma
 	gates := make([]diag.GateResult, 0, len(outputs))
 	var diags []diag.Diagnostic
 	var lockOrder *diag.LockOrderReport
+	var stackRep *diag.StackReport
 	for _, o := range outputs {
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
 		if o.LockOrder != nil {
 			lockOrder = o.LockOrder
 		}
+		if o.Stack != nil {
+			stackRep = o.Stack
+		}
 	}
-	return gates, diags, lockOrder
+	return gates, diags, lockOrder, stackRep
 }
 
 func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
@@ -565,22 +571,18 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	for _, sf := range m.SpillFiles() {
 		args = append(args, "--test-file="+filepath.Clean(sf))
 	}
-	var lockOrderDir string
-	if m.Concurrency == "concurrent" {
-		dir, mkErr := os.MkdirTemp("", "tartarus-lockorder-*")
-		if mkErr != nil {
-			return gateOutput{
-				Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "create lock-order temp dir failed"},
-				Diags: []diag.Diagnostic{{
-					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
-					Severity: "error", Message: "create lock-order temp dir: " + mkErr.Error(),
-				}},
-			}
+	lintOutDir, mkErr := os.MkdirTemp("", "tartarus-lint-out-*")
+	if mkErr != nil {
+		return gateOutput{
+			Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "create lint outdir failed"},
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: "create lint outdir: " + mkErr.Error(),
+			}},
 		}
-		lockOrderDir = dir
-		defer os.RemoveAll(lockOrderDir)
-		args = append(args, "--outdir="+lockOrderDir)
 	}
+	defer os.RemoveAll(lintOutDir)
+	args = append(args, "--outdir="+lintOutDir)
 	stdFlag, _ := contract.StdFlag(m)
 	args = append(args, allFiles...)
 	// CP 8.16: glibc's <ctype.h> expands isdigit(c) and friends into a table
@@ -616,8 +618,8 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	diag.ApplyComplianceSeverity(ds, m.EffectiveCompliance())
 	// CP 9.2: merge per-TU lock-order edges and detect cross-TU cycles (Dir 5.2).
 	var lockOrder *diag.LockOrderReport
-	if lockOrderDir != "" {
-		lo, loDiags, loErr := runLockOrderMerge(lockOrderDir)
+	if m.Concurrency == "concurrent" {
+		lo, loDiags, loErr := runLockOrderMerge(lintOutDir)
 		if loErr != nil {
 			ds = append(ds, diag.Diagnostic{
 				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
@@ -627,6 +629,19 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			lockOrder = lo
 			ds = append(ds, loDiags...)
 		}
+	}
+	// CP 9.10: merge per-TU stack call graphs and check cumulative budgets (Q27, A4).
+	var stackRep *diag.StackReport
+	hasProductionC := len(sliceSourcePaths(sliceDir, m, "")) > 0
+	sr, srDiags, srErr := runStackGraphMerge(lintOutDir, m, hasProductionC)
+	if srErr != nil {
+		ds = append(ds, diag.Diagnostic{
+			Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+			Severity: "error", Message: "stack-graph merge failed: " + srErr.Error(),
+		})
+	} else {
+		stackRep = sr
+		ds = append(ds, srDiags...)
 	}
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
@@ -674,9 +689,9 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 				Severity: "error", Message: strings.TrimSpace(res.Stderr),
 			}}
 		}
-		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder}
+		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
 	}
-	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder}
+	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
 }
 
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
