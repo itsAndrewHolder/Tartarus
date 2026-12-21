@@ -318,6 +318,19 @@ int main(void)
     tr_time(&fails);
     tr_signals(t_os_sys_getpid(), &fails);
     tr_sockets(&fails);
+    {
+        t_usys mask[32] = { 0 };
+        t_isys rc = t_os_sys_sched_getaffinity(0, 128U, mask);
+
+        if (rc <= 0L) {
+            ++fails;
+        } else {
+            rc = t_os_sys_sched_setaffinity(0, 128U, mask);
+            if (rc != 0L) {
+                ++fails;
+            }
+        }
+    }
     /* The mismatch count is the line L4-diff-exec compares across lanes.
      * Any mismatch returns 1, not the expected 3 (T-TEST-EXIT); otherwise
      * the program ends through the exit wrapper under test. */

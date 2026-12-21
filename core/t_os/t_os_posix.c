@@ -1,4 +1,5 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
+#include <pthread.h>
 #include <fcntl.h>
 #include <errno.h>
 #include <limits.h>
@@ -777,4 +778,79 @@ t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms)
     }
     t_assert((res.val <= n) ? T_TRUE : T_FALSE);
     return res;
+}
+
+/* The doctor qualifies this whole pthread API under strict C89. libc
+ * establishes TLS before entry. Attribute storage dies before return. */
+t_os_status_t t_os_be_create(t_u32 bytes, t_os_entry_t entry, void *arg, t_os_thread_t *th)
+{
+    pthread_attr_t attr;
+    t_os_status_t st = T_OS_ERR_IO;
+    t_i32 rc = pthread_attr_init(&attr);
+
+    if (rc == 0) {
+        rc = pthread_attr_setstacksize(&attr, bytes);
+        if (rc == 0) {
+            rc = pthread_create(&th->native, &attr, entry.run, arg);
+            if (rc == 0) {
+                st = T_OS_OK;
+            }
+        } else {
+            st = T_OS_BAD_ARG;
+        }
+        rc = pthread_attr_destroy(&attr);
+        t_assert((rc == 0) ? T_TRUE : T_FALSE);
+    }
+    return st;
+}
+
+t_os_status_t t_os_be_join(const t_os_thread_t *th)
+{
+    t_i32 rc = pthread_join(th->native, NULL);
+    return (rc == 0) ? T_OS_OK : T_OS_ERR_IO;
+}
+
+t_os_status_t t_os_be_class(const t_os_thread_t *th, t_u32 prio, t_bool rt)
+{
+    struct sched_param param = { 0 };
+    t_i32 policy = (rt == T_TRUE) ? SCHED_FIFO : SCHED_OTHER;
+    t_i32 rc;
+
+    param.sched_priority = (int)prio;
+    rc = pthread_setschedparam(th->native, policy, &param);
+    return (rc == 0) ? T_OS_OK : T_OS_ERR_IO;
+}
+
+/* Linux cpumask uses native unsigned long words. Pack by bit position
+ * on both byte orders, including big-endian LP64. */
+t_os_status_t t_os_be_pin(const t_u32 *mask)
+{
+    t_usys raw[T_OS_MASK_WORDS] = { 0 };
+    t_u32 i;
+    t_u32 stride = (t_u32)sizeof(t_usys) / 4U;
+    t_isys rc;
+
+    t_assert(((stride == 1U) || (stride == 2U)) ? T_TRUE : T_FALSE);
+    for (i = 0U; i < (t_u32)T_OS_MASK_WORDS; ++i) {
+        raw[i / stride] |= (t_usys)mask[i] << (((t_usys)i % (t_usys)stride) * 32UL);
+    }
+    rc = t_os_sys_sched_setaffinity(0, 4U * (t_u32)T_OS_MASK_WORDS, raw);
+    return (rc == 0L) ? T_OS_OK : T_OS_ERR_IO;
+}
+
+t_os_status_t t_os_be_allowed(t_u32 *mask)
+{
+    t_usys raw[T_OS_MASK_WORDS] = { 0 };
+    t_u32 i;
+    t_u32 stride = (t_u32)sizeof(t_usys) / 4U;
+    t_isys rc = t_os_sys_sched_getaffinity(0, 4U * (t_u32)T_OS_MASK_WORDS, raw);
+
+    t_assert(((stride == 1U) || (stride == 2U)) ? T_TRUE : T_FALSE);
+    if (rc < 0L) {
+        return (rc == -(t_isys)EINVAL) ? T_OS_ERR_RANGE : T_OS_ERR_IO;
+    }
+    for (i = 0U; i < (t_u32)T_OS_MASK_WORDS; ++i) {
+        mask[i] = (t_u32)(raw[i / stride] >> (((t_usys)i % (t_usys)stride) * 32UL));
+    }
+    return T_OS_OK;
 }

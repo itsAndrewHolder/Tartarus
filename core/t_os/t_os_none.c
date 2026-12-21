@@ -255,3 +255,39 @@ t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms)
     }
     return os_none_unsupported();
 }
+
+t_os_status_t t_os_be_create(t_u32 bytes, t_os_entry_t entry, void *arg, t_os_thread_t *th)
+{
+    (void)bytes;
+    t_assert((entry.run != NULL) ? T_TRUE : T_FALSE);
+    (void)arg;
+    t_assert((th->live == T_FALSE) ? T_TRUE : T_FALSE);
+    th->live = T_FALSE;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_join(const t_os_thread_t *th)
+{
+    (void)th;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_class(const t_os_thread_t *th, t_u32 prio, t_bool rt)
+{
+    (void)th;
+    (void)prio;
+    (void)rt;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_pin(const t_u32 *mask)
+{
+    (void)mask;
+    return T_OS_UNSUPPORTED;
+}
+
+t_os_status_t t_os_be_allowed(t_u32 *mask)
+{
+    mask[0] = 0U;
+    return T_OS_UNSUPPORTED;
+}

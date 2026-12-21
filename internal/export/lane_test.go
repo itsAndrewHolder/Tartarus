@@ -99,7 +99,7 @@ func TestExportLane(t *testing.T) {
 			t.Fatal(err)
 		}
 
-		for _, lane := range []string{"", lanes.LaneX8664Musl, lanes.LaneSPARCUser, lanes.LaneDOS16} {
+		for _, lane := range []string{"", lanes.LaneX8664Clang, lanes.LaneX8664Musl, lanes.LaneSPARCUser, lanes.LaneDOS16} {
 			want := lane
 			if want == "" {
 				want = lanes.HostLane
@@ -135,7 +135,10 @@ func TestExportLane(t *testing.T) {
 			if _, err := os.Stat(filepath.Join(out, other)); err == nil {
 				t.Fatalf("lane %s: exported both sync backends", want)
 			}
-			hostBuilt := want != lanes.LaneDOS16 && want != lanes.LaneSPARCUser
+			// CP 9.11: x86_64-musl defines pointer t_thread_native_t (struct __pthread *)
+			// unlike host glibc unsigned long, so the host compiler cannot build musl's ABI;
+			// x86_64-clang shares glibc's ABI and builds on the host.
+			hostBuilt := want == lanes.HostLane || want == lanes.LaneX8664Clang
 			if res.Verified != hostBuilt {
 				t.Fatalf("lane %s: verified=%v (log %q)", want, res.Verified, res.VerifyLog)
 			}

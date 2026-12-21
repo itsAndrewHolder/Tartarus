@@ -26,3 +26,5 @@ linux shutdown 2
 linux getsockopt 5
 linux fcntl 3
 linux poll 3
+linux sched_getaffinity 3
+linux sched_setaffinity 3

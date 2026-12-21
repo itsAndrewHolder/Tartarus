@@ -153,6 +153,18 @@ typedef struct {
 	default:
 		return "", fmt.Errorf("%w: lane %s has unknown sync backend %q", ErrUsage, l.Name, l.SyncBackend)
 	}
+	// The pthread adapter passes this field directly to pthread_create.
+	// Lanes whose pthread_t is not unsigned long (e.g. musl's opaque pointer)
+	// declare ThreadNativeType in the lane registry.
+	threadType := l.ThreadNativeType
+	if threadType == "" {
+		threadType = "unsigned long"
+	}
+	if strings.HasSuffix(threadType, "*") {
+		fmt.Fprintf(&b, "\ntypedef %st_thread_native_t;\n", threadType)
+	} else {
+		fmt.Fprintf(&b, "\ntypedef %s t_thread_native_t;\n", threadType)
+	}
 	// Zero is a conservative fallback for an unregistered target.
 	id := 0
 	for i, name := range lanes.Names() {

@@ -59,6 +59,7 @@
 typedef enum t_os_status_e {
     T_OS_OK = 0,
     T_OS_ERR_ARG = 1,
+    T_OS_BAD_ARG = T_OS_ERR_ARG,
     T_OS_ERR_BADF = 2,
     T_OS_ERR_MODE = 3,
     T_OS_ERR_FULL = 4,
@@ -560,5 +561,51 @@ typedef struct t_os_pollfd_s {
  */
 t_os_status_t t_os_poll(const t_os_t *os, t_os_pollfd_t *set, t_u32 n, t_u64 timeout_ns,
                         t_u32 *ready);
+
+/* Linux uses a caller-owned, zero-initialized, noncopyable handle.
+ * One owner serializes create, set_class and join. Keep arg alive until
+ * join succeeds. A failed join leaves the handle live for retry.
+ * The entry follows the pthread ABI. Its return value is discarded.
+ * Normal class requires priority 0, FIFO takes 1..99 and may need privilege.
+ * An invalid argument or ownership state returns BAD_ARG. A refused
+ * OS operation returns ERR_IO. Unavailable backends return UNSUPPORTED.
+ * Stack size is in bytes, at least 16384 and subject to the lane minimum. */
+typedef struct t_os_entry_s {
+    void *(*const run)(void *context);
+} t_os_entry_t;
+/* A native identifier is valid only while live is true. */
+typedef struct t_os_thread_s {
+    t_thread_native_t native;
+    t_bool live;
+} t_os_thread_t;
+
+/* Start entry with arg on a fresh stack and publish the handle on success. */
+t_os_status_t t_os_thread_create(t_u32 stack_bytes, t_os_entry_t entry, void *arg,
+                                 t_os_thread_t *th);
+/* Wait for a live thread and consume its handle on success. */
+t_os_status_t t_os_thread_join(t_os_thread_t *th);
+/* Apply the requested priority and scheduling policy to a live thread. */
+t_os_status_t t_os_thread_set_class(const t_os_thread_t *th, t_u32 prio, t_bool rt);
+
+/* Bit i % 32 of word i / 32 names logical CPU i. Pass 1..32 words.
+ * A short output returns ERR_RANGE, never a truncated success. CPU count
+ * is the calling thread's allowed count. Node masks are system-wide.
+ * Intersect with allowed CPUs before pinning, then touch memory locally.
+ * Node IDs may be sparse. Count reports the number of online nodes.
+ * A null mask, invalid word count or empty affinity returns BAD_ARG.
+ * Linux intersects requests with the task cpuset. Read back the actual
+ * affinity to detect restrictions. Output is valid only on success.
+ * Missing sysfs topology returns UNSUPPORTED. */
+enum { T_OS_MASK_WORDS = 32 };
+/* Count CPUs in the current affinity mask. */
+t_os_status_t t_os_cpu_count(t_u32 *n);
+/* Restrict the calling thread to a nonempty set of CPUs. */
+t_os_status_t t_os_affinity_set(const t_u32 *mask_words, t_u32 n_words);
+/* Read the calling thread affinity, zero extending to n_words. */
+t_os_status_t t_os_affinity_get(t_u32 *mask_words, t_u32 n_words);
+/* Return the number of online NUMA nodes. */
+t_os_status_t t_os_numa_node_count(t_u32 *n);
+/* Read one online node's CPUs. IDs >= 1024 return ERR_RANGE; offline return BAD_ARG. */
+t_os_status_t t_os_numa_node_cpus(t_u32 node, t_u32 *mask_words, t_u32 n_words);
 
 #endif /* T_OS_H */

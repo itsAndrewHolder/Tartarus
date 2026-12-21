@@ -161,9 +161,10 @@ type Lane struct {
 	// are the size and alignment of the native pthread_mutex_t, measured with
 	// the lane's own compiler (TestSyncBackend/abi_and_threads re-proves them);
 	// tartarus gen lanetypes gives t_mutex_t exactly that storage.
-	SyncBackend string `json:"sync_backend"`
-	MutexSize   int    `json:"mutex_size,omitempty"`
-	MutexAlign  int    `json:"mutex_align,omitempty"`
+	SyncBackend      string `json:"sync_backend"`
+	MutexSize        int    `json:"mutex_size,omitempty"`
+	MutexAlign       int    `json:"mutex_align,omitempty"`
+	ThreadNativeType string `json:"thread_native_type,omitempty"`
 	// U64Backend is the lane's t_u64 backend (CP 6.5): the build compiles a
 	// slice source whose manifest source_when says u64_backend=<this> and
 	// skips the other backend's source. UnsignedLongBits is the width of
@@ -286,6 +287,10 @@ var OSDeclFuncs = []OSDeclFunc{
 	{"getsockopt", ""},
 	{"fcntl", "fcntl.h"},
 	{"poll", ""},
+	// CP 9.11: Tier 0 never includes <sched.h> (card Done-when) and Linux
+	// affinity calls are GNU extensions, so they have no libc path on any lane.
+	{"sched_getaffinity", ""},
+	{"sched_setaffinity", ""},
 }
 
 // isOSDeclFunc reports whether fn is in OSDeclFuncs.
@@ -574,7 +579,8 @@ var registry = []Lane{
 		AsmArch:         "x86_64",
 		Toolchain:       "musl-gcc",
 		SyncBackend:     SyncPthreads, MutexSize: 40, MutexAlign: 8,
-		U64Backend: U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
+		ThreadNativeType: "struct __pthread *",
+		U64Backend:       U64Native, UnsignedLongBits: 64, FloatEval: FloatEvalBinary64, OSBackend: OSPosix,
 	},
 	{
 		Name:            LaneWinLLP64MinGW,

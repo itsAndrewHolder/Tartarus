@@ -64,6 +64,8 @@ typedef struct {
     unsigned long storage[5];
 } t_mutex_t;
 
+typedef unsigned long t_thread_native_t;
+
 enum { T_PAGING_LANE = 4 };
 
 #endif /* TARTARUS_TYPES_H */

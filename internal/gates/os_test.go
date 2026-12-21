@@ -32,6 +32,7 @@ func osHostFlags(std string) []string {
 		"-I" + filepath.Join(f64Repo, "include", "lanes", lanes.LaneX8664GCC),
 		"-I" + filepath.Join(f64Repo, "include"),
 		"-I" + filepath.Join(f64Repo, "core", "t_os"),
+		"-pthread",
 		"-I" + filepath.Join(f64Repo, "core", "t_u64"),
 		"-I" + filepath.Join(f64Repo, "core", "t_f64")}
 }
@@ -47,12 +48,13 @@ func osHostSources(t *testing.T, backend string) []string {
 			files = append(files, filepath.Join(f64Repo, filepath.FromSlash(src)))
 		}
 	} else {
-		files = []string{filepath.Join(dir, "t_os.c"), filepath.Join(dir, backend)}
+		files = []string{filepath.Join(dir, "t_os.c"), filepath.Join(dir, "t_os_threads.c"), filepath.Join(dir, "t_os_topology.c"), filepath.Join(dir, backend)}
 	}
 	files = append(files, depSourcePaths(m, lanes.LaneX8664GCC)...)
 	// CP 8.21b: the CPU file is the lane runtime, linked once.
 	return uniquePaths(append(files,
 		filepath.Join(f64Repo, "include", "tartarus_runtime.c"),
+		filepath.Join(f64Repo, "include", "tartarus_sync_pthreads.c"),
 		filepath.Join(f64Repo, "include", "tartarus_rt_assert.c"),
 		filepath.Join(f64Repo, "arch", "linux", "t_os_sys.x86_64.S"),
 		filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c")))

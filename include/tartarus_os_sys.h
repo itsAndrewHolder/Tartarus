@@ -101,4 +101,12 @@ t_isys t_os_sys_k_fcntl(t_usys nr, t_usys fd, t_usys cmd, t_usys arg);
 /* poll: the typed entry of the generic stub; the binding passes the call number first. */
 t_isys t_os_sys_k_poll(t_usys nr, void *fds, t_usys n, t_usys timeout);
 
+/* sched_getaffinity: the typed entry of the generic stub; the binding
+ * passes the call number first. */
+t_isys t_os_sys_k_sched_getaffinity(t_usys nr, t_usys pid, t_usys size, t_usys *mask);
+
+/* sched_setaffinity: the typed entry of the generic stub; the binding
+ * passes the call number first. */
+t_isys t_os_sys_k_sched_setaffinity(t_usys nr, t_usys pid, t_usys size, const t_usys *mask);
+
 #endif /* TARTARUS_OS_SYS_H */

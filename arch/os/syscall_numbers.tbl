@@ -26,6 +26,8 @@ linux x86_64 shutdown shutdown 48
 linux x86_64 getsockopt getsockopt 55
 linux x86_64 fcntl fcntl 72
 linux x86_64 poll poll 7
+linux x86_64 sched_getaffinity sched_getaffinity 204
+linux x86_64 sched_setaffinity sched_setaffinity 203
 linux x86_64 sig_int SIGINT 2
 linux x86_64 sig_term SIGTERM 15
 linux x86_64 sig_hup SIGHUP 1
@@ -59,6 +61,8 @@ linux i386 shutdown shutdown 373
 linux i386 getsockopt getsockopt 365
 linux i386 fcntl fcntl 55
 linux i386 poll poll 168
+linux i386 sched_getaffinity sched_getaffinity 242
+linux i386 sched_setaffinity sched_setaffinity 241
 linux i386 sig_int SIGINT 2
 linux i386 sig_term SIGTERM 15
 linux i386 sig_hup SIGHUP 1
@@ -92,6 +96,8 @@ linux sparc shutdown shutdown 134
 linux sparc getsockopt getsockopt 118
 linux sparc fcntl fcntl 92
 linux sparc poll poll 153
+linux sparc sched_getaffinity sched_getaffinity 260
+linux sparc sched_setaffinity sched_setaffinity 261
 linux sparc sig_int SIGINT 2
 linux sparc sig_term SIGTERM 15
 linux sparc sig_hup SIGHUP 1
@@ -125,6 +131,8 @@ linux sparc64 shutdown shutdown 134
 linux sparc64 getsockopt getsockopt 118
 linux sparc64 fcntl fcntl 92
 linux sparc64 poll poll 153
+linux sparc64 sched_getaffinity sched_getaffinity 260
+linux sparc64 sched_setaffinity sched_setaffinity 261
 linux sparc64 sig_int SIGINT 2
 linux sparc64 sig_term SIGTERM 15
 linux sparc64 sig_hup SIGHUP 1

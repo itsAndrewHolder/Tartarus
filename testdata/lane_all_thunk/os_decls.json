@@ -25,5 +25,7 @@
   "shutdown": "thunk",
   "getsockopt": "thunk",
   "fcntl": "thunk",
-  "poll": "thunk"
+  "poll": "thunk",
+  "sched_getaffinity": "thunk",
+  "sched_setaffinity": "thunk"
 }

@@ -179,6 +179,13 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	for i, prof := range profiles {
 		go func(idx int, p buildProfile) {
 			defer wg.Done()
+			// The sources agree across profiles, but pthread_t is a pointer
+			// on musl and an unsigned long on glibc. Use each lane's ABI.
+			gateLanes := lanes.ForGate(p.Gate, false)
+			if len(gateLanes) != 1 || gateLanes[0] == lanes.LaneAnalysis {
+				panic("layer4 profile gate " + p.Gate + " did not resolve to a single execution lane")
+			}
+			profileArgs := cIncludeRuntimeArgsForLane(sliceDir, m, gateLanes[0])
 			outs := make([]gateOutput, len(progs))
 			var trs []TraceResult
 			for j, prog := range progs {
@@ -187,7 +194,7 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 				if j > 0 {
 					q.Sizes = nil // one size row per lane: the first program's
 				}
-				out, tr := runProfile(ctx, sliceDir, tmpDir, incArgs, inputsFor(prog), q, m.AssertSites)
+				out, tr := runProfile(ctx, sliceDir, tmpDir, profileArgs, inputsFor(prog), q, m.AssertSites)
 				outs[j] = out
 				trs = append(trs, labelTraces(prog, tr)...)
 			}

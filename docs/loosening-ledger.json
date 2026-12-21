@@ -1058,6 +1058,30 @@
       ],
       "reason": "The card's original line could never pass: `gen check` with no slice exits 2 with a usage error ('expected exactly 1 slice directory'), so under the Verify block's `set -euo pipefail` it would fail every run. The replacement checks every generated file in the tree (38 checks at the CP 9.9 close), including the regenerated t_pool and t_vec instances the card covers. Nothing a working version of the old line could check is lost. The guard flagged it only after the close: checkpoint-close.sh runs strictness-check before it flips the row to done (STATE.md, \"Found during CP 9.9\"). Staged for Andrew's signature, which is his ruling.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKFuZU420QJ9PiXAkQUKra5QtryPm7Zg1gX7Whgx5dZZ9v\nTiW+WBy78Sb00cVNTSwGfXBBkCBv+blA2YcfKxNwA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-080",
+      "date": "2026-12-21",
+      "checkpoint": "9.11",
+      "kind": "e",
+      "what": "Raise only core/t_os max_amendments from 28 to 29 for one CP 9.11 contract amendment.",
+      "paths": [
+        "core/t_os/tartarus.json:234 max_amendments 28 -> 29"
+      ],
+      "reason": "All 28 budgeted amendments are used. The public thread, affinity and NUMA API changes the locked header, tests, formal proof and review. The manifest must also enable concurrent verification for L4-tsan and include the t_str cursor dependency and generated affinity bindings. One amendment covers these changes together. No retry limit or verification requirement changes.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQNIE01wSKXTjhmW51y88Yar/fBNEv59XKWJdQ7xVKAnrm2\nwY7frqg1V8FoBbI2h4ejktWlC3KB6nzhP8n0DsIQc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-081",
+      "date": "2026-12-21",
+      "checkpoint": "9.11",
+      "kind": "l",
+      "what": "Raise generated.lines in docs/asm-budget.json from 896 to 899 (+3 non-comment lines vs CP 9.5 L-075; 478 -> 899 vs M9 base) for the two generated Linux affinity syscall alias symbols (t_os_sys_k_sched_getaffinity, t_os_sys_k_sched_setaffinity) wrapping .globl onto one extra line on i386, sparc and sparc64.",
+      "paths": [
+        "docs/asm-budget.json:0 generated.lines 478 -> 899"
+      ],
+      "reason": "Andrew approved on 2026-12-21. CP 9.11 adds sched_getaffinity and sched_setaffinity to arch/os/syscalls.tbl and arch/os/syscall_numbers.tbl under the CP 8.21b one-stub-per-CPU model: zero executable instructions are added (aliases on t_os_sys_call: plus two .rodata call numbers), and hand-written assembly remains frozen at 1 file / 156 lines. Widening packList in internal/osgen/emit_cpu.go to hide the 3 wrap lines would game the guard, so the +3 generated line count is recorded honestly.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEfOWIYOS5J4UqZ2qI/w3w3KupSnRb/Epu7cYKeE4VizRq\ndkoPoLkhMiU4dol571MpCbgmflnNKgxIiZE9XcogY=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

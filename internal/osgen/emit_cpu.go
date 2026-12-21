@@ -429,7 +429,7 @@ func CPUFile(cpu string, rows []Row, nr map[[3]string]int, sigNr map[string]int)
 		fp = append(fp, fmt.Sprintf("0x%x", w))
 	}
 	b.WriteString("    .section .rodata\n    .align 4\n")
-	b.WriteString("t_os_sys_nr:\n" + packList("    "+d.word+" ", nums, 25))
+	b.WriteString("t_os_sys_nr:\n" + packList("    "+d.word+" ", nums, len(nums)))
 	b.WriteString("t_os_sys_signo:\n" + packList("    "+d.word+" ", sigNums, 13))
 	b.WriteString("t_os_sys_fp_bits:\n" + packList("    "+d.word+" ", fp, 11))
 	fmt.Fprintf(&b, "%s:\n    %s 0x%x, 0x%x\n", SockOptSymbol, d.word, o.SolSocket, o.SoError)

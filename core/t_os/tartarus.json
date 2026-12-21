@@ -5,9 +5,9 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and where it did not a generated C binding that passes the call number to the CPU's one system-call entry in the lane runtime (arch/linux/t_os_sys.<cpu>.S, declared in include/tartarus_os_sys.h, which also holds the signal handler entries, the restorer and the FP register access), uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported. It also reads the monotonic and real-time clocks, sleeps, and waits or notifies on a caller-owned word on POSIX lanes, and watches, ignores and raises signals through generated handler bodies that only set a caller-registered flag word, polled with t_os_flag_take. UART clocks report lane ticks; UART has no signals. It reads and sets the rounding mode, reads and clears the exception flags and switches flush-to-zero where the CPU has it through generated register reads and writes of the FP control and status register on POSIX lanes (in place of C99's floating-point environment header); UART and none have no FP environment. It opens TCP and UDP sockets over IPv4 and IPv6 with numeric addresses (t_os_addr_t, packed in C into the Linux kernel's sockaddr layout), binds, listens, accepts, connects, sends, receives, shuts down, switches nonblocking mode, takes the pending socket error and polls handles for readiness on POSIX lanes, the socket calls and poll through the generated system-call bindings only (no socket header in Tier 0; poll's C library path would convert an untyped pointer) and fcntl through the C library where the probe finds it; UART and none have no sockets.",
+  "purpose": "The Tier 0 OS boundary for C89 in place of stdio and stdlib: file-descriptor I/O (open, read, write, close, seek), a secure unnamed temporary file and a halt with an exit status, through a caller-owned handle table (t_os_t) that refuses bad arguments, wrong modes and closed handles before any backend runs; one backend per lane from the registry's os_backend: posix makes each OS call through the seam t_os_sys.h, which per function is the C library where the doc-os-decls probe found its strict-C89 declaration and where it did not a generated C binding that passes the call number to the CPU's one system-call entry in the lane runtime (arch/linux/t_os_sys.<cpu>.S, declared in include/tartarus_os_sys.h, which also holds the signal handler entries, the restorer and the FP register access), uart writes to the guest console of the bare DOS and LEON3 lanes, none is unsupported. It also reads the monotonic and real-time clocks, sleeps, and waits or notifies on a caller-owned word on POSIX lanes, and watches, ignores and raises signals through generated handler bodies that only set a caller-registered flag word, polled with t_os_flag_take. UART clocks report lane ticks; UART has no signals. It reads and sets the rounding mode, reads and clears the exception flags and switches flush-to-zero where the CPU has it through generated register reads and writes of the FP control and status register on POSIX lanes (in place of C99's floating-point environment header); UART and none have no FP environment. It opens TCP and UDP sockets over IPv4 and IPv6 with numeric addresses (t_os_addr_t, packed in C into the Linux kernel's sockaddr layout), binds, listens, accepts, connects, sends, receives, shuts down, switches nonblocking mode, takes the pending socket error and polls handles for readiness on POSIX lanes, the socket calls and poll through the generated system-call bindings only (no socket header in Tier 0; poll's C library path would convert an untyped pointer) and fcntl through the C library where the probe finds it; UART and none have no sockets. Caller-owned joinable threads, scheduling class, CPU masks and first-touch NUMA placement through Linux affinity and sysfs topology.",
   "env": "freestanding",
-  "concurrency": "pure",
+  "concurrency": "concurrent",
   "memory": "static",
   "compliance": "portable",
   "header": "t_os.h",
@@ -49,7 +49,11 @@
     "t_os_sys_fcntl_sys.c",
     "t_os_sys_poll_sys.c",
     "t_os_uart.c",
-    "t_os_none.c"
+    "t_os_none.c",
+    "t_os_threads.c",
+    "t_os_topology.c",
+    "t_os_sys_sched_getaffinity_sys.c",
+    "t_os_sys_sched_setaffinity_sys.c"
   ],
   "source_when": {
     "t_os_posix.c": {
@@ -202,6 +206,14 @@
     },
     "test_t_os_fp.c": {
       "os_backend": "posix"
+    },
+    "t_os_sys_sched_getaffinity_sys.c": {
+      "os_backend": "posix",
+      "os_decl.sched_getaffinity": "thunk"
+    },
+    "t_os_sys_sched_setaffinity_sys.c": {
+      "os_backend": "posix",
+      "os_decl.sched_setaffinity": "thunk"
     }
   },
   "tests": [
@@ -213,12 +225,13 @@
     "test_t_os_trace.c": 3
   },
   "formal_harnesses": [
-    "formal_t_os.c"
+    "formal_t_os.c",
+    "formal_t_os_threads.c"
   ],
   "cbmc_unwind": 34,
-  "unverified_boundary": "The selected t_os_sys_* libc calls and generated Linux thunks and the guest console and counter are outside the proof. L5 models OS and counter outcomes, proves the file handle protocol and checks status and output invariants for clocks and wait/notify. Gate tests exercise the real calls on Linux, including the real-kernel rows, and check tick units and unsupported operations on DOS and LEON3. The hosted oracle compares clocks and sleep with libc and futex statuses with the kernel ABI. The generated signal handler bodies, restorer and signal tables are outside the proof: L5 proves the flag protocol (a take reports a set flag once and clears only a flag it read as set) with the body modelled as a store of 1, the gate tests raise every watched signal for real, including on the real-kernel rows, and the hosted signal oracle compares the signal and pipe thunks and the tables with libc. The generated FP environment reads and writes and their bit table are outside the proof: L5 checks the argument refusals and the statuses with the register and table nondeterministic, the gate tests set every rounding mode for real (test_t_os_fp.c prints the directed quotients, compared across the posix lanes, the real-kernel rows included), and the hosted FP oracle compares the x86_64 and i386 regops and tables with the C library's C99 floating-point environment; the SPARC tables are checked by the same gate tests on the SPARC user and real-kernel lanes and by the cross-lane comparison of the directed quotients. The generated socket thunks and their SOL_SOCKET and SO_ERROR table are outside the proof: L5 proves the address pack and unpack round trip both ways with no overflow and the socket and poll invariants over any OS answer, the gate tests run a loopback TCP echo, a UDP round trip and refused connects on every posix lane, the real-kernel rows included, and the hosted socket oracle compares the x86_64 and i386 thunks, the table and the constants with libc on the host's loopback. test_t_os_trace.c checks I/O seam results and ends with t_os_sys_exit(3). The open-file limit and generation wrap-around are not reached in the four symbolic file operations; the unit tests reach the open-file limit.",
+  "unverified_boundary": "The selected t_os_sys_* libc calls and generated Linux thunks and the guest console and counter are outside the proof. L5 models OS and counter outcomes, proves the file handle protocol and checks status and output invariants for clocks and wait/notify. Gate tests exercise the real calls on Linux, including the real-kernel rows, and check tick units and unsupported operations on DOS and LEON3. The hosted oracle compares clocks and sleep with libc and futex statuses with the kernel ABI. The generated signal handler bodies, restorer and signal tables are outside the proof: L5 proves the flag protocol (a take reports a set flag once and clears only a flag it read as set) with the body modelled as a store of 1, the gate tests raise every watched signal for real, including on the real-kernel rows, and the hosted signal oracle compares the signal and pipe thunks and the tables with libc. The generated FP environment reads and writes and their bit table are outside the proof: L5 checks the argument refusals and the statuses with the register and table nondeterministic, the gate tests set every rounding mode for real (test_t_os_fp.c prints the directed quotients, compared across the posix lanes, the real-kernel rows included), and the hosted FP oracle compares the x86_64 and i386 regops and tables with the C library's C99 floating-point environment; the SPARC tables are checked by the same gate tests on the SPARC user and real-kernel lanes and by the cross-lane comparison of the directed quotients. The generated socket thunks and their SOL_SOCKET and SO_ERROR table are outside the proof: L5 proves the address pack and unpack round trip both ways with no overflow and the socket and poll invariants over any OS answer, the gate tests run a loopback TCP echo, a UDP round trip and refused connects on every posix lane, the real-kernel rows included, and the hosted socket oracle compares the x86_64 and i386 thunks, the table and the constants with libc on the host's loopback. test_t_os_trace.c checks I/O seam results and ends with t_os_sys_exit(3). The open-file limit and generation wrap-around are not reached in the four symbolic file operations; the unit tests reach the open-file limit. The thread proof checks handle transitions and bounded mask operations. Native tests exercise libc threads, affinity system calls and sysfs topology outside the model.",
   "max_retries": 10,
-  "max_amendments": 28,
+  "max_amendments": 29,
   "deps": [
     "../t_u64",
     "../t_f64"

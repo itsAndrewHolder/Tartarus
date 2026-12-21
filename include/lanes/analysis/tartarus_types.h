@@ -62,6 +62,8 @@ typedef struct {
     int locked;
 } t_mutex_t;
 
+typedef unsigned long t_thread_native_t;
+
 enum { T_PAGING_LANE = 1 };
 
 #endif /* TARTARUS_TYPES_H */

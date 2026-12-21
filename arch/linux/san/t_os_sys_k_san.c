@@ -349,3 +349,29 @@ t_isys t_os_sys_k_poll(t_usys nr, void *fds, t_usys n, t_usys timeout)
     __sanitizer_syscall_post_poll(res, fds, n, timeout);
     return res;
 }
+
+t_isys t_os_sys_k_sched_getaffinity_raw(t_usys nr, t_usys pid, t_usys size, t_usys *mask);
+t_isys t_os_sys_k_sched_getaffinity(t_usys nr, t_usys pid, t_usys size, t_usys *mask);
+
+t_isys t_os_sys_k_sched_getaffinity(t_usys nr, t_usys pid, t_usys size, t_usys *mask)
+{
+    t_isys res;
+
+    __sanitizer_syscall_pre_sched_getaffinity(pid, size, mask);
+    res = t_os_sys_k_sched_getaffinity_raw(nr, pid, size, mask);
+    __sanitizer_syscall_post_sched_getaffinity(res, pid, size, mask);
+    return res;
+}
+
+t_isys t_os_sys_k_sched_setaffinity_raw(t_usys nr, t_usys pid, t_usys size, const t_usys *mask);
+t_isys t_os_sys_k_sched_setaffinity(t_usys nr, t_usys pid, t_usys size, const t_usys *mask);
+
+t_isys t_os_sys_k_sched_setaffinity(t_usys nr, t_usys pid, t_usys size, const t_usys *mask)
+{
+    t_isys res;
+
+    __sanitizer_syscall_pre_sched_setaffinity(pid, size, mask);
+    res = t_os_sys_k_sched_setaffinity_raw(nr, pid, size, mask);
+    __sanitizer_syscall_post_sched_setaffinity(res, pid, size, mask);
+    return res;
+}

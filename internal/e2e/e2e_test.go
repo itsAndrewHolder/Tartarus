@@ -3652,7 +3652,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
-	const wrapped = "wrapped 25 system-call entr(ies) in compiler-rt's system-call hooks: "
+	const wrapped = "wrapped 27 system-call entr(ies) in compiler-rt's system-call hooks: "
 
 	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
 	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
@@ -3721,8 +3721,8 @@ func TestThunkSanitizerE2E(t *testing.T) {
 		if code != 0 || g.Status != diag.StatusPass {
 			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
 		}
-		// All three test programs link all 25 thunks (CP 7.17: 11 socket and poll
-		// calls joined the 14), each named once per
+		// All three test programs link all 27 thunks (CP 9.11: 2 affinity calls
+		// joined the 25), each named once per
 		// program (CP 7.15: the signal handler files are not OS calls and are not
 		// wrapped; CP 7.16: nor are the fp_get/fp_set register reads and writes).
 		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 3 {
@@ -3747,7 +3747,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-tysan", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-tysan", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "25 system-call entr(ies) linked without system-call hooks") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "27 system-call entr(ies) linked without system-call hooks") ||
 			strings.Contains(g.Summary, "wrapped") {
 			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
@@ -3762,13 +3762,14 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
-		// CP 8.21b: the CPU file's 25 entry labels all go behind the hooks;
-		// the shipped lane's bindings call the 16 thunk-only ones (CP 7.17:
-		// the socket calls and poll have no socket header in Tier 0).
-		const want = "wrapped 25 system-call entr(ies) in compiler-rt's system-call hooks: open, read, write, close, lseek, unlink, getpid, _exit, " +
-			"clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl, poll"
+		// CP 8.21b: the CPU file's 27 entry labels all go behind the hooks;
+		// the shipped lane's bindings call the 18 thunk-only ones (CP 7.17:
+		// the socket calls and poll have no socket header in Tier 0; CP 9.11:
+		// the affinity calls have no <sched.h> in Tier 0).
+		const want = "wrapped 27 system-call entr(ies) in compiler-rt's system-call hooks: open, read, write, close, lseek, unlink, getpid, _exit, " +
+			"clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl, poll, sched_getaffinity, sched_setaffinity"
 		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
-			t.Fatalf("shipped lane must wrap the 25 entries for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+			t.Fatalf("shipped lane must wrap the 27 entries for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 

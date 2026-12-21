@@ -192,4 +192,23 @@ t_os_be_res_t t_os_be_poll(t_os_be_pollfd_t *set, t_u32 n, t_i32 timeout_ms);
  */
 extern void (*const t_os_be_exit)(t_i32 code);
 
+/* Thread and placement backends. The portable layer owns live state. */
+t_os_status_t t_os_be_create(t_u32 bytes, t_os_entry_t entry, void *arg, t_os_thread_t *th);
+/* Join an existing native thread without changing the live flag. */
+t_os_status_t t_os_be_join(const t_os_thread_t *th);
+/* Change native scheduler class and priority. */
+t_os_status_t t_os_be_class(const t_os_thread_t *th, t_u32 prio, t_bool rt);
+/* Set the full native mask from T_OS_MASK_WORDS portable words. */
+t_os_status_t t_os_be_pin(const t_u32 *mask);
+/* Store the full affinity in T_OS_MASK_WORDS portable words. */
+t_os_status_t t_os_be_allowed(t_u32 *mask);
+/* Set or clear one bit, refusing indices outside the supplied words. */
+t_os_status_t t_os_mask_bit(t_u32 *mask, t_u32 words, t_u32 bit, t_bool set);
+/* Count set bits in at most T_OS_MASK_WORDS words. */
+t_u32 t_os_mask_count(const t_u32 *mask, t_u32 words);
+/* Commit a successful ownership transition and preserve any error. */
+t_os_status_t t_os_thread_result(t_os_thread_t *th, t_bool creating, t_os_status_t result);
+/* Read the system online node or CPU set into T_OS_MASK_WORDS words. */
+t_os_status_t t_os_online_mask(t_bool nodes, t_u32 *mask);
+
 #endif /* T_OS_BACKEND_H */

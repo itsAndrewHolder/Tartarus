@@ -1186,6 +1186,147 @@ static void test_sock_without_os(t_os_t *os)
     u32_is(bp.revents, 0U);
 }
 
+/* Parent reads only after join. */
+static t_mutex_t os_start_lock;
+static t_u32 os_joined_flag = 0U;
+
+static void *os_worker(void *arg)
+{
+    t_mutex_lock(&os_start_lock);
+    t_mutex_unlock(&os_start_lock);
+    os_joined_flag = 1U;
+    return arg;
+}
+
+static void test_thread(void)
+{
+    t_os_thread_t th = { 0 };
+    const t_os_entry_t worker = { &os_worker };
+    t_os_status_t st;
+
+    if (t_os_backend() != T_OS_BACKEND_POSIX) {
+        t_u32 mask[T_OS_MASK_WORDS] = { 0 };
+
+        os_is(t_os_be_create(1048576UL, worker, NULL, &th), T_OS_UNSUPPORTED);
+        os_is(t_os_be_join(&th), T_OS_UNSUPPORTED);
+        os_is(t_os_be_class(&th, 0U, T_FALSE), T_OS_UNSUPPORTED);
+        os_is(t_os_be_pin(mask), T_OS_UNSUPPORTED);
+        os_is(t_os_be_allowed(mask), T_OS_UNSUPPORTED);
+        os_is(t_os_thread_create(1048576UL, worker, NULL, &th), T_OS_UNSUPPORTED);
+        os_is(t_os_thread_join(&th), T_OS_UNSUPPORTED);
+        os_is(t_os_thread_set_class(&th, 0U, T_FALSE), T_OS_UNSUPPORTED);
+        return;
+    }
+    os_is(t_os_thread_result(&th, T_TRUE, T_OS_ERR_IO), T_OS_ERR_IO);
+    os_is(t_os_thread_create(1U, worker, NULL, &th), T_OS_BAD_ARG);
+    /* Hold the worker until class selection finishes. */
+    if (t_mutex_init(&os_start_lock) != 0) {
+        u32_is(0U, 1U);
+        return;
+    }
+    t_mutex_lock(&os_start_lock);
+    st = t_os_thread_create(1048576UL, worker, NULL, &th);
+    os_is(st, T_OS_OK);
+    if (st == T_OS_OK) {
+        os_is(t_os_thread_create(1048576UL, worker, NULL, &th), T_OS_BAD_ARG);
+        os_is(t_os_thread_set_class(&th, 100U, T_TRUE), T_OS_BAD_ARG);
+        os_is(t_os_thread_set_class(&th, 1U, T_FALSE), T_OS_BAD_ARG);
+        os_is(t_os_thread_set_class(&th, 0U, T_FALSE), T_OS_OK);
+    }
+    t_mutex_unlock(&os_start_lock);
+    if (st == T_OS_OK) {
+        st = t_os_thread_join(&th);
+        os_is(st, T_OS_OK);
+        if (st == T_OS_OK) {
+            u32_is(os_joined_flag, 1U);
+            os_is(t_os_thread_join(&th), T_OS_BAD_ARG);
+        }
+    }
+    t_mutex_destroy(&os_start_lock);
+}
+
+static void test_pin(void)
+{
+    t_u32 initial[T_OS_MASK_WORDS] = { 0 };
+    t_u32 one[T_OS_MASK_WORDS] = { 0 };
+    t_u32 got[T_OS_MASK_WORDS] = { 0 };
+    t_u32 words = (t_u32)T_OS_MASK_WORDS;
+    t_u32 count = 0U;
+    t_u32 i;
+    t_os_status_t st = t_os_affinity_get(initial, words);
+
+    if (t_os_backend() != T_OS_BACKEND_POSIX) {
+        os_is(st, T_OS_UNSUPPORTED);
+        os_is(t_os_cpu_count(&count), T_OS_UNSUPPORTED);
+        os_is(t_os_affinity_set(one, words), T_OS_UNSUPPORTED);
+        return;
+    }
+    os_is(st, T_OS_OK);
+    os_is(t_os_affinity_set(one, words), T_OS_BAD_ARG);
+    os_is(t_os_affinity_set(one, words + 1U), T_OS_BAD_ARG);
+    os_is(t_os_mask_bit(NULL, 1U, 0U, T_TRUE), T_OS_BAD_ARG);
+    os_is(t_os_cpu_count(&count), T_OS_OK);
+    u32_is(count, t_os_mask_count(initial, words));
+    for (i = 0U; i < (words * 32U); ++i) {
+        if (((initial[i / 32U] >> (i % 32U)) & 1U) != 0U) {
+            os_is(t_os_mask_bit(one, words, i, T_TRUE), T_OS_OK);
+            break;
+        }
+    }
+    os_is(t_os_affinity_set(one, words), T_OS_OK);
+    os_is(t_os_affinity_get(got, words), T_OS_OK);
+    os_is(t_os_affinity_set(initial, words), T_OS_OK);
+    for (i = 0U; i < words; ++i) {
+        u32_is(got[i], one[i]);
+    }
+}
+
+static void test_nodes(const t_os_t *os)
+{
+    t_u32 nodes[T_OS_MASK_WORDS] = { 0 };
+    t_u32 online[T_OS_MASK_WORDS] = { 0 };
+    t_u32 seen[T_OS_MASK_WORDS] = { 0 };
+    t_u32 cpus[T_OS_MASK_WORDS] = { 0 };
+    t_u32 words = (t_u32)T_OS_MASK_WORDS;
+    t_u32 n = 0U;
+    t_u32 i;
+    t_u32 j;
+    t_os_status_t st = t_os_numa_node_count(&n);
+
+    if (t_os_backend() != T_OS_BACKEND_POSIX) {
+        os_is(st, T_OS_UNSUPPORTED);
+        os_is(t_os_numa_node_cpus(0U, cpus, words), T_OS_UNSUPPORTED);
+        os_is(t_os_numa_node_cpus(1024U, cpus, words), T_OS_UNSUPPORTED);
+        return;
+    }
+    if (st == T_OS_UNSUPPORTED) {
+        static const char reason[] = "SKIP NUMA: sysfs node topology unavailable\n";
+        t_u32 done = 0U;
+        t_u32 len = (t_u32)sizeof(reason) - 1U;
+
+        /* SAFETY: read-only character representation of the literal. */
+        os_is(t_os_write(os, T_OS_STDERR, (const t_u8 *)reason, len, &done), T_OS_OK);
+        u32_is(done, len);
+        return;
+    }
+    os_is(st, T_OS_OK);
+    os_is(t_os_online_mask(T_TRUE, nodes), T_OS_OK);
+    os_is(t_os_online_mask(T_FALSE, online), T_OS_OK);
+    u32_is(n, t_os_mask_count(nodes, words));
+    for (i = 0U; i < (words * 32U); ++i) {
+        if (((nodes[i / 32U] >> (i % 32U)) & 1U) != 0U) {
+            os_is(t_os_numa_node_cpus(i, cpus, words), T_OS_OK);
+            for (j = 0U; j < words; ++j) {
+                u32_is(seen[j] & cpus[j], 0U);
+                seen[j] |= cpus[j];
+            }
+        }
+    }
+    for (i = 0U; i < words; ++i) {
+        u32_is(seen[i], online[i]);
+    }
+}
+
 int main(void)
 {
     /* Locals, not statics: TypeSanitizer mis-types a static struct that
@@ -1200,6 +1341,11 @@ int main(void)
     os_is(t_os_init(&os), T_OS_OK);
     os_is(t_os_init(&os2), T_OS_OK);
     section_end("os_kind");
+    test_thread();
+    test_pin();
+    test_nodes(&os);
+    t_assert((g_fail == 0U) ? T_TRUE : T_FALSE);
+    section_end("os_placement");
     test_args(&os);
     test_handles(&os);
     test_console(&os);

@@ -62,6 +62,8 @@ linux  x86_64  shutdown      syscall  shutdown      shutdown
 linux  x86_64  getsockopt    syscall  getsockopt    getsockopt
 linux  x86_64  fcntl         syscall  fcntl         fcntl
 linux  x86_64  poll          syscall  poll          poll
+linux  x86_64  sched_getaffinity  syscall  sched_getaffinity  sched_getaffinity
+linux  x86_64  sched_setaffinity  syscall  sched_setaffinity  sched_setaffinity
 linux  x86_64  sig_int       handler  flag          SIGINT
 linux  x86_64  sig_term      handler  flag          SIGTERM
 linux  x86_64  sig_hup       handler  flag          SIGHUP
@@ -98,6 +100,8 @@ linux  i386    shutdown      syscall  shutdown      shutdown
 linux  i386    getsockopt    syscall  getsockopt    getsockopt
 linux  i386    fcntl         syscall  fcntl         fcntl
 linux  i386    poll          syscall  poll          poll
+linux  i386    sched_getaffinity  syscall  sched_getaffinity  sched_getaffinity
+linux  i386    sched_setaffinity  syscall  sched_setaffinity  sched_setaffinity
 linux  i386    sig_int       handler  flag          SIGINT
 linux  i386    sig_term      handler  flag          SIGTERM
 linux  i386    sig_hup       handler  flag          SIGHUP
@@ -134,6 +138,8 @@ linux  sparc   shutdown      syscall  shutdown      shutdown
 linux  sparc   getsockopt    syscall  getsockopt    getsockopt
 linux  sparc   fcntl         syscall  fcntl         fcntl
 linux  sparc   poll          syscall  poll          poll
+linux  sparc   sched_getaffinity  syscall  sched_getaffinity  sched_getaffinity
+linux  sparc   sched_setaffinity  syscall  sched_setaffinity  sched_setaffinity
 linux  sparc   sig_int       handler  flag          SIGINT
 linux  sparc   sig_term      handler  flag          SIGTERM
 linux  sparc   sig_hup       handler  flag          SIGHUP
@@ -170,6 +176,8 @@ linux  sparc64 shutdown      syscall  shutdown      shutdown
 linux  sparc64 getsockopt    syscall  getsockopt    getsockopt
 linux  sparc64 fcntl         syscall  fcntl         fcntl
 linux  sparc64 poll          syscall  poll          poll
+linux  sparc64 sched_getaffinity  syscall  sched_getaffinity  sched_getaffinity
+linux  sparc64 sched_setaffinity  syscall  sched_setaffinity  sched_setaffinity
 linux  sparc64 sig_int       handler  flag          SIGINT
 linux  sparc64 sig_term      handler  flag          SIGTERM
 linux  sparc64 sig_hup       handler  flag          SIGHUP

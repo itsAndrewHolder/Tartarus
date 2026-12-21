@@ -111,6 +111,7 @@
       "sync_backend": "pthreads",
       "mutex_size": 40,
       "mutex_align": 8,
+      "thread_native_type": "struct __pthread *",
       "u64_backend": "native",
       "unsigned_long_bits": 64,
       "float_eval": "binary64",

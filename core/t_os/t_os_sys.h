@@ -103,6 +103,12 @@ t_isys t_os_sys_fcntl(t_i32 fd, t_i32 cmd, t_u32 arg);
  * (timeout in milliseconds, -1: none). */
 t_isys t_os_sys_poll(void *fds, t_u32 n, t_i32 timeout);
 
+/* sched_getaffinity(2): number of mask bytes written. */
+t_isys t_os_sys_sched_getaffinity(t_i32 pid, t_u32 size, t_usys *mask);
+
+/* sched_setaffinity(2): zero on success. */
+t_isys t_os_sys_sched_setaffinity(t_i32 pid, t_u32 size, const t_usys *mask);
+
 /*
  * Socket options (CP 7.17). SOL_SOCKET and SO_ERROR differ between CPUs, so
  * arch/<os>/t_os_sys_getsockopt.<cpu>.S also holds the CPU's pair: C names
@@ -252,7 +258,9 @@ enum {
     T_OS_SYS_NR_GETSOCKOPT = 22,
     T_OS_SYS_NR_FCNTL = 23,
     T_OS_SYS_NR_POLL = 24,
-    T_OS_SYS_NR_COUNT = 25
+    T_OS_SYS_NR_SCHED_GETAFFINITY = 25,
+    T_OS_SYS_NR_SCHED_SETAFFINITY = 26,
+    T_OS_SYS_NR_COUNT = 27
 };
 
 /* The CPU's system-call numbers, in seam order. */

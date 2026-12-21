@@ -207,6 +207,28 @@ func runDoctorOSDecls(ctx context.Context) (diag.GateResult, []diag.Diagnostic) 
 		return diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()}, nil
 	}
 	defer os.RemoveAll(work)
+	// pthreads must go through libc for TLS and cancellation state. Refuse
+	// a new POSIX lane until its complete adapter is qualified under C89.
+	probe := filepath.Join(work, "pthread_api.c")
+	const threadAPI = `#include <pthread.h>
+int main(void)
+{
+    struct sched_param p = { 0 };
+    (void)p.sched_priority;
+    (void)SCHED_FIFO;
+    (void)SCHED_OTHER;
+    (void)&pthread_attr_init;
+    (void)&pthread_attr_destroy;
+    (void)&pthread_attr_setstacksize;
+    (void)&pthread_create;
+    (void)&pthread_join;
+    (void)&pthread_setschedparam;
+    return 0;
+}
+`
+	if err := os.WriteFile(probe, []byte(threadAPI), 0o600); err != nil {
+		return diag.GateResult{Name: gateName, Status: diag.StatusFail, Summary: err.Error()}, nil
+	}
 	n, nThunk := 0, 0
 	for _, l := range lanes.All() {
 		if l.OSBackend != lanes.OSPosix {
@@ -214,6 +236,10 @@ func runDoctorOSDecls(ctx context.Context) (diag.GateResult, []diag.Diagnostic) 
 		}
 		n++
 		cc, args := osDeclProbeArgs(l)
+		if result := runCmd(ctx, CompileTimeout, nil, work, cc, append(slices.Clone(args), probe)...); result.Err != nil || result.ExitCode != 0 || result.TimedOut {
+			fail(l.Name, "pthread adapter declarations unavailable under strict C89: "+result.Stderr)
+			continue
+		}
 		table, err := DeriveOSDecls(ctx, work, cc, args)
 		if err != nil {
 			fail(l.Name, err.Error())

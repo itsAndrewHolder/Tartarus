@@ -279,6 +279,16 @@ var Funcs = []Func{
 		Params: []Param{{"fds", "void *", ParamPtr, false}, {"n", "t_u32", ParamU32, false}, {"timeout", "t_i32", ParamI32, false}},
 		Result: "the number of records with events in revents, 0 on timeout (timeout in milliseconds, -1: none)",
 	},
+	{
+		Decl: "sched_getaffinity", Stem: "sched_getaffinity",
+		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"size", "t_u32", ParamU32, true}, {"mask", "t_usys *", ParamPtr, false}},
+		Result: "number of mask bytes written",
+	},
+	{
+		Decl: "sched_setaffinity", Stem: "sched_setaffinity",
+		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"size", "t_u32", ParamU32, true}, {"mask", "const t_usys *", ParamPtr, false}},
+		Result: "zero on success",
+	},
 }
 
 // FuncByDecl returns the seam function of an os_decl name.

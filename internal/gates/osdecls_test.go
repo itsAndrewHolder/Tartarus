@@ -46,6 +46,7 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 			"socket": OSDeclThunk, "bind": OSDeclThunk, "listen": OSDeclThunk, "accept4": OSDeclThunk,
 			"connect": OSDeclThunk, "sendto": OSDeclThunk, "recvfrom": OSDeclThunk,
 			"shutdown": OSDeclThunk, "getsockopt": OSDeclThunk, "fcntl": OSDeclThunk, "poll": OSDeclThunk,
+			"sched_getaffinity": OSDeclThunk, "sched_setaffinity": OSDeclThunk,
 		}
 		for k, v := range want {
 			if got[k] != v {
@@ -55,8 +56,8 @@ func TestOsDeclsProbeFixture(t *testing.T) {
 		if len(got) != len(osDeclFuncs) {
 			t.Errorf("table has %d entries, want %d", len(got), len(osDeclFuncs))
 		}
-		if bad := osDeclsNeedLibc(got); len(bad) != 20 {
-			t.Errorf("osDeclsNeedLibc = %v, want the 20 thunks", bad)
+		if bad := osDeclsNeedLibc(got); len(bad) != 22 {
+			t.Errorf("osDeclsNeedLibc = %v, want the 22 thunks", bad)
 		}
 		empty := t.TempDir()
 		if _, err := DeriveOSDecls(ctx, t.TempDir(), gcc, append(args, "-nostdinc", "-I"+empty)); err == nil {

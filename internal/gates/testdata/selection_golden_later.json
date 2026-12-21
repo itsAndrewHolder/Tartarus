@@ -12,6 +12,31 @@
    }
   }
  },
+ "core/t_atomic": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "t_atomic.c",
+     "t_atomic_model.c",
+     "t_atomic.x86_64.S",
+     "t_atomic.i386.S",
+     "t_atomic.sparc.S",
+     "t_atomic.sparc64.S"
+    ],
+    "on_lane_off": [
+     "t_atomic_dos.c"
+    ]
+   }
+  }
+ },
  "core/t_cscan": {
   "variants": null,
   "lanes": {
@@ -90,6 +115,59 @@
    }
   }
  },
+ "core/t_host": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_host/t_host.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
+    ],
+    "all_kinds": [
+     "t_host.c"
+    ],
+    "on_lane_off": [
+     "t_host_bare.c",
+     "t_host_none.c"
+    ]
+   }
+  }
+ },
  "core/t_json": {
   "variants": null,
   "lanes": {
@@ -99,6 +177,24 @@
     ],
     "all_kinds": [
      "t_json.c"
+    ]
+   }
+  }
+ },
+ "core/t_list": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_list/t_list.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
+    ],
+    "all_kinds": [
+     "t_list.c"
     ]
    }
   }
@@ -140,6 +236,57 @@
    }
   }
  },
+ "core/t_opt": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_opt/t_opt.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_host/t_host.c",
+     "core/t_str/t_str.c"
+    ],
+    "all_kinds": [
+     "t_opt.c"
+    ]
+   }
+  }
+ },
  "core/t_os": {
   "variants": null,
   "lanes": {
@@ -171,7 +318,11 @@
      "core/t_os/t_os_sys_recvfrom_sys.c",
      "core/t_os/t_os_sys_shutdown_sys.c",
      "core/t_os/t_os_sys_getsockopt_sys.c",
-     "core/t_os/t_os_sys_poll_sys.c"
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
     ],
     "deps": [
      "core/t_u64/t_u64_native.c",
@@ -205,7 +356,11 @@
      "t_os_sys_recvfrom_sys.c",
      "t_os_sys_shutdown_sys.c",
      "t_os_sys_getsockopt_sys.c",
-     "t_os_sys_poll_sys.c"
+     "t_os_sys_poll_sys.c",
+     "t_os_threads.c",
+     "t_os_topology.c",
+     "t_os_sys_sched_getaffinity_sys.c",
+     "t_os_sys_sched_setaffinity_sys.c"
     ],
     "on_lane_off": [
      "t_os_sys_open_sys.c",
@@ -236,6 +391,82 @@
      "t_page.c",
      "t_page_release.c",
      "t_page_lane.c"
+    ]
+   }
+  }
+ },
+ "core/t_page_policy": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_page_policy/t_page_policy.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
+    ],
+    "all_kinds": [
+     "t_page_policy.c"
+    ]
+   }
+  }
+ },
+ "core/t_page_shared": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_page_shared/t_page_shared.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "t_page_shared.c"
     ]
    }
   }
@@ -274,6 +505,42 @@
     ],
     "all_kinds": [
      "t_pool.c"
+    ]
+   }
+  }
+ },
+ "core/t_prng": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_prng/t_prng.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "t_prng.c"
+    ]
+   }
+  }
+ },
+ "core/t_ring": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_ring/t_ring.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "t_ring.c"
     ]
    }
   }
@@ -326,6 +593,97 @@
    }
   }
  },
+ "core/t_sort": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_sort/t_sort.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c"
+    ],
+    "all_kinds": [
+     "t_sort.c"
+    ]
+   }
+  }
+ },
+ "core/t_spill": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_spill/t_spill.c",
+     "core/t_spill/t_codec.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c",
+     "core/t_page_policy/t_page_policy.c"
+    ],
+    "all_kinds": [
+     "t_spill.c",
+     "t_codec.c"
+    ]
+   }
+  }
+ },
+ "core/t_spinlock": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_spinlock/t_spinlock.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "t_spinlock.c"
+    ]
+   }
+  }
+ },
  "core/t_str": {
   "variants": null,
   "lanes": {
@@ -338,6 +696,34 @@
     ],
     "all_kinds": [
      "t_str.c"
+    ]
+   }
+  }
+ },
+ "core/t_topo": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "core/t_topo/t_topo.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c",
+     "core/t_map/t_map.c",
+     "core/t_map/t_map_u32.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_spinlock/t_spinlock.c",
+     "core/t_page_shared/t_page_shared.c",
+     "core/t_vec/t_vec.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "t_topo.c"
     ]
    }
   }
@@ -418,6 +804,56 @@
     ],
     "all_kinds": [
      "ringbuf.cpp"
+    ]
+   }
+  }
+ },
+ "examples/host_cat": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "examples/host_cat/host_cat.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c",
+     "core/t_host/t_host.c"
+    ],
+    "all_kinds": [
+     "host_cat.c"
     ]
    }
   }
@@ -536,6 +972,46 @@
    }
   }
  },
+ "testdata/atomic_hosted": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/atomic_hosted/atomic_hosted.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "atomic_hosted.c"
+    ]
+   }
+  }
+ },
+ "testdata/atomics_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/atomics_ok/atomics_ok.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "atomics_ok.c"
+    ]
+   }
+  }
+ },
  "testdata/bench_ok": {
   "variants": null,
   "lanes": {
@@ -545,6 +1021,32 @@
     ],
     "all_kinds": [
      "u64add.c"
+    ]
+   }
+  }
+ },
+ "testdata/c11_atomics": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/c11_atomics/c11_atomics.c"
+    ],
+    "all_kinds": [
+     "c11_atomics.c"
+    ]
+   }
+  }
+ },
+ "testdata/c11_threads": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/c11_threads/c11_threads.c"
+    ],
+    "all_kinds": [
+     "c11_threads.c"
     ]
    }
   }
@@ -701,6 +1203,19 @@
     ],
     "all_kinds": [
      "ev.c"
+    ]
+   }
+  }
+ },
+ "testdata/concurrency_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/concurrency_ok/concurrency_ok.c"
+    ],
+    "all_kinds": [
+     "concurrency_ok.c"
     ]
    }
   }
@@ -911,6 +1426,253 @@
    }
   }
  },
+ "testdata/fix/T-L1-ASSERT-FORM/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-ASSERT-FORM/after/assertfix.c"
+    ],
+    "all_kinds": [
+     "assertfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-L1-ASSERT-FORM/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-ASSERT-FORM/before/assertfix.c"
+    ],
+    "all_kinds": [
+     "assertfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-L1-LINE-LEN/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-LINE-LEN/after/wrapfix.c"
+    ],
+    "all_kinds": [
+     "wrapfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-L1-LINE-LEN/ambiguous": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-LINE-LEN/ambiguous/wrapfix.c"
+    ],
+    "all_kinds": [
+     "wrapfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-L1-LINE-LEN/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-LINE-LEN/before/wrapfix.c"
+    ],
+    "all_kinds": [
+     "wrapfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-L1-PROVENANCE-STAMP/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-PROVENANCE-STAMP/after/stampfix.c"
+    ],
+    "all_kinds": [
+     "stampfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-L1-PROVENANCE-STAMP/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-L1-PROVENANCE-STAMP/before/stampfix.c"
+    ],
+    "all_kinds": [
+     "stampfix.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-M25-R11-11/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-M25-R11-11/after/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-M25-R11-11/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-M25-R11-11/before/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-M25-R17-13/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-M25-R17-13/after/r17_13.c"
+    ],
+    "all_kinds": [
+     "r17_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-M25-R17-13/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-M25-R17-13/before/r17_13.c"
+    ],
+    "all_kinds": [
+     "r17_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-10.3/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-10.3/after/r10_3.c"
+    ],
+    "all_kinds": [
+     "r10_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-10.3/ambiguous": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-10.3/ambiguous/r10_3.c"
+    ],
+    "all_kinds": [
+     "r10_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-10.3/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-10.3/before/r10_3.c"
+    ],
+    "all_kinds": [
+     "r10_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-15.6/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-15.6/after/r15_6.c"
+    ],
+    "all_kinds": [
+     "r15_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-15.6/ambiguous": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-15.6/ambiguous/r15_6.c"
+    ],
+    "all_kinds": [
+     "r15_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-15.6/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-15.6/before/r15_6.c"
+    ],
+    "all_kinds": [
+     "r15_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-15.7/after": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-15.7/after/r15_7.c"
+    ],
+    "all_kinds": [
+     "r15_7.c"
+    ]
+   }
+  }
+ },
+ "testdata/fix/T-MISRA-15.7/before": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/fix/T-MISRA-15.7/before/r15_7.c"
+    ],
+    "all_kinds": [
+     "r15_7.c"
+    ]
+   }
+  }
+ },
  "testdata/floor_c11": {
   "variants": null,
   "lanes": {
@@ -1054,6 +1816,51 @@
    }
   }
  },
+ "testdata/lockorder_ok": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/lockorder_ok/a.c",
+     "testdata/lockorder_ok/b.c"
+    ],
+    "all_kinds": [
+     "a.c",
+     "b.c"
+    ]
+   }
+  }
+ },
+ "testdata/mechanism_ok/explicit_conventions": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/mechanism_ok/explicit_conventions/explicit_conventions.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_fmt/t_fmt.c"
+    ],
+    "all_kinds": [
+     "explicit_conventions.c"
+    ]
+   }
+  }
+ },
+ "testdata/mechanism_ok/status_text": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/mechanism_ok/status_text/status_text.c"
+    ],
+    "all_kinds": [
+     "status_text.c"
+    ]
+   }
+  }
+ },
  "testdata/migrate_c99": {
   "variants": null,
   "lanes": {
@@ -1076,6 +1883,2208 @@
     ],
     "all_kinds": [
      "mcxx.cpp"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_memcmp_string": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_memcmp_string/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_qsort": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_qsort/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_setjmp_h": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_setjmp_h/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_signal_h": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_signal_h/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_stdarg": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_stdarg/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_strcmp_tier0": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_strcmp_tier0/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_time_call": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_time_call/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/neg_time_h": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/neg_time_h/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/banned/pos_strcmp_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/banned/pos_strcmp_tier1/banned.c"
+    ],
+    "all_kinds": [
+     "banned.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/neg_bare_designator": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/neg_bare_designator/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/neg_fnptr_to_voidptr": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/neg_fnptr_to_voidptr/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/neg_incomplete_cast": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/neg_incomplete_cast/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/neg_temp_array": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/neg_temp_array/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/pos_address_of": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/pos_address_of/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/pos_complete_handle": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/pos_complete_handle/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/pos_local_array": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/pos_local_array/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/conversions/pos_matching_fnptr": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/conversions/pos_matching_fnptr/conversions.c"
+    ],
+    "all_kinds": [
+     "conversions.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_14/neg_copy_len": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_14/neg_copy_len/d4_14.c"
+    ],
+    "deps": [
+     "testdata/misra25/d4_14/t_host/t_host.c"
+    ],
+    "all_kinds": [
+     "d4_14.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_14/neg_index": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_14/neg_index/d4_14.c"
+    ],
+    "deps": [
+     "testdata/misra25/d4_14/t_host/t_host.c"
+    ],
+    "all_kinds": [
+     "d4_14.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_14/pos_listed_sanitizer": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_14/pos_listed_sanitizer/d4_14.c"
+    ],
+    "deps": [
+     "testdata/misra25/d4_14/t_host/t_host.c"
+    ],
+    "all_kinds": [
+     "d4_14.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_14/pos_validated": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_14/pos_validated/d4_14.c"
+    ],
+    "deps": [
+     "testdata/misra25/d4_14/t_host/t_host.c"
+    ],
+    "all_kinds": [
+     "d4_14.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_14/t_host": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_14/t_host/t_host.c"
+    ],
+    "all_kinds": [
+     "t_host.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_15/neg_div": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_15/neg_div/d4_15.c"
+    ],
+    "all_kinds": [
+     "d4_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_15/neg_domain_call": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_15/neg_domain_call/d4_15.c"
+    ],
+    "all_kinds": [
+     "d4_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_15/neg_float_to_int": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_15/neg_float_to_int/d4_15.c"
+    ],
+    "all_kinds": [
+     "d4_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_15/pos_guarded": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_15/pos_guarded/d4_15.c"
+    ],
+    "all_kinds": [
+     "d4_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_5/neg_case_only": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_5/neg_case_only/d4_5.c"
+    ],
+    "all_kinds": [
+     "d4_5.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_5/neg_l1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_5/neg_l1/d4_5.c"
+    ],
+    "all_kinds": [
+     "d4_5.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_5/neg_underscores": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_5/neg_underscores/d4_5.c"
+    ],
+    "all_kinds": [
+     "d4_5.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_5/pos_distinct": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_5/pos_distinct/d4_5.c"
+    ],
+    "all_kinds": [
+     "d4_5.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_6/neg_int_param": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_6/neg_int_param/d4_6.c"
+    ],
+    "all_kinds": [
+     "d4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_6/neg_long_field": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_6/neg_long_field/d4_6.c"
+    ],
+    "all_kinds": [
+     "d4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_6/neg_unsigned_local": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_6/neg_unsigned_local/d4_6.c"
+    ],
+    "all_kinds": [
+     "d4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_6/pos_char_text": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_6/pos_char_text/d4_6.c"
+    ],
+    "all_kinds": [
+     "d4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_6/pos_sized": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_6/pos_sized/d4_6.c"
+    ],
+    "all_kinds": [
+     "d4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_8/neg_pointer_only": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_8/neg_pointer_only/d4_8_box.c",
+     "testdata/misra25/d4_8/neg_pointer_only/d4_8.c"
+    ],
+    "all_kinds": [
+     "d4_8_box.c",
+     "d4_8.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_8/pos_opaque_header": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_8/pos_opaque_header/d4_8_box.c",
+     "testdata/misra25/d4_8/pos_opaque_header/d4_8.c"
+    ],
+    "all_kinds": [
+     "d4_8_box.c",
+     "d4_8.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_8/pos_uses_sizeof": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_8/pos_uses_sizeof/d4_8_box.c",
+     "testdata/misra25/d4_8/pos_uses_sizeof/d4_8.c"
+    ],
+    "all_kinds": [
+     "d4_8_box.c",
+     "d4_8.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_9/neg_fn_macro": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_9/neg_fn_macro/d4_9.c"
+    ],
+    "all_kinds": [
+     "d4_9.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/d4_9/pos_inline_function_style": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/d4_9/pos_inline_function_style/d4_9.c"
+    ],
+    "all_kinds": [
+     "d4_9.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/essential/neg_cast_bool": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/essential/neg_cast_bool/essential.c"
+    ],
+    "all_kinds": [
+     "essential.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/essential/neg_char_add": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/essential/neg_char_add/essential.c"
+    ],
+    "all_kinds": [
+     "essential.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/essential/neg_float_loop": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/essential/neg_float_loop/essential.c"
+    ],
+    "all_kinds": [
+     "essential.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/essential/pos_cast_compare": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/essential/pos_cast_compare/essential.c"
+    ],
+    "all_kinds": [
+     "essential.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/essential/pos_digit_offset": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/essential/pos_digit_offset/essential.c"
+    ],
+    "all_kinds": [
+     "essential.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/essential/pos_int_loop": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/essential/pos_int_loop/essential.c"
+    ],
+    "all_kinds": [
+     "essential.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/legacy/neg_21_13": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/legacy/neg_21_13/r21_13.c"
+    ],
+    "all_kinds": [
+     "r21_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/legacy/neg_21_17": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/legacy/neg_21_17/r21_17.c"
+    ],
+    "all_kinds": [
+     "r21_17.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/legacy/neg_9_1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/legacy/neg_9_1/r9_1.c"
+    ],
+    "all_kinds": [
+     "r9_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_errno": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_errno/confine.c"
+    ],
+    "all_kinds": [
+     "confine.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_errno_stale_t_os": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_errno_stale_t_os/t_os.c"
+    ],
+    "all_kinds": [
+     "t_os.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_errno_unset_t_os": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_errno_unset_t_os/t_os.c"
+    ],
+    "all_kinds": [
+     "t_os.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_errno_untested_t_os": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_errno_untested_t_os/t_os.c"
+    ],
+    "all_kinds": [
+     "t_os.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_stdio": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_stdio/confine.c"
+    ],
+    "all_kinds": [
+     "confine.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_time_h": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_time_h/confine.c"
+    ],
+    "all_kinds": [
+     "confine.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/neg_unistd_in_core": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/neg_unistd_in_core/confine.c"
+    ],
+    "all_kinds": [
+     "confine.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/os_confine/pos_t_os": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/os_confine/pos_t_os/t_os.c"
+    ],
+    "all_kinds": [
+     "t_os.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/preproc/neg_bad_header_name": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/preproc/neg_bad_header_name/preproc.c"
+    ],
+    "all_kinds": [
+     "preproc.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/preproc/neg_directive_in_arg": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/preproc/neg_directive_in_arg/preproc.c"
+    ],
+    "all_kinds": [
+     "preproc.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/preproc/neg_if_two": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/preproc/neg_if_two/preproc.c"
+    ],
+    "all_kinds": [
+     "preproc.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/preproc/neg_late_include": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/preproc/neg_late_include/preproc.c"
+    ],
+    "all_kinds": [
+     "preproc.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/preproc/pos_clean": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/preproc/pos_clean/preproc.c"
+    ],
+    "all_kinds": [
+     "preproc.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r0_0/neg": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r0_0/neg/r0_0.c"
+    ],
+    "all_kinds": [
+     "r0_0.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r0_0/pos": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r0_0/pos/r0_0.c"
+    ],
+    "all_kinds": [
+     "r0_0.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_11/neg_contexts": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_11/neg_contexts/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_11/neg_if": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_11/neg_if/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_11/neg_logical": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_11/neg_logical/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_11/neg_macro": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_11/neg_macro/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_11/neg_not": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_11/neg_not/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_11/pos": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_11/pos/r11_11.c"
+    ],
+    "all_kinds": [
+     "r11_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_4/neg_int_to_ptr": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_4/neg_int_to_ptr/r11_4.c"
+    ],
+    "all_kinds": [
+     "r11_4.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_4/neg_mmio_style": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_4/neg_mmio_style/r11_4.c"
+    ],
+    "all_kinds": [
+     "r11_4.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_4/neg_ptr_to_int": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_4/neg_ptr_to_int/r11_4.c"
+    ],
+    "all_kinds": [
+     "r11_4.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_4/pos_null_const": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_4/pos_null_const/r11_4.c"
+    ],
+    "all_kinds": [
+     "r11_4.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r11_4/pos_register_struct": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r11_4/pos_register_struct/r11_4.c"
+    ],
+    "all_kinds": [
+     "r11_4.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r12_5/neg_sizeof_param": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r12_5/neg_sizeof_param/total.c"
+    ],
+    "all_kinds": [
+     "total.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r12_5/neg_sizeof_param_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r12_5/neg_sizeof_param_tier1/total.c"
+    ],
+    "all_kinds": [
+     "total.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r12_5/pos_length_param": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r12_5/pos_length_param/total.c"
+    ],
+    "all_kinds": [
+     "total.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r12_5/pos_sizeof_local_array": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r12_5/pos_sizeof_local_array/total.c"
+    ],
+    "all_kinds": [
+     "total.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r13_2/neg_args_shared_global": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r13_2/neg_args_shared_global/tick.c"
+    ],
+    "all_kinds": [
+     "tick.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r13_2/neg_diff_exec": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r13_2/neg_diff_exec/order.c"
+    ],
+    "all_kinds": [
+     "order.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r13_2/neg_volatile_twice": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r13_2/neg_volatile_twice/port.c"
+    ],
+    "all_kinds": [
+     "port.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r13_2/pos_sequenced": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r13_2/pos_sequenced/tick.c"
+    ],
+    "all_kinds": [
+     "tick.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_13/neg_const_typedef_fn": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_13/neg_const_typedef_fn/r17_13.c"
+    ],
+    "all_kinds": [
+     "r17_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_13/neg_param": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_13/neg_param/r17_13.c"
+    ],
+    "all_kinds": [
+     "r17_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_13/pos_const_ptr_to_fn": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_13/pos_const_ptr_to_fn/r17_13.c"
+    ],
+    "all_kinds": [
+     "r17_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_7/neg_contexts": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_7/neg_contexts/r17_7.c"
+    ],
+    "all_kinds": [
+     "r17_7.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_7/neg_plain": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_7/neg_plain/r17_7.c"
+    ],
+    "all_kinds": [
+     "r17_7.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_7/neg_status": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_7/neg_status/r17_7.c"
+    ],
+    "all_kinds": [
+     "r17_7.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_7/pos_checked": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_7/pos_checked/r17_7.c"
+    ],
+    "all_kinds": [
+     "r17_7.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r17_7/pos_void": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r17_7/pos_void/r17_7.c"
+    ],
+    "all_kinds": [
+     "r17_7.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_2_3/neg_lt_unknown": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_2_3/neg_lt_unknown/r18_2_3.c"
+    ],
+    "all_kinds": [
+     "r18_2_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_2_3/neg_sub_two_arrays": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_2_3/neg_sub_two_arrays/r18_2_3.c"
+    ],
+    "all_kinds": [
+     "r18_2_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_2_3/pos_index_compare": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_2_3/pos_index_compare/r18_2_3.c"
+    ],
+    "all_kinds": [
+     "r18_2_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_2_3/pos_same_array": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_2_3/pos_same_array/r18_2_3.c"
+    ],
+    "all_kinds": [
+     "r18_2_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_6/neg_global": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_6/neg_global/r18_6.c"
+    ],
+    "all_kinds": [
+     "r18_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_6/neg_out_param": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_6/neg_out_param/r18_6.c"
+    ],
+    "all_kinds": [
+     "r18_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_6/neg_return": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_6/neg_return/r18_6.c"
+    ],
+    "all_kinds": [
+     "r18_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_6/pos_caller_buffer": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_6/pos_caller_buffer/r18_6.c"
+    ],
+    "all_kinds": [
+     "r18_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r18_6/pos_local_use": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r18_6/pos_local_use/r18_6.c"
+    ],
+    "all_kinds": [
+     "r18_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_1/neg_cbmc_overlap": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_1/neg_cbmc_overlap/r19_1.c"
+    ],
+    "all_kinds": [
+     "r19_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_1/neg_memcpy_shift": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_1/neg_memcpy_shift/r19_1.c"
+    ],
+    "all_kinds": [
+     "r19_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_1/neg_union_member_assign": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_1/neg_union_member_assign/r19_1.c"
+    ],
+    "all_kinds": [
+     "r19_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_1/pos_disjoint_halves": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_1/pos_disjoint_halves/r19_1.c"
+    ],
+    "all_kinds": [
+     "r19_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_1/pos_memmove": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_1/pos_memmove/r19_1.c"
+    ],
+    "all_kinds": [
+     "r19_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_3/neg_cross_read": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_3/neg_cross_read/r19_3.c"
+    ],
+    "all_kinds": [
+     "r19_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_3/neg_init_read": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_3/neg_init_read/r19_3.c"
+    ],
+    "all_kinds": [
+     "r19_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_3/pos_same_member": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_3/pos_same_member/r19_3.c"
+    ],
+    "all_kinds": [
+     "r19_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r19_3/pos_tagged": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r19_3/pos_tagged/r19_3.c"
+    ],
+    "all_kinds": [
+     "r19_3.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_15/neg_int_to_short": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_15/neg_int_to_short/r21_15.c"
+    ],
+    "all_kinds": [
+     "r21_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_15/neg_u8_to_struct": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_15/neg_u8_to_struct/r21_15.c"
+    ],
+    "all_kinds": [
+     "r21_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_15/pos_same_type": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_15/pos_same_type/r21_15.c"
+    ],
+    "all_kinds": [
+     "r21_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_15/pos_void_args": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_15/pos_void_args/r21_15.c"
+    ],
+    "all_kinds": [
+     "r21_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_18/neg_asan_dynamic": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_18/neg_asan_dynamic/r21_18.c"
+    ],
+    "all_kinds": [
+     "r21_18.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_18/neg_cbmc_dynamic": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_18/neg_cbmc_dynamic/r21_18.c"
+    ],
+    "all_kinds": [
+     "r21_18.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_18/neg_const_overrun": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_18/neg_const_overrun/r21_18.c"
+    ],
+    "all_kinds": [
+     "r21_18.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_18/neg_sizeof_plus_one": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_18/neg_sizeof_plus_one/r21_18.c"
+    ],
+    "all_kinds": [
+     "r21_18.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_18/pos_exact": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_18/pos_exact/r21_18.c"
+    ],
+    "all_kinds": [
+     "r21_18.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/neg_getenv_write_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/neg_getenv_write_tier1/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/neg_strerror_stale_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/neg_strerror_stale_tier1/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/neg_tier0_getenv_banned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/neg_tier0_getenv_banned/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/neg_tier0_localeconv_banned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/neg_tier0_localeconv_banned/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/neg_tier0_setlocale_banned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/neg_tier0_setlocale_banned/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/neg_tier0_strerror_banned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/neg_tier0_strerror_banned/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/pos_const_copy": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/pos_const_copy/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r21_19_20/pos_reacquired": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r21_19_20/pos_reacquired/r21_19_20.c"
+    ],
+    "all_kinds": [
+     "r21_19_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_2/neg_asan_invalid_free_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_2/neg_asan_invalid_free_tier1/r22_2.c"
+    ],
+    "all_kinds": [
+     "r22_2.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_2/neg_double_free_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_2/neg_double_free_tier1/r22_2.c"
+    ],
+    "all_kinds": [
+     "r22_2.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_2/neg_free_local_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_2/neg_free_local_tier1/r22_2.c"
+    ],
+    "all_kinds": [
+     "r22_2.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_2/neg_tier0_no_alloc": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_2/neg_tier0_no_alloc/r22_2.c"
+    ],
+    "all_kinds": [
+     "r22_2.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_2/pos_free_once_shell": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_2/pos_free_once_shell/r22_2.c"
+    ],
+    "all_kinds": [
+     "r22_2.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_2/pos_free_once_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_2/pos_free_once_tier1/r22_2.c"
+    ],
+    "all_kinds": [
+     "r22_2.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_4_6/neg_deref_file_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_4_6/neg_deref_file_tier1/r22_4_6.c"
+    ],
+    "all_kinds": [
+     "r22_4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_4_6/neg_tier0_stdio_banned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_4_6/neg_tier0_stdio_banned/r22_4_6.c"
+    ],
+    "all_kinds": [
+     "r22_4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_4_6/neg_use_after_close_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_4_6/neg_use_after_close_tier1/r22_4_6.c"
+    ],
+    "all_kinds": [
+     "r22_4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_4_6/neg_write_readonly_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_4_6/neg_write_readonly_tier1/r22_4_6.c"
+    ],
+    "all_kinds": [
+     "r22_4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r22_4_6/pos_stream_ok_tier1": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r22_4_6/pos_stream_ok_tier1/r22_4_6.c"
+    ],
+    "all_kinds": [
+     "r22_4_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r4_1/neg_hex_runon": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r4_1/neg_hex_runon/escapes.c"
+    ],
+    "all_kinds": [
+     "escapes.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r4_1/neg_octal_runon": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r4_1/neg_octal_runon/escapes.c"
+    ],
+    "all_kinds": [
+     "escapes.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r4_1/pos_split_literal": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r4_1/pos_split_literal/escapes.c"
+    ],
+    "all_kinds": [
+     "escapes.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r4_1/pos_terminated_by_quote": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r4_1/pos_terminated_by_quote/escapes.c"
+    ],
+    "all_kinds": [
+     "escapes.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r5_1/neg_collision_at_31": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r5_1/neg_collision_at_31/r5_1.c"
+    ],
+    "all_kinds": [
+     "r5_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r5_1/neg_too_long": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r5_1/neg_too_long/r5_1.c"
+    ],
+    "all_kinds": [
+     "r5_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r5_1/pos_exactly_31": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r5_1/pos_exactly_31/r5_1.c"
+    ],
+    "all_kinds": [
+     "r5_1.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r6_3/neg_anon_struct_in_union": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r6_3/neg_anon_struct_in_union/flags.c"
+    ],
+    "all_kinds": [
+     "flags.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r6_3/neg_union_bitfield": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r6_3/neg_union_bitfield/flags.c"
+    ],
+    "all_kinds": [
+     "flags.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r6_3/pos_masks": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r6_3/pos_masks/flags.c"
+    ],
+    "all_kinds": [
+     "flags.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r6_3/pos_struct_bitfield_unsigned": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r6_3/pos_struct_bitfield_unsigned/flags.c"
+    ],
+    "all_kinds": [
+     "flags.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r8_18_19/neg_8_18": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r8_18_19/neg_8_18/r8_18_19.c"
+    ],
+    "all_kinds": [
+     "r8_18_19.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r8_18_19/neg_8_19_fn": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r8_18_19/neg_8_19_fn/r8_18_19.c"
+    ],
+    "all_kinds": [
+     "r8_18_19.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r8_18_19/neg_8_19_obj": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r8_18_19/neg_8_19_obj/r8_18_19.c"
+    ],
+    "all_kinds": [
+     "r8_18_19.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/r8_18_19/pos": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/r8_18_19/pos/r8_18_19.c"
+    ],
+    "all_kinds": [
+     "r8_18_19.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/reserved/neg_declare_exit": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/reserved/neg_declare_exit/reserved.c"
+    ],
+    "all_kinds": [
+     "reserved.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/reserved/neg_define_gnu_source": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/reserved/neg_define_gnu_source/reserved.c"
+    ],
+    "all_kinds": [
+     "reserved.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/reserved/neg_define_reserved": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/reserved/neg_define_reserved/reserved.c"
+    ],
+    "all_kinds": [
+     "reserved.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/reserved/pos_c23_keywords": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/reserved/pos_c23_keywords/reserved.c"
+    ],
+    "all_kinds": [
+     "reserved.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/neg_bare_union": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/neg_bare_union/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/neg_c23_unguarded": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/neg_c23_unguarded/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/neg_no_tag_store": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/neg_no_tag_store/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/neg_unguarded_read": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/neg_unguarded_read/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/neg_untagged": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/neg_untagged/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/pos_c23_typeof": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/pos_c23_typeof/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/pos_if": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/pos_if/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/tagged_union/pos_switch": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/tagged_union/pos_switch/tu.c"
+    ],
+    "all_kinds": [
+     "tu.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/unused/neg_unused_label": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/unused/neg_unused_label/unused.c"
+    ],
+    "all_kinds": [
+     "unused.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/unused/neg_unused_static": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/unused/neg_unused_static/unused.c"
+    ],
+    "all_kinds": [
+     "unused.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/unused/pos_header_object": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/unused/pos_header_object/unused.c"
+    ],
+    "all_kinds": [
+     "unused.c"
+    ]
+   }
+  }
+ },
+ "testdata/misra25/unused/pos_used_label": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/misra25/unused/pos_used_label/unused.c"
+    ],
+    "all_kinds": [
+     "unused.c"
     ]
    }
   }
@@ -1247,7 +4256,11 @@
      "core/t_os/t_os_sys_recvfrom_sys.c",
      "core/t_os/t_os_sys_shutdown_sys.c",
      "core/t_os/t_os_sys_getsockopt_sys.c",
-     "core/t_os/t_os_sys_poll_sys.c"
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
     ],
     "all_kinds": [
      "tp.c"
@@ -1292,10 +4305,140 @@
      "core/t_os/t_os_sys_recvfrom_sys.c",
      "core/t_os/t_os_sys_shutdown_sys.c",
      "core/t_os/t_os_sys_getsockopt_sys.c",
-     "core/t_os/t_os_sys_poll_sys.c"
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
     ],
     "all_kinds": [
      "tro.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/104_handle_leak": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/104_handle_leak/hl.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
+    ],
+    "all_kinds": [
+     "hl.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/105_handle_leak_branch": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/105_handle_leak_branch/hlb.c"
+    ],
+    "deps": [
+     "core/t_u64/t_u64_native.c",
+     "core/t_f64/t_f64_ref.c",
+     "core/t_f64/t_f64_binary64.c",
+     "core/t_os/t_os.c",
+     "core/t_os/t_os_posix.c",
+     "core/t_os/t_os_sys_open_libc.c",
+     "core/t_os/t_os_sys_read_libc.c",
+     "core/t_os/t_os_sys_write_libc.c",
+     "core/t_os/t_os_sys_close_libc.c",
+     "core/t_os/t_os_sys_lseek_libc.c",
+     "core/t_os/t_os_sys_unlink_libc.c",
+     "core/t_os/t_os_sys_getpid_libc.c",
+     "core/t_os/t_os_sys_exit_libc.c",
+     "core/t_os/t_os_sys_fcntl_libc.c",
+     "core/t_os/t_os_sys_clock_gettime_sys.c",
+     "core/t_os/t_os_sys_nanosleep_sys.c",
+     "core/t_os/t_os_sys_futex_sys.c",
+     "core/t_os/t_os_sys_rt_sigaction_sys.c",
+     "core/t_os/t_os_sys_kill_sys.c",
+     "core/t_os/t_os_sys_pipe2_sys.c",
+     "core/t_os/t_os_sys_socket_sys.c",
+     "core/t_os/t_os_sys_bind_sys.c",
+     "core/t_os/t_os_sys_listen_sys.c",
+     "core/t_os/t_os_sys_accept4_sys.c",
+     "core/t_os/t_os_sys_connect_sys.c",
+     "core/t_os/t_os_sys_sendto_sys.c",
+     "core/t_os/t_os_sys_recvfrom_sys.c",
+     "core/t_os/t_os_sys_shutdown_sys.c",
+     "core/t_os/t_os_sys_getsockopt_sys.c",
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
+    ],
+    "all_kinds": [
+     "hlb.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/108_indirect_selfdeadlock": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/108_indirect_selfdeadlock/selfdead.c"
+    ],
+    "all_kinds": [
+     "selfdead.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/109_abba_two_tus": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/109_abba_two_tus/a.c",
+     "testdata/negative/109_abba_two_tus/b.c"
+    ],
+    "all_kinds": [
+     "a.c",
+     "b.c"
     ]
    }
   }
@@ -1313,6 +4456,136 @@
    }
   }
  },
+ "testdata/negative/110_c11_22_11": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/110_c11_22_11/c11_22_11.c"
+    ],
+    "all_kinds": [
+     "c11_22_11.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/111_c11_22_12": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/111_c11_22_12/c11_22_12.c"
+    ],
+    "all_kinds": [
+     "c11_22_12.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/112_c11_22_13": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/112_c11_22_13/c11_22_13.c"
+    ],
+    "all_kinds": [
+     "c11_22_13.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/113_c11_22_14": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/113_c11_22_14/c11_22_14.c"
+    ],
+    "all_kinds": [
+     "c11_22_14.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/114_c11_22_15": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/114_c11_22_15/c11_22_15.c"
+    ],
+    "all_kinds": [
+     "c11_22_15.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/115_c11_on_tier0": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/115_c11_on_tier0/c11_on_tier0.c"
+    ],
+    "all_kinds": [
+     "c11_on_tier0.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/116_c11_22_16": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/116_c11_22_16/c11_22_16.c"
+    ],
+    "all_kinds": [
+     "c11_22_16.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/117_c11_22_17": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/117_c11_22_17/c11_22_17.c"
+    ],
+    "all_kinds": [
+     "c11_22_17.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/118_c11_22_18": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/118_c11_22_18/c11_22_18.c"
+    ],
+    "all_kinds": [
+     "c11_22_18.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/119_c11_22_19": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/119_c11_22_19/c11_22_19.c"
+    ],
+    "all_kinds": [
+     "c11_22_19.c"
+    ]
+   }
+  }
+ },
  "testdata/negative/11_unsigned_wrap": {
   "variants": null,
   "lanes": {
@@ -1322,6 +4595,150 @@
     ],
     "all_kinds": [
      "uwrap.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/120_c11_22_20": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/120_c11_22_20/c11_22_20.c"
+    ],
+    "all_kinds": [
+     "c11_22_20.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/121_c11_21_26": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/121_c11_21_26/c11_21_26.c"
+    ],
+    "all_kinds": [
+     "c11_21_26.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/122_atomic_unordered": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/122_atomic_unordered/atomic_unordered.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "atomic_unordered.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/123_relaxed_publish": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/123_relaxed_publish/relaxed_publish.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
+    "all_kinds": [
+     "relaxed_publish.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/124_c11_21_25": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/124_c11_21_25/c11_21_25.c"
+    ],
+    "all_kinds": [
+     "c11_21_25.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/125_c11_12_6": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/125_c11_12_6/c11_12_6.c"
+    ],
+    "all_kinds": [
+     "c11_12_6.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/126_c11_11_10": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/126_c11_11_10/c11_11_10.c"
+    ],
+    "all_kinds": [
+     "c11_11_10.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/127_c11_atomics_on_tier0": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/127_c11_atomics_on_tier0/c11_atomics_on_tier0.c"
+    ],
+    "all_kinds": [
+     "c11_atomics_on_tier0.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/128_stack_chain_freestanding": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/128_stack_chain_freestanding/chain.c"
+    ],
+    "all_kinds": [
+     "chain.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/129_stack_chain_hosted": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/129_stack_chain_hosted/chain.c"
+    ],
+    "all_kinds": [
+     "chain.c"
     ]
    }
   }
@@ -1679,6 +5096,24 @@
     ],
     "all_kinds": [
      "rec.c"
+    ]
+   }
+  }
+ },
+ "testdata/negative/40_spill_divergence": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/negative/40_spill_divergence/t_sd.c"
+    ],
+    "deps": [
+     "core/t_page/t_page.c",
+     "core/t_page/t_page_release.c",
+     "core/t_page/t_page_lane.c"
+    ],
+    "all_kinds": [
+     "t_sd.c"
     ]
    }
   }
@@ -2359,7 +5794,11 @@
      "core/t_os/t_os_sys_recvfrom_sys.c",
      "core/t_os/t_os_sys_shutdown_sys.c",
      "core/t_os/t_os_sys_getsockopt_sys.c",
-     "core/t_os/t_os_sys_poll_sys.c"
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
     ],
     "all_kinds": [
      "osb.c"
@@ -2404,7 +5843,11 @@
      "core/t_os/t_os_sys_recvfrom_sys.c",
      "core/t_os/t_os_sys_shutdown_sys.c",
      "core/t_os/t_os_sys_getsockopt_sys.c",
-     "core/t_os/t_os_sys_poll_sys.c"
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
     ],
     "all_kinds": [
      "osh.c"
@@ -2461,6 +5904,19 @@
    }
   }
  },
+ "testdata/site_assert_bench/t_rtonly": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/site_assert_bench/t_rtonly/t_rtonly.c"
+    ],
+    "all_kinds": [
+     "t_rtonly.c"
+    ]
+   }
+  }
+ },
  "testdata/site_assert_bench/t_sha256": {
   "variants": null,
   "lanes": {
@@ -2470,6 +5926,36 @@
     ],
     "all_kinds": [
      "t_sha256.c"
+    ]
+   }
+  }
+ },
+ "testdata/stack_ok_freestanding": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/stack_ok_freestanding/a.c",
+     "testdata/stack_ok_freestanding/b.c"
+    ],
+    "all_kinds": [
+     "a.c",
+     "b.c"
+    ]
+   }
+  }
+ },
+ "testdata/stack_ok_hosted": {
+  "variants": null,
+  "lanes": {
+   "sparc64-user": {
+    "slice": [
+     "testdata/stack_ok_hosted/a.c",
+     "testdata/stack_ok_hosted/b.c"
+    ],
+    "all_kinds": [
+     "a.c",
+     "b.c"
     ]
    }
   }
@@ -2524,7 +6010,11 @@
      "core/t_os/t_os_sys_recvfrom_sys.c",
      "core/t_os/t_os_sys_shutdown_sys.c",
      "core/t_os/t_os_sys_getsockopt_sys.c",
-     "core/t_os/t_os_sys_poll_sys.c"
+     "core/t_os/t_os_sys_poll_sys.c",
+     "core/t_os/t_os_threads.c",
+     "core/t_os/t_os_topology.c",
+     "core/t_os/t_os_sys_sched_getaffinity_sys.c",
+     "core/t_os/t_os_sys_sched_setaffinity_sys.c"
     ],
     "all_kinds": [
      "tp.c"
