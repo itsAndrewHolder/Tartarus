@@ -143,3 +143,12 @@ void t_rt_print_line(t_irt fd, const char *head, const char *name, const char *s
         (void)t;
     }
 }
+
+/* CP 9.5: CBMC runs a sequential model, so DOS interrupt masking is a no-op. */
+void t_dos_irq_disable(void)
+{
+}
+
+void t_dos_irq_enable(void)
+{
+}

@@ -22,8 +22,8 @@ int main(void)
     r.storage = NULL;
     r.capacity = 77U;
     r.elem_size = 5U;
-    r.write_idx = 2U;
-    r.read_idx = 1U;
+    t_atomic_u32_init(&r.write_idx, 2U);
+    t_atomic_u32_init(&r.read_idx, 1U);
     r.write_reserved = T_TRUE;
 
     t_assert((t_ring_init(NULL, buf, 4U, 2U) == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);
@@ -44,8 +44,8 @@ int main(void)
     zeroed.storage = NULL;
     zeroed.capacity = 0U;
     zeroed.elem_size = 0U;
-    zeroed.write_idx = 0U;
-    zeroed.read_idx = 0U;
+    t_atomic_u32_init(&zeroed.write_idx, 0U);
+    t_atomic_u32_init(&zeroed.read_idx, 0U);
     zeroed.write_reserved = T_FALSE;
 
     t_assert((t_ring_reserve(NULL, &w1) == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);
@@ -64,7 +64,7 @@ int main(void)
     /* Reservation protocol invariants on a valid ring. */
     t_assert((t_ring_init(&r, buf, 4U, 2U) == T_RING_OK) ? T_TRUE : T_FALSE);
     t_assert((t_ring_commit(&r) == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);
-    t_assert((r.write_idx == 0U) ? T_TRUE : T_FALSE);
+    t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == 0U) ? T_TRUE : T_FALSE);
 
     t_assert((t_ring_reserve(&r, NULL) == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);
     t_assert((t_ring_peek(&r, NULL) == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);

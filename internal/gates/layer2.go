@@ -103,9 +103,9 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			},
 		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
 	}
-	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, lanes.LaneDOS16)) == 0 {
+	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, lanes.LaneDOS16)) == 0 && !hasLaneCBackend(m, lanes.LaneDOS16) {
 		// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm`
-		// variant (dos16 and dos32 share asm_arch dos).
+		// variant or a C backend selected on asm_arch=dos (CP 9.5, A1).
 		return asmSkip("L2-dos", "dos", "dos")
 	}
 	if m.Env == "hosted" && m.Concurrency == "concurrent" {
@@ -463,6 +463,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	// both lanes.
 	if err := compileOne(dosPortKitSourcePath(), "dosport.obj", nil, dosPortKitFlags(rtFlags)); err != nil {
 		return err
+	}
+	// CP 9.5 (A1): DOS interrupt-masking port kit, linked only when called.
+	for i, src := range dosIrqRuntimeFor(f64Callers, depSourcePaths(m, dosLane)) {
+		if err := compileOne(src, fmt.Sprintf("dosirq%d.obj", i), nil, dosPortKitFlags(rtFlags)); err != nil {
+			return err
+		}
 	}
 	// CP 6.10c: the registry's cycle sources (C only since CP 8.21c); the
 	// 16-bit lane reaches the device objects as far data.

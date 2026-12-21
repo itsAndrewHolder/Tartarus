@@ -154,6 +154,9 @@ func LockedFiles(dir string, m *contract.Manifest) map[string]bool {
 	for _, fh := range m.FormalHarnesses {
 		add(fh)
 	}
+	for _, fm := range m.FormalModels {
+		add(fm)
+	}
 	// The lock also hashes the legacy-oracle inputs (Layer 0B).
 	if m.LegacyOracle != nil {
 		for _, src := range m.LegacyOracle.Sources {

@@ -73,8 +73,8 @@ int main(void)
 
     for (step = 0U; step < (t_u32)FORMAL_STEPS; ++step) {
         t_u32 op = pick_op();
-        t_u32 prev_w = r.write_idx;
-        t_u32 prev_rd = r.read_idx;
+        t_u32 prev_w = t_atomic_u32_load_relaxed(&r.write_idx);
+        t_u32 prev_rd = t_atomic_u32_load_relaxed(&r.read_idx);
         t_u32 occ = writes - reads;
 
         if (op == 0U) {
@@ -86,11 +86,14 @@ int main(void)
             st = t_ring_push(&r, val);
             if (reserved == T_TRUE) {
                 t_assert((st == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);
-                t_assert((r.write_idx == prev_w) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == prev_w)
+                         ? T_TRUE : T_FALSE);
             } else if (occ == cap) {
                 t_assert((st == T_RING_FULL) ? T_TRUE : T_FALSE);
-                t_assert((r.write_idx == prev_w) ? T_TRUE : T_FALSE);
-                t_assert((r.read_idx == prev_rd) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == prev_w)
+                         ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.read_idx) == prev_rd)
+                         ? T_TRUE : T_FALSE);
             } else {
                 t_assert((st == T_RING_OK) ? T_TRUE : T_FALSE);
                 ref[ref_wr][0] = val[0];
@@ -106,7 +109,8 @@ int main(void)
             if (occ == cap) {
                 t_assert((st == T_RING_FULL) ? T_TRUE : T_FALSE);
                 t_assert((ws == NULL) ? T_TRUE : T_FALSE);
-                t_assert((r.write_idx == prev_w) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == prev_w)
+                         ? T_TRUE : T_FALSE);
             } else {
                 t_u8 b0 = t_nondet_u8();
                 t_u8 b1 = t_nondet_u8();
@@ -121,14 +125,16 @@ int main(void)
                 pending[1] = b1;
                 reserved = T_TRUE;
                 res_ptr = ws;
-                t_assert((r.write_idx == prev_w) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == prev_w)
+                         ? T_TRUE : T_FALSE);
             }
         } else if (op == 2U) {
             /* Commit-only */
             t_ring_status_t st = t_ring_commit(&r);
             if (reserved == T_FALSE) {
                 t_assert((st == T_RING_BAD_ARG) ? T_TRUE : T_FALSE);
-                t_assert((r.write_idx == prev_w) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == prev_w)
+                         ? T_TRUE : T_FALSE);
             } else {
                 t_assert((st == T_RING_OK) ? T_TRUE : T_FALSE);
                 ref[ref_wr][0] = pending[0];
@@ -153,13 +159,15 @@ int main(void)
                 t_assert((rs[0] == ref[ref_rd][0]) ? T_TRUE : T_FALSE);
                 t_assert((rs[1] == ref[ref_rd][1]) ? T_TRUE : T_FALSE);
             }
-            t_assert((r.read_idx == prev_rd) ? T_TRUE : T_FALSE);
+            t_assert((t_atomic_u32_load_relaxed(&r.read_idx) == prev_rd)
+                     ? T_TRUE : T_FALSE);
         } else if (op == 4U) {
             /* Release */
             t_ring_status_t st = t_ring_release(&r);
             if (occ == 0U) {
                 t_assert((st == T_RING_EMPTY) ? T_TRUE : T_FALSE);
-                t_assert((r.read_idx == prev_rd) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.read_idx) == prev_rd)
+                         ? T_TRUE : T_FALSE);
             } else {
                 t_assert((st == T_RING_OK) ? T_TRUE : T_FALSE);
                 t_assert((slot_written[ref_rd] == T_TRUE) ? T_TRUE : T_FALSE);
@@ -173,7 +181,8 @@ int main(void)
             t_ring_status_t st = t_ring_pop(&r, got);
             if (occ == 0U) {
                 t_assert((st == T_RING_EMPTY) ? T_TRUE : T_FALSE);
-                t_assert((r.read_idx == prev_rd) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.read_idx) == prev_rd)
+                         ? T_TRUE : T_FALSE);
             } else {
                 t_assert((st == T_RING_OK) ? T_TRUE : T_FALSE);
                 t_assert((slot_written[ref_rd] == T_TRUE) ? T_TRUE : T_FALSE);
@@ -186,8 +195,8 @@ int main(void)
         }
 
         /* Post-step invariants. */
-        t_assert((r.write_idx < cap2) ? T_TRUE : T_FALSE);
-        t_assert((r.read_idx < cap2) ? T_TRUE : T_FALSE);
+        t_assert((t_atomic_u32_load_relaxed(&r.write_idx) < cap2) ? T_TRUE : T_FALSE);
+        t_assert((t_atomic_u32_load_relaxed(&r.read_idx) < cap2) ? T_TRUE : T_FALSE);
         t_assert((r.write_reserved == reserved) ? T_TRUE : T_FALSE);
         t_assert((t_ring_count(&r) == (writes - reads)) ? T_TRUE : T_FALSE);
         t_assert((t_ring_is_empty(&r) == ((writes == reads) ? T_TRUE : T_FALSE))

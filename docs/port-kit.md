@@ -51,6 +51,7 @@ The DOS port kit in C (CP 8.21c, was `arch/dos/t_rt_asm.asm` and
 | :- | :- | :- |
 | `arch/dos/t_rt_port.c` | `t_rt_write`, `t_rt_trap`, `t_port_in8`, `t_port_out8`, `t_dos_exit`, `t_dos_set_vector` | `inp`, `outp` (COM1, QEMU exit port), `intdos` (INT 21h exit), `intdosx`, `segread` (INT 21h set vector) |
 | `arch/dos/cycles.c` | `t_cycles_lo`, `t_cycles_hi` | `inp`, `outp` (PIT channel 0 latch and count) |
+| `arch/dos/t_dos_irq.c` | `t_dos_irq_disable`, `t_dos_irq_enable` | `_disable`, `_enable` (single-core interrupt masking for DOS atomic word, CP 9.5 A1; assumes IF == 1 on entry, not ISR-reentrant; linked on demand) |
 
 `t_cycles_lo` reads the BIOS tick word, then latches and reads the PIT,
 then reads the tick word again, and retries if IRQ0 changed it in between:

@@ -131,7 +131,7 @@ func treeSourceDrift(t string) (diag.Diagnostic, bool) {
 func findInlineAsm(sliceDir string, m *contract.Manifest) []diag.Diagnostic {
 	seen := map[string]bool{}
 	var files []string
-	for _, f := range append(append([]string{m.Header}, m.AllSources()...), m.Tests...) {
+	for _, f := range append(append(append([]string{m.Header}, m.AllSources()...), m.Tests...), m.FormalModels...) {
 		f = filepath.Clean(f)
 		if f == "." || seen[f] || contract.IsAsmSource(f) {
 			continue

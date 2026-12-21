@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "atomic_hosted",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Hosted consumer of core/t_atomic exercising L3-sparc-user and L3-sparc64-user user-mode lanes.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "atomic_hosted.h",
+  "sources": [
+    "atomic_hosted.c"
+  ],
+  "tests": [
+    "test_atomic_hosted.c"
+  ],
+  "formal_harnesses": [
+    "formal_atomic_hosted.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Inherits core/t_atomic boundary; proves hosted consumer round-trip and executes L3-sparc-user and L3-sparc64-user.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../core/t_atomic"
+  ]
+}

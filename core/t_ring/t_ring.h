@@ -3,30 +3,31 @@
 #define T_RING_H
 
 #include "tartarus.h"
+#include "t_atomic.h"
 
 /*
- * Bounded fixed-capacity ring buffer over caller-supplied storage (CP 7.23;
- * Q39: static storage, zero allocation). Stores fixed-size elements of
+ * Bounded fixed-capacity ring buffer over caller-supplied storage (CP 7.23,
+ * CP 9.5; Q39: static storage, zero allocation). Stores fixed-size elements of
  * elem_size bytes in FIFO order. Occupancy is derived from write_idx and
  * read_idx rather than stored in a shared counter.
  *
  * Single-producer, single-consumer (SPSC) ownership contract:
- *   - Producer mutates write_idx (solely in t_ring_commit) and write_reserved;
- *     producer writes only into the slot returned by t_ring_reserve.
- *   - Consumer mutates read_idx (solely in t_ring_release); consumer reads
- *     only from the oldest committed slot returned by t_ring_peek.
- *   - Both sides read the peer index (and read-only getters read both
- *     indices); storage, capacity and elem_size are immutable after
- *     t_ring_init.
+ *   - Producer mutates write_idx (solely in t_ring_commit via store_release)
+ *     and producer-private write_reserved; producer writes only into the slot
+ *     returned by t_ring_reserve.
+ *   - Consumer mutates read_idx (solely in t_ring_release via store_release);
+ *     consumer reads only from the oldest committed slot returned by
+ *     t_ring_peek.
+ *   - Both sides read indices with load_acquire via ring_snapshot; storage,
+ *     capacity and elem_size are immutable after t_ring_init.
  *
- * Thread safety:
- *   - CP 7.23 (this slice today): NOT thread-safe. write_idx and read_idx are
- *     plain t_u32 with no atomics and no locks; callers must use a single
- *     thread or external synchronization.
- *   - CP 9.5 upgrades write_idx and read_idx to t_atomic_u32 with
- *     store_release at t_ring_commit / t_ring_release and load_acquire on peer
- *     and getter reads, and adds the TSan producer/consumer test moved from
- *     7.23 (used by t_threads queues in CP 9.12).
+ * Thread safety (CP 9.5):
+ *   - Safe for one concurrent producer thread and one concurrent consumer
+ *     thread once t_ring_init happens-before sharing begins.
+ *   - Lock-free on x86_64/i386/sparc64; SMP-safe (ldstub-serialized) on SPARC
+ *     V8; single-core interrupt-masked on DOS16/DOS32 (per core/t_atomic).
+ *   - Not MPSC/MPMC; multiple producers or multiple consumers require external
+ *     synchronization.
  *
  * Caller preconditions:
  *   - backing holds at least capacity * elem_size bytes (within the target's
@@ -59,8 +60,8 @@ typedef struct t_ring_s {
     t_u8 *storage;
     t_u32 capacity;
     t_u32 elem_size;
-    t_u32 write_idx;
-    t_u32 read_idx;
+    t_atomic_u32 write_idx;
+    t_atomic_u32 read_idx;
     t_bool write_reserved;
 } t_ring_t;
 

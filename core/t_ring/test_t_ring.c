@@ -14,8 +14,8 @@ static t_i16 test_bad_args(void)
     r.storage = NULL;
     r.capacity = 99U;
     r.elem_size = 7U;
-    r.write_idx = 3U;
-    r.read_idx = 1U;
+    t_atomic_u32_init(&r.write_idx, 3U);
+    t_atomic_u32_init(&r.read_idx, 1U);
     r.write_reserved = T_TRUE;
 
     if (t_ring_init(NULL, buf, 4U, 1U) != T_RING_BAD_ARG) {
@@ -37,7 +37,8 @@ static t_i16 test_bad_args(void)
         return 6;
     }
     /* Failed init must leave *r untouched. */
-    if ((r.capacity != 99U) || (r.elem_size != 7U) || (r.write_idx != 3U)) {
+    if ((r.capacity != 99U) || (r.elem_size != 7U)
+        || (t_atomic_u32_load_relaxed(&r.write_idx) != 3U)) {
         return 7;
     }
 
@@ -45,8 +46,8 @@ static t_i16 test_bad_args(void)
     bad.storage = NULL;
     bad.capacity = 0U;
     bad.elem_size = 0U;
-    bad.write_idx = 0U;
-    bad.read_idx = 0U;
+    t_atomic_u32_init(&bad.write_idx, 0U);
+    t_atomic_u32_init(&bad.read_idx, 0U);
     bad.write_reserved = T_FALSE;
 
     wslot = buf;
@@ -81,20 +82,20 @@ static t_i16 test_bad_args(void)
     bad.storage = buf;
     bad.capacity = 4U;
     bad.elem_size = 1U;
-    bad.write_idx = 8U;
-    bad.read_idx = 0U;
+    t_atomic_u32_init(&bad.write_idx, 8U);
+    t_atomic_u32_init(&bad.read_idx, 0U);
     if (t_ring_count(&bad) != 0U) {
         return 16;
     }
-    bad.write_idx = 6U;
-    bad.read_idx = 1U;
+    t_atomic_u32_init(&bad.write_idx, 6U);
+    t_atomic_u32_init(&bad.read_idx, 1U);
     if (t_ring_is_empty(&bad) != T_TRUE) {
         return 17;
     }
 
     /* Defensive full+reserved commit path clears write_reserved so ring cannot wedge. */
-    bad.write_idx = 4U;
-    bad.read_idx = 0U;
+    t_atomic_u32_init(&bad.write_idx, 4U);
+    t_atomic_u32_init(&bad.read_idx, 0U);
     bad.write_reserved = T_TRUE;
     if ((t_ring_commit(&bad) != T_RING_FULL) || (bad.write_reserved != T_FALSE)) {
         return 18;

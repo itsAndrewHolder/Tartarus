@@ -23,6 +23,7 @@ func TestRingModelFuzz(t *testing.T) {
 	}
 
 	ringDir := filepath.Join(f64Repo, "core", "t_ring")
+	atomicDir := filepath.Join(f64Repo, "core", "t_atomic")
 	rtDir := filepath.Join(f64Repo, "core", "t_rtmath")
 	incRoot := filepath.Join(f64Repo, "include")
 
@@ -30,8 +31,11 @@ func TestRingModelFuzz(t *testing.T) {
 		args := []string{
 			"-std=c89", "-pedantic-errors", "-O2", "-Wall", "-Wextra", "-Werror",
 			"-I" + ringDir,
+			"-I" + atomicDir,
 			"-I" + filepath.Join(incRoot, "lanes", typesLane), "-I" + incRoot,
 			filepath.Join(ringDir, "t_ring.c"),
+			filepath.Join(atomicDir, "t_atomic.c"),
+			filepath.Join(atomicDir, "t_atomic."+laneName+".S"),
 			filepath.Join(rtDir, "t_rtmath.c"),
 			filepath.Join(incRoot, "tartarus_runtime.c"),
 			filepath.Join(incRoot, "tartarus_rt_assert.c"),

@@ -302,6 +302,7 @@ func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAsse
 	for vi, variant := range variants {
 		vargs := slices.Clone(args)
 		inputs := append(sliceSourcePaths(sliceDir, m, variant.lane), depSourcePaths(m, variant.lane)...)
+		inputs = append(inputs, formalModelPaths(sliceDir, m, variant.lane)...)
 		inputs = append(inputs, runtimeArgs...)
 		// CP 7.12: a variant that links core/t_os's posix backend proves
 		// against the nondeterministic OS.
@@ -700,6 +701,53 @@ func mergeL5Programs(name string, labels []string, outs []gateOutput) gateOutput
 		}
 	}
 	return result
+}
+
+// formalModelPaths returns C reference models (manifest formal_models, CP 9.5)
+// for the slice and its resolved dependencies when that slice/dep selects at
+// least one isolated assembly source on lane (or on the analysis lane, which
+// selects no assembly and no asm_arch C backend). This lets CBMC verify both
+// the sequential C model of assembly-backed slices and any C lane backend
+// (such as DOS) without duplicate symbol definitions.
+func formalModelPaths(sliceDir string, m *contract.Manifest, lane string) []string {
+	l := selectionLane(lane)
+	needsModel := func(mf *contract.Manifest) bool {
+		if len(mf.FormalModels) == 0 || !mf.HasAsmSources() {
+			return false
+		}
+		if lane == "" || lane == lanes.LaneAnalysis {
+			return true
+		}
+		// If this lane selects a lane-specific C backend (e.g. t_atomic_dos.c
+		// on asm_arch=dos), CBMC proves that C backend directly instead of the
+		// assembly formal model. Otherwise (any assembly lane, even if this
+		// representative lane lacks an asm body of its own) include the model.
+		if l.AsmArch != "" {
+			for _, s := range mf.AllSources() {
+				if contract.IsAsmSource(s) {
+					continue
+				}
+				if when, ok := mf.SourceCondition(s); ok && when["asm_arch"] == l.AsmArch && mf.SourceOnLaneFacts(s, l) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	var out []string
+	if needsModel(m) {
+		for _, fm := range m.FormalModels {
+			out = append(out, filepath.Join(sliceDir, filepath.Clean(fm)))
+		}
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest != nil && needsModel(d.Manifest) {
+			for _, fm := range d.Manifest.FormalModels {
+				out = append(out, filepath.Join(d.Dir, filepath.Clean(fm)))
+			}
+		}
+	}
+	return out
 }
 
 // backendVariant is one backend selection that L5-cbmc proves and

@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/atomgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 )
@@ -104,4 +105,44 @@ func linksSysBinding(cInputs []string) bool {
 		}
 	}
 	return false
+}
+
+// atomicSanWrap returns the sanitizer wrap specification when asmPath is a
+// generated x86_64 atomic assembly file (CP 9.5, A1).
+func atomicSanWrap(asmPath string) (atomgen.SanWrap, bool) {
+	if !atomgen.IsGeneratedAtomicX8664(asmPath) {
+		return atomgen.SanWrap{}, false
+	}
+	w, err := atomgen.SanWrapX8664()
+	if err != nil {
+		return atomgen.SanWrap{}, false
+	}
+	return w, true
+}
+
+// wrapAtomicObject renames the assembled atomic symbols to *_raw and compiles
+// arch/linux/san/t_atomic_<sanitizer>.c with the sanitizer profile's flags.
+func wrapAtomicObject(ctx context.Context, sliceDir, obj string, w atomgen.SanWrap, sanitizer, cc string, compileArgs, incArgs []string) (string, cmdResult, string) {
+	wrapper, ok := w.Wrappers[sanitizer]
+	if !ok {
+		return "", cmdResult{ExitCode: 1}, fmt.Sprintf("no atomic sanitizer wrapper for profile %q", sanitizer)
+	}
+	var rename []string
+	for i, s := range w.Symbols {
+		rename = append(rename, "--redefine-sym", s+"="+w.Raws[i])
+	}
+	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "objcopy", append(rename, obj)...)
+	if res.ExitCode != 0 {
+		return "", res, fmt.Sprintf("objcopy could not rename the %d atomic entries to their _raw names", len(w.Symbols))
+	}
+	wobj := strings.TrimSuffix(obj, ".o") + "-atomicsan.o"
+	args := append([]string{}, stripStdFlags(compileArgs)...)
+	args = append(args, incArgs...)
+	args = append(args, "-c", treeSourcePath(wrapper), "-o", wobj)
+	cres := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, args...)
+	cres.Duration += res.Duration
+	if cres.ExitCode != 0 {
+		return "", cres, fmt.Sprintf("the atomic sanitizer wrapper %s did not compile", wrapper)
+	}
+	return wobj, cres, ""
 }

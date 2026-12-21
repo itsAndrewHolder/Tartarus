@@ -1,0 +1,48 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_atomic",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Explicit-order 32-bit atomic word (t_atomic_u32) built on isolated generated assembly per CPU and a single-core DOS C port-kit path, proven against a C89 reference model.",
+  "env": "freestanding",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_atomic.h",
+  "sources": [
+    "t_atomic.c",
+    "t_atomic_model.c",
+    "t_atomic_dos.c",
+    "t_atomic.x86_64.S",
+    "t_atomic.i386.S",
+    "t_atomic.sparc.S",
+    "t_atomic.sparc64.S"
+  ],
+  "source_when": {
+    "t_atomic_dos.c": {
+      "asm_arch": "dos"
+    },
+    "test_t_atomic_tsan.c": {
+      "os_backend": "posix"
+    }
+  },
+  "tests": [
+    "test_t_atomic.c",
+    "test_t_atomic_tsan.c"
+  ],
+  "benches": [
+    "bench_t_atomic.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_atomic.c"
+  ],
+  "formal_models": [
+    "t_atomic_cbmc.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "The per-CPU assembly files (t_atomic.{x86_64,i386,sparc,sparc64}.S) are generated from arch/ops/atomics.json by internal/atomgen (Assembly ruling A1) and reviewed under MISRA Dir 4.2. CBMC proves the sequential C89 reference model (t_atomic_model.c), the assembly CBMC bridge (t_atomic_cbmc.c), and the DOS C backend (t_atomic_dos.c) over all 32-bit inputs; weak-memory interleavings are not model checked in v0.4.0 (litmus inputs are generated into arch/ops/atomics_litmus.json for v0.4.1 lane:litmus). SPARC V8 lacks hardware CAS and serializes stores and RMW through a single global ldstub-guarded critical section (SMP-safe, not lock-free, and not ISR-reentrant on single-core LEON3 because spinning with interrupts enabled can livelock if an ISR touches any atomic word). Single-core DOS16/DOS32 use Open Watcom _disable/_enable in arch/dos/t_dos_irq.c (single-core interrupt exclusion, not multiprocessor ordering; Open Watcom provides no FLAGS-read intrinsic so callers with IF already clear such as ISRs are outside the C-intrinsic boundary). Multi-thread stress and acquire/release publication are checked under L4-tsan via compiler-rt hooks around the real x86_64 assembly.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,0 +1,571 @@
+{
+  "schema": 1,
+  "doc": "Machine-operations table for Tier 0 atomics (CP 9.5, Assembly ruling A1, Andrew 2026-12-17). internal/atomgen generates core/t_atomic/t_atomic.<arch>.S, arch/linux/san/t_atomic_san.c, and arch/ops/atomics_litmus.json from this table; do not edit generated outputs by hand.",
+  "slice": "core/t_atomic",
+  "type": "t_atomic_u32",
+  "operations": [
+    {
+      "name": "load_relaxed",
+      "symbol": "t_atomic_u32_load_relaxed",
+      "model_symbol": "t_atomic_model_load_relaxed",
+      "order": "relaxed",
+      "kind": "load",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "const t_atomic_u32 *" }
+      ]
+    },
+    {
+      "name": "load_acquire",
+      "symbol": "t_atomic_u32_load_acquire",
+      "model_symbol": "t_atomic_model_load_acquire",
+      "order": "acquire",
+      "kind": "load",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "const t_atomic_u32 *" }
+      ]
+    },
+    {
+      "name": "store_relaxed",
+      "symbol": "t_atomic_u32_store_relaxed",
+      "model_symbol": "t_atomic_model_store_relaxed",
+      "order": "relaxed",
+      "kind": "store",
+      "ret": "void",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "val", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "store_release",
+      "symbol": "t_atomic_u32_store_release",
+      "model_symbol": "t_atomic_model_store_release",
+      "order": "release",
+      "kind": "store",
+      "ret": "void",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "val", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "exchange_acqrel",
+      "symbol": "t_atomic_u32_exchange_acqrel",
+      "model_symbol": "t_atomic_model_exchange_acqrel",
+      "order": "acq_rel",
+      "kind": "rmw",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "val", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "cas_acqrel",
+      "symbol": "t_atomic_u32_cas_acqrel",
+      "model_symbol": "t_atomic_model_cas_acqrel",
+      "order": "acq_rel",
+      "kind": "cas",
+      "ret": "t_bool",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "expected", "type": "t_u32 *" },
+        { "name": "desired", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "fetch_add_acqrel",
+      "symbol": "t_atomic_u32_fetch_add_acqrel",
+      "model_symbol": "t_atomic_model_fetch_add_acqrel",
+      "order": "acq_rel",
+      "kind": "rmw",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "delta", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "fetch_sub_acqrel",
+      "symbol": "t_atomic_u32_fetch_sub_acqrel",
+      "model_symbol": "t_atomic_model_fetch_sub_acqrel",
+      "order": "acq_rel",
+      "kind": "rmw",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "delta", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "fetch_or_acqrel",
+      "symbol": "t_atomic_u32_fetch_or_acqrel",
+      "model_symbol": "t_atomic_model_fetch_or_acqrel",
+      "order": "acq_rel",
+      "kind": "rmw",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "mask", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "fetch_and_acqrel",
+      "symbol": "t_atomic_u32_fetch_and_acqrel",
+      "model_symbol": "t_atomic_model_fetch_and_acqrel",
+      "order": "acq_rel",
+      "kind": "rmw",
+      "ret": "t_u32",
+      "params": [
+        { "name": "a", "type": "t_atomic_u32 *" },
+        { "name": "mask", "type": "t_u32" }
+      ]
+    },
+    {
+      "name": "fence_seqcst",
+      "symbol": "t_atomic_u32_fence_seqcst",
+      "model_symbol": "t_atomic_model_fence_seqcst",
+      "order": "seq_cst",
+      "kind": "fence",
+      "ret": "void",
+      "params": []
+    }
+  ],
+  "isas": [
+    {
+      "arch": "x86_64",
+      "memory_model": "TSO",
+      "lock_free": true,
+      "reason": "C89 has no atomic instructions; x86_64 TSO aligned movl plus implicitly locked xchg, lock-prefixed cmpxchg/xadd and mfence (lock-free)",
+      "align": 0,
+      "bodies": {
+        "load_relaxed": [
+          "movl (%rdi), %eax",
+          "ret"
+        ],
+        "load_acquire": [
+          "movl (%rdi), %eax",
+          "ret"
+        ],
+        "store_relaxed": [
+          "movl %esi, (%rdi)",
+          "ret"
+        ],
+        "store_release": [
+          "movl %esi, (%rdi)",
+          "ret"
+        ],
+        "exchange_acqrel": [
+          "movl %esi, %eax",
+          "xchgl %eax, (%rdi)",
+          "ret"
+        ],
+        "cas_acqrel": [
+          "movl (%rsi), %eax",
+          "lock cmpxchgl %edx, (%rdi)",
+          "je 1f",
+          "movl %eax, (%rsi)",
+          "xorl %eax, %eax",
+          "ret",
+          "1: movl $1, %eax",
+          "ret"
+        ],
+        "fetch_add_acqrel": [
+          "movl %esi, %eax",
+          "lock xaddl %eax, (%rdi)",
+          "ret"
+        ],
+        "fetch_sub_acqrel": [
+          "movl %esi, %eax",
+          "negl %eax",
+          "lock xaddl %eax, (%rdi)",
+          "ret"
+        ],
+        "fetch_or_acqrel": [
+          "movl (%rdi), %eax",
+          "1: movl %eax, %ecx",
+          "orl %esi, %ecx",
+          "lock cmpxchgl %ecx, (%rdi)",
+          "jne 1b",
+          "ret"
+        ],
+        "fetch_and_acqrel": [
+          "movl (%rdi), %eax",
+          "1: movl %eax, %ecx",
+          "andl %esi, %ecx",
+          "lock cmpxchgl %ecx, (%rdi)",
+          "jne 1b",
+          "ret"
+        ],
+        "fence_seqcst": [
+          "mfence",
+          "ret"
+        ]
+      }
+    },
+    {
+      "arch": "i386",
+      "memory_model": "TSO",
+      "lock_free": true,
+      "reason": "C89 has no atomic instructions; i386 TSO aligned movl plus implicitly locked xchg, lock-prefixed cmpxchg/xadd and locked stack barrier (lock-free)",
+      "align": 0,
+      "bodies": {
+        "load_relaxed": [
+          "movl 4(%esp), %ecx",
+          "movl (%ecx), %eax",
+          "ret"
+        ],
+        "load_acquire": [
+          "movl 4(%esp), %ecx",
+          "movl (%ecx), %eax",
+          "ret"
+        ],
+        "store_relaxed": [
+          "movl 4(%esp), %ecx",
+          "movl 8(%esp), %eax",
+          "movl %eax, (%ecx)",
+          "ret"
+        ],
+        "store_release": [
+          "movl 4(%esp), %ecx",
+          "movl 8(%esp), %eax",
+          "movl %eax, (%ecx)",
+          "ret"
+        ],
+        "exchange_acqrel": [
+          "movl 4(%esp), %ecx",
+          "movl 8(%esp), %eax",
+          "xchgl %eax, (%ecx)",
+          "ret"
+        ],
+        "cas_acqrel": [
+          "movl 4(%esp), %ecx",
+          "movl 8(%esp), %edx",
+          "movl (%edx), %eax",
+          "pushl %ebx",
+          "movl 16(%esp), %ebx",
+          "lock cmpxchgl %ebx, (%ecx)",
+          "popl %ebx",
+          "je 1f",
+          "movl %eax, (%edx)",
+          "xorl %eax, %eax",
+          "ret",
+          "1: movl $1, %eax",
+          "ret"
+        ],
+        "fetch_add_acqrel": [
+          "movl 4(%esp), %ecx",
+          "movl 8(%esp), %eax",
+          "lock xaddl %eax, (%ecx)",
+          "ret"
+        ],
+        "fetch_sub_acqrel": [
+          "movl 4(%esp), %ecx",
+          "movl 8(%esp), %eax",
+          "negl %eax",
+          "lock xaddl %eax, (%ecx)",
+          "ret"
+        ],
+        "fetch_or_acqrel": [
+          "movl 4(%esp), %ecx",
+          "movl (%ecx), %eax",
+          "1: movl %eax, %edx",
+          "orl 8(%esp), %edx",
+          "lock cmpxchgl %edx, (%ecx)",
+          "jne 1b",
+          "ret"
+        ],
+        "fetch_and_acqrel": [
+          "movl 4(%esp), %ecx",
+          "movl (%ecx), %eax",
+          "1: movl %eax, %edx",
+          "andl 8(%esp), %edx",
+          "lock cmpxchgl %edx, (%ecx)",
+          "jne 1b",
+          "ret"
+        ],
+        "fence_seqcst": [
+          "lock addl $0, (%esp)",
+          "ret"
+        ]
+      }
+    },
+    {
+      "arch": "sparc",
+      "memory_model": "TSO",
+      "lock_free": false,
+      "reason": "C89 has no atomic instructions; SPARC V8 lacks CAS so stores and RMW serialize through a global ldstub-guarded critical section (SMP-safe, not lock-free, not ISR-reentrant)",
+      "align": 4,
+      "bss_bytes": [
+        ".L_t_atomic_lock",
+        ".L_t_atomic_fence"
+      ],
+      "bodies": {
+        "load_relaxed": [
+          "ld [%o0], %o0",
+          "retl",
+          "nop"
+        ],
+        "load_acquire": [
+          "ld [%o0], %o0",
+          "retl",
+          "nop"
+        ],
+        "store_relaxed": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "st %o1, [%o0]",
+          "stbar",
+          "retl",
+          "stb %g0, [%o4]"
+        ],
+        "store_release": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "stbar",
+          "st %o1, [%o0]",
+          "stbar",
+          "retl",
+          "stb %g0, [%o4]"
+        ],
+        "exchange_acqrel": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "ld [%o0], %o3",
+          "st %o1, [%o0]",
+          "stbar",
+          "stb %g0, [%o4]",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "cas_acqrel": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "ld [%o0], %o3",
+          "ld [%o1], %g1",
+          "cmp %o3, %g1",
+          "bne 2f",
+          "nop",
+          "st %o2, [%o0]",
+          "stbar",
+          "stb %g0, [%o4]",
+          "retl",
+          "mov 1, %o0",
+          "2: stbar",
+          "stb %g0, [%o4]",
+          "st %o3, [%o1]",
+          "retl",
+          "mov 0, %o0"
+        ],
+        "fetch_add_acqrel": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "ld [%o0], %o3",
+          "add %o3, %o1, %g1",
+          "st %g1, [%o0]",
+          "stbar",
+          "stb %g0, [%o4]",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fetch_sub_acqrel": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "ld [%o0], %o3",
+          "sub %o3, %o1, %g1",
+          "st %g1, [%o0]",
+          "stbar",
+          "stb %g0, [%o4]",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fetch_or_acqrel": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "ld [%o0], %o3",
+          "or %o3, %o1, %g1",
+          "st %g1, [%o0]",
+          "stbar",
+          "stb %g0, [%o4]",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fetch_and_acqrel": [
+          "sethi %hi(.L_t_atomic_lock), %o4",
+          "or %o4, %lo(.L_t_atomic_lock), %o4",
+          "1: ldstub [%o4], %o5",
+          "tst %o5",
+          "bne 1b",
+          "nop",
+          "ld [%o0], %o3",
+          "and %o3, %o1, %g1",
+          "st %g1, [%o0]",
+          "stbar",
+          "stb %g0, [%o4]",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fence_seqcst": [
+          "sethi %hi(.L_t_atomic_fence), %o4",
+          "or %o4, %lo(.L_t_atomic_fence), %o4",
+          "stbar",
+          "ldstub [%o4], %g0",
+          "retl",
+          "stb %g0, [%o4]"
+        ]
+      }
+    },
+    {
+      "arch": "sparc64",
+      "memory_model": "RMO",
+      "lock_free": true,
+      "reason": "C89 has no atomic instructions; SPARC V9 native cas and membar instructions (lock-free)",
+      "align": 4,
+      "bodies": {
+        "load_relaxed": [
+          "lduw [%o0], %o0",
+          "retl",
+          "nop"
+        ],
+        "load_acquire": [
+          "lduw [%o0], %o0",
+          "membar #LoadLoad | #LoadStore",
+          "retl",
+          "nop"
+        ],
+        "store_relaxed": [
+          "stw %o1, [%o0]",
+          "retl",
+          "nop"
+        ],
+        "store_release": [
+          "membar #LoadStore | #StoreStore",
+          "stw %o1, [%o0]",
+          "retl",
+          "nop"
+        ],
+        "exchange_acqrel": [
+          "membar #LoadStore | #StoreStore",
+          "lduw [%o0], %o2",
+          "1: mov %o1, %o3",
+          "cas [%o0], %o2, %o3",
+          "cmp %o2, %o3",
+          "bne,pn %icc, 1b",
+          "mov %o3, %o2",
+          "membar #LoadLoad | #LoadStore",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "cas_acqrel": [
+          "membar #LoadStore | #StoreStore",
+          "lduw [%o1], %o3",
+          "mov %o2, %o4",
+          "cas [%o0], %o3, %o4",
+          "membar #LoadLoad | #LoadStore",
+          "cmp %o3, %o4",
+          "bne,pn %icc, 1f",
+          "nop",
+          "retl",
+          "mov 1, %o0",
+          "1: stw %o4, [%o1]",
+          "retl",
+          "mov 0, %o0"
+        ],
+        "fetch_add_acqrel": [
+          "membar #LoadStore | #StoreStore",
+          "lduw [%o0], %o2",
+          "1: add %o2, %o1, %o3",
+          "cas [%o0], %o2, %o3",
+          "cmp %o2, %o3",
+          "bne,pn %icc, 1b",
+          "mov %o3, %o2",
+          "membar #LoadLoad | #LoadStore",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fetch_sub_acqrel": [
+          "membar #LoadStore | #StoreStore",
+          "lduw [%o0], %o2",
+          "1: sub %o2, %o1, %o3",
+          "cas [%o0], %o2, %o3",
+          "cmp %o2, %o3",
+          "bne,pn %icc, 1b",
+          "mov %o3, %o2",
+          "membar #LoadLoad | #LoadStore",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fetch_or_acqrel": [
+          "membar #LoadStore | #StoreStore",
+          "lduw [%o0], %o2",
+          "1: or %o2, %o1, %o3",
+          "cas [%o0], %o2, %o3",
+          "cmp %o2, %o3",
+          "bne,pn %icc, 1b",
+          "mov %o3, %o2",
+          "membar #LoadLoad | #LoadStore",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fetch_and_acqrel": [
+          "membar #LoadStore | #StoreStore",
+          "lduw [%o0], %o2",
+          "1: and %o2, %o1, %o3",
+          "cas [%o0], %o2, %o3",
+          "cmp %o2, %o3",
+          "bne,pn %icc, 1b",
+          "mov %o3, %o2",
+          "membar #LoadLoad | #LoadStore",
+          "retl",
+          "mov %o3, %o0"
+        ],
+        "fence_seqcst": [
+          "membar #LoadLoad | #LoadStore | #StoreLoad | #StoreStore",
+          "retl",
+          "nop"
+        ]
+      }
+    }
+  ],
+  "dos": {
+    "memory_model": "single-core-irq-mask",
+    "lock_free": false,
+    "port_kit_file": "arch/dos/t_dos_irq.c",
+    "intrinsics": [
+      "_disable",
+      "_enable"
+    ],
+    "preserves_caller_if": false,
+    "note": "Single-core DOS16 and DOS32 use Open Watcom _disable/_enable in the declared C port kit (zero DOS assembly per ruling A1). Interrupt masking provides single-core preemption exclusion, not multiprocessor memory ordering; Open Watcom provides no FLAGS-read intrinsic, so callers with IF already clear (e.g. ISRs) are outside the C-intrinsic boundary."
+  }
+}

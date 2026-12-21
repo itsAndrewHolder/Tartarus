@@ -52,6 +52,7 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `test_exit` | The exit status a test program must end with (CP 7.13b): `{"<listed test>": <0..255>}`, default 0. Greenfield only. See "Test programs" below. |
 | `open_at_halt` | How many t_os handles a test program leaves open on purpose at `t_os_halt` (CP 8.21a): `{"<listed test>": <1..13>}`, default 0. A run whose `T_OS_LEAK:<n>` line disagrees is `T-L4-HANDLE-LEAK`. Schema v2, greenfield, per-program only. |
 | `spill` | The `L4-spill` lane's files (CP 7.19): `{"workload", "generated", "deps"}` on a paged container slice, `{"fault"}` on the spill store slice. See "The L4-spill lane" below. |
+| `formal_models` | Optional C89 sequential reference models for isolated assembly slices (CP 9.5): `["<file>.c", ...]`. Locked beside the digest, linted by Layer 1, and compiled into `L5-cbmc` on lanes where the slice or dependency selects assembly. |
 | `generated` | Code-generator declarations verified at the slice's tier with no per-file exemption (CP 4.7, Q7): `[{"tool", "version", "inputs", "outputs", "command"}]`. |
 | `benches` | Relative `.c` benchmark harnesses run by `L4-bench` (CP 5.5). |
 | `bench_oracle` | Reference benchmark comparator for `L4-bench` (CP 5.5): `{"sources", "command", "min_throughput_ratio", "workload"}`. |

@@ -19,6 +19,14 @@ var CycleSources embed.FS
 //go:embed devices.json
 var Devices []byte
 
+// AtomicsOps is arch/ops/atomics.json (CP 9.5, Assembly ruling A1): the
+// machine-operations table (operation x ISA x memory order) from which
+// internal/atomgen generates per-CPU atomic assembly, sanitizer hooks and
+// litmus test inputs.
+//
+//go:embed ops/atomics.json
+var AtomicsOps []byte
+
 // OSDecls contains every committed <lane>/os_decls.json (CP 7.12), read by
 // internal/lanes as the lanes' os_decl.<fn> facts (CP 7.13a).
 //

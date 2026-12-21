@@ -51,8 +51,8 @@ int main(void)
     }
 
     t_assert((t_ring_init(&r, backing, cap, 1U) == T_RING_OK) ? T_TRUE : T_FALSE);
-    r.read_idx = rd;
-    r.write_idx = w;
+    t_atomic_u32_init(&r.read_idx, rd);
+    t_atomic_u32_init(&r.write_idx, w);
 
     /* Populate the cnt live slots with distinct symbolic bytes. */
     {
@@ -81,7 +81,8 @@ int main(void)
             } else {
                 t_u32 expected_w = wrap_adv_2cycle(w, cap2);
                 t_assert((st == T_RING_OK) ? T_TRUE : T_FALSE);
-                t_assert((r.write_idx == expected_w) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.write_idx) == expected_w)
+                         ? T_TRUE : T_FALSE);
                 w = expected_w;
                 ghost[g_wr % (t_u32)WRAP_MAX_CAP] = v;
                 g_wr = g_wr + 1U;
@@ -95,15 +96,16 @@ int main(void)
             } else {
                 t_u32 expected_rd = wrap_adv_2cycle(rd, cap2);
                 t_assert((st == T_RING_OK) ? T_TRUE : T_FALSE);
-                t_assert((r.read_idx == expected_rd) ? T_TRUE : T_FALSE);
+                t_assert((t_atomic_u32_load_relaxed(&r.read_idx) == expected_rd)
+                         ? T_TRUE : T_FALSE);
                 t_assert((got == ghost[g_rd % (t_u32)WRAP_MAX_CAP]) ? T_TRUE : T_FALSE);
                 rd = expected_rd;
                 g_rd = g_rd + 1U;
                 cnt = cnt - 1U;
             }
         }
-        t_assert((r.write_idx < cap2) ? T_TRUE : T_FALSE);
-        t_assert((r.read_idx < cap2) ? T_TRUE : T_FALSE);
+        t_assert((t_atomic_u32_load_relaxed(&r.write_idx) < cap2) ? T_TRUE : T_FALSE);
+        t_assert((t_atomic_u32_load_relaxed(&r.read_idx) < cap2) ? T_TRUE : T_FALSE);
         t_assert((t_ring_count(&r) == cnt) ? T_TRUE : T_FALSE);
     }
 

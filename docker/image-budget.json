@@ -333,6 +333,11 @@
       "checkpoint": "9.4",
       "bytes": 96047,
       "reason": "Measured 2026-12-20 on tartarus:dev rebuilt for CP 9.4 (f41237ca0c17, 3682908611 bytes, up from 3682812564). C11 ownership, wait, key and timed-lock checks in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "9.5",
+      "bytes": 66172,
+      "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.5 (15eed63b7026, 3682974783 bytes, up from 3682908611). Adds arch/ops/atomics.json, arch/ops/atomics_litmus.json, arch/dos/t_dos_irq.c, arch/linux/san/t_atomic_{asan,msan,tsan}.c, and DOS IRQ declarations in include/. No new component."
     }
   ],
   "wine_allowance_bytes": 0

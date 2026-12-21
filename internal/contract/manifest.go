@@ -375,6 +375,7 @@ type Manifest struct {
 	TaintSanitizers SanitizerNames   `json:"taint_sanitizers,omitempty"`
 	Deps            []string         `json:"deps,omitempty"`
 	FormalHarnesses []string         `json:"formal_harnesses,omitempty"`
+	FormalModels    []string         `json:"formal_models,omitempty"`
 	StaticChecks    []StaticCheck    `json:"static_checks,omitempty"`
 	SiteSalts       map[string]int   `json:"site_salts,omitempty"`
 	NegativeProbes  []NegativeProbe  `json:"negative_probes,omitempty"`
@@ -635,6 +636,7 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 			{"open_at_halt", len(m.OpenAtHalt) > 0},
 			{"tree_sources", len(m.TreeSources) > 0},
 			{"spill", m.Spill != nil},
+			{"formal_models", len(m.FormalModels) > 0},
 		}
 		for _, f := range v2Only {
 			if f.set {
@@ -923,6 +925,9 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 			return fmt.Errorf("formal_harness %q must have .c extension", fh)
 		}
 	}
+	if err := m.validateFormalModels(sliceDir); err != nil {
+		return err
+	}
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
 		return err
 	}
@@ -1096,6 +1101,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error
 		if err := validateRelPath(sliceDir, t); err != nil {
 			return fmt.Errorf("test: %w", err)
 		}
+	}
+	if err := m.validateFormalModels(sliceDir); err != nil {
+		return err
 	}
 	if err := m.validateNegativeProbes(sliceDir); err != nil {
 		return err
@@ -1315,6 +1323,62 @@ func IsTartarusOwnedGenerator(tool string) bool {
 		}
 	}
 	return false
+}
+
+// validateFormalModels validates optional CBMC-only C reference models
+// declared in formal_models (CP 9.5, A1): each path must be a relative .c file
+// under the slice directory, unique, and disjoint from sources/tests/harnesses/benches.
+func (m *Manifest) validateFormalModels(sliceDir string) error {
+	if len(m.FormalModels) == 0 {
+		return nil
+	}
+	used := make(map[string]bool)
+	if m.Header != "" {
+		used[relKey(m.Header)] = true
+	}
+	for _, group := range [][]string{m.AllSources(), m.Tests, m.FormalHarnesses, m.Benches, m.TreeSources} {
+		for _, f := range group {
+			used[relKey(f)] = true
+		}
+	}
+	if m.LegacyOracle != nil {
+		for _, f := range m.LegacyOracle.Sources {
+			used[relKey(f)] = true
+		}
+	}
+	if m.BenchOracle != nil {
+		for _, f := range m.BenchOracle.Sources {
+			used[relKey(f)] = true
+		}
+	}
+	if m.Spill != nil {
+		for _, f := range m.SpillSources() {
+			used[relKey(f)] = true
+		}
+	}
+	for _, np := range m.NegativeProbes {
+		if np.File != "" {
+			used[relKey(np.File)] = true
+		}
+	}
+	seen := make(map[string]bool, len(m.FormalModels))
+	for _, fm := range m.FormalModels {
+		if err := validateRelPath(sliceDir, fm); err != nil {
+			return fmt.Errorf("formal_models: %w", err)
+		}
+		if !strings.HasSuffix(fm, ".c") {
+			return fmt.Errorf("formal_models %q must have .c extension", fm)
+		}
+		key := relKey(fm)
+		if seen[key] {
+			return fmt.Errorf("duplicate formal_models entry %q", fm)
+		}
+		if used[key] {
+			return fmt.Errorf("formal_models %q overlaps header, sources, tests, formal_harnesses, or benches", fm)
+		}
+		seen[key] = true
+	}
+	return nil
 }
 
 // validateBenches checks that each standalone C benchmark has its own entry file.

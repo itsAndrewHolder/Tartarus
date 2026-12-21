@@ -218,7 +218,8 @@ static t_i32 run_trial(const t_u8 *data, size_t size)
             }
         }
 
-        if ((r.write_idx >= (cap + cap)) || (r.read_idx >= (cap + cap))) {
+        if ((t_atomic_u32_load_relaxed(&r.write_idx) >= (cap + cap))
+            || (t_atomic_u32_load_relaxed(&r.read_idx) >= (cap + cap))) {
             return 83;
         }
         if (r.write_reserved != reserved) {

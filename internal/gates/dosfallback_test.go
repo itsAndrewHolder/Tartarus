@@ -1,6 +1,13 @@
 package gates
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+)
 
 // TestDOS16FallbackRule (CP 2.10a): the 16->32-bit fallback follows the
 // stored Layer 2 rule: size/segment overflow or Watcom 64-bit integer helpers
@@ -22,5 +29,37 @@ func TestDOS16FallbackRule(t *testing.T) {
 	}
 	if got := dosUndefinedNon64("Error! E2028: __I8M is an undefined reference\nError! E2028: t_x_ is an undefined reference"); len(got) != 1 || got[0] != "t_x_" {
 		t.Errorf("dosUndefinedNon64 = %v", got)
+	}
+}
+
+func TestDOSIrqRuntimeAndCBackendDetection(t *testing.T) {
+	dir := t.TempDir()
+	dosC := filepath.Join(dir, "t_atomic_dos.c")
+	if err := os.WriteFile(dosC, []byte("void f(void) { t_dos_irq_disable(); t_dos_irq_enable(); }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	plainC := filepath.Join(dir, "plain.c")
+	if err := os.WriteFile(plainC, []byte("int x(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if got := dosIrqRuntimeFor([]string{plainC}); len(got) != 0 {
+		t.Fatalf("plain C unexpectedly requested DOS IRQ runtime: %v", got)
+	}
+	wantIrq := filepath.Join(archDir(), "dos", "t_dos_irq.c")
+	if got := dosIrqRuntimeFor([]string{dosC}); len(got) != 1 || got[0] != wantIrq {
+		t.Fatalf("dos C runtime = %v, want [%s]", got, wantIrq)
+	}
+
+	m := &contract.Manifest{
+		Sources: []string{"t_atomic.c", "t_atomic_dos.c", "t_atomic.x86_64.S"},
+		SourceWhen: map[string]map[string]string{
+			"t_atomic_dos.c": {"asm_arch": "dos"},
+		},
+	}
+	if !hasLaneCBackend(m, lanes.LaneDOS16) {
+		t.Fatal("expected hasLaneCBackend=true for asm_arch=dos C source")
+	}
+	if hasLaneCBackend(m, lanes.LaneX8664GCC) {
+		t.Fatal("expected hasLaneCBackend=false on x86_64 when only dos C backend exists")
 	}
 }

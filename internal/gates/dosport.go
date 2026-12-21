@@ -4,8 +4,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/devmap"
 )
 
@@ -21,6 +23,64 @@ import (
 // t_dos_set_vector, one file for both DOS lanes.
 func dosPortKitSourcePath() string {
 	return filepath.Join(archDir(), "dos", "t_rt_port.c")
+}
+
+// dosIrqCall matches calls to the DOS interrupt-masking port kit (CP 9.5, A1).
+var dosIrqCall = regexp.MustCompile(`\bt_dos_irq_(?:disable|enable)\s*\(`)
+
+// dosIrqComments strips C block and line comments before scanning for calls.
+var dosIrqComments = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*`)
+
+// dosIrqRuntimeFor returns arch/dos/t_dos_irq.c only when a selected source
+// calls t_dos_irq_disable() or t_dos_irq_enable() (ignoring comments), so
+// programs that do not use DOS interrupt masking pay zero bytes in L4-size /
+// docs/runtime-size-budget.json.
+func dosIrqRuntimeFor(fileLists ...[]string) []string {
+	for _, l := range fileLists {
+		for _, f := range l {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				continue
+			}
+			if dosIrqCall.Match(dosIrqComments.ReplaceAll(b, nil)) {
+				return []string{filepath.Join(archDir(), "dos", "t_dos_irq.c")}
+			}
+		}
+	}
+	return nil
+}
+
+// hasLaneCBackend reports whether every assembly-bearing manifest in m (m
+// itself and its resolved deps) supplies a C source specifically gated on
+// lane's asm_arch (CP 9.5, A1: DOS uses the C port kit rather than .asm).
+func hasLaneCBackend(m *contract.Manifest, lane string) bool {
+	l := selectionLane(lane)
+	if l.AsmArch == "" {
+		return false
+	}
+	checkOne := func(mf *contract.Manifest) bool {
+		if !mf.HasAsmSources() {
+			return true
+		}
+		for _, s := range mf.AllSources() {
+			if contract.IsAsmSource(s) {
+				continue
+			}
+			if when, ok := mf.SourceCondition(s); ok && when["asm_arch"] == l.AsmArch && mf.SourceOnLaneFacts(s, l) {
+				return true
+			}
+		}
+		return false
+	}
+	if !checkOne(m) {
+		return false
+	}
+	for _, d := range m.ResolvedDeps {
+		if d.Manifest != nil && !checkOne(d.Manifest) {
+			return false
+		}
+	}
+	return true
 }
 
 // dosPortKitInlineFlag makes Open Watcom expand its intrinsic functions

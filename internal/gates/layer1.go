@@ -46,6 +46,11 @@ func runLayer1WithLockOrder(ctx context.Context, sliceDir string, m *contract.Ma
 	for _, f := range m.SpillLintFiles() {
 		allC = append(allC, filepath.Join(sliceDir, filepath.Clean(f)))
 	}
+	// CP 9.5: formal_models are Tier 0 C89 sequential reference models for
+	// isolated assembly slices; lint them alongside the slice's C files.
+	for _, f := range m.FormalModels {
+		allC = append(allC, filepath.Join(sliceDir, filepath.Clean(f)))
+	}
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, contract.SpillManifest(m), "analysis")
 	resDir := clangResourceDir(ctx)
 

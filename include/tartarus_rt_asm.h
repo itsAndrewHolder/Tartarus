@@ -55,5 +55,9 @@ void t_port_out8(t_urt port, t_urt value);
 void t_dos_exit(t_irt code);
 /* Set interrupt vector n to seg:off (INT 21h/25h); 16-bit DOS lane only. */
 void t_dos_set_vector(t_urt n, t_urt seg, t_urt off);
+/* Mask/unmask hardware interrupts on single-core DOS (CP 9.5, A1, arch/dos/t_dos_irq.c).
+ * Assumes IF == 1 on entry (Open Watcom exposes no FLAGS-read intrinsic); unsafe from ISRs. */
+void t_dos_irq_disable(void);
+void t_dos_irq_enable(void);
 
 #endif

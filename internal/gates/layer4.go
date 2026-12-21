@@ -301,6 +301,24 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, obj)
+		if aw, isAtomic := atomicSanWrap(src); isAtomic && p.Sanitizer != "" {
+			if thunkHookSanitizers[p.Sanitizer] {
+				wobj, wres, failed := wrapAtomicObject(ctx, sliceDir, obj, aw, p.Sanitizer, asmCompiler, p.CompileArgs, incArgs)
+				asmMs += wres.Duration.Milliseconds()
+				if failed != "" {
+					return gateOutput{
+						Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: asmMs, Summary: "sanitizer wrapper of atomic assembly failed"},
+						Diags: []diag.Diagnostic{{
+							Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
+							Severity: "error", File: filepath.Base(src), Message: failed + ": " + strings.TrimSpace(wres.Stderr),
+						}},
+						RunClass: diag.FaultCompile,
+					}, TraceResult{Gate: p.Gate, Arch: p.Arch}
+				}
+				asmObjs = append(asmObjs, wobj)
+			}
+			continue
+		}
 		w, isThunk := thunkSanWrap(src)
 		if !isThunk || p.Sanitizer == "" || !wrapRuntime {
 			continue

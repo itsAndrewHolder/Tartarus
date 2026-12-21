@@ -29,6 +29,10 @@ type Lockfile struct {
 	HeaderHash      string            `json:"header_hash"`
 	TestHashes      map[string]string `json:"test_hashes"`
 	FormalHashes    map[string]string `json:"formal_hashes,omitempty"`
+	// CP 9.5: sequential C reference models for isolated assembly slices,
+	// linked by L5-cbmc on lanes that select assembly. Beside LockDigest so
+	// core/t_lock keeps its digest recipe and older locks stay unchanged.
+	FormalModelHashes map[string]string `json:"formal_model_hashes,omitempty"`
 	// VerifyLock checks benchmark files directly, as with negative probes.
 	// Keeping the map beside LockDigest preserves core/t_lock compatibility.
 	BenchOracleHashes map[string]string `json:"bench_oracle_hashes,omitempty"`
@@ -237,6 +241,17 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 			formalHashes[fh] = fhash
 		}
 	}
+	var formalModelHashes map[string]string
+	if len(m.FormalModels) > 0 {
+		formalModelHashes = make(map[string]string, len(m.FormalModels))
+		for _, fm := range m.FormalModels {
+			fhash, err := FileSHA256(sliceDir, fm)
+			if err != nil {
+				return nil, fmt.Errorf("hash formal_model %s: %w", fm, err)
+			}
+			formalModelHashes[fm] = fhash
+		}
+	}
 	probeHashes, err := negativeProbeHashes(sliceDir, m)
 	if err != nil {
 		return nil, err
@@ -414,6 +429,7 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 		HeaderHash:             hHash,
 		TestHashes:             testHashes,
 		FormalHashes:           formalHashes,
+		FormalModelHashes:      formalModelHashes,
 		BenchHashes:            benchHashes,
 		BenchOracleHashes:      benchOracleHashes,
 		NegativeProbeHashes:    probeHashes,
@@ -525,6 +541,9 @@ func verifyLock(sliceDir string, m *Manifest, depLocks map[string]string) error 
 		return err
 	}
 	if err := generatedHashDrift("bench oracle file", lf.BenchOracleHashes, cur.BenchOracleHashes); err != nil {
+		return err
+	}
+	if err := generatedHashDrift("formal_model file", lf.FormalModelHashes, cur.FormalModelHashes); err != nil {
 		return err
 	}
 	if lf.ManifestHash != cur.ManifestHash {

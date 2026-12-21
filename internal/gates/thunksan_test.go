@@ -99,3 +99,39 @@ func TestThunkSanWrapPaths(t *testing.T) {
 		t.Errorf("no thunk, no note: %q", got)
 	}
 }
+
+// TestAtomicSanWrapPaths (CP 9.5): generated t_atomic.x86_64.S files are
+// wrapped in arch/linux/san/t_atomic_<profile>.c so TSan/MSan/ASan observe the
+// acquire/release/seqcst edges and memory accesses while running the real .S.
+func TestAtomicSanWrapPaths(t *testing.T) {
+	realAsm := filepath.Join("..", "..", "core", "t_atomic", "t_atomic.x86_64.S")
+	w, ok := atomicSanWrap(realAsm)
+	if !ok || len(w.Symbols) != 11 || len(w.Raws) != 11 {
+		t.Fatalf("%s: %+v, %v", realAsm, w, ok)
+	}
+	for prof := range thunkHookSanitizers {
+		if got := w.Wrappers[prof]; got == "" {
+			t.Errorf("wrapper[%s] missing for thunkHookSanitizers profile", prof)
+		}
+	}
+	for _, tc := range [][2]string{
+		{"asan_ubsan", "arch/linux/san/t_atomic_asan.c"},
+		{"msan", "arch/linux/san/t_atomic_msan.c"},
+		{"tsan", "arch/linux/san/t_atomic_tsan.c"},
+	} {
+		if got := w.Wrappers[tc[0]]; got != tc[1] {
+			t.Errorf("wrapper[%s] = %s, want %s", tc[0], got, tc[1])
+		}
+	}
+	for _, p := range []string{
+		filepath.Join("..", "..", "core", "t_atomic", "t_atomic.i386.S"),
+		filepath.Join("..", "..", "core", "t_atomic", "t_atomic.sparc.S"),
+		filepath.Join("..", "..", "core", "t_atomic", "t_atomic.sparc64.S"),
+		filepath.Join(t.TempDir(), "t_atomic.x86_64.S"),
+		filepath.Join(t.TempDir(), "other.x86_64.S"),
+	} {
+		if w, ok := atomicSanWrap(p); ok {
+			t.Errorf("atomicSanWrap(%s) = %+v, want no wrapping", p, w)
+		}
+	}
+}

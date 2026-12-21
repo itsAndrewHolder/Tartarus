@@ -50,8 +50,8 @@ static t_bool ring_params_ok(const t_u8 *backing, t_u32 capacity, t_u32 elem_siz
 }
 
 /*
- * Single-snapshot structural check of *r (reads write_idx and read_idx once
- * each so CP 9.5 can replace them with atomic loads without TOCTOU).
+ * Single-snapshot structural check of *r: acquires write_idx and read_idx
+ * once each so producer/consumer observe published slots without TOCTOU.
  */
 static t_bool ring_snapshot(const t_ring_t *r, t_u32 *out_w, t_u32 *out_rd,
                             t_u32 *out_dist)
@@ -67,8 +67,8 @@ static t_bool ring_snapshot(const t_ring_t *r, t_u32 *out_w, t_u32 *out_rd,
         return T_FALSE;
     }
     cap2 = r->capacity + r->capacity;
-    w = r->write_idx;
-    rd = r->read_idx;
+    w = t_atomic_u32_load_acquire(&r->write_idx);
+    rd = t_atomic_u32_load_acquire(&r->read_idx);
     if ((w >= cap2) || (rd >= cap2)) {
         return T_FALSE;
     }
@@ -91,8 +91,8 @@ t_ring_status_t t_ring_init(t_ring_t *r, t_u8 *backing, t_u32 capacity,
     r->storage = backing;
     r->capacity = capacity;
     r->elem_size = elem_size;
-    r->write_idx = 0U;
-    r->read_idx = 0U;
+    t_atomic_u32_init(&r->write_idx, 0U);
+    t_atomic_u32_init(&r->read_idx, 0U);
     r->write_reserved = T_FALSE;
     t_assert((r->capacity <= (t_u32)T_RING_MAX_CAPACITY) ? T_TRUE : T_FALSE);
     return T_RING_OK;
@@ -143,7 +143,7 @@ t_ring_status_t t_ring_commit(t_ring_t *r)
     }
     next = ring_advance(w, r->capacity);
     t_assert((next < (r->capacity + r->capacity)) ? T_TRUE : T_FALSE);
-    r->write_idx = next;
+    t_atomic_u32_store_release(&r->write_idx, next);
     return T_RING_OK;
 }
 
@@ -187,7 +187,7 @@ t_ring_status_t t_ring_release(t_ring_t *r)
     }
     next = ring_advance(rd, r->capacity);
     t_assert((next < (r->capacity + r->capacity)) ? T_TRUE : T_FALSE);
-    r->read_idx = next;
+    t_atomic_u32_store_release(&r->read_idx, next);
     return T_RING_OK;
 }
 
