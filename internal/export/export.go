@@ -1066,6 +1066,9 @@ func exportModular(opts Options, ver string, m *contract.Manifest, lf *contract.
 	if err := writeFile("tartarus_wire.h", TartarusWireH); err != nil {
 		return nil, nil, err
 	}
+	if err := writeFile("tartarus_arch.h", TartarusArchH); err != nil {
+		return nil, nil, err
+	}
 	if err := writeFile("tartarus_cycles.h", TartarusCyclesH); err != nil {
 		return nil, nil, err
 	}

@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "t_spinlock",
+  "locked_at": "2026-12-21T05:11:36Z",
+  "manifest_hash": "57b64c99925bf477d2ab1f304df968015d554a46c72d95e22e4e61b9c2307302",
+  "header_file": "t_spinlock.h",
+  "header_hash": "e6e855ec05df5c0e1014e00f7c4adb79d6693df48ad2ebdb535ccd8b04edc083",
+  "test_hashes": {
+    "test_t_spinlock.c": "05a6fd7fc1022e82c855af68cc6c7a34b4bbe5c7541058484919a66a793fc5e7",
+    "test_t_spinlock_tsan.c": "756343f9f448388cbe44814ab2be5538c3b3e015bf85d6333a3d79d30ece6616"
+  },
+  "formal_hashes": {
+    "formal_t_spinlock.c": "7c19b5e6cde16260072ff5e5029727d9ed381b7f4080a4e34e1d74d35edfead7"
+  },
+  "bench_hashes": {
+    "bench_t_spinlock.c": "1353d180d5f41bf73205dc8d1573b5d205811e999e6369b1fc735b0018d44d3d"
+  },
+  "dep_locks": {
+    "t_atomic": "a9d7a780bd28ca669e0cfb426c0c17890924bc9cc362ecbf3b24c9d1553abee4"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "lock_digest": "0acc29bf764f42821cc8c1411e097f7a47b773608a6dd27dce05bffa4ed2f448"
+}

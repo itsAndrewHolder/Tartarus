@@ -22,6 +22,7 @@ import (
 
 func TestExportRuntimeAssetsParity(t *testing.T) {
 	for name, want := range map[string]string{
+		"tartarus_arch.h":          TartarusArchH,
 		"tartarus_sync.h":          TartarusSyncH,
 		"tartarus_sync_pthreads.c": TartarusSyncPthreadsC,
 		"tartarus_sync_single.c":   TartarusSyncSingleC,

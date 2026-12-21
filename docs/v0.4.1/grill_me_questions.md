@@ -1,6 +1,6 @@
 # The question-and-answer session after v0.4.0 (the v0.4.1 grill-me): question list
 
-> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). **Part E (the standard library's scope) was added on 2026-12-12 from Andrew's question during CP 7.16; it is asked at the follow-up pass**. **Part F (SEI CERT C coverage) was added on 2026-12-20 from Andrew's request during CP 9.6; it is asked at the follow-up pass too**, by a high-effort frontier model. Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
+> **Status:** Parts A, B and C were asked and answered on 2026-12-10; every question has a row in the decision log. Seven questions (B9 to B15) and the C2000 questions (B2a, B2b) were added during the session. Still to come at the M14 close: the follow-up pass and the plan pack (§6 steps 1 and 3). **Part E (the standard library's scope) was added on 2026-12-12 from Andrew's question during CP 7.16; it is asked at the follow-up pass**. **Part F (SEI CERT C coverage) was added on 2026-12-20 from Andrew's request during CP 9.6**, and **Part G (NASA/JPL C distinct rules) was added on 2026-12-20 from Andrew's request during CP 9.8; both are asked at the follow-up pass too**, by a high-effort frontier model. Andrew called the session on 2026-12-10: it is held now, in a clean session, while v0.4.0 is still being built (M7; CP 7.13a is next). Compiled 2026-12-10 from every input listed in §3.
 >
 > **Options below are as asked on 2026-12-10.** The decision log is authoritative, including its "Later rulings" of the same day, which changed A3 (milestone order), B2b and B9 (our own simulator, a SHARC gen-1 lane) and B12 (CHERIoT first).
 >
@@ -29,7 +29,7 @@ It does not decide the questions that belong to one later release alone. Those a
    - Check each item in `draft.md` against the tree and strike what is already done. v0.4.0 has moved items in before (CP 6.12a, CP 7.12a, CP 7.13a).
    - Re-read the lessons distilled at each milestone close (question C8) for anything that changes a recommendation.
    - Answer from the code, the measurements and the stored decisions every question that is a matter of fact. Only decisions go to Andrew.
-2. **Ask Part A, then B, then C**, in the order given (the follow-up pass asks Parts E and F and the questions the refresh adds). Later questions are dropped or reworded as earlier answers settle them.
+2. **Ask Part A, then B, then C**, in the order given (the follow-up pass asks Parts E, F and G and the questions the refresh adds). Later questions are dropped or reworded as earlier answers settle them.
 3. **Write back.** After the session: §6 steps 2, 4 and 5 (roadmap and drafts patched, memory note, summary). After the follow-up pass at the M14 close: all of §6.
 
 **Rules that hold during the session.** Nothing in §4 is re-asked unless Andrew reopens it. No v0.4.1 work starts before v0.4.0 is tagged and the plan pack is signed off. Git writes need Andrew's go-ahead, as always.
@@ -406,6 +406,25 @@ Andrew's request (2026-12-20, during CP 9.6): find what Tartarus could still cov
 - Decide per facility when each opens. Cost: none now; the gap list may be lost between releases.
 - Keep CERT claims to Tier 0 only and leave higher tiers to Horkos (v0.5.0). Cost: none now; users of the higher tiers, who are the ones writing OS and network code, get the least help.
 - Source: this study, bucket C; B7; the pilot ruling (every bug class caught before the msvcrt.dll pilot).
+
+### Part G: NASA/JPL C distinct rules (added 2026-12-20, for the follow-up pass)
+
+Andrew's request (2026-12-20, during CP 9.8): capture the few NASA/JPL C (Power of 10 / JPL D-60411) rules worth adopting that do not already overlap with Tartarus's existing Tier 0 rules, MISRA C:2025, BARR-C:2018 or SEI CERT C. Roughly 90% of JPL C already overlaps (no recursion, bounded loops, no dynamic allocation, tight scope, pointer depth <= 2, minimal preprocessor, return-value/parameter checks, lock/ISR/stack-callgraph rules); three distinct ideas remain.
+
+**G1. Enforce side-effect-free expressions inside `t_assert(...)` and `t_hot_assert(...)`?** Because `--release-hotpath` (CP 6.8) deletes proven `t_hot_assert` calls, any write, increment/decrement or impure call inside an assertion expression would silently change release behaviour when stripped.
+- (Recommended) Yes: add a `tartarus-lint` check rejecting assignments, `++`/`--` and non-pure calls inside `t_assert`/`t_hot_assert` arguments across all tiers (no runtime cost; protects `--release-hotpath` soundness directly). Cost: under 1 checkpoint in m0 or m7.
+- Check `t_hot_assert` only and allow side effects in ordinary `t_assert`. Cost: same implementation, weaker discipline.
+- Rely on MISRA Rule 13.x alone without a dedicated assertion-purity rule. Cost: none, leaves function-call side effects inside assertions unchecked.
+
+**G2. Require explicit finite timeouts on blocking wait/IPC calls?** Unbounded waits can deadlock a task or stall recovery when a peer fails; JPL Rule 6 requires every blocking IPC/wait call to carry a bounded timeout.
+- (Recommended) Enforce on Tier 0 `t_os_wait` and `t_threads` wait calls (rejecting sentinel infinite-wait values unless explicitly opted in at a documented boundary, or requiring a finite timeout parameter), keeping spinlocks outside this rule (spinlocks are short critical sections, not blocking waits). Cost: about half a checkpoint beside the concurrency/OS rules.
+- Document as a guideline in `tartarus guide` without a static gate. Cost: none; not mechanically enforced.
+- Do not add a timeout rule; leave timeout policy to callers. Cost: none.
+
+**G3. Cap `(void)` cast discards of non-void function returns?** MISRA Rule 17.7 (`T-M25-R17-7`) flags ignored return values, but callers can mechanically silence it by prefixing `(void)` everywhere; JPL Rule 15 tracks and caps explicit discards so error returns are actually handled.
+- (Recommended) Report the `(void)`-discard ratio in `tartarus audit` first (informational scoreboard metric, never blocking) and revisit a Tier 0 ceiling only if real slices abuse `(void)` casts (some calls like `t_atomic_u32_fetch_add_acqrel` legitimately discard the previous value). Cost: under half a checkpoint.
+- Enforce a hard per-slice `(void)`-discard ceiling (e.g., <= 5% of calls) in `tartarus-lint`. Cost: half a checkpoint; risks false positives on atomic/builder APIs that legitimately return an optional prior value.
+- Rely on `T-M25-R17-7` plus code review without tracking `(void)` discards. Cost: none.
 
 ### Part D: for each later release's own grill-me (listed so none is lost)
 

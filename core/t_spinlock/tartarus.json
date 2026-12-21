@@ -1,0 +1,39 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_spinlock",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Nonrecursive atomic spinlock with local interrupt save and restore through caller-provided HAL hooks.",
+  "env": "freestanding",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "deps": [
+    "../t_atomic"
+  ],
+  "header": "t_spinlock.h",
+  "sources": [
+    "t_spinlock.c"
+  ],
+  "source_when": {
+    "test_t_spinlock_tsan.c": {
+      "os_backend": "posix"
+    }
+  },
+  "tests": [
+    "test_t_spinlock.c",
+    "test_t_spinlock_tsan.c"
+  ],
+  "benches": [
+    "bench_t_spinlock.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_spinlock.c"
+  ],
+  "cbmc_unwind": 12,
+  "unverified_boundary": "Caller provides valid distinct live objects, initializes before publication, releases only owned locks (concurrent unlocks from two CPUs can both observe 1 and return T_SPINLOCK_OK), and restores saved IRQ masks in reverse (LIFO) order on the same CPU. HAL semantics, scheduling, progress, fairness and ISR safety depend on the target (real HAL bodies arrive in CP 12.16; CP 9.8 verifies against a host mock). CBMC proves sequential transitions, 8-step symbolic trylock/unlock state machine, and nested IRQ masks against the atomic model. Four hosted threads exercise contended mutual exclusion under L4-tsan.",
+  "max_retries": 10,
+  "max_amendments": 3
+}
