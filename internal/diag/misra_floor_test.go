@@ -169,3 +169,34 @@ func TestC11ThreadRulesFloorAndSeverity(t *testing.T) {
 		}
 	}
 }
+
+func TestThreadCreateFloor(t *testing.T) {
+	const id = "T-L1-THREAD-CREATE"
+	for _, c := range []string{"portable", "c89_lp64", "c99_strict",
+		"gnu99_linux", "c11_strict", "c17_strict", "gnu11_linux",
+		"gnu17_linux", "gnu11_kernel", "c23_strict", "cxx17_strict"} {
+		for _, sev := range []string{"", "error", "info"} {
+			var ds []Diagnostic
+			if sev != "" {
+				ds = []Diagnostic{{RuleID: id, Severity: sev}}
+			}
+			cov := BuildFloorCoverage(c, ds)
+			got, want := "", ""
+			for _, g := range cov.Guidelines {
+				if g.ID == "Dir 5.3" {
+					got = g.Status
+				}
+			}
+			if cov.Claim == "misra_c2025_c11" {
+				want = "enforced"
+				if sev == "error" {
+					want = "finding"
+				}
+			}
+			if got != want || (c == "portable" && cov.FloorSize != 173) {
+				t.Errorf("%s/%s: Dir 5.3=%q want %q, size=%d",
+					c, sev, got, want, cov.FloorSize)
+			}
+		}
+	}
+}

@@ -638,6 +638,9 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 		Name: "adopt-gcc-analyzer", Status: diag.StatusPass, DurationMs: time.Since(anStart).Milliseconds(),
 		Summary: fmt.Sprintf("analyzed %d C TU(s), %d analyzer finding(s) recorded", len(cTUs), analyzerCount),
 	})
+	// CP 9.13: informational Dir 5.3 thread-creation inventory over adopted C TUs
+	// (never blocks verification or enters the shrink-only ratchet baseline).
+	reportAdoptedThreadCreation(&rep, cTUs)
 
 	// Record adopted C unit (no tier, no MISRA claim).
 	if len(cTUs) > 0 {

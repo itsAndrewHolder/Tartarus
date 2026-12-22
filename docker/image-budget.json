@@ -368,6 +368,11 @@
       "checkpoint": "9.12",
       "bytes": 71380,
       "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.12 (7a2983deed00, 3684139366 bytes, up from 3684067986 on pre-9.12 09eea37f3397). Adds arch/lanes.json thread_min_stack (24576 B on SPARC POSIX, 16384 B on other POSIX) and generated T_LANE_THREAD_MIN_STACK in dedicated include/lanes/*/tartarus_thread.h (plus host include/tartarus_thread.h). No new component."
+    },
+    {
+      "checkpoint": "9.13",
+      "bytes": 33512,
+      "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.13 (f85bfc7b7ec9, 3684172878 bytes, up from 3684139366 on pre-9.13 7a2983deed00). Adds per-TU Dir 5.3 thread-creation site collector (ThreadCreateSites in checks_threads.cpp / stackgraph.cpp) in tartarus-lint. No new component."
     }
   ],
   "wine_allowance_bytes": 0

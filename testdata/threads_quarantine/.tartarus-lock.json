@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "rulebook_rev": 3,
+  "slice": "threads_quarantine",
+  "locked_at": "2026-12-22T00:37:19Z",
+  "manifest_hash": "1149c180985525a5daaee3f5741fd708034ca9251aeeaeba00f4825c02f0e426",
+  "header_file": "threads_quarantine.h",
+  "header_hash": "5d6a9d6a8bab10ba15435b6f2f0884635bd10666293019e5c8e3895ba35fa3e4",
+  "test_hashes": {
+    "test_threads_quarantine.c": "1ad61a5ed9ef23db83a14b68e23aa0a62e4d3be84c53db0ac64d26bd32062bf0"
+  },
+  "lock_digest": "6af3e9b9532eae38217a0d6ffd4c7400ce80190f2025008f1a8addaec70eed43"
+}

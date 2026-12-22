@@ -1106,6 +1106,30 @@
       ],
       "reason": "Andrew approved on 2026-12-21 (CP 9.12 ruling 6, extending L-008). Q25 specifies that core/t_threads is a library slice and the sole caller of t_os thread adapters (t_os_thread_*, t_os_wait/notify). Every other library remains refused from depending on t_os (and t_threads remains refused from depending on t_host), verified by unit tests in internal/contract/host_test.go.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIASxcy2uN/PHgx8UVC+SPrSA9yCFQM/ijabKxfTehTEy/\nmeoLGecsDeCfHEau7VjV6VpJ2H2lbhsp17RfGTMQk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-084",
+      "date": "2026-12-21",
+      "checkpoint": "9.13",
+      "kind": "g",
+      "what": "Allow only slice \"t_os\" to call native OS thread creation APIs (pthread_create, thrd_create, CreateThread, _beginthread, _beginthreadex, clone) in internal/gates/threadcreate.go:136.",
+      "paths": [
+        "internal/gates/threadcreate.go:136 if m.Name == \"t_os\" {"
+      ],
+      "reason": "Andrew approved on 2026-12-21 (CP 9.13 ruling 2). Q25 and Dir 5.3 confine native OS thread creation strictly to core/t_os thread adapters (t_os_posix.c); every other C Tier 0-3 slice is rejected with T-L1-THREAD-CREATE. Centralized in Go so C++ lint carries zero slice-name conditions.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCtnpo6K9buKZIOVl5ffIJ2QSdhHI9BRXLzgrtdEndn6qa\nAk0Sbi+P7s51TSe27g1YTebSdqIcvmTlbYpd206go=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-085",
+      "date": "2026-12-21",
+      "checkpoint": "9.13",
+      "kind": "g",
+      "what": "Allow only slice \"t_threads\" to call t_os_thread_create (and only from functions reachable from t_threads_init and not t_threads_start, direct calls only) in internal/gates/threadcreate.go:140.",
+      "paths": [
+        "internal/gates/threadcreate.go:140 case m.Name != \"t_threads\":"
+      ],
+      "reason": "Andrew approved on 2026-12-21 (CP 9.13 ruling 2). Q25 confines t_os_thread_create strictly to core/t_threads start-up pool initialization (t_threads_init); every other slice, escaped address, or start-reachable path is rejected with T-L1-THREAD-CREATE. Centralized in Go with zero slice names in C++.",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPYtuvaRpeSW6U8iFPZMgHyqkYPo2eRIQIamMqMzizb043\nWHwaVsqq/coX2AWqLZNXKWpqo30+yP4+6wjKk3nA8=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

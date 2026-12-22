@@ -8,9 +8,18 @@
 extern "C" {
 #endif
 
-// C11 threads positive fixture header
-/* Run a single C11 worker thread using static mtx_t, cnd_t, thrd_t and tss_t objects cleanly. */
-t_bool c11_threads_run(t_u32 input, t_u32 *out_value);
+// One caller and one worker participate in each round.
+/* Initialize the synchronization objects before starting the worker. */
+void c11_threads_init(t_u32 input);
+
+/* Set the worker's thread-specific value and add one at the rendezvous. */
+t_i32 c11_threads_worker(void *arg);
+
+/* Meet the worker and return the incremented value under the mutex. */
+t_u32 c11_threads_wait(void);
+
+/* Release the synchronization objects only after the worker has joined. */
+void c11_threads_destroy(void);
 
 #ifdef __cplusplus
 }

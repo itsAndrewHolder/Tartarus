@@ -117,3 +117,5 @@ Each directory under `testdata/negative/` injects a single intentional defect to
 | `128_stack_chain_freestanding` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-CALLGRAPH` (six 1800 B frames = 10992 B > 4096 B freestanding ceiling; passing twin `testdata/stack_ok_freestanding`, CP 9.10) |
 | `129_stack_chain_hosted` | `verify` | `L1-tartarus-lint` | `T-L1-STACK-CALLGRAPH` (ten 1800 B frames = 18320 B > 16384 B hosted ceiling; passing twin `testdata/stack_ok_hosted`, CP 9.10) |
 | `130_stack_budget_over` | `verify` | `L0-manifest` | `T-L0-MANIFEST` (`stack_budget: 8192` exceeds 4096 B freestanding ceiling, CP 9.10) |
+| `131_thread_create_direct` | `verify` | `L1-tartarus-lint` | `T-L1-THREAD-CREATE` (Tier 0 production code calls `pthread_create` directly outside `core/t_os`, Dir 5.3, CP 9.13). Passing twin `testdata/threads_ok` uses the parked pool. |
+| `132_thread_create_late` | `verify` | `L1-tartarus-lint` | `T-L1-THREAD-CREATE` (a substitute `t_threads_start` reaches `late_create`, which calls `t_os_thread_create` after startup, Dir 5.3, CP 9.13). Its real `../../../core/t_os` dependency is mirrored by the E2E harness. |

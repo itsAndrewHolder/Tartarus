@@ -312,7 +312,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.10 | Add the cumulative stack call graph | 8.1 | Q27, Q18 | 9.8 (renumbered) | done |
 | 9.11 | Add `t_os` thread primitives: create/join, affinity and NUMA placement | 7.12 | Q39b | new in Rev 8 | done |
 | 9.12 | Build the `t_threads` parked pool | 7.14, 7.23, 9.5, 9.8, 9.9, 9.10, 9.11 | Q25, note | new in Rev 8 | done |
-| 9.13 | Check Dir 5.3 thread creation against `t_threads` | 9.2, 9.3, 9.10, 9.12 | Q25, Q41 | 9.6 (modified) | todo |
+| 9.13 | Check Dir 5.3 thread creation against `t_threads` | 9.2, 9.3, 9.10, 9.12 | Q25, Q41 | 9.6 (modified) | done |
 | 9.14 | Build `t_ctx` context switch and coroutines | 3.4, 7.27, 9.10 | Q39b | new in Rev 8 | todo |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | todo |
 | 9.16 | Add `T-L1-RESOURCE-LEAK` | 8.1 | — | 9.10 (renumbered) | todo |

@@ -3,14 +3,14 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "c11_threads",
-  "locked_at": "2026-12-20T20:23:54Z",
+  "locked_at": "2026-12-22T00:39:27Z",
   "manifest_hash": "f7c0def13a55d5893cddf196717808039bee33974e6174bfd4f0d8e883d4ad8e",
   "header_file": "c11_threads.h",
-  "header_hash": "575a75956bbb13383d533f591fc8e7aa0bfa6fdd15796fa77e2e2eeae56ec39e",
+  "header_hash": "f36c344fc799372eba54526e9bf3342cd47887f21f07f7fc1f3e05b18e2bf969",
   "test_hashes": {
-    "test_c11_threads.c": "7956547f993ce6d3e13faaed17bbfb5810325efe533ba53052ea3f6ee65ca1a4"
+    "test_c11_threads.c": "1bb4b454d825745cce56555395cf1ef1e61b4bc9e4657fbd6f12b76e525fcfde"
   },
   "compliance": "c11_strict",
   "memory": "no_alloc",
-  "lock_digest": "17391f5f9d419f0f4ab2f55537fdf799bf33fb737b270492f4e31f9879a94865"
+  "lock_digest": "c6eab315e3de52fc0f53f8503bd119d3163290d6b423dfac6eab8ed551035c9a"
 }

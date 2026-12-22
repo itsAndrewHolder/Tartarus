@@ -109,6 +109,9 @@ func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.D
 		}
 	}
 	for _, d := range rep.Diagnostics {
+		if isNonBlockingThreadInfo(d) {
+			continue
+		}
 		if !IsRatchetableGate(d.Gate) || d.RuleID == "T-L1-STATIC-CHECK" {
 			unsafe = append(unsafe, diag.Diagnostic{
 				Gate:     d.Gate,
@@ -130,6 +133,9 @@ func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.D
 	buckets := make(map[string]int)
 	total := 0
 	for _, d := range rep.Diagnostics {
+		if isNonBlockingThreadInfo(d) {
+			continue
+		}
 		k := RatchetBucketKey(d)
 		buckets[k]++
 		total++
@@ -144,6 +150,13 @@ func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.D
 		TotalDebt:     total,
 		Buckets:       buckets,
 	}, nil, nil
+}
+
+// isNonBlockingThreadInfo identifies the informational Dir 5.3 thread-creation
+// notice emitted on foreign_quarantine shells (CP 9.13). All other findings
+// keep their existing hard-floor and ratchet debt semantics.
+func isNonBlockingThreadInfo(d diag.Diagnostic) bool {
+	return d.Severity == "info" && d.RuleID == "T-L1-THREAD-CREATE" && d.Gate == "L1-quarantine-shell"
 }
 
 // EvaluateRatchet enforces the hard safety floor, no-regression invariant, and computes the tightened baseline.
@@ -172,6 +185,10 @@ func EvaluateRatchet(base *RatchetFile, rep diag.Report) RatchetEval {
 	curCounts := make(map[string]int)
 	curFirstDiag := make(map[string]diag.Diagnostic)
 	for _, d := range rep.Diagnostics {
+		if isNonBlockingThreadInfo(d) {
+			eval.KeptDiags = append(eval.KeptDiags, d)
+			continue
+		}
 		if !IsRatchetableGate(d.Gate) || d.RuleID == "T-L1-STATIC-CHECK" {
 			eval.Passed = false
 			eval.KeptDiags = append(eval.KeptDiags, d)

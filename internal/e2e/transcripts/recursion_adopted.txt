@@ -67,6 +67,11 @@ exit: 0
       "summary": "analyzed 2 C TU(s), 0 analyzer finding(s) recorded"
     },
     {
+      "name": "adopt-thread-create",
+      "status": "pass",
+      "summary": "scanned 2 adopted C TU(s), 0 unreadable, 0 informational site(s)"
+    },
+    {
       "name": "adopt-ratchet",
       "status": "pass",
       "summary": "adopted ratchet unchanged (leak_count=0, total_rules=0)"

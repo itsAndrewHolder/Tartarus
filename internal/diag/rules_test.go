@@ -857,6 +857,24 @@ func TestNoFnMacroDir49Scope(t *testing.T) {
 	}
 }
 
+func TestThreadCreateScope(t *testing.T) {
+	const id = "T-L1-THREAD-CREATE"
+	d, ok := LookupRule(id)
+	if !ok || d.Claim != ClaimTartarus || !d.OwnSeverity ||
+		!slices.Equal(d.Dialects, []string{"c89", "c99", "c11", "c17", "c23"}) ||
+		!slices.Equal(d.Guidelines, []string{"Dir 5.3"}) ||
+		!slices.Equal(d.GuidelineDialects, dialectsMisraC11) {
+		t.Fatalf("unexpected thread creation metadata: %+v", d)
+	}
+	for _, severity := range []string{"error", "info"} {
+		ds := []Diagnostic{{RuleID: id, Severity: severity}}
+		ApplyComplianceSeverity(ds, "c11_strict")
+		if ds[0].Severity != severity {
+			t.Fatalf("severity = %q, want %q", ds[0].Severity, severity)
+		}
+	}
+}
+
 // TestFeatureMacroRuleAndFingerprint (CP 8.44, Q39b): T-L0-FEATURE-MACRO is
 // registered at L0 with capability-probe guidance, FixKind none, and
 // rule/file/symbol fingerprinting.

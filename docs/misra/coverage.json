@@ -1,7 +1,7 @@
 {
  "schema": 1,
  "standard": "MISRA C:2025",
- "note": "C90 coverage; enforced needs a failing negative fixture. T-GCC-*/T-CLANG-* = compiler gate.",
+ "note": "C90 plus tracked C11 coverage; enforced needs a failing negative fixture. T-GCC-*/T-CLANG-* = compiler gate.",
  "rows": [
   {
    "id": "Dir 1.1",
@@ -259,6 +259,19 @@
    "fixture": "testdata/misra25/d4_15",
    "owner_checkpoint": "8.10",
    "note": "T-M25-D4-15 guards float ops; L4-asan-ubsan flags float-cast-overflow and divide-by-zero (mech-ieee-detected)."
+  },
+  {
+   "id": "Dir 5.3",
+   "status": "enforced",
+   "evidence_kind": [
+    "static-decidable"
+   ],
+   "enforcing_rule_ids": [
+    "T-L1-THREAD-CREATE"
+   ],
+   "fixture": "testdata/negative/131_thread_create_direct",
+   "owner_checkpoint": "9.13",
+   "note": "Checks native creation and restricts t_os_thread_create to the t_threads_init start-up path."
   },
   {
    "id": "Rule 1.1",

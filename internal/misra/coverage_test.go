@@ -49,8 +49,8 @@ func TestCoverageAllC90Rows(t *testing.T) {
 		}
 	}
 	want(t, "C90 coverage rows", c90Rows, 173)
-	want(t, "non-C90 coverage rows", nonC90Rows, 14)
-	want(t, "total coverage rows", len(c.Rows), 187)
+	want(t, "non-C90 coverage rows", nonC90Rows, 15)
+	want(t, "total coverage rows", len(c.Rows), 188)
 	statuses := map[string]bool{StatusEnforced: true, StatusPartial: true, StatusUnenforced: true, StatusDisapplied: true, StatusNAEdition: true}
 	kinds := map[string]bool{EvidenceCompiler: true, EvidenceStatic: true, EvidenceDynamic: true, EvidenceFormal: true, EvidenceReview: true}
 	unenforced := 0

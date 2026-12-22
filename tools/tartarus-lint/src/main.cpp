@@ -66,7 +66,7 @@ llvm::cl::opt<std::string> OptSliceDir(
 
 llvm::cl::opt<std::string> OptOutDir(
     "outdir",
-    llvm::cl::desc("Optional output directory for per-TU lock-order edge JSON files"),
+    llvm::cl::desc("Optional output directory for per-TU lock-order, stack-graph, and thread-create JSON files"),
     llvm::cl::init(""),
     llvm::cl::cat(TartarusLintCat));
 

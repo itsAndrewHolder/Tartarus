@@ -332,7 +332,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		}
 	}
 	if compliance == contract.CompliancePortable {
-		if len(rep.Diagnostics) > 0 {
+		if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) }) {
 			rep.Status = diag.StatusFail
 		}
 	} else if hasErrorDiagnostic(rep.Diagnostics) {
@@ -438,7 +438,7 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 			break
 		}
 	}
-	if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return d.Severity != "note" }) {
+	if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return d.Severity != "note" && !isNonBlockingThreadInfo(d) }) {
 		rep.Status = diag.StatusFail
 	}
 
@@ -573,7 +573,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
-	if len(rep.Diagnostics) > 0 {
+	if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) }) {
 		rep.Status = diag.StatusFail
 	}
 	rep.SortAndDedupe()

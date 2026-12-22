@@ -1,0 +1,36 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "thread_create_direct",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "compliance": "portable",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "purpose": "CP 9.13 negative fixture 131. Direct POSIX creation in production violates Dir 5.3.",
+  "unverified_boundary": "The hosted POSIX runtime supplies a joinable worker and its stack.",
+  "header": "thread_create_direct.h",
+  "sources": [
+    "thread_create_direct.c",
+    "thread_create_direct_none.c",
+    "thread_create_direct_uart.c"
+  ],
+  "source_when": {
+    "thread_create_direct.c": {
+      "os_backend": "posix"
+    },
+    "thread_create_direct_none.c": {
+      "os_backend": "none"
+    },
+    "thread_create_direct_uart.c": {
+      "os_backend": "uart"
+    }
+  },
+  "tests": [
+    "test_thread_create_direct.c"
+  ],
+  "max_retries": 10,
+  "max_amendments": 3
+}

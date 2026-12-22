@@ -5,12 +5,16 @@
 #include "clang/AST/Stmt.h"
 #include "clang/Analysis/CFG.h"
 #include "clang/Basic/SourceManager.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/JSON.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
 #include <functional>
 #include <map>
 #include <set>
 #include <string>
+#include <system_error>
 #include <vector>
 
 namespace tartarus {
@@ -451,6 +455,121 @@ const clang::CallExpr *checkedAcquisition(const clang::Expr *condition, clang::A
     if (name != "mtx_lock" && name != "mtx_timedlock" && name != "mtx_trylock") return nullptr;
     successOnTrue = cmp->getOpcode() == clang::BO_EQ;
     return call;
+}
+
+bool isThreadCreationApiName(const std::string &Name) {
+    return Name == "t_os_thread_create" || Name == "pthread_create" ||
+           Name == "thrd_create" || Name == "CreateThread" ||
+           Name == "_beginthread" || Name == "_beginthreadex" ||
+           Name == "clone";
+}
+
+ThreadCreateSites::ThreadCreateSites(clang::ASTContext &Ctx, const LintConfig &Cfg)
+    : Ctx_(Ctx), Cfg_(Cfg) {}
+
+void ThreadCreateSites::record(const std::string &callerId,
+                               const clang::FunctionDecl *callee,
+                               clang::SourceLocation loc,
+                               const char *kind) {
+    if (!callee || !kind || loc.isInvalid()) {
+        return;
+    }
+    if (llvm::isa<clang::CXXMethodDecl>(callee)) {
+        return;
+    }
+    const clang::DeclContext *dc = callee->getDeclContext();
+    if (dc && !dc->isTranslationUnit() && !callee->isExternC()) {
+        return;
+    }
+    const std::string name = callee->getNameAsString();
+    if (!isThreadCreationApiName(name)) {
+        return;
+    }
+    const clang::SourceManager &SM = Ctx_.getSourceManager();
+    const clang::SourceLocation expLoc = SM.getExpansionLoc(loc);
+    if (expLoc.isInvalid() || SM.isInSystemHeader(expLoc)) {
+        return;
+    }
+    const std::string rawPath = SM.getFilename(expLoc).str();
+    if (rawPath.empty() || !isPathInSlice(rawPath, Cfg_) || isTestFile(rawPath, Cfg_)) {
+        return;
+    }
+    const std::string relFile = makeRelativeFile(rawPath, Cfg_);
+    if (Cfg_.ext_ident_headers.count(relFile) != 0) {
+        return;
+    }
+    unsigned line = SM.getExpansionLineNumber(expLoc);
+    unsigned col = SM.getExpansionColumnNumber(expLoc);
+    if (line == 0) {
+        line = 1;
+    }
+    if (col == 0) {
+        col = 1;
+    }
+    auto key = std::make_tuple(callerId, name, std::string(kind), relFile, line, col);
+    if (!Seen_.insert(key).second) {
+        return;
+    }
+    Site s;
+    s.callerId = callerId;
+    s.callee = name;
+    s.kind = kind;
+    s.file = relFile;
+    s.line = line;
+    s.column = col;
+    Sites_.push_back(std::move(s));
+}
+
+void ThreadCreateSites::write(const std::string &tuRel,
+                              const std::string &sanitizedTU,
+                              std::vector<LintDiagnostic> &diags) const {
+    if (Cfg_.outdir.empty()) {
+        return;
+    }
+    llvm::json::Array arr;
+    for (const Site &s : Sites_) {
+        llvm::json::Object obj;
+        obj["caller_id"] = s.callerId;
+        obj["callee"] = s.callee;
+        obj["kind"] = s.kind;
+        obj["file"] = s.file;
+        obj["line"] = static_cast<int64_t>(s.line);
+        obj["column"] = static_cast<int64_t>(s.column);
+        arr.push_back(std::move(obj));
+    }
+    llvm::json::Object root;
+    root["tu"] = tuRel;
+    root["sites"] = std::move(arr);
+
+    const std::string outPath = Cfg_.outdir + "/threadcreate." + sanitizedTU + ".json";
+    std::error_code ec;
+    llvm::raw_fd_ostream out(outPath, ec, llvm::sys::fs::OF_Text);
+    if (ec) {
+        LintDiagnostic d;
+        d.rule_id = "T-LINT-ERROR";
+        d.severity = "error";
+        d.file = tuRel;
+        d.line = 1;
+        d.column = 1;
+        d.message = "Failed to write thread-create file '" + outPath + "': " + ec.message();
+        d.hint = "Ensure the --outdir directory exists and is writable.";
+        diags.push_back(std::move(d));
+        return;
+    }
+    out << llvm::json::Value(std::move(root)) << "\n";
+    out.flush();
+    if (out.has_error()) {
+        out.clear_error();
+        LintDiagnostic d;
+        d.rule_id = "T-LINT-ERROR";
+        d.severity = "error";
+        d.file = tuRel;
+        d.line = 1;
+        d.column = 1;
+        d.message = "Failed to flush thread-create file '" + outPath + "'";
+        d.hint = "Ensure the --outdir directory has sufficient disk space.";
+        diags.push_back(std::move(d));
+    }
 }
 
 bool threadsRulesActive(const clang::ASTContext &Ctx, const LintConfig &Cfg) {

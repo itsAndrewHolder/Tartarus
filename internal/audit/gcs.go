@@ -4,6 +4,7 @@ package audit
 import (
 	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
 
@@ -47,21 +48,23 @@ type Row struct {
 	EvidenceKind     []string `json:"evidence_kind"`
 	Evidence         []string `json:"evidence"`
 	OwnerCheckpoint  string   `json:"owner_checkpoint"`
+	CoverageStatus   string   `json:"coverage_status,omitempty"`
 }
 
 // GCS is the Guideline Compliance Summary of one slice.
 type GCS struct {
-	Schema       int            `json:"schema"`
-	Standard     string         `json:"standard"`
-	Claim        string         `json:"claim,omitempty"`
-	Slice        string         `json:"slice"`
-	Report       string         `json:"report"`
-	Deviation    string         `json:"deviation,omitempty"`
-	Suppressions int            `json:"suppressions"`
-	UBLedger     string         `json:"ub_ledger,omitempty"`
-	Limitations  []string       `json:"limitations"`
-	Summary      map[string]int `json:"summary"`
-	Rows         []Row          `json:"rows"`
+	Schema                 int            `json:"schema"`
+	Standard               string         `json:"standard"`
+	Claim                  string         `json:"claim,omitempty"`
+	Slice                  string         `json:"slice"`
+	Report                 string         `json:"report"`
+	Deviation              string         `json:"deviation,omitempty"`
+	Suppressions           int            `json:"suppressions"`
+	UBLedger               string         `json:"ub_ledger,omitempty"`
+	Limitations            []string       `json:"limitations"`
+	Summary                map[string]int `json:"summary"`
+	Rows                   []Row          `json:"rows"`
+	SupplementalDirectives []Row          `json:"supplemental_directives,omitempty"`
 }
 
 // Inputs are the facts a GCS is built from. Report is the slice's fast
@@ -69,16 +72,17 @@ type GCS struct {
 // the manifest loader). Deviation is the loader's T-L0-DEVIATION-FORBIDDEN
 // message, if any.
 type Inputs struct {
-	Slice      string
-	Compliance string
-	ReportFrom string
-	Table      *misra.Table
-	Coverage   *misra.Coverage
-	Tier0      map[string]misra.Resolved
-	Own        []misra.OwnFinding
-	Report     *diag.Report
-	Deviation  string
-	UB         *misra.UBLedger // optional: links the UB ledger (CP 2.15)
+	Slice         string
+	Compliance    string
+	ForeignExempt bool
+	ReportFrom    string
+	Table         *misra.Table
+	Coverage      *misra.Coverage
+	Tier0         map[string]misra.Resolved
+	Own           []misra.OwnFinding
+	Report        *diag.Report
+	Deviation     string
+	UB            *misra.UBLedger // optional: links the UB ledger (CP 2.15)
 
 	// Directives is docs/misra/directives.json (CP 2.18): the owner and the
 	// evidence kind of every C90 directive. Optional: without it a directive
@@ -161,10 +165,26 @@ func Build(in Inputs) GCS {
 	for _, cr := range in.Coverage.Rows {
 		gl, hasGL := in.Table.Lookup(cr.ID)
 		// Tier 0 GCS is the C90 guideline summary (173 rows); non-C90
-		// guidelines (such as C11 thread rules 22.11-22.15) are tracked in
-		// coverage.json for explain --misra and per-dialect floor reports.
-		if hasGL && !gl.AppliesTo.C90 {
-			continue
+		// guidelines are tracked in coverage.json for explain --misra and
+		// per-dialect floor reports, while cross-tier enforced directives
+		// (such as Dir 5.3, CP 9.13) surface in SupplementalDirectives.
+		supplemental := hasGL && !gl.AppliesTo.C90
+		if supplemental {
+			if gl.Kind != "directive" || cr.Status != misra.StatusEnforced ||
+				in.Directives == nil || in.ForeignExempt || contract.IsCxxTier(in.Compliance) {
+				continue
+			}
+			dr, ok := in.Directives.Row(cr.ID)
+			if !ok || dr.Status != misra.StatusEnforced ||
+				!slices.Contains(cr.EnforcingRuleIDs, dr.Artifact) {
+				continue
+			}
+			doc, ok := diag.LookupRule(dr.Artifact)
+			if !ok || doc.Claim != diag.ClaimTartarus ||
+				!slices.Contains(doc.Dialects, "c89") ||
+				!slices.Contains(doc.Guidelines, cr.ID) {
+				continue
+			}
 		}
 		r := Row{ID: cr.ID, EvidenceKind: append([]string{}, cr.EvidenceKind...), Evidence: []string{}}
 		if hasGL {
@@ -172,6 +192,11 @@ func Build(in Inputs) GCS {
 		}
 		res := in.Tier0[cr.ID]
 		r.OriginalCategory, r.Tier0Category = res.Original, res.Tier0
+		if supplemental {
+			r.OriginalCategory = gl.Category
+			r.Tier0Category = ""
+			r.CoverageStatus = cr.Status
+		}
 		if res.Tier0 == misra.CatDisapplied {
 			r.ReplacedBy = disappliedReplacement(res, cr)
 		}
@@ -213,6 +238,10 @@ func Build(in Inputs) GCS {
 		case hasDir && (r.Status == StatusUnenforced || r.Status == StatusEvidenceMissing):
 			// Missing evidence, whoever the card says supplies it.
 			r.OwnerCheckpoint = drow.OwnerCheckpoints[0]
+		}
+		if supplemental {
+			g.SupplementalDirectives = append(g.SupplementalDirectives, r)
+			continue
 		}
 		g.Summary[r.Status]++
 		g.Rows = append(g.Rows, r)
@@ -448,6 +477,13 @@ func (g GCS) ExitCode(strict bool) int {
 	if strict && (g.Summary[StatusFinding]+g.Summary[StatusUnenforced]+g.Summary[StatusEvidenceMissing]) > 0 {
 		return 1
 	}
+	if strict {
+		for _, r := range g.SupplementalDirectives {
+			if r.Status != StatusCompliant && r.Status != StatusDisapplied {
+				return 1
+			}
+		}
+	}
 	return 0
 }
 
@@ -477,5 +513,12 @@ func (g GCS) WriteText(w io.Writer) {
 	for _, r := range g.Rows {
 		fmt.Fprintf(w, "%-10s %-10s %-10s %-18s %-6s %-26s %s\n", r.ID, r.OriginalCategory, r.Tier0Category,
 			r.Status, r.OwnerCheckpoint, strings.Join(r.EvidenceKind, ","), strings.Join(r.Evidence, "; "))
+	}
+	if len(g.SupplementalDirectives) != 0 {
+		fmt.Fprintln(w, "\nSupplemental directives (outside C90 totals)")
+		for _, r := range g.SupplementalDirectives {
+			fmt.Fprintf(w, "%-10s %-10s %-10s %-18s %-6s %-26s %s\n", r.ID, r.OriginalCategory, r.CoverageStatus,
+				r.Status, r.OwnerCheckpoint, strings.Join(r.EvidenceKind, ","), strings.Join(r.Evidence, "; "))
+		}
 	}
 }

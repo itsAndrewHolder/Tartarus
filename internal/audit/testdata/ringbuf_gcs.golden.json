@@ -2722,5 +2722,24 @@
       ],
       "owner_checkpoint": ""
     }
+  ],
+  "supplemental_directives": [
+    {
+      "id": "Dir 5.3",
+      "kind": "directive",
+      "original_category": "required",
+      "tier0_category": "",
+      "status": "compliant",
+      "evidence_kind": [
+        "static-decidable"
+      ],
+      "evidence": [
+        "T-L1-THREAD-CREATE",
+        "testdata/negative/131_thread_create_direct",
+        "enforced by T-L1-THREAD-CREATE"
+      ],
+      "owner_checkpoint": "9.13",
+      "coverage_status": "enforced"
+    }
   ]
 }

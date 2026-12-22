@@ -1,4 +1,5 @@
 #include "stackgraph.h"
+#include "checks_threads.h"
 
 #include "clang/AST/ASTContext.h"
 #include "clang/AST/Decl.h"
@@ -161,7 +162,7 @@ void accumulateFrame(const clang::Stmt *S, const clang::ASTContext &ctx,
 // initializers, where only address-taken entries are recorded.
 void scanCalls(const clang::Stmt *S, const clang::ASTContext &ctx,
                const std::string &tuRel, StackFuncRecord *rec,
-               AddressTakenSet &addrTaken) {
+               AddressTakenSet &addrTaken, ThreadCreateSites &threadSites) {
     if (!S) {
         return;
     }
@@ -176,7 +177,7 @@ void scanCalls(const clang::Stmt *S, const clang::ASTContext &ctx,
     // Only the selected association of a generic selection is evaluated.
     if (const auto *GSE = llvm::dyn_cast<clang::GenericSelectionExpr>(S)) {
         if (!GSE->isResultDependent()) {
-            scanCalls(GSE->getResultExpr(), ctx, tuRel, rec, addrTaken);
+            scanCalls(GSE->getResultExpr(), ctx, tuRel, rec, addrTaken, threadSites);
         }
         return;
     }
@@ -187,12 +188,13 @@ void scanCalls(const clang::Stmt *S, const clang::ASTContext &ctx,
             if (rec) {
                 rec->directCallees.insert(funcId(Callee, tuRel));
             }
+            threadSites.record(rec ? rec->id : "", Callee, CE->getExprLoc(), "call");
             // A member call's receiver lives in the callee expression, which
             // is otherwise skipped for direct calls.
             if (calleeExpr) {
                 if (const auto *ME =
                         llvm::dyn_cast<clang::MemberExpr>(calleeExpr->IgnoreParenImpCasts())) {
-                    scanCalls(ME->getBase(), ctx, tuRel, rec, addrTaken);
+                    scanCalls(ME->getBase(), ctx, tuRel, rec, addrTaken, threadSites);
                 }
             }
         } else {
@@ -201,11 +203,11 @@ void scanCalls(const clang::Stmt *S, const clang::ASTContext &ctx,
                 if (rec && !sig.empty()) {
                     rec->indirectSigs.insert(sig);
                 }
-                scanCalls(calleeExpr, ctx, tuRel, rec, addrTaken);
+                scanCalls(calleeExpr, ctx, tuRel, rec, addrTaken, threadSites);
             }
         }
         for (unsigned i = 0, n = CE->getNumArgs(); i < n; ++i) {
-            scanCalls(CE->getArg(i), ctx, tuRel, rec, addrTaken);
+            scanCalls(CE->getArg(i), ctx, tuRel, rec, addrTaken, threadSites);
         }
         return;
     }
@@ -215,6 +217,7 @@ void scanCalls(const clang::Stmt *S, const clang::ASTContext &ctx,
             if (!sig.empty()) {
                 addrTaken.emplace(funcId(FD, tuRel), sig);
             }
+            threadSites.record(rec ? rec->id : "", FD, DRE->getExprLoc(), "address");
         }
         return;
     }
@@ -224,14 +227,14 @@ void scanCalls(const clang::Stmt *S, const clang::ASTContext &ctx,
         for (const clang::Decl *D : DS->decls()) {
             if (const auto *VD = llvm::dyn_cast<clang::VarDecl>(D)) {
                 if (const clang::Expr *init = VD->getInit()) {
-                    scanCalls(init, ctx, tuRel, rec, addrTaken);
+                    scanCalls(init, ctx, tuRel, rec, addrTaken, threadSites);
                 }
             }
         }
         return;
     }
     for (const clang::Stmt *Child : S->children()) {
-        scanCalls(Child, ctx, tuRel, rec, addrTaken);
+        scanCalls(Child, ctx, tuRel, rec, addrTaken, threadSites);
     }
 }
 
@@ -239,8 +242,9 @@ class StackGraphVisitor : public clang::RecursiveASTVisitor<StackGraphVisitor> {
 public:
     StackGraphVisitor(clang::ASTContext &ctx, const LintConfig &cfg,
                       const std::string &tuRel, std::map<std::string, StackFuncRecord> &funcs,
-                      AddressTakenSet &addrTaken)
-        : ctx_(ctx), cfg_(cfg), tuRel_(tuRel), funcs_(funcs), addrTaken_(addrTaken) {}
+                      AddressTakenSet &addrTaken, ThreadCreateSites &threadSites)
+        : ctx_(ctx), cfg_(cfg), tuRel_(tuRel), funcs_(funcs), addrTaken_(addrTaken),
+          threadSites_(threadSites) {}
 
     bool VisitFunctionDecl(clang::FunctionDecl *FD) {
         if (!FD || FD->isImplicit() || !FD->isThisDeclarationADefinition() || !FD->hasBody()) {
@@ -272,7 +276,7 @@ public:
         rec.external = isExternalFunc(FD);
         const clang::Stmt *body = FD->getBody();
         accumulateFrame(body, ctx_, rec.frameBytes, rec.hasVla);
-        scanCalls(body, ctx_, tuRel_, &rec, addrTaken_);
+        scanCalls(body, ctx_, tuRel_, &rec, addrTaken_, threadSites_);
         funcs_.emplace(id, std::move(rec));
         return true;
     }
@@ -301,7 +305,7 @@ public:
             isTestFile(rawPath, cfg_)) {
             return true;
         }
-        scanCalls(init, ctx_, tuRel_, nullptr, addrTaken_);
+        scanCalls(init, ctx_, tuRel_, nullptr, addrTaken_, threadSites_);
         return true;
     }
 
@@ -311,6 +315,7 @@ private:
     const std::string &tuRel_;
     std::map<std::string, StackFuncRecord> &funcs_;
     AddressTakenSet &addrTaken_;
+    ThreadCreateSites &threadSites_;
 };
 
 } // namespace
@@ -336,7 +341,8 @@ void runStackGraphPass(clang::ASTContext &ctx, const LintConfig &cfg,
 
     std::map<std::string, StackFuncRecord> funcs;
     AddressTakenSet addrTaken;
-    StackGraphVisitor visitor(ctx, cfg, tuRel, funcs, addrTaken);
+    ThreadCreateSites threadSites(ctx, cfg);
+    StackGraphVisitor visitor(ctx, cfg, tuRel, funcs, addrTaken, threadSites);
     (void)visitor.TraverseDecl(ctx.getTranslationUnitDecl());
 
     llvm::json::Array funcsArr;
@@ -377,8 +383,9 @@ void runStackGraphPass(clang::ASTContext &ctx, const LintConfig &cfg,
     root["functions"] = std::move(funcsArr);
     root["address_taken"] = std::move(addrArr);
 
+    const std::string sanitizedTU = sanitizeTUFilename(tuRel);
     const std::string outPath =
-        cfg.outdir + "/stackgraph." + sanitizeTUFilename(tuRel) + ".json";
+        cfg.outdir + "/stackgraph." + sanitizedTU + ".json";
     std::error_code ec;
     llvm::raw_fd_ostream out(outPath, ec, llvm::sys::fs::OF_Text);
     if (ec) {
@@ -391,22 +398,23 @@ void runStackGraphPass(clang::ASTContext &ctx, const LintConfig &cfg,
         d.message = "Failed to write stack graph file '" + outPath + "': " + ec.message();
         d.hint = "Ensure the --outdir directory exists and is writable.";
         diags.push_back(std::move(d));
-        return;
+    } else {
+        out << llvm::json::Value(std::move(root)) << "\n";
+        out.flush();
+        if (out.has_error()) {
+            out.clear_error();
+            LintDiagnostic d;
+            d.rule_id = "T-LINT-ERROR";
+            d.severity = "error";
+            d.file = tuRel;
+            d.line = 1;
+            d.column = 1;
+            d.message = "Failed to flush stack graph file '" + outPath + "'";
+            d.hint = "Ensure the --outdir directory has sufficient disk space.";
+            diags.push_back(std::move(d));
+        }
     }
-    out << llvm::json::Value(std::move(root)) << "\n";
-    out.flush();
-    if (out.has_error()) {
-        out.clear_error();
-        LintDiagnostic d;
-        d.rule_id = "T-LINT-ERROR";
-        d.severity = "error";
-        d.file = tuRel;
-        d.line = 1;
-        d.column = 1;
-        d.message = "Failed to flush stack graph file '" + outPath + "'";
-        d.hint = "Ensure the --outdir directory has sufficient disk space.";
-        diags.push_back(std::move(d));
-    }
+    threadSites.write(tuRel, sanitizedTU, diags);
 }
 
 } // namespace tartarus

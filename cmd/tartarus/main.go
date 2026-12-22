@@ -1416,7 +1416,13 @@ func cmdCheck(args []string) int {
 			}
 			if eval.Passed {
 				rep.Status = diag.StatusPass
-				rep.Diagnostics = nil
+				var keptInfo []diag.Diagnostic
+				for _, d := range eval.KeptDiags {
+					if d.Severity == "info" && d.RuleID == "T-L1-THREAD-CREATE" && d.Gate == "L1-quarantine-shell" {
+						keptInfo = append(keptInfo, d)
+					}
+				}
+				rep.Diagnostics = keptInfo
 				for i := range rep.Gates {
 					if contract.IsRatchetableGate(rep.Gates[i].Name) && rep.Gates[i].Status == diag.StatusFail {
 						rep.Gates[i].Status = diag.StatusPass
@@ -4727,6 +4733,7 @@ func cmdAudit(args []string) int {
 	}
 	if m != nil {
 		in.Compliance = m.EffectiveCompliance()
+		in.ForeignExempt = m.IsAdopted() || m.Triage == "foreign_quarantine"
 		// The review is read from the slice itself: the fast verify may run
 		// on a locked copy, but the attestation always belongs to dir.
 		rev, rerr := contract.LoadReview(dir)

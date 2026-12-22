@@ -2,6 +2,7 @@ package diag
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
@@ -126,19 +127,29 @@ func BuildFloorCoverage(compliance string, diags []Diagnostic) *FloorCoverage {
 		}
 	}
 
+	dialect := "c89"
+	switch compliance {
+	case "c99_strict", "gnu99_linux":
+		dialect = "c99"
+	case "c11_strict", "gnu11_linux", "gnu11_kernel":
+		dialect = "c11"
+	case "c17_strict", "gnu17_linux":
+		dialect = "c17"
+	}
+
 	findingRules := make(map[string]bool, len(diags))
 	findingGuidelines := make(map[string]bool, len(diags))
 	for _, d := range diags {
 		if strings.HasPrefix(d.RuleID, "T-MISRA-") {
 			findingRules[d.RuleID] = true
 		}
-		if doc, ok := LookupRule(d.RuleID); ok && doc.Claim == ClaimMisra {
+		if doc, ok := lookupRuleRaw(d.RuleID); ok &&
+			(doc.Claim == ClaimMisra ||
+				(doc.Claim == ClaimTartarus && !doc.ReplacesDisapplied &&
+					d.Severity != "info" &&
+					slices.Contains(doc.GuidelineDialects, dialect))) {
 			for _, g := range doc.Guidelines {
-				if strings.HasPrefix(g, "Dir ") || strings.HasPrefix(g, "Rule ") {
-					findingGuidelines[g] = true
-				} else {
-					findingGuidelines["Rule "+g] = true
-				}
+				findingGuidelines[misra.CanonicalGuidelineID(g)] = true
 			}
 		}
 	}

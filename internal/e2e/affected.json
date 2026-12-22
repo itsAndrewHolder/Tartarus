@@ -296,6 +296,21 @@
     },
     {
       "paths": [
+        "testdata/threads_ok/**",
+        "testdata/threads_quarantine/**",
+        "testdata/c11_threads/**",
+        "core/t_threads/**",
+        "core/t_atomic/**",
+        "core/t_spinlock/**",
+        "core/t_ring/**"
+      ],
+      "tests": [
+        "TestThreadCreationE2E"
+      ],
+      "why": "CP 9.13 thread creation fixtures, parked pool and transitive dependencies"
+    },
+    {
+      "paths": [
         "testdata/test_programs_ok/**"
       ],
       "tests": [

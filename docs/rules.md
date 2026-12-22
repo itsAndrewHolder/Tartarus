@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: bc2dcdf4632c16a9fafa35b98b2e9695a827cc0f32a2e8c24fa797bf9fde0491 -->
+<!-- source-sha256: 869ff1537b68c9e0897c11258d5fb2af9ed0445ec3d03299fef2e0e4dd29d921 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **308 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **308 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (132 rules)
+## Layer L1 (133 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -152,6 +152,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **308 static rules** a
 | `T-L1-STATIC-CHECK` | `L1` | Manifest static check failed. | Fix the layout or the type, or correct the manifest entry. _(fix: `none`)_ | - |
 | `T-L1-SUPPRESSION` | `L1` | A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) is in a Tier 0 slice. | Delete the marker and fix the code it hid, or leave the finding visible. _(fix: `none`)_ | - |
 | `T-L1-TAGGED-UNION` | `L1` | Unions are permitted only inside a tagged-variant struct with guarded reads and paired tag stores (replaces Disapplied Rule 19.2). | Wrap the union as the second field of a struct immediately after an enum or t_u8/t_u16 tag (no bit-fields), guard every payload read with switch(v.tag) or if(v.tag == ...), and set v.tag in the same compound statement as every payload store. _(fix: `none`)_ | - |
+| `T-L1-THREAD-CREATE` | `L1` | Thread creation bypasses the start-up pool policy (Dir 5.3). | Initialize the pool at start-up with t_threads_init and dispatch work with t_threads_start. _(fix: `none`)_ | - |
 | `T-L1-TIER0-U64OPT` | `L1` | A Tier 0 (portable) slice includes tartarus_u64opt.h. | Remove #include "tartarus_u64opt.h" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 in tartarus.json. _(fix: `none`)_ | - |
 | `T-L1-U64-OPAQUE` | `L1` | Code outside core/t_u64 depends on the t_u64 representation (member access, cast, operator or sizeof). | use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, t_u64_hi); only pass, return and assign whole t_u64 values. _(fix: `none`)_ | - |
 | `T-LINT-ERROR` | `L1` | tartarus-lint exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ | - |

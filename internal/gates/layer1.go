@@ -630,18 +630,46 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			ds = append(ds, loDiags...)
 		}
 	}
-	// CP 9.10: merge per-TU stack call graphs and check cumulative budgets (Q27, A4).
+	// CP 9.10 & CP 9.13: load the cross-TU call graph once for both cumulative
+	// stack budgets (Q27, A4) and Dir 5.3 thread-creation reachability (Q25).
 	var stackRep *diag.StackReport
+	var callAdj map[string][]string
 	hasProductionC := len(sliceSourcePaths(sliceDir, m, "")) > 0
-	sr, srDiags, srErr := runStackGraphMerge(lintOutDir, m, hasProductionC)
-	if srErr != nil {
+	cg, cgErr := loadCallGraph(lintOutDir, hasProductionC)
+	if cgErr != nil {
 		ds = append(ds, diag.Diagnostic{
 			Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
-			Severity: "error", Message: "stack-graph merge failed: " + srErr.Error(),
+			Severity: "error", Message: "stack-graph merge failed: " + cgErr.Error(),
 		})
 	} else {
-		stackRep = sr
-		ds = append(ds, srDiags...)
+		callAdj = cg.conservativeAdj
+		bounds, bErr := applicableLaneStackBounds(m)
+		if bErr != nil {
+			ds = append(ds, diag.Diagnostic{
+				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: "stack-graph merge failed: " + bErr.Error(),
+			})
+		} else {
+			sr, srDiags, srErr := cg.evaluateStack(m, bounds)
+			if srErr != nil {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+					Severity: "error", Message: "stack-graph merge failed: " + srErr.Error(),
+				})
+			} else {
+				stackRep = sr
+				ds = append(ds, srDiags...)
+			}
+		}
+	}
+	tcDiags, tcErr := runThreadCreateMerge(lintOutDir, sliceDir, m, callAdj)
+	if tcErr != nil {
+		ds = append(ds, diag.Diagnostic{
+			Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+			Severity: "error", Message: "thread-create merge failed: " + tcErr.Error(),
+		})
+	} else {
+		ds = append(ds, tcDiags...)
 	}
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
@@ -692,6 +720,13 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
 	}
 	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
+}
+
+// isNonBlockingThreadInfo reports whether d is the informational Dir 5.3
+// thread-creation notice emitted for foreign_quarantine slices (CP 9.13).
+// All other diagnostics keep their existing blocking semantics.
+func isNonBlockingThreadInfo(d diag.Diagnostic) bool {
+	return d.Severity == "info" && d.RuleID == threadCreateRule && d.Gate == "L1-quarantine-shell"
 }
 
 func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
@@ -804,6 +839,22 @@ func runL1QuarantineShell(
 	for _, gf := range m.GeneratedOutputPaths() {
 		args = append(args, "--generated-file="+filepath.Clean(gf))
 	}
+	lintOutDir, outErr := os.MkdirTemp("", "tartarus-lint-qout-*")
+	if outErr != nil {
+		return gateOutput{
+			Gate: diag.GateResult{
+				Name:    "L1-quarantine-shell",
+				Status:  diag.StatusFail,
+				Summary: "failed to create temp outdir for thread-creation scan",
+			},
+			Diags: []diag.Diagnostic{{
+				Gate: "L1-quarantine-shell", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: outErr.Error(),
+			}},
+		}
+	}
+	defer os.RemoveAll(lintOutDir)
+	args = append(args, "--outdir="+lintOutDir)
 	args = append(args, targets...)
 	args = append(args, "--", "-std="+dialect)
 	if resDir != "" {
@@ -831,15 +882,25 @@ func runL1QuarantineShell(
 			}},
 		}
 	}
-	if len(ds) > 0 || res.ExitCode != 0 {
+	tcDiags, tcErr := runThreadCreateMerge(lintOutDir, sliceDir, m, nil)
+	if tcErr != nil {
+		ds = append(ds, diag.Diagnostic{
+			Gate: "L1-quarantine-shell", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+			Severity: "error", Message: "thread-create merge failed: " + tcErr.Error(),
+		})
+	} else {
+		ds = append(ds, tcDiags...)
+	}
+	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) })
+	if hasErrors || res.ExitCode != 0 {
 		g.Status = diag.StatusFail
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
+		if !hasErrors {
+			ds = append(ds, diag.Diagnostic{
 				Gate: "L1-quarantine-shell", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
 				Severity: "error", Message: strings.TrimSpace(res.Stderr),
-			}}
+			})
 		}
 		return gateOutput{Gate: g, Diags: ds}
 	}
-	return gateOutput{Gate: g}
+	return gateOutput{Gate: g, Diags: ds}
 }

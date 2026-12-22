@@ -374,3 +374,63 @@ func TestGCSFnMacroCoverage(t *testing.T) {
 	in.Report.Diagnostics = []diag.Diagnostic{{Gate: "L1-tartarus-lint", RuleID: "T-L1-NO-FN-MACRO", File: "macro.c", Line: 4}}
 	check(StatusFinding)
 }
+
+func TestGCSThreadCreate(t *testing.T) {
+	in := Inputs{Slice: "unrelated", Compliance: "portable", Report: &diag.Report{}}
+	var err error
+	if in.Table, err = misra.Load(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Coverage, err = misra.LoadCoverage(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Tier0, err = misra.Tier0(); err != nil {
+		t.Fatal(err)
+	}
+	if in.Directives, err = misra.LoadDirectives(); err != nil {
+		t.Fatal(err)
+	}
+	check := func(want string) {
+		t.Helper()
+		g := Build(in)
+		total := 0
+		for _, n := range g.Summary {
+			total += n
+		}
+		if len(g.Rows) != 173 || total != 173 || len(g.SupplementalDirectives) != 1 {
+			t.Fatalf("rows=%d total=%d supplements=%+v", len(g.Rows), total, g.SupplementalDirectives)
+		}
+		for _, r := range g.Rows {
+			if r.ID == "Dir 5.3" {
+				t.Fatal("Dir 5.3 leaked into C90 rows")
+			}
+		}
+		r := g.SupplementalDirectives[0]
+		if r.ID != "Dir 5.3" || r.Kind != "directive" ||
+			r.OriginalCategory != "required" || r.Tier0Category != "" ||
+			r.CoverageStatus != misra.StatusEnforced ||
+			r.Status != want || r.OwnerCheckpoint != "9.13" ||
+			!strings.Contains(strings.Join(r.Evidence, " "), "enforced by T-L1-THREAD-CREATE") {
+			t.Fatalf("want %s, got %+v", want, r)
+		}
+		var b strings.Builder
+		g.WriteText(&b)
+		if !strings.Contains(b.String(), "Dir 5.3") {
+			t.Fatal("supplement omitted from text")
+		}
+	}
+	check(StatusUnenforced)
+	const gate = "L1-tartarus-lint"
+	in.Report.Gates = []diag.GateResult{{Name: gate, Status: diag.StatusPass}}
+	check(StatusCompliant)
+	in.Report.Gates[0].Status = diag.StatusFail
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: gate, RuleID: "T-L1-THREAD-CREATE", Severity: "error"}}
+	check(StatusFinding)
+	in.Report.Diagnostics[0].RuleID = "T-LINT-ERROR"
+	check(StatusUnenforced)
+	in.ForeignExempt = true
+	in.Report.Diagnostics = []diag.Diagnostic{{Gate: gate, RuleID: "T-L1-THREAD-CREATE", Severity: "info"}}
+	if len(Build(in).SupplementalDirectives) != 0 {
+		t.Fatal("exempt profile acquired supplemental enforcement")
+	}
+}

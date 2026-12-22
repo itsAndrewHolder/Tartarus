@@ -167,6 +167,16 @@ func applicableLaneStackBounds(m *contract.Manifest) ([]diag.StackLaneBound, err
 // T-L1-STACK-CALLGRAPH on violations (CP 9.10, Q27, A4). When expectArtifacts
 // is true (slice has production C/C++ sources), zero artifacts fail closed so a
 // stale lint image can never silently bypass stack checking.
+type mergedCallGraph struct {
+	defsByID        map[string][]stackFuncDef
+	allIDs          []string
+	adj             map[string][]string
+	conservativeAdj map[string][]string
+	selfLoop        map[string]bool
+	overhead        uint64
+	resolveIndirect func(def stackFuncDef, sig string) []string
+}
+
 func runStackGraphMerge(outDir string, m *contract.Manifest, expectArtifacts bool) (*diag.StackReport, []diag.Diagnostic, error) {
 	bounds, err := applicableLaneStackBounds(m)
 	if err != nil {
@@ -175,34 +185,33 @@ func runStackGraphMerge(outDir string, m *contract.Manifest, expectArtifacts boo
 	return mergeStackGraphWithBounds(outDir, m, bounds, expectArtifacts)
 }
 
-func mergeStackGraphWithBounds(outDir string, m *contract.Manifest, bounds []diag.StackLaneBound, expectArtifacts bool) (*diag.StackReport, []diag.Diagnostic, error) {
+func loadCallGraph(outDir string, expectArtifacts bool) (*mergedCallGraph, error) {
 	paths, err := filepath.Glob(filepath.Join(outDir, "stackgraph.*.json"))
 	if err != nil {
-		return nil, nil, fmt.Errorf("glob stackgraph files: %w", err)
+		return nil, fmt.Errorf("glob stackgraph files: %w", err)
 	}
 	sort.Strings(paths)
 	if expectArtifacts && len(paths) == 0 {
-		return nil, nil, fmt.Errorf("no stackgraph.*.json artifacts emitted by tartarus-lint (rebuild tartarus:dev image)")
+		return nil, fmt.Errorf("no stackgraph.*.json artifacts emitted by tartarus-lint (rebuild tartarus:dev image)")
 	}
 
 	defsByID := make(map[string][]stackFuncDef)
 	addrTakenByTU := make(map[string]map[string][]string)
 	addrTakenGlobal := make(map[string][]string)
-	noteSet := make(map[string]struct{})
 	overhead := uint64(contract.StackCallOverheadBytes)
 
 	for _, p := range paths {
 		raw, rerr := os.ReadFile(p)
 		if rerr != nil {
-			return nil, nil, fmt.Errorf("read %s: %w", filepath.Base(p), rerr)
+			return nil, fmt.Errorf("read %s: %w", filepath.Base(p), rerr)
 		}
 		var doc tuStackGraphFile
 		if uerr := json.Unmarshal(raw, &doc); uerr != nil {
-			return nil, nil, fmt.Errorf("parse %s: %w", filepath.Base(p), uerr)
+			return nil, fmt.Errorf("parse %s: %w", filepath.Base(p), uerr)
 		}
 		tu := strings.TrimSpace(doc.TU)
 		if tu == "" {
-			return nil, nil, fmt.Errorf("parse %s: missing 'tu' field", filepath.Base(p))
+			return nil, fmt.Errorf("parse %s: missing 'tu' field", filepath.Base(p))
 		}
 		if doc.CallOverheadBytes > 0 {
 			overhead = doc.CallOverheadBytes
@@ -282,13 +291,16 @@ func mergeStackGraphWithBounds(outDir string, m *contract.Manifest, bounds []dia
 	}
 
 	adj := make(map[string][]string, len(allIDs))
+	conservativeAdj := make(map[string][]string, len(allIDs))
 	selfLoop := make(map[string]bool)
 	for _, id := range allIDs {
 		edgeSet := make(map[string]struct{})
+		consSet := make(map[string]struct{})
 		for _, def := range defsByID[id] {
 			for _, callee := range def.directCallees {
 				if _, defined := defsByID[callee]; defined {
 					edgeSet[callee] = struct{}{}
+					consSet[callee] = struct{}{}
 					if callee == id {
 						selfLoop[id] = true
 					}
@@ -303,6 +315,14 @@ func mergeStackGraphWithBounds(outDir string, m *contract.Manifest, bounds []dia
 						}
 					}
 				}
+				// Conservative cross-TU indirect targets for security reachability
+				// (Dir 5.3): a TU-local callback with matching signature must not
+				// mask a remote address-taken target in another TU.
+				for _, target := range addrTakenGlobal[sig] {
+					if _, defined := defsByID[target]; defined {
+						consSet[target] = struct{}{}
+					}
+				}
 			}
 		}
 		list := make([]string, 0, len(edgeSet))
@@ -311,7 +331,42 @@ func mergeStackGraphWithBounds(outDir string, m *contract.Manifest, bounds []dia
 		}
 		sort.Strings(list)
 		adj[id] = list
+
+		consList := make([]string, 0, len(consSet))
+		for w := range consSet {
+			consList = append(consList, w)
+		}
+		sort.Strings(consList)
+		conservativeAdj[id] = consList
 	}
+
+	return &mergedCallGraph{
+		defsByID:        defsByID,
+		allIDs:          allIDs,
+		adj:             adj,
+		conservativeAdj: conservativeAdj,
+		selfLoop:        selfLoop,
+		overhead:        overhead,
+		resolveIndirect: resolveIndirect,
+	}, nil
+}
+
+func mergeStackGraphWithBounds(outDir string, m *contract.Manifest, bounds []diag.StackLaneBound, expectArtifacts bool) (*diag.StackReport, []diag.Diagnostic, error) {
+	graph, err := loadCallGraph(outDir, expectArtifacts)
+	if err != nil {
+		return nil, nil, err
+	}
+	return graph.evaluateStack(m, bounds)
+}
+
+func (cg *mergedCallGraph) evaluateStack(m *contract.Manifest, bounds []diag.StackLaneBound) (*diag.StackReport, []diag.Diagnostic, error) {
+	defsByID := cg.defsByID
+	allIDs := cg.allIDs
+	adj := cg.adj
+	selfLoop := cg.selfLoop
+	overhead := cg.overhead
+	resolveIndirect := cg.resolveIndirect
+	noteSet := make(map[string]struct{})
 
 	inCycle := make(map[string]bool)
 	for _, scc := range tarjanSCC(allIDs, adj) {

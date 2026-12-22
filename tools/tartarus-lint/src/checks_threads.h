@@ -8,10 +8,46 @@
 #include "json_out.h"
 
 #include <map>
+#include <set>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace tartarus {
+
+// Dir 5.3 (CP 9.13): facts-only collector for OS and t_os thread-creation API
+// call sites and address-taken references across all C/C++ dialects and modes.
+// Policy and cross-TU reachability live in Go (internal/gates/threadcreate.go).
+bool isThreadCreationApiName(const std::string &Name);
+
+class ThreadCreateSites {
+public:
+    ThreadCreateSites(clang::ASTContext &Ctx, const LintConfig &Cfg);
+
+    void record(const std::string &callerId,
+                const clang::FunctionDecl *callee,
+                clang::SourceLocation loc,
+                const char *kind);
+
+    void write(const std::string &tuRel,
+               const std::string &sanitizedTU,
+               std::vector<LintDiagnostic> &diags) const;
+
+private:
+    struct Site {
+        std::string callerId;
+        std::string callee;
+        std::string kind;
+        std::string file;
+        unsigned line = 0;
+        unsigned column = 0;
+    };
+
+    clang::ASTContext &Ctx_;
+    const LintConfig &Cfg_;
+    std::vector<Site> Sites_;
+    std::set<std::tuple<std::string, std::string, std::string, std::string, unsigned, unsigned>> Seen_;
+};
 
 // C11 thread rules (MISRA C:2025 Rules 21.26 and 22.11-22.20) are active
 // only on C11 and C17 dialects (never on Tier 0 C89, C99, C23, or C++).

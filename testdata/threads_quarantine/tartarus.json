@@ -1,0 +1,21 @@
+{
+  "schema_version": 1,
+  "name": "threads_quarantine",
+  "mode": "brownfield",
+  "triage": "foreign_quarantine",
+  "foreign_dialect": "gnu11",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "purpose": "CP 9.13 foreign POSIX adapter. Report native creation as informational and join the worker.",
+  "unverified_boundary": "The hosted POSIX runtime supplies a joinable worker and its stack.",
+  "header": "threads_quarantine.h",
+  "sources": [
+    "threads_quarantine.c"
+  ],
+  "tests": [
+    "test_threads_quarantine.c"
+  ],
+  "max_retries": 10,
+  "max_amendments": 3
+}

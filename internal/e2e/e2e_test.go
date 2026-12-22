@@ -502,6 +502,8 @@ var negativeFixtures = []struct {
 	{"128_stack_chain_freestanding", "L1-tartarus-lint", "T-L1-STACK-CALLGRAPH"},
 	{"129_stack_chain_hosted", "L1-tartarus-lint", "T-L1-STACK-CALLGRAPH"},
 	{"130_stack_budget_over", "L0-manifest", "T-L0-MANIFEST"},
+	{"131_thread_create_direct", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
+	{"132_thread_create_late", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -911,6 +913,30 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if tc.dir == "131_thread_create_direct" || tc.dir == "132_thread_create_late" {
+				found := false
+				for _, d := range rep.Diagnostics {
+					if d.Severity == "error" && d.RuleID != tc.ruleID {
+						t.Errorf("unexpected additional failure: %+v", d)
+					}
+					if d.Gate != tc.gate || d.RuleID != tc.ruleID ||
+						d.Severity != "error" || d.Fingerprint == "" {
+						continue
+					}
+					if tc.dir == "131_thread_create_direct" {
+						found = found || (d.File == "thread_create_direct.c" &&
+							strings.Contains(d.Message, "pthread_create"))
+					} else {
+						found = found || (d.File == "thread_create_late.c" &&
+							strings.Contains(d.Message, "t_threads_start") &&
+							strings.Contains(d.Message, "late_create") &&
+							strings.Contains(d.Message, "t_os_thread_create"))
+					}
+				}
+				if !found {
+					t.Fatalf("missing located thread creation diagnostic: %+v", rep.Diagnostics)
+				}
+			}
 			if tc.dir == "108_indirect_selfdeadlock" {
 				found := false
 				for _, d := range rep.Diagnostics {
@@ -4029,5 +4055,82 @@ func TestPagingStateE2E(t *testing.T) {
 	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(tmp, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")
 	if code != 0 || rep.Status != diag.StatusPass || rep.PagingState != "SPILL_ALLOWED" {
 		t.Fatalf("expected hosted spill, code=%d report=%s", code, raw)
+	}
+}
+
+// TestThreadCreationE2E (CP 9.13, Dir 5.3): verifies the positive t_threads
+// client, foreign_quarantine informational reporting, the migrated C11 thread
+// fixture, and core/t_threads itself.
+func TestThreadCreationE2E(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+	const rule = "T-L1-THREAD-CREATE"
+
+	for _, rel := range []string{
+		"testdata/threads_ok",
+		"testdata/threads_quarantine",
+		"testdata/c11_threads",
+		"core/t_threads",
+	} {
+		t.Run(filepath.Base(rel), func(t *testing.T) {
+			t.Parallel()
+			mirror := t.TempDir()
+			src := filepath.Join(root, rel)
+			dir := filepath.Join(mirror, rel)
+			mirrorFixtureDeps(t, root, mirror, src, map[string]bool{})
+			copyDir(t, src, dir)
+			if _, err := os.Stat(filepath.Join(dir, contract.LockFilename)); err != nil {
+				lockDir(t, dir)
+			}
+
+			code, rep, raw := runTartarusJSON(t, bin, "check", dir,
+				"--phase", "verify", "--image", image, "--json")
+			if code != 0 || rep.Status != diag.StatusPass {
+				t.Fatalf("%s failed:\n%s", rel, raw)
+			}
+
+			quarantine := rel == "testdata/threads_quarantine"
+			info := false
+			for _, d := range rep.Diagnostics {
+				if d.RuleID == rule {
+					if !quarantine || d.Severity != "info" ||
+						d.Gate != "L1-quarantine-shell" ||
+						d.File != "threads_quarantine.c" ||
+						!strings.Contains(d.Message, "pthread_create") {
+						t.Fatalf("unexpected creation finding: %+v", d)
+					}
+					info = true
+				}
+				if rel == "testdata/c11_threads" &&
+					strings.HasPrefix(d.RuleID, "T-L1-MISRA-22-") {
+					t.Fatalf("unexpected C11 thread finding: %+v", d)
+				}
+			}
+			if quarantine && !info {
+				t.Fatalf("missing informational creation finding:\n%s", raw)
+			}
+
+			gates := map[string]diag.GateResult{}
+			for _, g := range rep.Gates {
+				gates[g.Name] = g
+			}
+			for _, name := range []string{"L4-asan-ubsan", "L4-tsan"} {
+				if gates[name].Status != diag.StatusPass {
+					t.Fatalf("%s did not pass: %+v", name, gates[name])
+				}
+			}
+			if rel == "testdata/threads_ok" || rel == "testdata/c11_threads" {
+				g := gates["L4-coverage"]
+				var fc, ft, lc, lt int
+				n, err := fmt.Sscanf(g.Summary,
+					"functions %d/%d (100.0%%), lines %d/%d",
+					&fc, &ft, &lc, &lt)
+				if g.Status != diag.StatusPass || err != nil || n != 4 ||
+					ft == 0 || fc != ft || lt == 0 || lc*100 < lt*90 ||
+					(rel == "testdata/c11_threads" && lc != lt) {
+					t.Fatalf("insufficient production coverage: %+v", g)
+				}
+			}
+		})
 	}
 }

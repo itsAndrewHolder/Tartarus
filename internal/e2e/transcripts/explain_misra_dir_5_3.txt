@@ -1,0 +1,26 @@
+# CP 9.13 checks the parked pool startup rule.
+name: explain_misra_dir_5_3
+fixture: none
+timeout: 60
+$ tartarus explain --misra Dir5.3 --json
+exit: 0
+--- stdout
+{
+  "id": "Dir 5.3",
+  "category": "required",
+  "severity": "required",
+  "status": "enforced",
+  "evidence_kind": [
+    "static-decidable"
+  ],
+  "enforcing_rule_ids": [
+    "T-L1-THREAD-CREATE"
+  ],
+  "fixture": "testdata/negative/131_thread_create_direct",
+  "owner_checkpoint": "9.13",
+  "summary": "Create all threads up front, never while running.",
+  "note": "Checks native creation and restricts t_os_thread_create to the t_threads_init start-up path.",
+  "cwe": [],
+  "cwe_misra": [],
+  "cwe_tartarus": []
+}

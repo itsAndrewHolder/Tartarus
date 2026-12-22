@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "threads_ok",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "compliance": "portable",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "static",
+  "deps": [
+    "../../core/t_threads"
+  ],
+  "purpose": "CP 9.13 passing pool client. Initialize the pool once, wake one parked worker, join it and shut down.",
+  "unverified_boundary": "The caller supplies zeroed pool storage and keeps the configuration and task argument live through shutdown. Non-POSIX backends report T_THREADS_UNSUPPORTED at initialization.",
+  "header": "threads_ok.h",
+  "sources": [
+    "threads_ok.c"
+  ],
+  "tests": [
+    "test_threads_ok.c"
+  ],
+  "max_retries": 10,
+  "max_amendments": 3
+}

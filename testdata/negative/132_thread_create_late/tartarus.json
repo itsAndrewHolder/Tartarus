@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_threads",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "compliance": "portable",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "static",
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "purpose": "CP 9.13 negative fixture 132. A stand-in pool creates a new OS thread via a helper reachable from t_threads_start.",
+  "unverified_boundary": "This isolated substitute for the pool depends only on the actual t_os adapter. It never links core/t_threads.",
+  "header": "thread_create_late.h",
+  "sources": [
+    "thread_create_late.c"
+  ],
+  "tests": [
+    "test_thread_create_late.c"
+  ],
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -1,6 +1,6 @@
 {
  "schema": 1,
- "note": "One row per C90 directive: owner checkpoints, how its evidence is gathered, and the artifact that supplies it (CP 2.18). Notes are Tartarus's own words, never MISRA text.",
+ "note": "C90 plus tracked C11 directives: owners, evidence kind and artifacts (CP 2.18, CP 9.13).",
  "directives": [
 {"id":"Dir 1.1","owner_checkpoints":["2.10"],"evidence_kind":"dynamic","artifact":"docs/impl/<lane>.md","status":"unenforced","note":"Per-lane implementation-defined profile from doctor; lands with CP 2.10."},
 {"id":"Dir 1.2","owner_checkpoints":["2.16"],"evidence_kind":"compiler","artifact":"T-GCC-*","status":"partial","note":"C89 pedantic errors reject most extensions; addon finding since CP 2.11."},
@@ -20,6 +20,7 @@
 {"id":"Dir 4.12","owner_checkpoints":["7.1","8.20"],"evidence_kind":"static-decidable","artifact":"T-L1-NO-MALLOC","status":"unenforced","note":"Allocation banned by construction in 7.1; T-L1-NO-MALLOC detects today."},
 {"id":"Dir 4.13","owner_checkpoints":["2.17","8.21a"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-13","status":"enforced","note":"Lint per function on declared pairs; T_OS_LEAK marker and L5 check whole programs."},
 {"id":"Dir 4.14","owner_checkpoints":["8.11"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-14","status":"partial","note":"Intraprocedural t_os and t_host taint tracking requires complementary review."},
-{"id":"Dir 4.15","owner_checkpoints":["8.10"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-15","status":"partial","note":"Static float guards (T-M25-D4-15), L4-asan-ubsan float checks on every slice; mechanism mech-ieee-detected."}
+{"id":"Dir 4.15","owner_checkpoints":["8.10"],"evidence_kind":"static-decidable","artifact":"T-M25-D4-15","status":"partial","note":"Static float guards (T-M25-D4-15), L4-asan-ubsan float checks on every slice; mechanism mech-ieee-detected."},
+{"id":"Dir 5.3","owner_checkpoints":["9.13"],"evidence_kind":"static-decidable","artifact":"T-L1-THREAD-CREATE","status":"enforced","note":"Tiers 0 through 3 reserve OS thread creation for pool initialization."}
  ]
 }
