@@ -252,7 +252,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13d | Tie every card to the path to Ambrosia and OlympOS | E1 | `v0.4.1.guards` | the plan itself is checked, so no later step rests on a card that nothing needs |
 | 9.13e | Reuse results across checkpoints when only one tool changed | E1 | `v0.4.1.speed` | a change to one tool re-runs only the gates that read it |
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | E6 | `c89-libraries.headers` | an own C library gives C89 headers and no others |
 | 9.13g | Record the size of every core on every lane | E2 | `v0.4.1.baseline` | a later change or port of a core is judged against its recorded size |
