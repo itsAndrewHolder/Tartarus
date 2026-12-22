@@ -47,7 +47,7 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 
 | Item | Done when | Detail |
 | :- | :- | :- |
-| Guard-fire tests | Every MISRA row and own rule that a tool can check has a small bad file that makes it fire. The list of rules without one only shrinks. A rule that does not fire is fixed | GUARD 1 |
+| Guard-fire tests | Every own rule that a tool can check has a small bad file that makes it fire. The list of rules without one only shrinks. A rule that does not fire is fixed. The MISRA rows moved to v0.4.0, CP 13.6a to 13.6e (Andrew, 2026-12-22) | GUARD 1 |
 | Known holes | `#line` and `#pragma GCC system_header` no longer hide findings; the sparc64 user lane runs on the core slices; 9.4 and 18.8 apply on Tiers 1 to 3; the linter's self-test rules leave the release image | GUARD 2 |
 | Catchers that really ran | The bug-class register fails if a catcher marked `exists` did not run on a core slice in the last full run | GUARD 2 |
 | Layer-skip audit (`audit:mode-aware`) | Each run samples the layers it really executes | RULINGS |
@@ -121,7 +121,6 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | Cheaper proofs | Small-domain enumeration runs before CBMC; the limb-multiply identity is proven once; equivalence proofs use the target's own structure; loops carry their own bounds; `t_map` gets its held-pin fast path | SCOPE, COST, CONTORT, LATER |
 | Better models | Register operations have a C model; pointers and structs can be symbolic inputs | LAST, LATER |
 | Vacuity gate (`gate:vacuity`, A13) | A site no proof reaches reports `not_checked` | LATER |
-| Memory resource pairs (`card:mem-resource-pairs`) | Unreleased pool handles, page pins and arena marks are found | PAIRS |
 | Work growth (`gate:work-growth`, A19) | Hostile input of doubling size stays within each slice's declared bound | GUARD 3 |
 | State on failure (`gate:state-on-failure`, A19) | A failed call leaves the state its header names | GUARD 3 |
 | Call order (`gate:call-order`, A19) | Every forbidden order is refused | GUARD 3 |
@@ -291,7 +290,6 @@ Rulings before 2026-12-19 use the old numbers.
 | MCU | Proposals from the MCU 16-bit pointer side quest |
 | NAMES | Follow-up card to B13 |
 | NEW | New lanes and gates decided at the grill-me |
-| PAIRS | Memory resource pairs |
 | REV83 | Rev 8.3 changes |
 | REV9 | Rev 9 changes |
 | RISKS | Proposals from the CP 7.13 risk review |

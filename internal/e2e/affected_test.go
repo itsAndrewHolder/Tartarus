@@ -126,6 +126,13 @@ func TestAffectedMap(t *testing.T) {
 		if sel := m.Select([]string{"docs/v0.4.0/STATE.md"}); sel.All || len(sel.Tests) != 0 || sel.RunPattern() != "" {
 			t.Errorf("STATE.md: %+v", sel)
 		}
+		// CP 9.13d: no E2E test reads these; the first two are read by unit tests
+		// of internal/gates, the others by scripts/plan-coherence.sh.
+		for _, p := range []string{"docs/gate-keys.md", "docs/port-kit.md", "docs/path.json", "docs/path.md", "docs/bug-classes.json", "docs/bug-classes.md"} {
+			if sel := m.Select([]string{p}); sel.All || len(sel.Tests) != 0 || sel.RunPattern() != "" {
+				t.Errorf("%s: %+v", p, sel)
+			}
+		}
 		if sel := m.Select([]string{"docker/Dockerfile"}); !sel.All || len(sel.Uncovered) != 0 {
 			t.Errorf("the image: %+v", sel)
 		}
@@ -303,6 +310,22 @@ func TestAffectedMap(t *testing.T) {
 					t.Errorf("affected.json says no E2E test reads %s, but one names %q", dir, name)
 				}
 			}
+		}
+		// CP 9.13d: the same for each single document.
+		docs := 0
+		for _, r := range m.Rules {
+			for _, p := range r.Paths {
+				if !r.None || !strings.HasPrefix(p, "docs/") || strings.Contains(p, "*") {
+					continue
+				}
+				docs++
+				if regexp.MustCompile(`["/]` + regexp.QuoteMeta(path.Base(p)) + "[\"`]").Match(text) { // as a string, not in a comment
+					t.Errorf("affected.json says no E2E test reads %s, but one names it", p)
+				}
+			}
+		}
+		if docs < 10 {
+			t.Errorf("checked only %d documents", docs)
 		}
 		if n < 12 { // 42 before CP 9.13c, which gave most of them an E2E test
 			t.Errorf("checked only %d directories", n)

@@ -6,7 +6,7 @@ Every checkpoint in v0.4.0 has exactly one card, in `checkpoints/M<n>.md`. A car
 
 1. **Atomic:** one card = one reviewable change (one commit or a short series) that leaves the repo green. If a card needs more than ~7 "Do" steps or touches two unrelated subsystems, split it (`7.5a`, `7.5b` are not allowed; renumber in the index instead).
 2. **Self-contained:** restate the facts the worker needs (decision outcomes, numbers, names, paths). Never write "as discussed" or "see Q21" without also stating what Q21 decided in one line.
-3. **Grounded:** paths are relative to the Tartarus repo root (`~/Work/Tartarus`, GitHub `itsAndrewHolder/Tartarus`). Name existing files with `file:line` where known. Mark a path that does not exist yet as *(new)*.
+3. **Grounded:** paths are relative to the Tartarus repo root (`~/Work/Tartarus`, GitHub `itsAndrewHolder/Tartarus`). Name the function or type in an existing file, never a line number. Mark a path that does not exist yet as *(new)*. `scripts/plan-coherence.sh` checks both for every open card (CP 9.13d).
 4. **Acceptance is objective:** commands and observable results only (exit codes, JSON fields, fixture outcomes, numbers). Axiom 9: acceptance uses only gates and tools that exist at this point in the order.
 5. **Licence-clean:** no MISRA text. Guideline numbers, categories and Tartarus's own paraphrase only. Workers never open the MISRA PDF unless Andrew is present and the card says so.
 6. **Host-safe:** every Docker or long-running command in "Verify" is bounded (timeouts, `--init`, CPU/RAM/PID caps, cleanup trap) and followed by `tartarus cleanup --json` reporting 0 orphans.
@@ -20,6 +20,7 @@ Every checkpoint in v0.4.0 has exactly one card, in `checkpoints/M<n>.md`. A car
 - The last line is always the orphan assertion: `./bin/tartarus cleanup --json | jq -e '.status == "pass" and (.gates[0].summary | startswith("removed 0 "))'`. The command removes orphans and reports how many it removed, and a nonzero count means the checkpoint leaked a container (fix the leak; never ignore it). CP 0.12 or later may replace this with a dedicated `orphans` field.
 - A command that only exists after a later checkpoint is never used (Axiom 9).
 - Every **Done when** box has at least one Verify line that proves it.
+- A gate's result is in `.gates[]` under `name` and `status`; a diagnostic has `gate` and `rule_id` and no status. A fixture that the block checks in place needs its own committed `.tartarus-lock.json` (CP 9.13d).
 - A command that must fail is written `if <cmd>; then echo "expected failure"; exit 1; fi`, optionally followed by a check of the reported rule id.
 7. **Git:** cards never commit, tag or push on their own. The worker asks Andrew for the milestone go-ahead (D1). If the milestone has no go-ahead yet, it stops after the work is staged and verified.
 8. **Language:** plain, direct English. Short sentences. No filler.
@@ -36,6 +37,7 @@ Every checkpoint in v0.4.0 has exactly one card, in `checkpoints/M<n>.md`. A car
 | Depends on | <checkpoint ids that must be done first, or "none"> |
 | Decisions | <Q#/D#/GPU/FFI ids, each with a 3–10 word outcome> |
 | Rev 7 source | <Rev 7 id(s), "new in Rev 8", or "modified from Rev 7 x.y"> |
+| Serves | <exit criterion>; <step>.<need>: <why, one line> |
 
 **Goal.** One or two sentences: the observable outcome.
 
@@ -63,6 +65,8 @@ go test ./...                     # always
 
 **On completion.** Run `scripts/checkpoint-close.sh <id> --next <next id>` (with `--summary` / `--current`, and `--image-budget --image-reason` if the image was rebuilt) to update `STATE.md` (Current → this id done, Next → `<next id>`, Plan revision counts, Done log row) and flip the checkpoint's row and counts in `checkpoints/index.md`; confirm `git diff` shows only the expected lines. Put "Done CP <id>. Next: CP <next id>: <title>." in report part 2. End with `Goal condition met: <id> (<commit>)` (agent-brain PROCEDURES §5.3).
 ```
+
+`Serves` names the exit criterion (`plan.md`) and the need in `docs/path.json` the card meets, for example `E2; olympos-poc.switch: …`. A card that serves no later step says `none` and cites Andrew's ruling, `(Andrew, YYYY-MM-DD)`. `scripts/plan-coherence.sh` checks it.
 
 ## Milestone file format
 

@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 # scripts/plan-coherence.sh (CP 8.21g): every known bug class has a catcher in or
 # before the gate release (v0.4.1) or an exception Andrew ruled on, and every
-# scheduled item has exactly one home in the plan.
+# scheduled item has exactly one home in the plan. Every open card serves a step
+# of the path to OlympOS, and every step has what it needs (CP 9.13d).
 #
 # Usage:
 #   scripts/plan-coherence.sh [--root <dir>]   check (exit 0 = pass, 1 = fail)
 #   scripts/plan-coherence.sh --write-md        regenerate docs/bug-classes.md
+#                                               and docs/path.md
 #   scripts/plan-coherence.sh --self-test       seeded defects are each caught
 #   scripts/plan-coherence.sh --fixture <dir>   write a clean fixture into <dir>
 #                                               (for other scripts' tests)
 #
-# Reads <root>/docs/bug-classes.json and prints one line per finding:
+# Reads <root>/docs/bug-classes.json and <root>/docs/path.json and prints one
+# line per finding:
 #   FAIL <check>: <detail>
 # then "plan-coherence: pass (...)" or "plan-coherence: FAIL (<n> findings)".
 #
@@ -33,7 +36,29 @@
 #   risk        every design risk (for example a proof-latency cliff) has an
 #               owner item that lands by the risk's deadline
 #   spine       the release spine rows appear in order in the spine source
-#   md          docs/bug-classes.md is the generated view of the JSON
+#   md          docs/bug-classes.md and docs/path.md are the generated views
+#
+# Checks on the path (docs/path.json) and the card files it names. A card says
+# what it serves in its field table: "| Serves | E2; olympos-poc.switch: why |",
+# the exit criterion, the step and the need of that step. "none" in place of the
+# step needs a ruling in the reason: "(Andrew, YYYY-MM-DD)".
+#   path        path.json is well formed; steps are in order; sources exist
+#   card-home   an open card has no Serves row, or says "none" with no ruling
+#   home        a card names a criterion, step or need that does not exist
+#   undelivered a step needs something that no card, item, draft row or earlier
+#               step gives it
+#   deliverer   a "from" entry of a need does not exist, was dropped, moved or is
+#               only a candidate, or lands after the step that needs it
+#   item-status an item "card:<id>", or one that names its "card", is "exists"
+#               while that card is open, or "planned" while it is done
+#   criterion   an exit criterion of plan.md is served by no open card, and "met"
+#               in docs/path.json names no finished card for it
+#   guideline   a MISRA guideline that docs/misra/coverage.json does not call
+#               enforced or disapplied is not named in the "| Guidelines |" row
+#               of exactly one open card, or such a row names an unknown one
+#   cite        an open card names a path that does not exist and that no open
+#               card says is *(new)*, or cites a line number: lines move, so a
+#               card names the function or the type
 set -uo pipefail
 
 ROOT=""
@@ -44,7 +69,7 @@ while [ $# -gt 0 ]; do
 	--write-md) MODE=write-md; shift ;;
 	--self-test) MODE=self-test; shift ;;
 	--fixture) MODE=fixture; FIXDIR="${2:?--fixture needs a directory}"; shift 2 ;;
-	-h | --help) sed -n '2,36p' "$0"; exit 0 ;;
+	-h | --help) sed -n '2,/^set -uo/{/^#/p}' "$0"; exit 0 ;;
 	*) echo "plan-coherence: unknown argument: $1" >&2; exit 2 ;;
 	esac
 done
@@ -52,8 +77,276 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 [ -n "$ROOT" ] || ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 JSON="$ROOT/docs/bug-classes.json"
 MD="$ROOT/docs/bug-classes.md"
+PATHJSON="$ROOT/docs/path.json"
+PATHMD="$ROOT/docs/path.md"
 
 command -v jq >/dev/null 2>&1 || { echo "plan-coherence: jq not found" >&2; exit 2; }
+command -v python3 >/dev/null 2>&1 || { echo "plan-coherence: python3 not found" >&2; exit 2; }
+
+# path_tool check|md reads docs/path.json with the cards, the index and the bug
+# class table. "check" prints FAIL lines and then "PATH <counts>"; "md" prints the
+# Markdown view. Exit 0 unless it cannot run.
+path_tool() {
+	python3 -I - "$1" "$ROOT" <<'PY'
+import fnmatch, json, os, re, sys
+from pathlib import Path
+
+mode, root = sys.argv[1], Path(sys.argv[2])
+fails = []
+fail = lambda check, msg: fails.append(f"FAIL {check}: {msg}")
+OPEN = ("todo", "active", "blocked", "in progress")
+
+
+def finish(counts=""):
+    if mode == "check":
+        print("\n".join(fails + ([f"PATH {counts}"] if counts else [])))
+    sys.exit(0)
+
+
+try:
+    path = json.loads((root / "docs/path.json").read_text())
+    bugs = json.loads((root / "docs/bug-classes.json").read_text())
+    plan = (root / path["criteria"]).read_text()
+    index = (root / path["index"]).read_text()
+    steps = path["steps"]
+    order = {s["id"]: i for i, s in enumerate(steps)}
+    need_ids = {f'{s["id"]}.{n["id"]}' for s in steps for n in s["needs"]}
+    [(s["source"], [(n["need"], n["from"]) for n in s["needs"]]) for s in steps]
+    [(q["step"], q["question"]) for q in path["open"]]
+except (OSError, ValueError, KeyError, TypeError) as e:
+    fail("path", f"docs/path.json cannot be used: {type(e).__name__}: {e}")
+    finish()
+
+criteria = dict(re.findall(r"^\| (E\d+) \| (.*?) \|", plan, re.M))
+status, title = {}, {}
+for line in index.splitlines():
+    cells = [c.strip() for c in line.strip().strip("|").split(" | ")]
+    if len(cells) >= 6 and re.fullmatch(r"\d+\.\w+", cells[0]):
+        status[cells[0]], title[cells[0]] = cells[-1], cells[1]
+if not criteria or not status:
+    fail("path", "no exit criteria or no cards found: check \"criteria\" and \"index\"")
+
+# What each card says it serves.
+serves, homes, texts = {}, {}, {}
+for f in sorted((root / path["cards"]).glob("M*.md")):
+    card = None
+    body = f.read_text()
+    for part in re.split(r"(?m)^(?=### CP |## )", body):
+        m = re.match(r"### CP (\S+?):", part)
+        if m and m[1] not in status:
+            fail("home", f"{f.name} has card {m[1]}, but {path['index']} has no row for it")
+        elif m and status[m[1]] in OPEN:
+            texts[m[1]] = part
+    for line in body.splitlines():
+        m = re.match(r"### CP (\S+?):", line)
+        if m or line.startswith("## "):
+            card = m and m[1]
+        elif card and line.startswith("| Serves |"):
+            if card in serves:
+                fail("card-home", f"{card} has two Serves rows")
+            serves[card] = line[len("| Serves |"):].strip().rstrip("|").strip()
+for card, st in status.items():
+    row = serves.get(card)
+    if row is None:
+        if st in OPEN:
+            fail("card-home", f"open card {card} has no Serves row")
+        continue
+    m = re.fullmatch(r"(E\d+); (none|[\w.-]+): (\S.*)", row)
+    if not m:
+        fail("card-home", f"{card}: \"{row}\" is not \"E<n>; <step>.<need>: <why>\"")
+        continue
+    crit, home, why = m.groups()
+    if crit not in criteria:
+        fail("home", f"{card} serves exit criterion {crit}, which {path['criteria']} does not have")
+    if home == "none":
+        if not re.search(r"\(Andrew, \d{4}-\d\d-\d\d\)", why):
+            fail("card-home", f"{card} serves no step and cites no ruling")
+    elif home not in need_ids:
+        fail("home", f"{card} serves {home}, which docs/path.json does not have")
+    elif st in ("moved", "superseded"):
+        fail("home", f"{card} is {st} but still serves {home}")
+    homes[card] = (crit, home, why)
+
+# An exit criterion needs a card that serves it: an open one, or the finished
+# card docs/path.json names under "met".
+served = {homes[c][0] for c in homes if status.get(c) in OPEN}
+for crit, text in criteria.items():
+    by = path.get("met", {}).get(crit)
+    if by is not None and status.get(by) != "done":
+        fail("criterion", f"{crit} is met by {by}, which is {status.get(by) or 'not a card'}")
+    elif by is None and crit not in served:
+        fail("criterion", f"{crit} ({text[:60].strip()}...): no open card serves it, and docs/path.json names no finished card that met it")
+
+# A MISRA guideline that is not proven yet has one open card that proves it.
+g = path.get("guidelines")
+if not g:
+    fail("guideline", "docs/path.json does not say where the guidelines and their coverage are")
+else:
+    known = [x["id"] for x in json.loads((root / g["table"]).read_text())["guidelines"]]
+    proven = {r["id"] for r in json.loads((root / g["coverage"]).read_text())["rows"] if r["status"] in ("enforced", "disapplied")}
+    if not known:
+        fail("guideline", f"{g['table']} lists no guideline")
+    claims = [(x.strip(), card) for card, text in texts.items()
+              for row in re.findall(r"(?m)^\| Guidelines \| (.*) \|$", text) for x in row.split(",")]
+    for x, card in claims:
+        if x not in known:
+            fail("guideline", f"{card} names {x}, which {g['table']} does not have")
+    for x in known:
+        at = [card for y, card in claims if y == x]
+        if x not in proven and len(at) != 1:
+            fail("guideline", f"{x} is not proven, and " + (f"cards {', '.join(at)} all name it" if at else "no open card names it"))
+
+# What each step needs, and what gives it that.
+items = {i["id"]: i for i in bugs["items"]}
+token = lambda r: bugs.get("release_tokens", {}).get(r, r)
+if not steps:
+    fail("path", "docs/path.json has no steps")
+if len(order) != len(steps):
+    fail("path", "two steps share an id")
+
+
+def bad(ref, at):
+    """Why a deliverer does not count, or None."""
+    kind, _, name = ref.partition(":")
+    when = None
+    if kind == "card":
+        if name not in status:
+            return "is not a card"
+        if status[name] in ("moved", "superseded"):
+            return f"is {status[name]}"
+    elif kind == "item":
+        if name not in items:
+            return "is not in docs/bug-classes.json"
+        if items[name]["status"] == "candidate":
+            return "is only a candidate"
+        when = token(items[name]["release"])
+    elif kind == "step":
+        if name not in order:
+            return "is not a step"
+        if order[name] >= at:
+            return "is not an earlier step"
+    elif kind == "text":
+        file, _, phrase = name.partition("#")
+        if not phrase or not (root / file).is_file():
+            return "names no text in a file that exists"
+        hits = [l for l in (root / file).read_text().splitlines() if phrase in l]
+        if not hits:
+            return "is not in the file"
+        if all(re.search(r"\*\*(Dropped|Superseded)\b", l) for l in hits):
+            return "was dropped or superseded"
+        m = re.search(r"docs/(v[\d.]+)/", file)
+        when = token(m[1]) if m else None
+    else:
+        return "is not card:, item:, step: or text:"
+    if when is not None and when not in order:
+        return f"lands in {when}, which is not a step"
+    if when is not None and order[when] > at:
+        return f"lands in {when}, after it is needed"
+    return None
+
+
+delivered = {}
+for at, s in enumerate(steps):
+    if not (root / s["source"]).is_file():
+        fail("path", f"step {s['id']}: source {s['source']} does not exist")
+    if at and not s["needs"]:
+        fail("path", f"step {s['id']} says nothing about what it needs")
+    if len({n["id"] for n in s["needs"]}) != len(s["needs"]):
+        fail("path", f"step {s['id']}: two needs share an id")
+    for n in s["needs"]:
+        key, good = f'{s["id"]}.{n["id"]}', []
+        for ref in n["from"]:
+            why = bad(ref, at)
+            if why:
+                fail("deliverer", f"{key}: {ref} {why}")
+            else:
+                good.append(ref)
+        good += [f"card:{c}" for c, h in homes.items() if h[1] == key and status[c] not in ("moved", "superseded")]
+        if not good:
+            fail("undelivered", f"{key}: nothing gives \"{n['need']}\"")
+        delivered[key] = good
+for q in path.get("open", []):
+    if q["step"] not in order:
+        fail("path", f"open question on unknown step {q['step']}")
+
+# A card's item says what its card says.
+for i in items.values():
+    m = re.fullmatch(r"card:(\d+\.\w+)", i["id"])
+    if not m and "card" not in i:
+        continue
+    st = status.get(i.get("card") or m[1])
+    want = {"done": "exists"}.get(st, "planned" if st in OPEN else None)
+    if i["status"] != want:
+        fail("item-status", f"item {i['id']} is {i['status']}, but its card is {st or 'not in the index'}")
+
+# An open card names only files that exist, or that an open card says it makes:
+# "*(new" or "*(generated" after the path, or after a folder above it. It names a
+# function or a type, never a line: a line number is wrong after the next edit.
+top = {p.name for p in root.iterdir() if p.is_dir()} - {".git", ".tartarus", "bin", "build"}
+PATHS = re.compile(r"(?<![\w./~$-])((?:[\w.<>*+-]*(?:\{[^{}`\n]*\})?[\w.<>*+-]*/)+(?:\{[^{}`\n]*\}|[\w.<>*+-])*)")
+LINES = re.compile(r"([\w-]+\.(?:go|c|h|S|asm|sh|py|md|json|cpp|hpp|yml|ld)):~?\d+|\blines? ~?\d+(?:[-–]\d+)?\b(?! (?:or|lines))", re.I)
+
+
+def braces(s):
+    m = re.search(r"\{([^{}]*,[^{}]*)\}", s)
+    return [y for x in m[1].split(",") for y in braces(s[:m.start()] + x.strip() + s[m.end():])] if m else [s]
+
+
+def paths(text):
+    for m in PATHS.finditer(text):
+        for q in braces(m[1].rstrip(".")):
+            q = q.removeprefix("./").rstrip("/")
+            if "/" in q and q.split("/")[0] in top:
+                yield q, bool(re.match(r"`?\s*\*?\((?:new|generated)", text[m.end():m.end() + 16]))
+
+
+files = lambda tops: {n for t in tops for _, _, names in os.walk(root / t) for n in names}
+sources, fixtures = files(top - {"testdata"}), files(top & {"testdata"})
+glob = lambda q: re.sub(r"<[^>]*>|\.\.\.", "*", q)
+made = {glob(q) for t in texts.values() for q, new in paths(t) if new}
+
+
+def there(q):
+    if glob(q) == q and (root / q).exists():
+        return True
+    q = glob(q)
+    if any(q == m or q.startswith(m + "/") or m.startswith(q + "/") or fnmatch.fnmatch(q, m) or fnmatch.fnmatch(q, m + "/*") or fnmatch.fnmatch(m, q) for m in made):
+        return True
+    return "*" in q and next(root.glob(q.replace("**", "*")), None) is not None
+
+
+if mode == "check":
+    for card, text in texts.items():
+        for q in sorted({q for q, _ in paths(text)}):
+            if not there(q):
+                fail("cite", f"open card {card} names {q}, which does not exist and which no open card says is *(new)*")
+        for m in LINES.finditer(text):
+            if m[1] in fixtures - sources:  # what a fixture's report must say
+                continue
+            fail("cite", f"open card {card} cites a line (\"{m[0]}\"): name the function or the type")
+
+todo = [c for c in status if status[c] in OPEN]
+if mode == "check":
+    finish(f"{len(steps)} steps, {len(need_ids)} needs, {len(todo)} open cards, {len(path.get('open', []))} open questions")
+
+show = lambda ref: re.sub(r"^text:([^#]+)#(.*)$", r"`\1`: \2", ref) if ref.startswith("text:") else f"`{ref}`"
+out = ["# The path to Ambrosia and OlympOS", "",
+       "<!-- Generated from docs/path.json and the cards by scripts/plan-coherence.sh --write-md; do not edit. -->", "",
+       path["about"], "", "## Steps", ""]
+for s in steps:
+    out += [f"### `{s['id']}`: {s['title']}", "", f"Source: [`{s['source']}`]({s['source'].removeprefix('docs/')})", ""]
+    if s["needs"]:
+        out += ["| Need | What | Given by |", "| :- | :- | :- |"]
+        out += [f"| `{n['id']}` | {n['need']} | {'; '.join(show(r) for r in delivered[s['id'] + '.' + n['id']]) or 'nothing'} |" for n in s["needs"]]
+        out.append("")
+    asked = [q["question"] for q in path.get("open", []) if q["step"] == s["id"]]
+    if asked:
+        out += ["**Open, not decided:**", ""] + [f"- {q}" for q in asked] + [""]
+out += ["## Open cards and what they serve", "", "| Card | Title | Exit criterion | Serves | Why |", "| :- | :- | :- | :- | :- |"]
+out += [f"| {c} | {title[c]} | {homes[c][0]} | `{homes[c][1]}` | {homes[c][2]} |" if c in homes else f"| {c} | {title[c]} | | | |" for c in todo]
+print("\n".join(out))
+PY
+}
 
 # gen_md prints the Markdown view of the JSON on stdout.
 gen_md() {
@@ -102,6 +395,8 @@ gen_md() {
 if [ "$MODE" = write-md ]; then
 	gen_md "$JSON" >"$MD.tmp" && mv "$MD.tmp" "$MD" || { echo "plan-coherence: write-md FAILED" >&2; rm -f "$MD.tmp"; exit 1; }
 	echo "plan-coherence: wrote $MD"
+	{ path_tool md >"$PATHMD.tmp" && [ -s "$PATHMD.tmp" ] && mv "$PATHMD.tmp" "$PATHMD"; } || { echo "plan-coherence: write-md FAILED for docs/path.md (run the check for the reason)" >&2; rm -f "$PATHMD.tmp"; exit 1; }
+	echo "plan-coherence: wrote $PATHMD"
 	exit 0
 fi
 
@@ -134,6 +429,20 @@ fi
 		  {"id": "C2", "axis": "ax", "definition": "an excepted class", "catchers": [], "exception": {"decision": "D2", "why": "ruled"}}],
 		 "risks": [{"id": "R1", "definition": "a risk", "owner": "lane-a", "by": "v9.1.0"}]}
 		EOF
+		printf '| E1 | it works | a test |\n' >"$d/docs/rel1/plan.md"
+		printf '| 1.1 | Build it | none | x | new | done |\n| 1.2 | Use it | 1.1 | x | new | todo |\n' >"$d/docs/rel1/index.md"
+		printf '### CP 1.1: Build it\n\n### CP 1.2: Use it\n\n| Field | Value |\n| :- | :- |\n| Serves | E1; v9.2.0.lane: it runs the lane |\n| Guidelines | Rule 2 |\n\nChange `src/gate.c` (`main`) and add `src/{use,lane}.c` *(new)* and `src/<n>_ok/` *(new)*; test `src/3_ok/a.c`.\n' >"$d/docs/rel1/M1.md"
+		printf '{"guidelines": [{"id": "Rule 1"}, {"id": "Rule 2"}]}\n' >"$d/docs/rel1/table.json"
+		printf '{"rows": [{"id": "Rule 1", "status": "enforced"}, {"id": "Rule 2", "status": "partial"}]}\n' >"$d/docs/rel1/coverage.json"
+		cat >"$d/docs/path.json" <<-'EOF'
+		{"schema": 1, "about": "a path", "guidelines": {"table": "docs/rel1/table.json", "coverage": "docs/rel1/coverage.json"}, "criteria": "docs/rel1/plan.md", "index": "docs/rel1/index.md", "cards": "docs/rel1",
+		 "steps": [
+		  {"id": "v9.1.0", "title": "first", "source": "docs/rel1/draft.md", "needs": []},
+		  {"id": "v9.2.0", "title": "second", "source": "docs/rel2/draft.md", "needs": [
+		   {"id": "lane", "need": "a lane", "from": []},
+		   {"id": "base", "need": "a base", "from": ["step:v9.1.0", "card:1.1", "item:lane-a", "text:docs/rel1/draft.md#lands in"]}]}],
+		 "open": [{"step": "v9.2.0", "question": "what comes next"}]}
+		EOF
 		bash "$SELF" --root "$d" --write-md >/dev/null || return 1
 	}
 
@@ -147,25 +456,33 @@ fi
 if [ "$MODE" = self-test ]; then
 	tmp="$(mktemp -d)" || exit 2
 	trap 'rm -rf "$tmp"' EXIT
-	# expect <name> <check> <jq filter or empty> [plan edit command]
-	fails=0
+	# expect <name> <check> <jq filter or empty> [plan edit command]: four cases run
+	# at once, each in its own copy of one clean fixture; results print in order.
+	table=bug-classes.json # the table the filter edits
+	mkfix "$tmp/.clean" || { echo "plan-coherence self-test: FAILED to build the fixture"; exit 1; }
+	names=()
 	expect() {
+		names+=("$1")
+		while [ "$(jobs -rp | wc -l)" -ge 4 ]; do wait -n; done
+		run_case "$@" >"$tmp/$1.out" 2>&1 &
+	}
+	run_case() {
 		local name="$1" check="$2" filter="$3" edit="${4:-}" d="$tmp/$1" out
-		mkfix "$d" || { echo "self-test $name: FAILED to build fixture"; fails=$((fails + 1)); return; }
+		cp -r "$tmp/.clean" "$d" || { echo "self-test $name: FAILED to copy the fixture"; return; }
 		if [ -n "$filter" ]; then
-			jq "$filter" "$d/docs/bug-classes.json" >"$d/j.tmp" && mv "$d/j.tmp" "$d/docs/bug-classes.json"
-			bash "$SELF" --root "$d" --write-md >/dev/null
+			jq "$filter" "$d/docs/$table" >"$d/j.tmp" && mv "$d/j.tmp" "$d/docs/$table"
+			bash "$SELF" --root "$d" --write-md >/dev/null 2>&1
 		fi
 		[ -n "$edit" ] && (cd "$d" && eval "$edit")
 		out="$(bash "$SELF" --root "$d" 2>&1)"
 		if [ "$check" = pass ]; then
-			if printf '%s\n' "$out" | grep -q '^plan-coherence: pass'; then echo "self-test $name: ok (clean fixture passes)"; else echo "self-test $name: FAILED (clean fixture did not pass)"; printf '%s\n' "$out" | sed 's/^/    /'; fails=$((fails + 1)); fi
+			if printf '%s\n' "$out" | grep -q '^plan-coherence: pass'; then echo "self-test $name: ok (clean fixture passes)"; else echo "self-test $name: FAILED (clean fixture did not pass)"; printf '%s\n' "$out" | sed 's/^/    /'; fi
 			return
 		fi
 		if printf '%s\n' "$out" | grep -q "^FAIL $check:"; then
 			echo "self-test $name: ok ($(printf '%s\n' "$out" | grep -m1 "^FAIL $check:"))"
 		else
-			echo "self-test $name: FAILED (no 'FAIL $check:' line)"; printf '%s\n' "$out" | sed 's/^/    /'; fails=$((fails + 1))
+			echo "self-test $name: FAILED (no 'FAIL $check:' line)"; printf '%s\n' "$out" | sed 's/^/    /'
 		fi
 	}
 	expect clean pass ''
@@ -193,6 +510,67 @@ if [ "$MODE" = self-test ]; then
 	expect spine spine '.spine.rows = ["r2", "r1"]'
 	expect schema schema '.classes[0].catchers[0].item = "nope"'
 	expect md md '' "printf 'edited\\n' >>docs/bug-classes.md"
+	expect item-open item-status '.items += [{"id": "card:1.2", "kind": "card", "release": "v9.1.0", "status": "exists", "home": "src/gate.c"}]'
+	expect item-done item-status '.items += [{"id": "card:1.1", "kind": "card", "release": "v9.1.0", "status": "planned", "home": "src/gate.c"}]'
+	expect item-names-card item-status '.items[0].card = "1.1"'
+	expect item-no-card item-status '.items += [{"id": "card:1.9", "kind": "card", "release": "v9.1.0", "status": "planned", "home": "src/gate.c"}]'
+	expect item-agrees pass '.items += [{"id": "card:1.1", "kind": "card", "release": "v9.1.0", "status": "exists", "home": "src/gate.c"}, {"id": "card:1.2", "kind": "card", "release": "v9.1.0", "status": "planned", "home": "src/gate.c"}]'
+	# The path (CP 9.13d).
+	expect card-homeless card-home '' "sed -i '/^| Serves/d' docs/rel1/M1.md"
+	expect card-malformed card-home '' "sed -i 's/^| Serves .*/| Serves | the lane |/' docs/rel1/M1.md"
+	expect card-two-rows card-home '' "sed -i '/^| Serves/{p}' docs/rel1/M1.md"
+	expect card-unlisted home '' "sed -i '/^| 1.2/d' docs/rel1/index.md"
+	expect card-none card-home '' "sed -i 's/^| Serves .*/| Serves | E1; none: users like it |/' docs/rel1/M1.md"
+	expect card-no-criterion home '' "sed -i 's/E1; /E7; /' docs/rel1/M1.md"
+	expect card-no-step home '' "sed -i 's/v9.2.0.lane/v9.3.0.lane/' docs/rel1/M1.md"
+	expect card-moved home '' "sed -i '/^| 1.2/s/todo |/moved |/' docs/rel1/index.md"
+	expect criterion-unserved criterion '' "printf '| E2 | it is fast | a test |\\n' >>docs/rel1/plan.md"
+	expect guideline-homeless guideline '' "sed -i '/^| Guidelines/d' docs/rel1/M1.md"
+	expect guideline-no-row guideline '' "printf '{\"rows\": []}\\n' >docs/rel1/coverage.json"
+	expect guideline-unread guideline '' "jq 'del(.guidelines)' docs/path.json >j && mv j docs/path.json"
+	expect guideline-empty guideline '' "jq '.guidelines = []' \"\$(jq -r .guidelines.table docs/path.json)\" >j && mv j \"\$(jq -r .guidelines.table docs/path.json)\" && sed -i '/^| Guidelines/d' docs/rel1/M1.md"
+	expect guideline-twice guideline '' "sed -i 's/^| Guidelines | Rule 2/&, Rule 2/' docs/rel1/M1.md"
+	expect guideline-unknown guideline '' "sed -i 's/^| Guidelines | Rule 2/&, Rule 9/' docs/rel1/M1.md"
+	expect guideline-proven pass '' "sed -i 's/partial/enforced/' docs/rel1/coverage.json && sed -i '/^| Guidelines/d' docs/rel1/M1.md"
+	expect cite-gone cite '' "sed -i 's,src/gate.c,src/gone.c,' docs/rel1/M1.md"
+	expect cite-not-new cite '' "sed -i 's/ \\*(new)\\*//' docs/rel1/M1.md"
+	expect cite-line cite '' "sed -i 's/(.main.)/(line 12)/' docs/rel1/M1.md"
+	expect cite-file-line cite '' "sed -i 's,src/gate.c,src/gate.c:7,' docs/rel1/M1.md"
+	expect cite-fixture-line pass '' "mkdir -p testdata/neg && touch testdata/neg/bad.c && sed -i 's/(.main.)/(reported at \`bad.c:5\`)/' docs/rel1/M1.md"
+	expect cite-typo-line cite '' "sed -i 's/(.main.)/(see \`bad.c:5\`)/' docs/rel1/M1.md"
+	expect cite-done-card pass '' "sed -i 's/### CP 1.1: Build it/&\\n\\nSee \`src\\/gone.c:7\`./' docs/rel1/M1.md"
+	expect path-md md '' "printf 'edited\\n' >>docs/path.md"
+	expect path-gone path '' 'mv docs/path.json docs/gone.json'
+	table=path.json
+	expect need-undelivered undelivered '.steps[1].needs += [{"id": "tool", "need": "a tool", "from": []}]'
+	expect need-card-moved undelivered '' "sed -i '/^| 1.2/s/todo |/moved |/' docs/rel1/index.md"
+	expect from-no-card deliverer '.steps[1].needs[1].from += ["card:1.9"]'
+	expect from-no-item deliverer '.steps[1].needs[1].from += ["item:nope"]'
+	expect from-late-item deliverer '.steps[0].needs = [{"id": "x", "need": "x", "from": ["item:pilot"]}]'
+	expect from-later-step deliverer '.steps[1].needs[1].from += ["step:v9.2.0"]'
+	expect from-no-text deliverer '.steps[1].needs[1].from += ["text:docs/rel1/draft.md#not there"]'
+	expect from-dropped deliverer '' "sed -i 's/lands in v9.1.0/**Dropped (x):** lands in v9.1.0/' docs/rel1/draft.md"
+	expect from-candidate deliverer '' "jq '.items[0].status = \"candidate\"' docs/bug-classes.json >j && mv j docs/bug-classes.json"
+	expect criterion-met-open criterion '.met = {"E1": "1.2"}'
+	expect criterion-met pass '.met = {"E2": "1.1"}' "printf '| E2 | it is fast | a test |\\n' >>docs/rel1/plan.md"
+	expect from-no-step deliverer '.steps[1].needs[1].from += ["step:nope"]'
+	expect from-no-file deliverer '.steps[1].needs[1].from += ["text:docs/rel1/gone.md#lane"]'
+	expect from-no-kind deliverer '.steps[1].needs[1].from += ["lane:a"]'
+	expect from-no-release deliverer '' "mkdir -p docs/v7.7 && echo 'a lane' >docs/v7.7/draft.md && jq '.steps[1].needs[1].from += [\"text:docs/v7.7/draft.md#a lane\"]' docs/path.json >j && mv j docs/path.json"
+	expect path-no-cards path '' ': >docs/rel1/index.md'
+	expect path-no-steps path '.steps = []'
+	expect path-needless path '.steps[1].needs = []'
+	expect path-no-from path 'del(.steps[1].needs[1].from)'
+	expect path-no-source path '.steps[1].source = "docs/rel2/gone.md"'
+	expect path-two-steps path '.steps += [.steps[1]]'
+	expect path-two-needs path '.steps[1].needs += [.steps[1].needs[1]]'
+	expect path-question path '.open[0].step = "v9.9.9"'
+	wait
+	fails=0
+	for name in "${names[@]}"; do
+		cat "$tmp/$name.out"
+		grep -q "^self-test $name: ok" "$tmp/$name.out" || fails=$((fails + 1))
+	done
 	if [ "$fails" -eq 0 ]; then echo "plan-coherence self-test: pass"; exit 0; fi
 	echo "plan-coherence self-test: FAIL ($fails)"; exit 1
 fi
@@ -384,12 +762,20 @@ if ! gen_md "$JSON" | cmp -s - "$MD"; then
 	fail "md: docs/bug-classes.md is stale (run scripts/plan-coherence.sh --write-md)"
 fi
 
+# The path to OlympOS (CP 9.13d).
+path_out="$(path_tool check)" || { echo "plan-coherence: the path check cannot run" >&2; exit 2; }
+printf '%s\n' "$path_out" | grep '^FAIL ' >>"$findings"
+path_counts="$(printf '%s\n' "$path_out" | sed -n 's/^PATH //p')"
+if ! path_tool md 2>/dev/null | cmp -s - "$PATHMD"; then
+	fail "md: docs/path.md is stale (run scripts/plan-coherence.sh --write-md)"
+fi
+
 n="$(grep -c '^FAIL ' "$findings" || true)"
 sort -u "$findings"
 classes="$(jq '.classes | length' "$JSON")"
 items="$(jq '.items | length' "$JSON")"
 if [ "$n" -eq 0 ]; then
-	echo "plan-coherence: pass ($classes classes, $items items, every class caught by $(jq -r .gate_release "$JSON") or ruled)"
+	echo "plan-coherence: pass ($classes classes, $items items, every class caught by $(jq -r .gate_release "$JSON") or ruled; path: $path_counts)"
 	exit 0
 fi
 echo "plan-coherence: FAIL ($(sort -u "$findings" | grep -c '^FAIL ') findings)"

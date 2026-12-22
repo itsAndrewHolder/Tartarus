@@ -1,7 +1,11 @@
 package gates
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -48,16 +52,21 @@ func TestCxxTriageProposesStrictTier(t *testing.T) {
 	for _, tc := range []struct {
 		flags      uint32
 		label      string
+		tier       string
 		triage, to string
+		name       string
 	}{
-		{featCppHdr, "foreign_quarantine", "tartarus_core", "cxx17_strict"},
-		{featCppKW | featLineComment, "foreign_quarantine", "tartarus_core", "cxx17_strict"},
-		{featCppScopeOp | featWin32Hdr, "foreign_quarantine", "foreign_quarantine", ""},
-		{featIconvLocale, "foreign_quarantine", "foreign_quarantine", ""},
-		{featStdintStdbool, "extract_core", "extract_core", ""},
+		{featCppHdr, "foreign_quarantine", "Tier 2", "tartarus_core", "cxx17_strict", "C++"},
+		{featCppKW | featLineComment, "foreign_quarantine", "Tier 2", "tartarus_core", "cxx17_strict", "C++"},
+		{featCppScopeOp | featWin32Hdr, "foreign_quarantine", "Tier 2", "foreign_quarantine", "", "Tier 2"},
+		{featIconvLocale, "foreign_quarantine", "Tier 2", "foreign_quarantine", "", "Tier 2"},
+		{featStdintStdbool, "extract_core", "Tier 1A", "extract_core", "", "Tier 1A"},
+		// CP 9.13d: a .cpp file without C++ syntax (the scanner sees C).
+		{featCppKW, "tartarus_core", "Tier 0", "tartarus_core", "cxx17_strict", "C++"},
+		{featCppKW | featPOSIXHdr, "extract_core", "Tier 1C", "foreign_quarantine", "", "Tier 2"},
 	} {
-		if triage, to := triageRoute(tc.flags, tc.label); triage != tc.triage || to != tc.to {
-			t.Errorf("triageRoute(0x%x, %s) = %q, %q, want %q, %q", tc.flags, tc.label, triage, to, tc.triage, tc.to)
+		if triage, to, name := triageRoute(tc.flags, tc.label, tc.tier); triage != tc.triage || to != tc.to || name != tc.name {
+			t.Errorf("triageRoute(0x%x, %s, %s) = %q, %q, %q, want %q, %q, %q", tc.flags, tc.label, tc.tier, triage, to, name, tc.triage, tc.to, tc.name)
 		}
 	}
 	for path, want := range map[string]uint32{
@@ -71,10 +80,11 @@ func TestCxxTriageProposesStrictTier(t *testing.T) {
 		t.Errorf("a \"::\" gives 0x%x in a .c file and 0x%x in a header", c, h)
 	}
 	rep := &TriageReport{Status: diag.StatusPass, Phase: "triage", Root: ".", Files: []TriageFileEntry{
-		{Path: "a.cpp", TierName: "Tier 2", Triage: "tartarus_core", Compliance: "cxx17_strict"},
+		{Path: "a.cpp", Tier: 4, TierName: "C++", Triage: "tartarus_core", Compliance: "cxx17_strict"},
 	}}
+	rep.Summary.add(&rep.Files[0])
 	human := rep.FormatHuman()
-	if !strings.Contains(human, "[Tier 2  -> cxx17_strict") || strings.Contains(human, "-> foreign_quarantine") {
+	if !strings.Contains(human, "Tier2=0 C++=1)") || !strings.Contains(human, "[C++     -> cxx17_strict") || strings.Contains(human, "-> foreign_quarantine") {
 		t.Errorf("the human output does not propose cxx17_strict for a.cpp:\n%s", human)
 	}
 	if !strings.Contains(human, "full Tartarus QC") || !strings.Contains(human, "migrate --extract") {
@@ -165,5 +175,51 @@ func TestTriageFormatHumanBackwardCompatible(t *testing.T) {
 	compTxt := comp.FormatHuman()
 	if !strings.Contains(compTxt, "Proposed slices (1):") || !strings.Contains(compTxt, "Findings (1):") {
 		t.Errorf("compdb FormatHuman() missing proposed slices or findings sections:\n%s", compTxt)
+	}
+}
+
+// TestTriageCountsFollowTheRoute (CP 9.13d) runs triage over a small tree with
+// a scanner that answers as the real one does (it knows only C): C++ has a
+// count of its own, C++ that needs an operating system's headers is in the
+// quarantine, and the counts add up. Until then all four C++ files counted as
+// the scanner classed them.
+func TestTriageCountsFollowTheRoute(t *testing.T) {
+	dir := t.TempDir()
+	files := map[string]struct {
+		tier         int
+		name, triage string
+		flags        uint32
+		wantName     string
+	}{
+		"core.c":     {0, "Tier 0", "tartarus_core", 0, "Tier 0"},
+		"modern.c":   {1, "Tier 1A", "extract_core", featStdintStdbool, "Tier 1A"},
+		"gnu.c":      {2, "Tier 1B", "extract_core", featGNUAttr, "Tier 1B"},
+		"net.c":      {3, "Tier 1C", "extract_core", featPOSIXHdr, "Tier 1C"},
+		"iconv.c":    {4, "Tier 2", "foreign_quarantine", featIconvLocale, "Tier 2"},
+		"class.cpp":  {4, "Tier 2", "foreign_quarantine", featCppKW, "C++"},
+		"plain.cpp":  {0, "Tier 0", "tartarus_core", 0, "C++"},
+		"win.cpp":    {4, "Tier 2", "foreign_quarantine", featCppHdr | featWin32Hdr, "Tier 2"},
+		"unistd.cpp": {3, "Tier 1C", "extract_core", featPOSIXHdr, "Tier 2"},
+	}
+	for name, f := range files {
+		raw := fmt.Sprintf(`{"tier":%d,"tier_name":%q,"triage":%q,"feature_flags":%d}`, f.tier, f.name, f.triage, f.flags)
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(raw), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	scan := filepath.Join(t.TempDir(), "cscan")
+	if err := os.WriteFile(scan, []byte("#!/bin/sh\ncat \"$1\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("TARTARUS_CSCAN_BIN", scan)
+	rep := RunTriage(context.Background(), dir)
+	want := TriageSummary{TotalFiles: 9, Tier0Core: 1, Tier1AMod: 1, Tier1BGNU: 1, Tier1CMix: 1, CxxStrict: 2, Tier2Quar: 3}
+	if rep.Status != diag.StatusPass || rep.Summary != want {
+		t.Fatalf("triage = %s %q, summary %+v, want %+v", rep.Status, rep.Error, rep.Summary, want)
+	}
+	for _, e := range rep.Files {
+		if e.TierName != files[e.Path].wantName {
+			t.Errorf("%s: tier_name %q, want %q", e.Path, e.TierName, files[e.Path].wantName)
+		}
 	}
 }

@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **341 checkpoint rows (315 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 30 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **347 checkpoint rows (321 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 30 · M10 13 · M11 9 · M12 38 (22 active, 16 moved) · M13 29 (21 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -316,13 +316,13 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13a | Keep each slice's amendment count in its committed lock | 8.13, 9.13 | Andrew 2026-12-21 (after CP 9.13) | new in Rev 8.3 (2026-12-21) | done |
 | 9.13b | Stop repeating work inside one checkpoint | 9.13a | Andrew 2026-12-21: speedups and spot checks before 9.14 | new in Rev 8.3 (2026-12-21) | done |
 | 9.13c | Check every finished card against today's code | 9.13b | Andrew 2026-12-21: spot-check the earlier work | new in Rev 8.3 (2026-12-21) | done |
-| 9.13d | Tie every card to the path to Ambrosia and OlympOS | 9.13c | Andrew 2026-12-21: plan coherence is the path to Ambrosia and OlympOS; retire both mirror repos | new in Rev 8.3 (2026-12-21) | todo |
+| 9.13d | Tie every card to the path to Ambrosia and OlympOS | 9.13c | Andrew 2026-12-21: plan coherence is the path to Ambrosia and OlympOS; retire both mirror repos | new in Rev 8.3 (2026-12-21) | done |
 | 9.13e | Reuse results across checkpoints when only one tool changed | 9.13b, 9.13c | Andrew 2026-12-21: speedups before 9.14 | new in Rev 8.3 (2026-12-21) | todo |
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13g | Record the size of every core on every lane | 9.13c | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.14 | Build `t_ctx` context switch and coroutines | 3.4, 7.27, 9.10 | Q39b | new in Rev 8 | todo |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | todo |
-| 9.16 | Add `T-L1-RESOURCE-LEAK` | 8.1 | — | 9.10 (renumbered) | todo |
+| 9.16 | Find every resource that is not given back, with one check | 8.1, 8.21a, 9.8, 9.9, 9.12 | Andrew 2026-12-22 (CP 9.13d) | 9.10 (renumbered; re-scoped 2026-12-22) | todo |
 | 9.17 | Add `T-L1-PADDING-LEAK` | 8.1 | — | 9.11 (renumbered) | todo |
 | 9.18 | Add `T-L1-NONREENTRANT` | 8.1, 7.27 | — | 9.12 (renumbered) | todo |
 | 9.19 | Add `T-L1-DIV-INT-MIN` | 8.1 | — | 9.13 (split, part 1/3) | todo |
@@ -363,7 +363,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 11.8 | Report the workspace `portable_ratio` | 3.11, 11.6 | D2, D13 | 11.4 (split, part 2/2) | todo |
 | 11.9 | Export executables and kernel images | 3.1, 11.1 | D9 | 11.5 (renumbered) | todo |
 
-## M12: Platforms, domains and Windows (37)
+## M12: Platforms, domains and Windows (38)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -379,7 +379,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.10 | Add the `--allow-paid-runners` cost guard | 0.3 | Q42 | new in Rev 8 | todo |
 | 12.11 | Generate forge CI with `tartarus ci init --forge` | 0.6, 12.10 | Q42, Q36 | new in Rev 8 | todo |
 | 12.12 | Classify Wine-only failures and confirm them with `tartarus remote windows --ssh` | 12.8 | Q42 | new in Rev 8 | todo |
-| 12.13 | Run Tartarus's own CI on the free real-Windows runner | 12.11 | Q42 | new in Rev 8 | todo |
+| 12.13 | Run Tartarus's own CI on the free real-Windows runner | 12.8, 12.9, 12.11 | Q42 | new in Rev 8 | todo |
+| 12.13a | Compare one build on six real Windows versions | 12.8, 12.9, 12.13 | Andrew 2026-12-13, 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
 | 12.14 | Accept per-slice linker scripts in HAL slices | 3.4 | Q39 | 12.8 (modified) | todo |
 | 12.15 | Map registers with linker-placed `extern volatile` structs | 2.12, 12.14 | Q39 | 12.9 (split, part 1/3) | todo |
 | 12.16 | Wire the sync hook contract to the real HALs | 9.8, 12.15 | — | 12.9 (split, part 2/3) | todo |
@@ -405,7 +406,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.36 | Guide `check` on a plain folder to init, triage or adopt | 4.8, 4.9 | Q36 | new in Rev 8 | todo |
 | 12.37 | Add the `tartarus cc` driver | 4.8, 4.13 | Q11 | 12.16 (renumbered) | todo |
 
-## M13: Reference domains and self-audit (24)
+## M13: Reference domains and self-audit (29)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -415,7 +416,12 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.4 | Build `examples/workspace_pipeline` | 7.21, 11.9, 12.9 | Q23, Q42 | 13.4 (modified) | todo |
 | 13.5 | Build `examples/gpu_map` | 12.30, 12.31, 12.32 | GPU; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
 | 13.6 | Add the `make self-audit` driver | 1.5, 3.12 | — | 13.5 (renumbered) | todo |
-| 13.7 | Bring `t_rtmath` to v0.4.0 | 13.6 | — | 13.6 (renumbered) | todo |
+| 13.6a | Prove the 56 MISRA rules that only the Cppcheck addon reports | 8.16, 13.6 | Andrew 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
+| 13.6b | Prove the 27 MISRA rules that a compiler or one of our own checks reports | 2.16, 8.16, 13.6a | Andrew 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
+| 13.6c | Name the evidence for the 20 MISRA guidelines no single check decides | 2.17, 2.18, 10.1, 13.6b | Andrew 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
+| 13.6d | Cover the 17 MISRA rules for C99 code that have no coverage row | 4.1, 13.6c | Andrew 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
+| 13.6e | Cover the 18 MISRA guidelines for C11 code that have no coverage row | 4.1, 9.13, 13.6d | Andrew 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
+| 13.7 | Bring `t_rtmath` to v0.4.0 | 13.6, 13.6c | — | 13.6 (renumbered) | todo |
 | 13.8 | Wire `core/t_json` into `L4-bench` (>= 1.00x the reference tokenizer) and v0.4.0 rulebook/coverage | 4.0c, 5.5, 10.1, 13.6 | Rev 8.2 Q6–Q8, Q16 | 13.7–13.10 (consolidated Rev 8.2) | todo |
 | 13.9 | Report required capacity from `t_json_escape_str` | — | Rev 8.2 Q7–Q8 | superseded by 4.0c | superseded |
 | 13.10 | Limit `t_json` nesting depth | — | Rev 8.2 Q7 | superseded by 4.0c | superseded |

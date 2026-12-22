@@ -47,6 +47,12 @@ try() {
 report
 try "a full run passes" 0 "image-tests: 7 packages passed, no unlisted skip"
 ! grep -q 'internal/e2e' "$T/argv" || { echo "test-image-tests: FAIL: internal/e2e has a run of its own" >&2; exit 1; }
+# CP 9.13d: "cat a b | grep -q" under pipefail reads as "not found" when grep ends
+# before cat does (6 of 1500 tries on a long report): grep must read the files.
+if grep -nE '[^|]\| *grep -[a-zA-Z]*q' "$REPO/scripts/image-tests.sh"; then
+	echo "test-image-tests: FAIL: a pipe into grep -q can lose a line that is there" >&2
+	exit 1
+fi
 echo '--- SKIP: TestNew (0.00s)' >>"$T/all"
 try "a skip that is not listed" 1 "image-tests: TestNew skipped although the image is set"
 report

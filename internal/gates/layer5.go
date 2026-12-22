@@ -865,8 +865,14 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 	}
 	combined := res.Stdout + "\n" + res.Stderr
 	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
-	if len(m.AssertSites.Sites) == 0 && len(asmSymbols(sliceDir, m)) == 0 {
-		locateAssertFailures(ctx, sliceDir, tmpDir, args, diags)
+	if len(m.AssertSites.Sites) == 0 {
+		locate := args
+		if len(asmSymbols(sliceDir, m)) > 0 {
+			// CP 9.13d: with assembly the check ran on the instrumented
+			// goto program, not on the C files args names.
+			locate = asmCheckArgs(tmpDir, args)
+		}
+		locateAssertFailures(ctx, sliceDir, tmpDir, locate, diags)
 	}
 	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)
 	var failures []string
@@ -1306,7 +1312,7 @@ func splitAsmCBMCArgs(args []string) (front, checks, inputs []string) {
 }
 
 func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string, args, syms []string, tier0 bool) (cmdResult, *gateOutput) {
-	front, checks, inputs := splitAsmCBMCArgs(args)
+	front, _, inputs := splitAsmCBMCArgs(args)
 	setupFail := func(tool string, r cmdResult) *gateOutput {
 		return &gateOutput{
 			Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: tool + " failed"},
@@ -1333,14 +1339,24 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 		}
 		return r, setupFail("goto-cc", r)
 	}
-	gbHavoc := filepath.Join(tmpDir, "slice-asm.gb")
 	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-instrument",
 		"--generate-function-body", "^("+strings.Join(syms, "|")+")$",
 		"--generate-function-body-options", "havoc,params:.*",
-		gb, gbHavoc); r.ExitCode != 0 {
+		gb, asmGotoProgram(tmpDir)); r.ExitCode != 0 {
 		return r, setupFail("goto-instrument", r)
 	}
-	return runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(checks, gbHavoc)...), nil
+	return runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", asmCheckArgs(tmpDir, args)...), nil
+}
+
+// asmGotoProgram is the goto program runCBMCWithAsm checks: the slice with a
+// havocing body for each assembly symbol.
+func asmGotoProgram(tmpDir string) string { return filepath.Join(tmpDir, "slice-asm.gb") }
+
+// asmCheckArgs is the cbmc command line of that check: the check options of
+// args with the goto program as the only input.
+func asmCheckArgs(tmpDir string, args []string) []string {
+	_, checks, _ := splitAsmCBMCArgs(args)
+	return append(checks, asmGotoProgram(tmpDir))
 }
 
 // cbmcVerifyHooks are the runtime hooks whose CBMC bodies live in

@@ -67,6 +67,8 @@ type cscanRawResult struct {
 }
 
 // TriageFileEntry reports the classification and C99-C23 rewrite checklist for one source/header file.
+// Tier is the scanner's class (0-4), which knows only C; TierName follows the
+// proposed route, so a cxx17_strict file says "C++" (CP 9.13d).
 type TriageFileEntry struct {
 	Path                     string   `json:"path"`
 	Tier                     uint32   `json:"tier"`
@@ -83,14 +85,38 @@ type TriageFileEntry struct {
 	MigrationOrder           int      `json:"migration_order"`
 }
 
-// TriageSummary aggregates per-tier counts across a scanned codebase.
+// TriageSummary counts the files by proposed route. The counts add up to
+// TotalFiles.
 type TriageSummary struct {
 	TotalFiles int `json:"total_files"`
 	Tier0Core  int `json:"tier_0_core"`
 	Tier1AMod  int `json:"tier_1a_modern_c"`
 	Tier1BGNU  int `json:"tier_1b_gnu_ext"`
 	Tier1CMix  int `json:"tier_1c_mixed_io"`
+	CxxStrict  int `json:"cxx_strict"`
 	Tier2Quar  int `json:"tier_2_quarantine"`
+}
+
+// add counts one file where its route puts it (CP 9.13d): the scanner's class
+// alone called every C++ file quarantine.
+func (s *TriageSummary) add(e *TriageFileEntry) {
+	s.TotalFiles++
+	switch {
+	case e.Compliance == contract.ComplianceCxx17Strict:
+		s.CxxStrict++
+	case e.Triage == "foreign_quarantine":
+		s.Tier2Quar++
+	case e.Tier == 0:
+		s.Tier0Core++
+	case e.Tier == 1:
+		s.Tier1AMod++
+	case e.Tier == 2:
+		s.Tier1BGNU++
+	case e.Tier == 3:
+		s.Tier1CMix++
+	default: // a class with no route of its own is never counted as ours
+		s.Tier2Quar++
+	}
 }
 
 // TriageReport is the structured brownfield triage plan emitted by `tartarus triage`.
@@ -110,9 +136,13 @@ type TriageReport struct {
 // FormatHuman renders a concise migration table and C99-C23 rewrite checklist.
 func (r *TriageReport) FormatHuman() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "Tartarus [triage] status=%s files=%d (Tier0=%d Tier1A=%d Tier1B=%d Tier1C=%d Tier2=%d)\n",
+	cxx := ""
+	if r.Summary.CxxStrict > 0 {
+		cxx = fmt.Sprintf(" C++=%d", r.Summary.CxxStrict)
+	}
+	fmt.Fprintf(&b, "Tartarus [triage] status=%s files=%d (Tier0=%d Tier1A=%d Tier1B=%d Tier1C=%d Tier2=%d%s)\n",
 		strings.ToUpper(r.Status), r.Summary.TotalFiles,
-		r.Summary.Tier0Core, r.Summary.Tier1AMod, r.Summary.Tier1BGNU, r.Summary.Tier1CMix, r.Summary.Tier2Quar)
+		r.Summary.Tier0Core, r.Summary.Tier1AMod, r.Summary.Tier1BGNU, r.Summary.Tier1CMix, r.Summary.Tier2Quar, cxx)
 	if r.Error != "" {
 		fmt.Fprintf(&b, "  error: %s\n", r.Error)
 		for _, d := range r.Diagnostics {
@@ -299,15 +329,20 @@ func triageFlags(path string, flags uint32) uint32 {
 }
 
 // triageRoute turns the scanner's label into the manifest fields triage
-// proposes. The scanner knows only C, so it calls every C++ file
-// foreign_quarantine; C++ gets a cxx17_strict slice of its own (CP 4.6d, U3)
-// unless it needs an operating system's headers.
-func triageRoute(flags uint32, label string) (triage, compliance string) {
+// proposes, and the scanner's tier name into the one of that route. The scanner
+// knows only C, so it calls a file with C++ syntax foreign_quarantine and one
+// without it whatever its C is; C++ gets a cxx17_strict slice of its own (CP
+// 4.6d, U3) unless it needs an operating system's headers, which quarantines it.
+func triageRoute(flags uint32, label, tierName string) (triage, compliance, name string) {
 	const osHeaders = featPOSIXHdr | featWin32Hdr | featIconvLocale | featPthreadHdr | featSignalHdr
-	if flags&featCpp != 0 && flags&osHeaders == 0 {
-		return "tartarus_core", contract.ComplianceCxx17Strict
+	switch {
+	case flags&featCpp == 0:
+		return label, "", tierName
+	case flags&osHeaders != 0:
+		return "foreign_quarantine", "", "Tier 2"
+	default:
+		return "tartarus_core", contract.ComplianceCxx17Strict, "C++"
 	}
-	return label, ""
 }
 
 // RunTriage walks rootDir and classifies every C/C++/header file using /usr/local/bin/tartarus-cscan.
@@ -384,11 +419,11 @@ func RunTriage(ctx context.Context, rootDir string) TriageReport {
 			}
 			flags := triageFlags(relPath, raw.FeatureFlags)
 			checklist, boundary := BuildRewriteChecklist(flags, raw.Tier)
-			route, compliance := triageRoute(flags, raw.Triage)
+			route, compliance, tierName := triageRoute(flags, raw.Triage, raw.TierName)
 			entries[idx] = TriageFileEntry{
 				Path:                     filepath.ToSlash(relPath),
 				Tier:                     raw.Tier,
-				TierName:                 raw.TierName,
+				TierName:                 tierName,
 				Triage:                   route,
 				Compliance:               compliance,
 				LogicalLines:             raw.LogicalLines,
@@ -423,20 +458,8 @@ func RunTriage(ctx context.Context, rootDir string) TriageReport {
 
 	for i := range entries {
 		entries[i].MigrationOrder = i + 1
-		switch entries[i].Tier {
-		case 0:
-			rep.Summary.Tier0Core++
-		case 1:
-			rep.Summary.Tier1AMod++
-		case 2:
-			rep.Summary.Tier1BGNU++
-		case 3:
-			rep.Summary.Tier1CMix++
-		case 4:
-			rep.Summary.Tier2Quar++
-		}
+		rep.Summary.add(&entries[i])
 	}
-	rep.Summary.TotalFiles = len(entries)
 	rep.Files = entries
 	return rep
 }

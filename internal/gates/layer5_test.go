@@ -353,6 +353,12 @@ func TestLocateAssertFailures(t *testing.T) {
 	if err != nil || strings.TrimSpace(string(args)) != "--cpp11 x.cpp --trace --property t_assert_fail.assertion.1" {
 		t.Errorf("cbmc ran with %q (%v)", args, err)
 	}
+	// CP 9.13d: a program with assembly was checked as an instrumented goto
+	// program; the counterexample comes from that one, with the same checks.
+	if got, want := strings.Join(asmCheckArgs(work, []string{"--c99", "--unwind", "4", "-I/x", "--signed-overflow-check", "a.c", "b.c"}), " "),
+		"--unwind 4 --signed-overflow-check "+work+"/slice-asm.gb"; got != want {
+		t.Errorf("asmCheckArgs = %q, want %q", got, want)
+	}
 	// No trace, or one cut off before its end: the finding stays as it was.
 	whole := trace(filepath.Join(slice, "formal.c"), "main")
 	for _, out := range []string{"VERIFICATION FAILED\n", whole[:strings.Index(whole, "Violated")]} {

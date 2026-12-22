@@ -1,0 +1,30 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "kind": "executable",
+  "name": "aba",
+  "purpose": "CP 9.13d negative: the formal harness of a c99_strict slice that calls core/t_os has a t_assert that can be false; the proof runs with assembly in it, and L5-cbmc must name the assert's own file and line",
+  "unverified_boundary": "The operating system behind core/t_os, which writes the byte",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "compliance_reason": "A C99 slice that calls t_os, so its proof links assembly (CP 9.13d)",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "static",
+  "header": "aba.h",
+  "sources": [
+    "aba.c"
+  ],
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "tests": [
+    "test_aba.c"
+  ],
+  "formal_harnesses": [
+    "formal_aba.c"
+  ],
+  "max_retries": 10,
+  "max_amendments": 3
+}

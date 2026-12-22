@@ -62,6 +62,13 @@ Plan revision Rev 8.3 (the grill-me on the plan of attack, decision rows Q1–Q2
 
 **From v0.6.0 by Go until Ambrosia (Q4, Andrew 2026-12-16):** the microkernel proof of concept (v0.6.0 milestone 5) and the weak-memory gate `L5-weak-mm` (milestone 6) are v0.6.x rows; their specifications stay in `docs/v0.6.0/draft.md` and `docs/roadmap.md` v0.6.0.
 
+**Before the microkernel proof of concept (Andrew, 2026-12-22, CP 9.13d ruling 6; ruled as its entry condition in `docs/research/path-to-ambrosia_decisions.md`, "OlympOS"):**
+
+| Item | What it gives | Note |
+| :- | :- | :- |
+| The OlympOS grill-me | OlympOS's own axiom set, locked with Andrew | One session. Nothing about OlympOS is decided before it; the open questions are in `docs/path.md` |
+| The abstract specification of the kernel objects and revocation | What a kernel object is, who may use it, and what taking it back means, before any kernel code | After the grill-me; Horkos proves the kernel's functions against it |
+
 **Wave 2 lanes and domains, from v0.4.0 (Q2; the v0.4.0 cards stay in `docs/v0.4.0/checkpoints/` as the specification, status `moved`):**
 
 | v0.4.0 card | What | Note |

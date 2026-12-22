@@ -44,7 +44,7 @@ go test -race -v -count=1 -timeout 15m ./internal/gates -run '^TestL5ParallelMat
 bad=0
 # A name that matches no test, and a test that skips, both exit 0.
 for name in $BY_NAME TestL5ParallelMatchesSerial; do
-	cat "$LOG.named" "$LOG.named2" | grep -qE -- "^--- PASS: $name " || { echo "image-tests: $name did not run and pass" >&2; bad=1; }
+	grep -qE -- "^--- PASS: $name " "$LOG.named" "$LOG.named2" || { echo "image-tests: $name did not run and pass" >&2; bad=1; }
 done
 # An entry of the list that skipped nowhere is out of date.
 while read -r name _; do

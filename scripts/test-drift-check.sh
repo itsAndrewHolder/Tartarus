@@ -69,7 +69,6 @@ git_base() {
 
 make_fixture() {
     dir="$1"
-    mdir="$2"
     mkdir -p \
         "$dir/docs/v0.4.0/checkpoints" \
         "$dir/docs/v0.4.1" \
@@ -78,9 +77,7 @@ make_fixture() {
         "$dir/internal/contract" \
         "$dir/docker" \
         "$dir/core/t_json" \
-        "$dir/core/t_sha256" \
-        "$mdir/tartarus-json" \
-        "$mdir/tartarus-sha256"
+        "$dir/core/t_sha256"
 
     cat >"$dir/docs/v0.4.0/checkpoints/index.md" <<'EOF'
 # v0.4.0 checkpoint index (fixture)
@@ -345,14 +342,6 @@ EOF
     printf '/* sha256 impl */\n' >"$dir/core/t_sha256/t_sha256.c"
     printf '{"attempts":1}\n' >"$dir/core/t_sha256/.tartarus-state.json"
 
-    cp "$dir/core/t_json/t_json.c" "$mdir/tartarus-json/t_json.c"
-    printf '{"attempts":99}\n' >"$mdir/tartarus-json/.tartarus-state.json"
-    printf '# tartarus-json\n' >"$mdir/tartarus-json/README.md"
-
-    cp "$dir/core/t_sha256/t_sha256.c" "$mdir/tartarus-sha256/t_sha256.c"
-    printf '{"attempts":99}\n' >"$mdir/tartarus-sha256/.tartarus-state.json"
-    printf '# tartarus-sha256\n' >"$mdir/tartarus-sha256/README.md"
-
     # CP 8.21g follow-up: the plan-coherence edge reads a clean bug-class
     # table written by the script's own fixture mode.
     /bin/bash "$SCRIPT_DIR/plan-coherence.sh" --fixture "$dir" >/dev/null ||
@@ -424,105 +413,95 @@ PY
 
 # ===== Test 1 & 2: Clean synthetic fixture + section-aware / read-only proof =====
 T1="$WORK/t1"
-M1="$WORK/m1"
-make_fixture "$T1" "$M1"
+make_fixture "$T1"
 cp -R "$T1" "$WORK/t1_snap"
-FAKE_DOCKER_SIZE=3300 run_drift "$T1" --mirrors-dir "$M1"
+FAKE_DOCKER_SIZE=3300 run_drift "$T1"
 expect_rc 0 "T1 clean"
-expect_line_count 12 "T1 clean"
-for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields standalone-mirrors verify-globs strictness plan-coherence trailing-verify; do
+expect_line_count 11 "T1 clean"
+for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording image-budget manifest-fields verify-globs strictness plan-coherence trailing-verify; do
     expect_line OK "$e" "T1 clean"
 done
 diff -ru --exclude=.git "$WORK/t1_snap" "$T1" || fail "T1: drift-check modified files (must be read-only)"
 
 # ===== Test 3: Rev 8.3 Regression #1 (index heading != row count) =====
 T3="$WORK/t3"
-M3="$WORK/m3"
-make_fixture "$T3" "$M3"
+make_fixture "$T3"
 mutate_file "$T3/docs/v0.4.0/checkpoints/index.md" "## M7: Memory and scripts (2)" "## M7: Memory and scripts (29)"
-FAKE_DOCKER_SIZE=3300 run_drift "$T3" --mirrors-dir "$M3"
+FAKE_DOCKER_SIZE=3300 run_drift "$T3"
 expect_rc 1 "T3 heading drift"
 expect_line DRIFT index-headings "T3 heading drift"
 
 # ===== Test 4: Rev 8.3 Regression #2 (index narrative <-> dependency cell 9.9/9.12) =====
 T4="$WORK/t4"
-M4="$WORK/m4"
-make_fixture "$T4" "$M4"
+make_fixture "$T4"
 mutate_file "$T4/docs/v0.4.0/checkpoints/index.md" "| 9.12 | Build \`t_threads\` pool | 9.9 | Q25 | new | todo |" "| 9.12 | Build \`t_threads\` pool | none | Q25 | new | todo |"
 mutate_file "$T4/docs/v0.4.0/checkpoints/M9.md" "| Depends on | 9.9 |" "| Depends on | none |"
-FAKE_DOCKER_SIZE=3300 run_drift "$T4" --mirrors-dir "$M4"
+FAKE_DOCKER_SIZE=3300 run_drift "$T4"
 expect_rc 1 "T4 narrative dep drift"
 expect_line DRIFT index-narrative-deps "T4 narrative dep drift"
 
 # ===== Test 5: Rev 8.3 Regression #3 (roadmap.md L5 baseline at m2 vs A3 m4) =====
 T5="$WORK/t5"
-M5="$WORK/m5"
-make_fixture "$T5" "$M5"
+make_fixture "$T5"
 mutate_file "$T5/docs/roadmap.md" "frozen in v0.4.1 m4" "frozen in v0.4.1 m2"
-FAKE_DOCKER_SIZE=3300 run_drift "$T5" --mirrors-dir "$M5"
+FAKE_DOCKER_SIZE=3300 run_drift "$T5"
 expect_rc 1 "T5 roadmap m2 drift"
 expect_line DRIFT roadmap-decisions "T5 roadmap m2 drift"
 
 # ===== Test 6: Rev 8.3 Regression #4 (timing wording >= 1.00x vs A/A band) =====
 T6A="$WORK/t6a"
-M6A="$WORK/m6a"
-make_fixture "$T6A" "$M6A"
+make_fixture "$T6A"
 mutate_file "$T6A/docs/v0.4.0/plan.md" "(≥ 1.00× under the paired rule of \`internal/timing/timing.go\`: old/new ≥ 1 − the larger A/A spread, spread at most 5%)" "(≥ 1.00×)"
-FAKE_DOCKER_SIZE=3300 run_drift "$T6A" --mirrors-dir "$M6A"
+FAKE_DOCKER_SIZE=3300 run_drift "$T6A"
 expect_rc 1 "T6a plan E5 bare 1.00x"
 expect_line DRIFT timing-wording "T6a plan E5 bare 1.00x"
 
 T6B="$WORK/t6b"
-M6B="$WORK/m6b"
-make_fixture "$T6B" "$M6B"
+make_fixture "$T6B"
 mutate_file "$T6B/docs/v0.4.0/checkpoints/M7.md" "**Goal.** Pending card." "**Goal.** Must reach >= 1.00x."
-FAKE_DOCKER_SIZE=3300 run_drift "$T6B" --mirrors-dir "$M6B"
+FAKE_DOCKER_SIZE=3300 run_drift "$T6B"
 expect_rc 1 "T6b unoverridden todo card"
 expect_line DRIFT timing-wording "T6b unoverridden todo card"
 
 T6C="$WORK/t6c"
-M6C="$WORK/m6c"
-make_fixture "$T6C" "$M6C"
+make_fixture "$T6C"
 mutate_file "$T6C/docs/v0.4.0/STATE.md" "| 13.8 | Rev 8.3 Q17 |" "| 14.4 | Rev 8.3 Q17 |"
-FAKE_DOCKER_SIZE=3300 run_drift "$T6C" --mirrors-dir "$M6C"
+FAKE_DOCKER_SIZE=3300 run_drift "$T6C"
 expect_rc 1 "T6c dropped carry-forward override"
 expect_line DRIFT timing-wording "T6c dropped carry-forward override"
 
 # ===== Test 7: index-cards-state (stale Plan revision, Next->done, missing card) =====
 T7A="$WORK/t7a"
-M7A="$WORK/m7a"
-make_fixture "$T7A" "$M7A"
+make_fixture "$T7A"
 mutate_file "$T7A/docs/v0.4.0/STATE.md" "2 done, 3 to do" "1 done, 4 to do"
-FAKE_DOCKER_SIZE=3300 run_drift "$T7A" --mirrors-dir "$M7A"
+FAKE_DOCKER_SIZE=3300 run_drift "$T7A"
 expect_rc 1 "T7a stale count"
 expect_line DRIFT index-cards-state "T7a stale count"
 
 T7B="$WORK/t7b"
-M7B="$WORK/m7b"
-make_fixture "$T7B" "$M7B"
+make_fixture "$T7B"
 mutate_file "$T7B/docs/v0.4.0/STATE.md" "**CP 7.2: Second M7 task**" "**CP 7.1: already done**"
-FAKE_DOCKER_SIZE=3300 run_drift "$T7B" --mirrors-dir "$M7B"
+FAKE_DOCKER_SIZE=3300 run_drift "$T7B"
 expect_rc 1 "T7b Next points to done"
 expect_line DRIFT index-cards-state "T7b Next points to done"
 
 T7C="$WORK/t7c"
-M7C="$WORK/m7c"
-make_fixture "$T7C" "$M7C"
+make_fixture "$T7C"
 mutate_file "$T7C/docs/v0.4.0/checkpoints/M7.md" "### CP 7.2: Second M7 task" "### Removed card"
-FAKE_DOCKER_SIZE=3300 run_drift "$T7C" --mirrors-dir "$M7C"
+FAKE_DOCKER_SIZE=3300 run_drift "$T7C"
 expect_rc 1 "T7c missing card"
 expect_line DRIFT index-cards-state "T7c missing card"
 
 # 7d-7g (CP 8.24): the state checkpoint-close.sh --reopen writes is clean; a
 # half-done one (Done log row, index status or Next missing) drifts.
 reopen_fixture() {
-    make_fixture "$1" "$2"
+    make_fixture "$1"
     mutate_file "$1/docs/v0.4.0/STATE.md" "**CP 9.9 done (2026-12-13).**" "**CP 9.9 reopened (2026-12-14).**"
-    [ "$3" = next ] || mutate_file "$1/docs/v0.4.0/STATE.md" "**CP 7.2: Second M7 task**" "**CP 9.9: Reopened task** (reopened 2026-12-14)"
-    [ "$3" = log ] || mutate_file "$1/docs/v0.4.0/STATE.md" "| 2026-12-13 | 9.9 | Done. |" \
+    [ "$2" = next ] || mutate_file "$1/docs/v0.4.0/STATE.md" "**CP 7.2: Second M7 task**" "**CP 9.9: Reopened task** (reopened 2026-12-14)"
+    [ "$2" = log ] || mutate_file "$1/docs/v0.4.0/STATE.md" "| 2026-12-13 | 9.9 | Done. |" \
         "| 2026-12-13 | 9.9 | Done. |
 | 2026-12-14 | 9.9 (reopened) | Its trailing run failed. |"
-    [ "$3" = index ] || {
+    [ "$2" = index ] || {
         mutate_file "$1/docs/v0.4.0/checkpoints/index.md" \
             "| 9.9 | Cross-thread paging protocol | 7.1 | Q25 | new | done |" \
             "| 9.9 | Cross-thread paging protocol | 7.1 | Q25 | new | todo |"
@@ -530,8 +509,8 @@ reopen_fixture() {
     }
 }
 for miss in none log index next; do
-    reopen_fixture "$WORK/t7r-$miss" "$WORK/m7r-$miss" "$miss"
-    FAKE_DOCKER_SIZE=3300 run_drift "$WORK/t7r-$miss" --mirrors-dir "$WORK/m7r-$miss"
+    reopen_fixture "$WORK/t7r-$miss" "$miss"
+    FAKE_DOCKER_SIZE=3300 run_drift "$WORK/t7r-$miss"
     if [ "$miss" = none ]; then
         expect_line OK index-cards-state "T7d reopened card"
     else
@@ -542,80 +521,53 @@ done
 
 # ===== Test 8: image-budget (mismatch, --no-docker, docker fail, duplicate cp) =====
 T8="$WORK/t8"
-M8="$WORK/m8"
-make_fixture "$T8" "$M8"
-FAKE_DOCKER_SIZE=3301 run_drift "$T8" --mirrors-dir "$M8"
+make_fixture "$T8"
+FAKE_DOCKER_SIZE=3301 run_drift "$T8"
 expect_rc 1 "T8a image size mismatch"
 expect_line DRIFT image-budget "T8a image size mismatch"
 
-run_drift "$T8" --mirrors-dir "$M8" --no-docker
+run_drift "$T8" --no-docker
 expect_rc 0 "T8b --no-docker"
 expect_line UNCHECKED image-budget "T8b --no-docker"
 
-FAKE_DOCKER_FAIL=1 run_drift "$T8" --mirrors-dir "$M8"
+FAKE_DOCKER_FAIL=1 run_drift "$T8"
 expect_rc 0 "T8c docker inspect fail"
 expect_line UNCHECKED image-budget "T8c docker inspect fail"
 
 T8D="$WORK/t8d"
-M8D="$WORK/m8d"
-make_fixture "$T8D" "$M8D"
+make_fixture "$T8D"
 mutate_file "$T8D/docker/image-budget.json" '"checkpoint": "7.2"' '"checkpoint": "7.1"'
-run_drift "$T8D" --mirrors-dir "$M8D" --no-docker
+run_drift "$T8D" --no-docker
 expect_rc 1 "T8d duplicate budget checkpoint"
 expect_line DRIFT image-budget "T8d duplicate budget checkpoint"
 
 # ===== Test 9: manifest-fields (missing field, extra field, missing mode/compliance) =====
 T9A="$WORK/t9a"
-M9A="$WORK/m9a"
-make_fixture "$T9A" "$M9A"
+make_fixture "$T9A"
 mutate_file "$T9A/docs/manifest.md" "| \`generated\` | Generated files. |" ""
-FAKE_DOCKER_SIZE=3300 run_drift "$T9A" --mirrors-dir "$M9A"
+FAKE_DOCKER_SIZE=3300 run_drift "$T9A"
 expect_rc 1 "T9a missing manifest field"
 expect_line DRIFT manifest-fields "T9a missing manifest field"
 
 T9B="$WORK/t9b"
-M9B="$WORK/m9b"
-make_fixture "$T9B" "$M9B"
+make_fixture "$T9B"
 printf '| `phantom_field` | Not in Go struct. |\n' >>"$T9B/docs/manifest.md"
-FAKE_DOCKER_SIZE=3300 run_drift "$T9B" --mirrors-dir "$M9B"
+FAKE_DOCKER_SIZE=3300 run_drift "$T9B"
 expect_rc 1 "T9b extra manifest field"
 expect_line DRIFT manifest-fields "T9b extra manifest field"
 
 T9C="$WORK/t9c"
-M9C="$WORK/m9c"
-make_fixture "$T9C" "$M9C"
+make_fixture "$T9C"
 mutate_file "$T9C/docs/manifest.md" "\`greenfield\`, \`brownfield\`, or \`adopted\`." "\`greenfield\` or \`brownfield\`."
-FAKE_DOCKER_SIZE=3300 run_drift "$T9C" --mirrors-dir "$M9C"
+FAKE_DOCKER_SIZE=3300 run_drift "$T9C"
 expect_rc 1 "T9c missing mode enum"
 expect_line DRIFT manifest-fields "T9c missing mode enum"
-
-# ===== Test 10: standalone-mirrors (absent, hash mismatch, ignored files) =====
-T10="$WORK/t10"
-M10="$WORK/m10"
-make_fixture "$T10" "$M10"
-EMPTY_M="$WORK/empty_mirrors"
-mkdir -p "$EMPTY_M"
-FAKE_DOCKER_SIZE=3300 run_drift "$T10" --mirrors-dir "$EMPTY_M"
-expect_rc 0 "T10a absent mirrors"
-expect_line UNCHECKED standalone-mirrors "T10a absent mirrors"
-
-printf '/* drifted */\n' >>"$M10/tartarus-sha256/t_sha256.c"
-FAKE_DOCKER_SIZE=3300 run_drift "$T10" --mirrors-dir "$M10"
-expect_rc 1 "T10b mirror hash drift"
-expect_line DRIFT standalone-mirrors "T10b mirror hash drift"
-
-cp "$T10/core/t_sha256/t_sha256.c" "$M10/tartarus-sha256/t_sha256.c"
-printf '{"attempts":1234}\n' >"$M10/tartarus-sha256/.tartarus-state.json"
-printf '# changed readme\n' >"$M10/tartarus-sha256/README.md"
-FAKE_DOCKER_SIZE=3300 run_drift "$T10" --mirrors-dir "$M10"
-expect_rc 0 "T10c ignored runtime/packaging files"
-expect_line OK standalone-mirrors "T10c ignored runtime/packaging files"
 
 # ===== Test 11: Bad CLI option exits 2 =====
 run_drift "$T1" --bogus-flag
 expect_rc 2 "T11 bad CLI option"
 
-# ===== Test 12: Live repo sanity run (offline, no mirrors, no docker) =====
+# ===== Test 12: Live repo sanity run (offline, no docker) =====
 # The live repo's newest card close (if any) gets a pass stamp in a private
 # stamp dir: the user's real stamps are never read, and the check does not
 # depend on whether that close's trailing run has finished here.
@@ -628,64 +580,57 @@ if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
     if [ -n "$LC12" ]; then
         printf '%s pass %s\n' "${LC12%% *}" "$WORK/t12.log" >"$TARTARUS_STAMP_DIR/${LC12%% *}"
     fi
-    run_drift "$REPO_ROOT" --mirrors-dir "$EMPTY_M" --no-docker
+    run_drift "$REPO_ROOT" --no-docker
     expect_rc 0 "T12 live repo offline"
-    expect_line_count 12 "T12 live repo offline"
+    expect_line_count 11 "T12 live repo offline"
     for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields plan-coherence trailing-verify; do
         expect_line OK "$e" "T12 live repo offline"
     done
     expect_line UNCHECKED image-budget "T12 live repo offline"
-    expect_line UNCHECKED standalone-mirrors "T12 live repo offline"
 else
     echo "test-drift-check: T12 needs the live repo; $REPO_ROOT is not a git checkout"
 fi
 
 # ===== Test 13: strictness edge OK on a clean git fixture =====
 T13="$WORK/t13"
-M13="$WORK/m13"
-make_fixture "$T13" "$M13"
-FAKE_DOCKER_SIZE=3300 run_drift "$T13" --mirrors-dir "$M13"
+make_fixture "$T13"
+FAKE_DOCKER_SIZE=3300 run_drift "$T13"
 expect_rc 0 "T13 strictness OK"
 expect_line OK strictness "T13 strictness OK"
 
 # ===== Test 14: strictness edge flags a loosened slice manifest =====
 T14="$WORK/t14"
-M14="$WORK/m14"
-make_fixture "$T14" "$M14"
+make_fixture "$T14"
 mkdir -p "$T14/core/t_x"
 printf '{"name": "t_x", "max_amendments": 9}\n' >"$T14/core/t_x/tartarus.json"
-FAKE_DOCKER_SIZE=3300 run_drift "$T14" --mirrors-dir "$M14"
+FAKE_DOCKER_SIZE=3300 run_drift "$T14"
 expect_rc 1 "T14 strictness loosening"
 expect_prefix "DRIFT strictness: LOOSENING e core/t_x/tartarus.json" "T14 strictness loosening"
 
 # ===== Test 15: verify-globs (CP 8.12): a bare core/* or examples/* loop =====
 T15="$WORK/t15"
-M15="$WORK/m15"
-make_fixture "$T15" "$M15"
+make_fixture "$T15"
 mutate_file "$T15/docs/v0.4.0/checkpoints/M7.md" 'for s in core/*/; do' 'for s in core/*; do'
-FAKE_DOCKER_SIZE=3300 run_drift "$T15" --mirrors-dir "$M15"
+FAKE_DOCKER_SIZE=3300 run_drift "$T15"
 expect_rc 1 "T15a bare core/* loop"
 expect_prefix "DRIFT verify-globs: 1 Verify line(s) list core/* or examples/* without a trailing slash: CP 7.1 (M7.md:" "T15a bare core/* loop"
 T15B="$WORK/t15b"
-M15B="$WORK/m15b"
-make_fixture "$T15B" "$M15B"
+make_fixture "$T15B"
 mutate_file "$T15B/docs/v0.4.0/checkpoints/M7.md" 'for s in core/*/; do' 'for s in core/*/ examples/*; do'
-FAKE_DOCKER_SIZE=3300 run_drift "$T15B" --mirrors-dir "$M15B"
+FAKE_DOCKER_SIZE=3300 run_drift "$T15B"
 expect_rc 1 "T15b bare examples/* loop"
 expect_line DRIFT verify-globs "T15b bare examples/* loop"
 
 # T15c: review cases. A quoted '#' hides nothing; a card's second Verify
 # block and a ~~~ fence are read; a glob before a pipe is still bare.
 T15C="$WORK/t15c"
-M15C="$WORK/m15c"
-make_fixture "$T15C" "$M15C"
+make_fixture "$T15C"
 mutate_file "$T15C/docs/v0.4.0/checkpoints/M7.md" 'ls core/*.c >/dev/null || true' 'echo "a #"; for s in core/*; do :; done'
-FAKE_DOCKER_SIZE=3300 run_drift "$T15C" --mirrors-dir "$M15C"
+FAKE_DOCKER_SIZE=3300 run_drift "$T15C"
 expect_rc 1 "T15c quoted hash"
 expect_line DRIFT verify-globs "T15c quoted hash"
 T15D="$WORK/t15d"
-M15D="$WORK/m15d"
-make_fixture "$T15D" "$M15D"
+make_fixture "$T15D"
 cat >>"$T15D/docs/v0.4.0/checkpoints/M7.md" <<'EOF2'
 
 **Verify.** (second block)
@@ -693,7 +638,7 @@ cat >>"$T15D/docs/v0.4.0/checkpoints/M7.md" <<'EOF2'
 ls core/* | wc -l
 ~~~
 EOF2
-FAKE_DOCKER_SIZE=3300 run_drift "$T15D" --mirrors-dir "$M15D"
+FAKE_DOCKER_SIZE=3300 run_drift "$T15D"
 expect_rc 1 "T15d second ~~~ Verify block"
 expect_line DRIFT verify-globs "T15d second ~~~ Verify block"
 
@@ -702,13 +647,12 @@ expect_line DRIFT verify-globs "T15d second ~~~ Verify block"
 # <fixture>, which walks the fixture's git history for the newest card close
 # and reads the stamp dir named by TARTARUS_STAMP_DIR.
 T16="$WORK/t16"
-M16="$WORK/m16"
-make_fixture "$T16" "$M16"
+make_fixture "$T16"
 
 # 16a: no close commit on the fixture's line of history.
 TARTARUS_STAMP_DIR=$(fresh_stamps t16a)
 export TARTARUS_STAMP_DIR
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 0 "T16a no close"
 expect_prefix "OK trailing-verify: no card close on this line of history" "T16a no close"
 
@@ -724,19 +668,19 @@ CLOSE16=$(git -C "$T16" rev-parse HEAD)
 CLOSE16_12=$(printf '%s' "$CLOSE16" | cut -c1-12)
 TARTARUS_STAMP_DIR=$(fresh_stamps t16b)
 export TARTARUS_STAMP_DIR
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 1 "T16b close without stamp"
 expect_prefix "DRIFT trailing-verify: CP 9.12 close commit $CLOSE16_12 has no trailing verify-run stamp" "T16b close without stamp"
 
 # 16c: a fail stamp -> DRIFT naming the failed run.
 printf '%s fail /x.log\n' "$CLOSE16" >"$TARTARUS_STAMP_DIR/$CLOSE16"
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 1 "T16c fail stamp"
 expect_prefix "DRIFT trailing-verify: CP 9.12 close commit $CLOSE16_12: trailing verify-run FAILED (log /x.log)" "T16c fail stamp"
 
 # 16d: a pass stamp -> OK, and the rest of the fixture is clean.
 printf '%s pass /x.log\n' "$CLOSE16" >"$TARTARUS_STAMP_DIR/$CLOSE16"
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 0 "T16d pass stamp"
 expect_prefix "OK trailing-verify: CP 9.12 close commit $CLOSE16_12 has a pass stamp" "T16d pass stamp"
 
@@ -747,14 +691,14 @@ sleep 60 &
 RUN_PID=$!
 RUN_ST=$(awk '{print $22}' "/proc/$RUN_PID/stat")
 printf '%s running %s %s /x.log\n' "$CLOSE16" "$RUN_PID" "$RUN_ST" >"$TARTARUS_STAMP_DIR/$CLOSE16.running"
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 0 "T16e running"
 expect_prefix "OK trailing-verify: CP 9.12 close commit $CLOSE16_12: trailing verify-run running (log /x.log)" "T16e running"
 kill "$RUN_PID" 2>/dev/null || true
 wait "$RUN_PID" 2>/dev/null || true
 
 # 16f: the same record once the process is dead -> DRIFT "stopped".
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 1 "T16f stopped run"
 expect_prefix "DRIFT trailing-verify: CP 9.12 close commit $CLOSE16_12: trailing verify-run stopped before it finished (log /x.log)" "T16f stopped run"
 
@@ -768,35 +712,32 @@ git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=f
     commit -qm "reopen 9.12" || fail "T16g: cannot commit the reopen in $T16"
 TARTARUS_STAMP_DIR=$(fresh_stamps t16g)
 export TARTARUS_STAMP_DIR
-FAKE_DOCKER_SIZE=3300 run_drift "$T16" --mirrors-dir "$M16"
+FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 0 "T16g reopened close"
 expect_prefix "OK trailing-verify: no card close on this line of history" "T16g reopened close"
 
 # ===== Test 17: plan-coherence edge (CP 8.21g follow-up, Andrew 2026-12-17) =====
 # 17a: a class loses its ruled exception and has no catcher.
 T17="$WORK/t17"
-M17="$WORK/m17"
-make_fixture "$T17" "$M17"
+make_fixture "$T17"
 jq '.classes[1].exception = null' "$T17/docs/bug-classes.json" >"$WORK/t17.json" ||
     fail "T17a: cannot edit the bug-class table"
 mv "$WORK/t17.json" "$T17/docs/bug-classes.json"
-FAKE_DOCKER_SIZE=3300 run_drift "$T17" --mirrors-dir "$M17"
+FAKE_DOCKER_SIZE=3300 run_drift "$T17"
 expect_rc 1 "T17a class without a catcher"
 expect_prefix "DRIFT plan-coherence: no-catcher: C2 has no catcher in or before v9.1.0 and no ruled exception (+1 more)" "T17a class without a catcher"
 # 17b: a plan file places an item in a second release with no marker.
 T17B="$WORK/t17b"
-M17B="$WORK/m17b"
-make_fixture "$T17B" "$M17B"
+make_fixture "$T17B"
 printf 'The `lane-a` lane also lands in v9.2.0.\n' >>"$T17B/docs/rel2/draft.md"
-FAKE_DOCKER_SIZE=3300 run_drift "$T17B" --mirrors-dir "$M17B"
+FAKE_DOCKER_SIZE=3300 run_drift "$T17B"
 expect_rc 1 "T17b double home"
 expect_prefix "DRIFT plan-coherence: double-home: lane-a (home v9.1.0) placed in v9.2.0 at docs/rel2/draft.md:2 with no marker" "T17b double home"
 # 17c: no bug-class table at all is drift, never a skip.
 T17C="$WORK/t17c"
-M17C="$WORK/m17c"
-make_fixture "$T17C" "$M17C"
+make_fixture "$T17C"
 rm "$T17C/docs/bug-classes.json"
-FAKE_DOCKER_SIZE=3300 run_drift "$T17C" --mirrors-dir "$M17C"
+FAKE_DOCKER_SIZE=3300 run_drift "$T17C"
 expect_rc 1 "T17c missing table"
 expect_prefix "DRIFT plan-coherence: schema: $T17C/docs/bug-classes.json not found" "T17c missing table"
 

@@ -469,10 +469,11 @@ func TestGeneratedFindingE2E(t *testing.T) {
 // locatedNegatives (CP 9.13c): where a negative fixture's finding lies, for
 // the cards that promise more than the rule. The hint comes with every one.
 var locatedNegatives = map[string]located{
-	"32_kernel_float_fail":        {"kflt.c", 0, `float|double`},            // CP 4.6
-	"42_gnu_analyzer_double_free": {"g11df.c", 13, `double-.free`},          // CP 4.5
-	"52_cxx_source_as_c_tier":     {"", 0, `must have \.c extension`},       // CP 4.6b
-	"53_cbmc_cxx_assert_fail":     {"formal_cbmc_cxx.cpp", 9, `(?i)assert`}, // CP 4.6c
+	"32_kernel_float_fail":        {"kflt.c", 0, `float|double`},              // CP 4.6
+	"42_gnu_analyzer_double_free": {"g11df.c", 13, `double-.free`},            // CP 4.5
+	"52_cxx_source_as_c_tier":     {"", 0, `must have \.c extension`},         // CP 4.6b
+	"53_cbmc_cxx_assert_fail":     {"formal_cbmc_cxx.cpp", 9, `(?i)assert`},   // CP 4.6c
+	"133_assert_beside_asm":       {"formal_aba.c", 13, `t_assert condition`}, // CP 9.13d
 }
 
 type located struct {

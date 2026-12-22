@@ -97,14 +97,14 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Add the lanes v0.4.0 keeps (Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, call gates and call-plan FFI. Rev 8.3 Q2 (2026-12-12) moved wasm32, the ARM and RISC-V user-mode lanes, HPC acceleration, the GPU map lane and MPI (12.1–12.3, 12.5–12.7, 12.23–12.32) to wave 2 after v0.6.0, as lane-table rows written once in C. Finish the user-facing platform story: forge CI templates with a cost guard, remote Windows, Docker Desktop, plain-folder onboarding and `tartarus cc`.
 **Entry condition.** `v0.4.0-m11` tagged; `export` (11.9), `t_os` (7.12), `t_host` (7.20) and the sync hook contract (9.8) exist.
 **Exit condition.** Each lane-adding checkpoint has recorded its live `doctor` probe, Dir 1.1 profile, ledger entry and measured image delta; the Win32 `t_host` fixture passes under `L4-win-exec`; the final all-lane diff-exec (12.22, re-cut by Rev 8.3 Q2 to the lanes v0.4.0 keeps) passes after Wine noise-guard classification; MMIO fixtures pass on LEON3 and RISC-V with no integer→pointer conversion; nothing billable runs without `--allow-paid-runners`; `CC="tartarus cc" make` builds the reference project with 0 orphans.
-**Checkpoints.** 12.1 … 12.37 (37 rows; 21 active, 16 moved to wave 2 by Rev 8.3 Q2)
+**Checkpoints.** 12.1 … 12.37, plus 12.13a (38 rows; 22 active, 16 moved to wave 2 by Rev 8.3 Q2; 12.13a added by Andrew 2026-12-22 during CP 9.13d)
 
 ## M13: Reference domains and self-audit
 
 **Purpose.** Prove the building blocks compose with one reference build per domain v0.4.0 keeps (embedded, OS, hosted workspace with Windows; Rev 8.3 Q2 moved the HPC and GPU examples to wave 2). Then bring every Tartarus-owned C core, runtime and tool to v0.4.0 Tier 0 with Tartarus itself, and gate the Go and C++ code too.
 **Entry condition.** `v0.4.0-m12` tagged; every lane the examples use is live.
 **Exit condition.** The three remaining `examples/*` (13.2–13.4) pass their gates in CI, with `workspace_pipeline` also run under `L4-win-exec` (E3 as amended by Rev 8.3 Q2: the HPC, GPU and WASM builds moved to wave 2); `make self-audit` produces a residue report; every core, every runtime and `tartarus-core` is Tier 0 with zero deviations; the root workspace reports `portable_ratio` = 100% (E6); `make check-all`, with full fuzz (10 s/slice) and full mutation (≥ 80% kill), is green in nightly CI; the Go and C++ hygiene gates are green.
-**Checkpoints.** 13.1 … 13.24 (24 rows; 16 active: 13.9–13.11 superseded by 4.0c, 13.13–13.15 superseded by 4.0b, 13.1 and 13.5 moved to wave 2 by Rev 8.3 Q2)
+**Checkpoints.** 13.1 … 13.24, plus 13.6a–13.6e (29 rows; 21 active; 13.6a–13.6e added by Andrew 2026-12-22 during CP 9.13d: 13.9–13.11 superseded by 4.0c, 13.13–13.15 superseded by 4.0b, 13.1 and 13.5 moved to wave 2 by Rev 8.3 Q2)
 
 ## M14: Forks, reference-verifier readiness and release
 

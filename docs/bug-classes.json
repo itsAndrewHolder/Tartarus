@@ -458,7 +458,14 @@
       "id": "cp821a-R5",
       "source": "docs/v0.4.0/STATE.md",
       "anchor": "**CP 8.21a ruling 5 (memory pairs before the stress test):**",
-      "summary": "memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test"
+      "summary": "memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test",
+      "superseded_by": "cp913d-R3"
+    },
+    {
+      "id": "cp913d-R3",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "**CP 9.13d ruling 3 (resource pairs):**",
+      "summary": "every resource pair is checked in v0.4.0 by CP 9.16; no separate v0.4.1 card"
     },
     {
       "id": "asm-A1",
@@ -832,7 +839,7 @@
       "id": "card:8.23",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M8.md",
       "decision": "rev82-plan",
       "note": "pointer conversions (11.1, 11.2, 17.12, 18.9)"
@@ -841,7 +848,7 @@
       "id": "card:8.28",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M8.md",
       "decision": "rev82-plan",
       "note": "external identifiers at 31 characters (5.1)"
@@ -850,7 +857,7 @@
       "id": "card:8.32",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M8.md",
       "decision": "rev82-plan",
       "note": "evaluation order (13.2) with dynamic evidence"
@@ -859,7 +866,7 @@
       "id": "card:9.5",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "asm-A1",
       "note": "t_atomic_u32 generated from the arch/ machine-operations table, t_ring acquire/release"
@@ -868,7 +875,7 @@
       "id": "card:9.6",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
       "note": "static atomic-ordering rules"
@@ -877,7 +884,7 @@
       "id": "card:9.10",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
       "note": "cumulative stack call graph, checked against each lane stack size (asm-A4)"
@@ -1520,7 +1527,7 @@
       "id": "card:8.21k",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M8.md",
       "decision": "cp821g-P8",
       "note": "layout spread and quiet mode"
@@ -1637,17 +1644,18 @@
     {
       "id": "card:mem-resource-pairs",
       "kind": "card",
-      "release": "v0.4.1",
+      "release": "v0.4.0",
       "status": "planned",
-      "home": "docs/v0.4.1/draft.md",
-      "decision": "cp821a-R5",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "cp913d-R3",
       "names": [
         "memory resource pairs"
       ],
       "after": [
         "card:8.21a"
       ],
-      "note": "t_pool handles and page pins, t_arena marks through the Dir 4.13 lint"
+      "note": "every pair the cores hand out, through the Dir 4.13 lint; an undeclared pair fails",
+      "card": "9.16"
     },
     {
       "id": "card:arch-facts",
@@ -1665,7 +1673,7 @@
       "id": "card:8.34",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M8.md",
       "decision": "rev82-plan",
       "note": "overlapping copies and assignments (19.1), static plus CBMC"
@@ -3043,7 +3051,7 @@
       "catchers": [
         {
           "item": "card:mem-resource-pairs",
-          "how": "Dir 4.13 lint on declared t_pool and t_arena pairs"
+          "how": "Dir 4.13 lint on every declared pair"
         },
         {
           "item": "horkos:resource-contracts",

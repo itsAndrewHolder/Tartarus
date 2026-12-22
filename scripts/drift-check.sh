@@ -3,8 +3,7 @@
 # sync edge from plan-of-attack §12 with section-aware parsing.
 #
 # Usage:
-#   scripts/drift-check.sh [--root <dir>] [--mirrors-dir <dir>]
-#                          [--image <name>] [--no-docker]
+#   scripts/drift-check.sh [--root <dir>] [--image <name>] [--no-docker]
 #
 # Prints exactly one line per sync edge:
 #   <STATUS> <edge-name>: <detail>
@@ -12,7 +11,7 @@
 #
 # Edges (and trailing-verify, CP 8.21j; plan-coherence, below): index-cards-state, index-headings,
 # index-narrative-deps,
-# roadmap-decisions, timing-wording, image-budget, manifest-fields,
+# roadmap-decisions, timing-wording, image-budget, manifest-fields, (until CP 9.13d)
 # standalone-mirrors and strictness. The strictness edge (CP 8.11a) runs the
 # sibling scripts/strictness-check.sh that sits next to this script:
 #   <this script's dir>/strictness-check.sh --root <root>
@@ -68,7 +67,6 @@ command -v python3 >/dev/null 2>&1 || {
 exec python3 - "$DEFAULT_ROOT" "$@" <<'PY'
 import argparse
 import errno
-import hashlib
 import json
 import os
 import re
@@ -91,15 +89,6 @@ CURRENT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) (?:close|closed)\b")
 NEXT_CP_RE = re.compile(r"\*\*CP ([0-9]+\.[0-9]+[a-z]?):")
 NEXT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) close\b")
 RATIO_RE = re.compile(r"(?:≥|>=)\s*1\.00[×x]")
-
-# Registered standalone slice mirrors (authoritative list: STATE.md &
-# agent-brain PROCEDURES.md §2). Add a tuple here whenever a new standalone
-# tartarus-* repo is created.
-MIRROR_REGISTRY = (
-    ("core/t_json", "tartarus-json"),
-    ("core/t_sha256", "tartarus-sha256"),
-)
-MIRROR_IGNORED_FILES = frozenset({".tartarus-state.json"})
 
 
 class ReadError(Exception):
@@ -129,36 +118,6 @@ def read_text_exact(path: Path) -> str:
             return fh.read()
         except (OSError, UnicodeDecodeError) as exc:
             raise ReadError(f"cannot read UTF-8 text from {path}: {exc}")
-    finally:
-        if fh is not None:
-            fh.close()
-        elif fd_owned:
-            os.close(fd)
-
-
-def read_bytes_exact(path: Path) -> bytes:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
-    try:
-        fd = os.open(path, flags)
-    except FileNotFoundError:
-        raise ReadError(f"missing file: {path}")
-    except OSError as exc:
-        if exc.errno == errno.ELOOP or path.is_symlink():
-            raise ReadError(f"refusing symlink: {path}")
-        raise ReadError(f"cannot open {path}: {exc}")
-
-    fh = None
-    fd_owned = True
-    try:
-        st = os.fstat(fd)
-        if not stat.S_ISREG(st.st_mode):
-            raise ReadError(f"refusing non-regular file: {path}")
-        fh = os.fdopen(fd, "rb")
-        fd_owned = False
-        try:
-            return fh.read()
-        except OSError as exc:
-            raise ReadError(f"cannot read bytes from {path}: {exc}")
     finally:
         if fh is not None:
             fh.close()
@@ -1105,51 +1064,6 @@ def check_manifest_fields(root: Path) -> tuple[str, str]:
     return "OK", f"{len(go_fields)} Manifest fields, {len(mode_vals)} modes, {len(comp_vals)} compliance tiers match"
 
 
-def sha256_file(path: Path) -> str:
-    return hashlib.sha256(read_bytes_exact(path)).hexdigest()
-
-
-def check_standalone_mirrors(root: Path, mirrors_dir: Path) -> tuple[str, str]:
-    absent: list[str] = []
-    drifts: list[str] = []
-    checked_repos = 0
-    checked_files = 0
-
-    for slice_rel, repo_name in MIRROR_REGISTRY:
-        dst_dir = mirrors_dir / repo_name
-        if not dst_dir.is_dir():
-            absent.append(repo_name)
-            continue
-        src_dir = root / slice_rel
-        if not src_dir.is_dir():
-            drifts.append(f"missing slice dir {slice_rel}")
-            continue
-        checked_repos += 1
-        src_files = sorted(
-            p for p in src_dir.rglob("*")
-            if p.is_file() and not p.is_symlink() and p.name not in MIRROR_IGNORED_FILES
-        )
-        for sf in src_files:
-            rel = sf.relative_to(src_dir)
-            df = dst_dir / rel
-            checked_files += 1
-            if not df.exists():
-                drifts.append(f"{repo_name}/{rel} (missing)")
-                continue
-            try:
-                if sha256_file(sf) != sha256_file(df):
-                    drifts.append(f"{repo_name}/{rel} (hash mismatch)")
-            except ReadError as exc:
-                drifts.append(f"{repo_name}/{rel} ({exc})")
-
-    if checked_repos == 0 and not drifts:
-        return "UNCHECKED", f"no sibling mirror repos in {mirrors_dir} ({','.join(absent)})"
-    if drifts:
-        return "DRIFT", "; ".join(drifts)
-    extra = f" (absent: {','.join(absent)})" if absent else ""
-    return "OK", f"{checked_repos} mirror repos, {checked_files} mirrored files hash-identical{extra}"
-
-
 STRICTNESS_TIMEOUT_S = 300
 
 
@@ -1315,7 +1229,6 @@ def main() -> int:
         description="Check every remaining Tartarus sync edge (read-only, section-aware).",
     )
     parser.add_argument("--root", default=str(default_root), help="Tartarus repo root")
-    parser.add_argument("--mirrors-dir", default=None, help="Directory holding sibling tartarus-* repos")
     parser.add_argument(
         "--image",
         default=os.environ.get("TARTARUS_IMAGE") or "tartarus:dev",
@@ -1324,10 +1237,9 @@ def main() -> int:
     parser.add_argument("--no-docker", action="store_true", help="Skip docker image inspect")
     args = parser.parse_args(sys.argv[2:])
 
-    # Resolve --root / --mirrors-dir once; individual file reads inside still
+    # Resolve --root once; individual file reads inside still
     # use O_NOFOLLOW to refuse symlinked files.
     root = Path(args.root).resolve()
-    mirrors_dir = Path(args.mirrors_dir).resolve() if args.mirrors_dir else root.parent
 
     idx_data = None
     idx_err = None
@@ -1369,9 +1281,6 @@ def main() -> int:
 
     st, msg = run_edge("manifest-fields", lambda: check_manifest_fields(root))
     results.append((st, "manifest-fields", msg))
-
-    st, msg = run_edge("standalone-mirrors", lambda: check_standalone_mirrors(root, mirrors_dir))
-    results.append((st, "standalone-mirrors", msg))
 
     st, msg = run_edge("verify-globs", lambda: check_verify_globs(root))
     results.append((st, "verify-globs", msg))

@@ -479,6 +479,15 @@
     },
     {
       "paths": [
+        "testdata/compdb_make/**"
+      ],
+      "tests": [
+        "TestTriageMixedRepoE2E"
+      ],
+      "why": "CP 9.13d: the recorded triage report of a small C project"
+    },
+    {
+      "paths": [
         "testdata/generated_bison/**"
       ],
       "tests": [
@@ -491,7 +500,6 @@
         "testdata/cleanroom_ok/**",
         "testdata/compdb_c23_mixed/**",
         "testdata/compdb_cxx_mixed/**",
-        "testdata/compdb_make/**",
         "testdata/compdb_tok/**",
         "testdata/exec_oracle/**",
         "testdata/hot_assert/**",
@@ -527,7 +535,13 @@
         "docs/research/**",
         "docs/zeus/**",
         "docs/roadmap.md",
+        "docs/bug-classes.json",
+        "docs/bug-classes.md",
+        "docs/gate-keys.md",
         "docs/manifest.md",
+        "docs/path.json",
+        "docs/path.md",
+        "docs/port-kit.md",
         "docs/rules.md",
         "docs/transcripts.md",
         "docs/*.jpg",

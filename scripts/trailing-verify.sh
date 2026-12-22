@@ -418,17 +418,24 @@ for chunk in out.split("\x00")[1:]:
     lines = chunk.split("\n")
     sha = lines[0].strip()
     path = None
+    imported = False
     old, new = {}, {}
     for ln in lines[1:]:
         if ln.startswith("diff --git "):
-            path = ln.split(" b/", 1)[-1]
+            path, imported = ln.split(" b/", 1)[-1], False
+            continue
+        if ln.startswith("new file mode "):
+            imported = True
             continue
         m = ROW.match(ln)
-        if not m or path is None:
+        if not m or path is None or imported:
             continue
         key = (path, m.group(2))
         (old if m.group(1) == "-" else new)[key] = m.group(3)
-    closes = [k for k, st in new.items() if st == "done" and k in old and old[k] != "done"]
+    # CP 9.13d: a card added and closed in one commit has no old row and is a
+    # close too (CP 9.13a and 9.13b); the rows of an index.md that is itself
+    # new are an imported plan, not closes.
+    closes = [k for k, st in new.items() if st == "done" and old.get(k) != "done"]
     reopens = [k for k, st in old.items() if st == "done" and k in new and new[k] != "done"]
     live = [k for k in closes if k not in reopened]
     if live:

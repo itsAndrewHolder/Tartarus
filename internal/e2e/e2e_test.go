@@ -505,6 +505,7 @@ var negativeFixtures = []struct {
 	{"130_stack_budget_over", "L0-manifest", "T-L0-MANIFEST"},
 	{"131_thread_create_direct", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
 	{"132_thread_create_late", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
+	{"133_assert_beside_asm", "L5-cbmc", "T-L5-CBMC"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -1379,11 +1380,28 @@ func TestTriageMixedRepoE2E(t *testing.T) {
 	if got["tier2_bridge.cpp"].Compliance != contract.ComplianceCxx17Strict || got["tier2_iconv.c"].Compliance != "" {
 		t.Fatalf("triage proposes %q for the C++ file and %q for the C one", got["tier2_bridge.cpp"].Compliance, got["tier2_iconv.c"].Compliance)
 	}
+	// CP 9.13d: the C++ file has a count of its own, outside the quarantine.
+	want := gates.TriageSummary{TotalFiles: 7, Tier0Core: 2, Tier1AMod: 1, Tier1BGNU: 1, Tier1CMix: 1, CxxStrict: 1, Tier2Quar: 1}
+	if got["tier2_bridge.cpp"].TierName != "C++" || tr.Summary != want {
+		t.Fatalf("triage counts %+v, tier name %q for the C++ file", tr.Summary, got["tier2_bridge.cpp"].TierName)
+	}
 	if len(got["tier0_math.c"].RewriteChecklist) != 0 {
 		t.Fatalf("false positive checklist items on Tier 0 comment/string traps: %v", got["tier0_math.c"].RewriteChecklist)
 	}
 	if len(got["tier1a_buf.c"].RewriteChecklist) < 3 {
 		t.Fatalf("expected C99 rewrite checklist on tier1a_buf.c, got %v", got["tier1a_buf.c"].RewriteChecklist)
+	}
+
+	// CP 9.13d: the recorded report of a small C project (CP 4.8), which no
+	// test read: a new field changed it unseen.
+	makeDir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "compdb_make"), makeDir)
+	golden, err := os.ReadFile(filepath.Join(root, "testdata", "compdb_make", "triage.golden.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out, err := exec.Command(bin, "triage", makeDir, "--image", image, "--json").Output(); err != nil || !bytes.Equal(out, golden) {
+		t.Fatalf("triage of testdata/compdb_make is not its triage.golden.json (%v):\n%s", err, out)
 	}
 }
 

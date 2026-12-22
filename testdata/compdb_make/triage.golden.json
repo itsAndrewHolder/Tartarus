@@ -9,6 +9,7 @@
     "tier_1a_modern_c": 1,
     "tier_1b_gnu_ext": 1,
     "tier_1c_mixed_io": 0,
+    "cxx_strict": 0,
     "tier_2_quarantine": 0
   },
   "files": [

@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 94 classes, 136 items, 58 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 94 classes, 136 items, 59 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -194,7 +194,7 @@ Counts: 94 classes, 136 items, 58 decisions, 4 risks; 3 classes are ruled except
 | :- | :- | :- | :- | :- | :- |
 | `RES-EXHAUST` | resources assumed available | `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0; `gate:hostile-os-seam` (v0.4.1): ENOSPC and allocation failure from the OS |  |  |  |
 | `RES-HANDLE-LEAK` | an OS handle is still open when its program ends | `card:8.21a` (v0.4.0): t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint |  |  |  |
-| `RES-PAIR-MEM` | an arena mark, pool handle or pool page pin is not released on some path | `card:mem-resource-pairs` (v0.4.1): Dir 4.13 lint on declared t_pool and t_arena pairs; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
+| `RES-PAIR-MEM` | an arena mark, pool handle or pool page pin is not released on some path | `card:mem-resource-pairs` (v0.4.0): Dir 4.13 lint on every declared pair; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
 | `RES-SECRET-WIPE` | a secret is left in memory on some exit path, or its wipe is optimised away | `card:9.21` (v0.4.0): T-L1-SECRET-WIPE |  |  |  |
 | `RES-WORK-GROWTH` | chosen input makes the work grow far faster than its size (colliding map keys, worst-case sort) | `gate:work-growth` (v0.4.1): counted work against a declared bound |  |  |  |
 | `STATE-PARTIAL` | a failed call leaves caller-visible state half-updated | `gate:state-on-failure` (v0.4.1): each failure path checked by test and CBMC |  |  |  |
@@ -280,7 +280,8 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `cp821g-P12` | `docs/research/cp8.21g-plan-coherence_decisions.md` | L4-eval-order-diff in v0.4.1 as a C89 interpreter (runnable semantics document) |  |
 | `cp821a-R4` | `docs/v0.4.0/STATE.md` | only t_os declares a resource pair now; arena marks, pool handles and pool page pins wait for Horkos contracts (v0.5.0) |  |
 | `cp821a-R3` | `docs/v0.4.0/STATE.md` | program-level resource balance in L5's model OS now; per-function proofs in Horkos |  |
-| `cp821a-R5` | `docs/v0.4.0/STATE.md` | memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test |  |
+| `cp821a-R5` | `docs/v0.4.0/STATE.md` | memory resource pairs get a v0.4.1 card, caught before the msvcrt.dll stress test | cp913d-R3 |
+| `cp913d-R3` | `docs/v0.4.0/STATE.md` | every resource pair is checked in v0.4.0 by CP 9.16; no separate v0.4.1 card |  |
 | `asm-A1` | `docs/v0.4.0/STATE.md` | CP 9.5 atomics generated from an arch/ machine-operations table; DOS through intrinsics; twin diff on every lane; litmus inputs from the same rows |  |
 | `asm-A2` | `docs/v0.4.0/STATE.md` | CP 9.14 stack switch generated per ABI from an arch/ ABI table, DOS as a generated .asm; generated register-clobber test; L5 save/restore model |  |
 | `asm-A3` | `docs/v0.4.0/STATE.md` | one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane |  |

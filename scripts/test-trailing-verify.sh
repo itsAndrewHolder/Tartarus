@@ -224,6 +224,31 @@ C73R=$(commit_flip "$REPO" "$INDEX" 7.3 done todo "reopen 7.3")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C51 5.1" ] || fail "1h: last-close is '$lc', want '$C51 5.1'"
 
+# CP 9.13d: a card added and closed in one commit is a close, the shape of
+# CP 9.13a and 9.13b; a card added as todo is none, and neither is an edit of a
+# row that was done already.
+printf '| 7.4 | Added open | 7.3 | none | new | todo |\n' >>"$REPO/$INDEX"
+CADD=$(git_commit "$REPO" "add 7.4")
+lc=$(bash "$TV" last-close --root "$REPO")
+[ "$lc" = "$C51 5.1" ] || fail "1k: a card added as todo must not read as a close: got '$lc'"
+printf '| 7.5 | Added and closed | 7.4 | none | new | done |\n' >>"$REPO/$INDEX"
+C75=$(git_commit "$REPO" "add and close 7.5")
+lc=$(bash "$TV" last-close --root "$REPO")
+[ "$lc" = "$C75 7.5" ] || fail "1l: a card added and closed in one commit: last-close is '$lc', want '$C75 7.5'"
+sed -i 's/^| 7\.5 | Added and closed |/| 7.5 | Added, closed, retitled |/' "$REPO/$INDEX" || fail "retitle 7.5"
+CRET=$(git_commit "$REPO" "retitle 7.5")
+lc=$(bash "$TV" last-close --root "$REPO")
+[ "$lc" = "$C75 7.5" ] || fail "1m: an edit of a done row must not read as a close: got '$lc'"
+# An imported plan (a new index.md with finished cards) closes nothing.
+mkdir -p "$REPO/docs/v0.6.0/checkpoints" || fail "mkdir docs/v0.6.0"
+printf '| 1.1 | Imported | none | none | new | done |\n' >"$REPO/docs/v0.6.0/checkpoints/index.md"
+CIMP=$(git_commit "$REPO" "import a plan")
+lc=$(bash "$TV" last-close --root "$REPO")
+[ "$lc" = "$C75 7.5" ] || fail "1n: the rows of a new index.md must not read as closes: got '$lc'"
+C75R=$(commit_flip "$REPO" "$INDEX" 7.5 done todo "reopen 7.5")
+lc=$(bash "$TV" last-close --root "$REPO")
+[ "$lc" = "$C51 5.1" ] || fail "1o: with 7.5 reopened last-close is '$lc', want '$C51 5.1'"
+
 # Reopened too (5.1, then 7.1): no live close is left on the line of history.
 C51R=$(commit_flip "$REPO" "$INDEX2" 5.1 done todo "reopen 5.1")
 lc=$(bash "$TV" last-close --root "$REPO")

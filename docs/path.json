@@ -1,0 +1,166 @@
+{
+"schema": 1,
+"about": "The path from v0.4.0 to OlympOS: each step, what it needs, and what gives it that. Only ruled things are here; undecided OlympOS questions are listed as open. Checked by scripts/plan-coherence.sh; docs/path.md is the generated view.",
+"criteria": "docs/v0.4.0/plan.md",
+"index": "docs/v0.4.0/checkpoints/index.md",
+"cards": "docs/v0.4.0/checkpoints",
+ "guidelines": {"table": "docs/misra/c2025-table.json", "coverage": "docs/misra/coverage.json"},
+"met": {"E11": "0.9"},
+ "steps": [
+{"id": "v0.4.0", "title": "Foundry: the building blocks, gates, lanes and agent interface", "source": "docs/v0.4.0/plan.md", "needs": []},
+
+{"id": "v0.4.1", "title": "Prove the guards, then catch every bug class", "source": "docs/v0.4.1/draft.md", "needs": [
+  {"id": "release", "need": "v0.4.0 is released and one command checks the whole tree", "from": []},
+  {"id": "guards", "need": "Every guard fires on a failing example, and every verdict is honest", "from": ["text:docs/v0.4.1/draft.md#Guard-fire tests", "item:gate:vacuity", "item:rule:gap-ledger"]},
+  {"id": "classes", "need": "Every known bug class has a catcher (docs/bug-classes.json)", "from": ["item:gate:poison-fill", "item:gate:hostile-os-seam", "item:lane:kampe"]},
+  {"id": "lanes", "need": "A new machine is a row in the lane table, with its own linker script and runtime", "from": ["item:card:arch-facts"]},
+  {"id": "baseline", "need": "Proof time, size and agent results have a recorded baseline", "from": ["text:docs/v0.4.1/draft.md#Per-harness unwind, then the frozen L5 baseline", "text:docs/v0.4.1/draft.md#TartarusBench v1 and the write-loop benchmark"]},
+  {"id": "speed", "need": "A checkpoint closes fast enough to run many of them", "from": ["card:9.13a"]}
+]},
+
+{"id": "v0.5.0", "title": "Horkos, our own proof engine for C", "source": "docs/v0.5.0/draft.md", "needs": [
+  {"id": "inventory", "need": "The building blocks cover all that a verifier of C needs", "from": []},
+  {"id": "front-end", "need": "Our own C89 front end reads every core slice", "from": ["item:fe:stage1"]},
+  {"id": "contracts", "need": "Functions state what they promise in a form a tool can read", "from": ["text:docs/v0.4.1/draft.md#One abstract is carried as a header comment (A16)"]},
+  {"id": "semantics", "need": "Tier 0's integer, pointer and object rules are written down", "from": ["item:doc:semantics"]},
+  {"id": "upgrade", "need": "Every slice can be moved to the next release's rules by a tool", "from": ["text:docs/v0.5.0/draft.md#**Upgrade path first:**"]},
+  {"id": "windows", "need": "The Windows C runtime pilot has lanes that run on Windows", "from": []}
+]},
+
+{"id": "v0.5.1", "title": "The core APIs are frozen and the verify loop is fast", "source": "docs/v0.5.1/draft.md", "needs": [
+  {"id": "engine", "need": "Horkos proves the cores, function by function", "from": ["step:v0.5.0", "item:horkos:z2-canonical", "item:cache:per-function"]},
+  {"id": "apis", "need": "The core APIs are worth freezing: one convention for results, lengths, names and headers", "from": ["text:docs/v0.4.1/draft.md#Names and the public map"]},
+  {"id": "cores", "need": "Every core meets the current rules", "from": ["text:docs/v0.4.1/draft.md#Runtime split (A9)"]},
+  {"id": "replay", "need": "The pilot's failures are fixed and replayed", "from": ["item:pilot:msvcrt"]}
+]},
+
+{"id": "v0.6.0", "title": "Tempering: the stress test's lessons, and our front end replaces libclang", "source": "docs/v0.6.0/draft.md", "needs": [
+  {"id": "freeze", "need": "The core APIs are frozen and changes to them are refinements", "from": ["step:v0.5.1", "item:check:refinement"]},
+  {"id": "front-end", "need": "The front end is ready to take over the lint", "from": ["item:fe:stage1"]},
+  {"id": "lint", "need": "Today's lint can be trusted as the reference: every rule has a fixture, and its own code is checked", "from": ["text:docs/v0.4.1/draft.md#Guard-fire tests"]}
+]},
+
+{"id": "v0.6.x", "title": "Breadth and hardening: more lanes and domains, fault sweeps, an automatic scoreboard", "source": "docs/v0.6.1/draft.md", "needs": [
+  {"id": "base", "need": "The front end is ours", "from": ["step:v0.6.0"]},
+  {"id": "lanes", "need": "Lanes, tools and examples exist for the wave 2 work to extend", "from": ["item:card:arch-facts"]},
+  {"id": "faults", "need": "The cores can be driven through every failure of the system under them", "from": ["item:gate:hostile-os-seam"]},
+  {"id": "workspace", "need": "Many slices and programs are checked as one tree", "from": []}
+]},
+
+{"id": "olympos-poc", "title": "The microkernel proof of concept, built in C89 from the v0.4.0 blocks on riscv64-virt (in v0.6.x)", "source": "docs/research/go-until-ambrosia_decisions.md", "needs": [
+  {"id": "axioms", "need": "OlympOS has its own axiom set, locked in its own grill-me", "from": ["text:docs/v0.6.1/draft.md#The OlympOS grill-me"]},
+  {"id": "model", "need": "The kernel objects and revocation have an abstract specification", "from": ["text:docs/v0.6.1/draft.md#The abstract specification of the kernel objects"]},
+  {"id": "switch", "need": "One thread can hand the processor to another", "from": []},
+  {"id": "threads", "need": "Threads, locks and queues are ready to use", "from": ["card:9.12", "card:9.5"]},
+  {"id": "memory", "need": "Pages and pools are ready to use without a C library", "from": ["card:7.5"]},
+  {"id": "interrupts", "need": "Interrupt handlers are checked for what they share, call and use on the stack", "from": []},
+  {"id": "devices", "need": "Drivers reach device registers without casts from numbers", "from": []},
+  {"id": "machine", "need": "A 64-bit machine boots our code with nothing under it", "from": ["item:card:arch-facts"]},
+  {"id": "image", "need": "A kernel image is linked and exported by a tool", "from": []},
+  {"id": "ordering", "need": "Memory ordering is checked on weakly ordered machines", "from": ["item:lane:litmus", "item:gate:L5-weak-mm"]},
+  {"id": "proof", "need": "Horkos can prove the kernel's functions", "from": ["step:v0.5.1"]}
+]},
+
+{"id": "v0.7.0", "title": "Crucible: what ships is what was verified", "source": "docs/v0.7.0/draft.md", "needs": [
+  {"id": "base", "need": "The v0.6.x scoreboard and fault sweeps", "from": ["step:v0.6.x"]},
+  {"id": "coverage", "need": "Branch coverage is measured, so MC/DC has a floor to start from", "from": ["text:docs/v0.7.0/draft.md#Defensive-site classification (prerequisite)"]},
+  {"id": "export", "need": "The exported code is checked like the code it came from", "from": ["text:docs/v0.4.1/draft.md#Gaps in what is checked"]},
+  {"id": "binaries", "need": "Builds by different compilers and options are shown to be equal", "from": ["item:gate:L4-objequiv"]}
+]},
+
+{"id": "v0.8.0", "title": "Firewall: tests written by agents can be trusted", "source": "docs/roadmap.md", "needs": [
+  {"id": "base", "need": "Crucible has landed", "from": ["step:v0.7.0"]},
+  {"id": "tests", "need": "A test that cannot fail is found", "from": ["text:docs/roadmap.md#`T-L4-TAUTOLOGY`"]},
+  {"id": "inputs", "need": "Inputs no author thought of are tried on every change", "from": ["text:docs/roadmap.md#independent-spec-oracle requirement"]}
+]},
+
+{"id": "v1.0", "title": "The attested release checklist and our own C89 through the full pipeline", "source": "docs/roadmap.md", "needs": [
+  {"id": "base", "need": "Firewall has landed", "from": ["step:v0.8.0"]},
+  {"id": "attest", "need": "A release carries signed evidence for what it claims", "from": ["text:docs/roadmap.md#structured JSON-attested human release checklist"]}
+]},
+
+{"id": "c-mastery-gate", "title": "The C mastery gate: five criteria, for two releases in a row", "source": "docs/roadmap.md", "needs": [
+  {"id": "seed", "need": "1. The seed path builds and tests itself in Tier 0 C89 with no Go in the loop", "from": ["text:docs/v0.4.1/draft.md#Port capabilities (Q13)", "text:docs/v0.6.1/draft.md#Self-upgrade drill, v0.6.0"]},
+  {"id": "scoreboard", "need": "2. No scoreboard row regresses, and the handholding row improves", "from": ["text:docs/v0.6.1/draft.md#Automated scoreboard and release comparison"]},
+  {"id": "agents", "need": "3. A mediocre agent passes TartarusBench at a set rate", "from": ["text:docs/v0.4.1/draft.md#Next-action errors and escalation reports"]},
+  {"id": "defects", "need": "4. No gate defect or stale fixture reaches an agent", "from": ["text:docs/v0.4.1/draft.md#Rule guidance and gate health"]},
+  {"id": "crucible", "need": "5. The Crucible gates are green on our own release", "from": ["step:v0.7.0"]}
+]},
+
+{"id": "ambrosia-ready", "title": "The Ambrosia readiness set, beside v0.7.x and v0.8.x", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "grill-me", "need": "An Ambrosia grill-me with Andrew", "from": ["text:docs/research/path-to-ambrosia_decisions.md#An Ambrosia grill-me with Andrew (one session)"]},
+  {"id": "specification", "need": "The Ambrosia core specification", "from": ["text:docs/research/path-to-ambrosia_decisions.md#The Ambrosia core specification (one milestone)"]},
+  {"id": "oracle", "need": "An independent oracle for the Stage 1 subset, built after Firewall", "from": ["step:v0.8.0", "text:docs/research/path-to-ambrosia_decisions.md#An independent oracle for the subset (one milestone)"]},
+  {"id": "archive", "need": "An archived compiler binary from before the project, with Andrew's legal sign-off", "from": ["text:docs/research/path-to-ambrosia_decisions.md#The archived pre-project compiler binary"]},
+  {"id": "checker", "need": "A small checker for Horkos's proof certificates", "from": ["item:horkos:certificates"]}
+]},
+
+{"id": "owned-compiler", "title": "Our own C89 compiler; starts at the mastery gate", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "gate", "need": "The C mastery gate holds", "from": ["step:c-mastery-gate"]},
+  {"id": "front-end", "need": "The lexer and front end it shares with the seed", "from": ["item:fe:stage1", "text:docs/v0.4.1/draft.md#Regex core and scanner generator (Q14)"]},
+  {"id": "programs", "need": "Real programs to compile and compare", "from": ["item:lane:tinycc", "item:gate:mixed-link"]}
+]},
+
+{"id": "c89-libraries", "title": "Our own C89 libraries and Windows backends; start at the mastery gate", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "gate", "need": "The C mastery gate holds", "from": ["step:c-mastery-gate"]},
+  {"id": "headers", "need": "Tier 0 code asks only for what C89 headers give", "from": []},
+  {"id": "windows", "need": "The Windows floor is measured on real systems", "from": ["item:pilot:msvcrt"]}
+]},
+
+{"id": "tier-1", "title": "Tier -1: instructions C89 cannot express, each behind a C89 twin; starts at the mastery gate", "source": "docs/roadmap.md", "needs": [
+  {"id": "gate", "need": "The C mastery gate holds", "from": ["step:c-mastery-gate"]},
+  {"id": "generators", "need": "Assembly is written by generators and counted", "from": ["text:docs/v0.4.1/draft.md#Idiom catalogue, generators and lane primitives"]},
+  {"id": "speed", "need": "A kernel is compared with its C89 twin by one timing rule", "from": ["item:gate:pipeline-model", "text:docs/v0.4.1/draft.md#Bench-verdict tool (C6)"]}
+]},
+
+{"id": "ambrosia-stage1", "title": "Ambrosia Stage 1: a C89 seed bootstraps the language", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "gate", "need": "The C mastery gate holds", "from": ["step:c-mastery-gate"]},
+  {"id": "firewall", "need": "Firewall has landed, before any agent writes seed code", "from": ["step:v0.8.0"]},
+  {"id": "ready", "need": "The readiness set is done", "from": ["step:ambrosia-ready"]},
+  {"id": "proof-core", "need": "Omphalos, the seed's proof core", "from": ["item:omphalos"]},
+  {"id": "runtime", "need": "The seed's programs run on our own Tier 0 runtime and tools", "from": ["text:docs/v0.4.1/draft.md#Port capabilities (Q13)"]}
+]},
+
+{"id": "stage2", "title": "Ambrosia Stage 2: bounded self-improvement into the C89 seed", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "stage1", "need": "Stage 1's gates are green", "from": ["step:ambrosia-stage1"]}
+]},
+
+{"id": "hardening", "title": "The hardening release before the lock", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "stage2", "need": "Stage 2 has met its exit criteria", "from": ["step:stage2"]},
+  {"id": "compilers", "need": "Several unrelated compilers can build the seed", "from": ["step:owned-compiler", "step:ambrosia-ready"]},
+  {"id": "libraries", "need": "Several C libraries can run it", "from": ["step:c89-libraries"]}
+]},
+
+{"id": "stage3-lock", "title": "Ambrosia Stage 3: the seed is locked, and Tier 0's no-break promise starts", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "hardening", "need": "The hardening release is done", "from": ["step:hardening"]},
+  {"id": "bootstrap", "need": "A bootstrap from a seed a person can read, on one machine", "from": ["item:bootstrap:rung"]},
+  {"id": "freezes", "need": "The compiler, the libraries and any Tier -1 rung are finished and frozen", "from": ["step:owned-compiler", "step:c89-libraries", "step:tier-1"]}
+]},
+
+{"id": "stage4", "title": "Ambrosia Stage 4: Tartarus in Ambrosia, Go retires, then the product libraries", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [
+  {"id": "lock", "need": "The seed is locked", "from": ["step:stage3-lock", "item:lock:stage3"]},
+  {"id": "go-host", "need": "The Go host stays correct and testable until its replacement matches it", "from": ["text:docs/research/path-to-ambrosia_decisions.md#passes the asymmetric dual-run"]}
+]},
+
+{"id": "olympos", "title": "OlympOS: an operating system whose main language is Ambrosia", "source": "docs/roadmap.md", "needs": [
+  {"id": "language", "need": "Ambrosia, with its product libraries", "from": ["step:stage4"]},
+  {"id": "kernel", "need": "The lessons of the microkernel proof of concept", "from": ["step:olympos-poc"]},
+  {"id": "axioms", "need": "Its own axiom set", "from": ["step:olympos-poc"]}
+]}
+],
+"open": [
+{"step": "olympos-poc", "question": "Which axioms OlympOS holds, and what budget it gets"},
+{"step": "olympos-poc", "question": "How processes talk to each other: the shape of a message and who may block"},
+{"step": "olympos-poc", "question": "Whether the proof goal is full refinement of the abstract specification, or a direction to work towards"},
+{"step": "olympos-poc", "question": "Which result would end the proof of concept"},
+{"step": "olympos", "question": "The kernel's permanent language: C89, or Ambrosia from some point on"},
+{"step": "olympos", "question": "Whether the kernel waits for the owned compiler"},
+{"step": "olympos", "question": "Which machines it runs on after the proof of concept, and whether one with a byte wider than 8 bits is among them"},
+{"step": "olympos", "question": "How a program starts another: spawn only, or fork as well"},
+{"step": "olympos", "question": "Which existing programs it runs first: Linux, Windows or neither, and which class of them"},
+{"step": "olympos", "question": "Whether a compatibility layer may hold direct rights to hardware"},
+{"step": "olympos", "question": "Where drivers come from"},
+{"step": "olympos", "question": "How a program writes down a right it holds, in Ambrosia"},
+{"step": "olympos", "question": "Where the agent service lives"}
+]
+}

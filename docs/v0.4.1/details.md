@@ -74,15 +74,9 @@ Placed before the first bare lane (bare32, AVR, C28x, C3x, CHERIoT), which moves
 - **Memory maps (A4).** Every lane's whole memory map (devices, RAM/ROM regions, stack and trap-stack sizes) in the table, linker scripts generated whole (LEON3's addresses leave `leon3.ld`; `internal/devmap` emits GNU ld as well). CP 9.10's `T-L1-STACK-CALLGRAPH` bound checks against each lane's stack size from the table; LEON3 gets a guard region below the stack.
 - **Why (Ambrosia).** One machine description as data: the own compiler, Horkos, OlympOS boot and Ambrosia's memory spaces (P6a) read the same tables, the Stage 3 trust root is generators plus tables, and a new lane costs table rows.
 
-## Memory resource pairs (Andrew, 2026-12-17, CP 8.21a ruling 5)
+## Memory resource pairs
 
-Every bug class is caught before the msvcrt.dll stress test, so the memory resource pairs get their catcher here, not in Horkos. The card reuses CP 8.21a's Dir 4.13 lint (`T-M25-D4-13`) and its `@tartarus-resource` annotation:
-- `t_pool` handles (`t_pool_alloc` to `t_pool_free`) and page pins (`t_pool_get_read`/`t_pool_get_write` to `t_pool_release`; the lint learns a pair whose handle is passed by value);
-- `t_arena` marks (`t_arena_mark` to `t_arena_rewind` or `t_arena_reset`).
-
-Two limits of CP 8.21a's lint this card lifts (found by its review): the failing edge it trusts is `== T_OS_OK`/`!= T_OS_OK` by name, so the annotation gains a success-status field (`t_pool` and `t_arena` have their own status enums); and passing `&handle` to any other call counts as handing it off, so a call that only reads or clears the handle hides a leak (the run-time `T_OS_LEAK` line still sees t_os's).
-
-What the lint flags is fixed at the source, each locked slice under its own signed raise (`t_pool` has 4 of 4 amendments used). Ruling: `docs/v0.4.0/STATE.md`, "Found during CP 8.21a". Bug class `RES-PAIR-MEM` in `docs/bug-classes.json`.
+Moved to v0.4.0, CP 9.16 (Andrew, 2026-12-22, CP 9.13d ruling 3): all pairs, with one check. The two limits of CP 8.21a's lint are lifted there.
 
 ## CP 8.21g rulings (Andrew, 2026-12-17)
 
@@ -125,10 +119,10 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
 
 **Decided (Andrew, 2026-12-19):** the MISRA checks and the other gates are guardrails, because AI-written code cannot be trusted. They stay until Ambrosia can do their job, whether or not they find anything today. v0.4.1 proves that each guard fires and simplifies the process around the guards. v0.4.0 is still being built; where one of its remaining cards owns an item, the card is named.
 
-1. **Guard-fire tests (m0).** 82 MISRA rows in `docs/misra/coverage.json` are `partial` with no owner and no failing fixture; none of the remaining v0.4.0 cards takes the group. Most say "Cppcheck addon only; no negative fixture yet". No test or fixture names six of Tartarus's own rules: `T-L1-FUNC-LEN`, `T-L1-COMPLEXITY`, `T-L1-PARAMS`, `T-L1-FNPTR-CONST`, `T-L1-QUARANTINE-LOC`, `T-L1-QUARANTINE-COMPLEXITY`.
+1. **Guard-fire tests (m0).** The MISRA rows moved to v0.4.0, CP 13.6a to 13.6e (Andrew, 2026-12-22: v0.4.0 covers MISRA C:2025 fully); this card uses their fixture slices and takes our own rules. No test or fixture names six of Tartarus's own rules: `T-L1-FUNC-LEN`, `T-L1-COMPLEXITY`, `T-L1-PARAMS`, `T-L1-FNPTR-CONST`, `T-L1-QUARANTINE-LOC`, `T-L1-QUARANTINE-COMPLEXITY`.
    - Shape: a few slices under `testdata/`, one small bad file per rule, and a table of file, line and expected rule, so one check run proves many rules at once.
    - A test fails when a static rule has no row. The list of rules without one starts measured and only shrinks.
-   - Done when every row with a static or compiler check has a failing example, and a rule that does not fire is fixed, not excused. Rows that only a review can settle name the review.
+   - Done when every own rule with a static or compiler check has a failing example, and a rule that does not fire is fixed, not excused.
 2. **Holes already found (m0).**
    - `#line` hides native findings below Tier 0: on a `c89_lp64` slice the Rule 6.3 finding vanished once `#line 4 "elsewhere.h"` stood above it (run 2026-12-19; another rule still failed the slice). Tier 0 bans `#line`. Fix: decide ownership by the real file.
    - `#pragma GCC system_header` has the same shape in rules that ask clang for system headers (21 uses in `tools/tartarus-lint/src`; shown for `T-M25-R17-12` in CP 8.24's notes; Rule 6.3 is not affected).

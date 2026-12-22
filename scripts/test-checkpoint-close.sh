@@ -730,7 +730,7 @@ assert "3595000499 bytes, up from 3595000000" in last["reason"], last
 assert data["release_bytes"] + sum(e["bytes"] for e in data["additions"]) == 3595000499
 PY
 drift_out=$(DRIFT_IMAGE_BYTES=3595000499 "$REPO_ROOT/scripts/drift-check.sh" --root "$F14" \
-    --mirrors-dir "$WORK/no-mirrors" --no-docker 2>&1) || true
+    --no-docker 2>&1) || true
 printf '%s\n' "$drift_out" | grep -q '^OK image-budget: ' \
     || fail "Test 14: drift-check image-budget not OK after the close: $(printf '%s\n' "$drift_out" | grep image-budget)"
 
