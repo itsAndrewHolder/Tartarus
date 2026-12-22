@@ -36,5 +36,6 @@
   },
   "compliance": "portable",
   "memory": "paged",
+  "amendments_spent": 6,
   "lock_digest": "b513a7f923246f5e57145f5106776bd21696e9c0425ccbb5972175b0ea805c4f"
 }

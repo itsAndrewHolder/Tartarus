@@ -10,5 +10,6 @@
   "test_hashes": {
     "test_selfdead.c": "34eb89d5d0d2dd28d7c98629919c8ff05ec5fd984be88d7feae1302da688bbf5"
   },
+  "amendments_spent": 0,
   "lock_digest": "611935bb11a335332d6aa244472a20bfd43d751a94868ea87b45bdb16b891bb0"
 }

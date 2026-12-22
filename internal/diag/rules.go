@@ -276,9 +276,9 @@ var ruleRegistry = map[string]RuleDoc{
 	"T-L0-STATE": {
 		ID:         "T-L0-STATE",
 		FaultClass: FaultContract, Layer: "L0",
-		Summary:           ".tartarus-state.json is unreadable or corrupt.",
-		Rationale:         "Retry counts, amendment history, and monotonic ratchet floors are tracked deterministically in .tartarus-state.json.",
-		Hint:              "Inspect .tartarus-state.json for valid JSON or remove it if uninitialized.",
+		Summary:           ".tartarus-state.json is unreadable, or missing or behind the lock's amendment count.",
+		Rationale:         "Retry counts, amendment history, and monotonic ratchet floors are tracked in .tartarus-state.json, which git ignores. The committed lock keeps the spent amendments too (amendments_spent), and the larger number counts.",
+		Hint:              "Repair .tartarus-state.json or restore it from a backup. Never delete it on a locked slice: it holds the amendment history that 'tartarus repin --deps' follows, and deleting it does not reset max_amendments.",
 		Example:           "Bad:  {corrupt\nGood: {\"attempts\": 0, \"amendments\": []}",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "state-file corruption must be assessed by an operator before any deletion",

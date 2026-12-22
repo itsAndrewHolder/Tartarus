@@ -18,5 +18,6 @@
   },
   "compliance": "portable",
   "memory": "no_alloc",
+  "amendments_spent": 0,
   "lock_digest": "c9f0ea88333e884518a50b639df18b568c0b26035a81d4b8f7fdccacfaa1fd57"
 }

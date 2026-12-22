@@ -17,5 +17,6 @@
     "bench_json.c": "5104db8d0abb04d4572c722ccabc960e10a421864c196be5a9cc8515b682d549"
   },
   "compliance": "portable",
+  "amendments_spent": 0,
   "lock_digest": "7b4084bfdb80c25a83e8bceb6e4d75f6d5406c2a7fbf9fdfab7676f07b5f703d"
 }

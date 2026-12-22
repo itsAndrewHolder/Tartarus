@@ -145,6 +145,11 @@ func TestUpgradeKeepsOracleTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	old, err := contract.LoadLock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.CarryAmendments(old)
 	if err := contract.WriteLock(dir, lf); err != nil {
 		t.Fatal(err)
 	}
@@ -249,6 +254,11 @@ func TestUpgradeLegacyMemory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	old, err := contract.LoadLock(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lf.CarryAmendments(old)
 	if err := contract.WriteLock(dir, lf); err != nil {
 		t.Fatal(err)
 	}

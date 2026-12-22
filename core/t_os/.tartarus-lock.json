@@ -23,5 +23,6 @@
   "attestation_hash": "c2b99d45c6f4b4b31aab9153c5499dbe3f69b418a3a66b8e584c905d10da3a40",
   "compliance": "portable",
   "memory": "static",
+  "amendments_spent": 29,
   "lock_digest": "cf126445d92532b3372516328aaa0d8e1a7a0a3411975a01847a121d0be7ac8e"
 }

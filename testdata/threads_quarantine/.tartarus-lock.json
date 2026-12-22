@@ -9,5 +9,6 @@
   "test_hashes": {
     "test_threads_quarantine.c": "1ad61a5ed9ef23db83a14b68e23aa0a62e4d3be84c53db0ac64d26bd32062bf0"
   },
+  "amendments_spent": 0,
   "lock_digest": "6af3e9b9532eae38217a0d6ffd4c7400ce80190f2025008f1a8addaec70eed43"
 }

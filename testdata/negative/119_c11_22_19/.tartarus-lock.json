@@ -12,5 +12,6 @@
   },
   "compliance": "c11_strict",
   "memory": "no_alloc",
+  "amendments_spent": 0,
   "lock_digest": "0960d6ef271eeb8c960148e370ef963e510ad1603c6fb4ca36326bb643ef6123"
 }

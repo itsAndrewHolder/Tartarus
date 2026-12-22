@@ -14,5 +14,6 @@
     "formal_t_fixed.c": "c467e805963ea8701f3b0a54da801b4fe4616c2557442dffb5d82512d10856de"
   },
   "compliance": "portable",
+  "amendments_spent": 1,
   "lock_digest": "89e5a8e2e2b20c4b1c8d963ddbd0b4c0833be3c61a2fd9b42fd93cf39b25fcff"
 }

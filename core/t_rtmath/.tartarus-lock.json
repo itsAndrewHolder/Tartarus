@@ -15,5 +15,6 @@
     "formal_t_rtmath_sum.c": "0bda02396744e018695875975c706fd9939eadf979e060be431f07c23aa653b1",
     "formal_t_rtmath_sum_lanes.c": "4084b1f16b80482f40eb1cdd53cbf2afda59ed6ffd913c09564c8b6066997f2f"
   },
+  "amendments_spent": 8,
   "lock_digest": "8e255ed4513782a9d17f31ccdc915e1658232dc4401682974f09b92e7e173e54"
 }

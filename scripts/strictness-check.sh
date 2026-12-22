@@ -44,6 +44,12 @@
 # checkpoint report names them; a moved pin that does not equal the
 # dependency's current lock is a LOOSENING (kind e).
 #
+# Spent amendments (CP 9.13a): every contract lock's amendments_spent is held
+# to the highest number the base or any commit since recorded for that path. A
+# lower or missing number, a deleted lock whose manifest is still there, or a
+# slice that lost its count in a move is a LOOSENING (kind e): the state file that logs amendments is git-ignored, so
+# this number is what keeps max_amendments from starting over.
+#
 # A ledger entry covers a finding when its kind matches and one of its
 # "paths" items equals "<path>:<line> <detail>" with the line number ignored
 # (each item covers one site). No allowlist, wildcard or bypass exists.
@@ -504,6 +510,90 @@ def check_repins(repo, f, repins):
                 # Also covers a dependency that never re-locked: its lock is
                 # still the old pin, so the moved pin cannot match it.
                 f.loose("e", rel, 0, "dependency re-pin of %s does not match %s's current lock" % (dep, dep))
+
+
+# Spent amendments (CP 9.13a, contract.CountAmendments)
+SPENT_KEY = "amendments_spent"
+
+
+def is_lock(rel):
+    return rel.rsplit("/", 1)[-1] == ".tartarus-lock.json"
+
+
+def slice_name(lock):
+    name = lock.get("slice") if isinstance(lock, dict) else None
+    return name if isinstance(name, str) else None
+
+
+def spent_count(lock):
+    n = lock.get(SPENT_KEY) if isinstance(lock, dict) else None
+    return n if isinstance(n, int) and not isinstance(n, bool) and n >= 0 else None
+
+
+def lock_history(repo):
+    # Per commit, the base and every one since: {lock path: parsed lock}. The
+    # commits count too, so a count recorded on this branch cannot drop before
+    # main has it. Whole blobs are parsed, never diff text.
+    commits = [repo.base] + repo.git("rev-list", "%s..HEAD" % repo.base).decode().split()
+    trees = []
+    for commit in commits:
+        tree = {}
+        for item in repo.git("ls-tree", "-r", "-z", commit).split(b"\0"):
+            meta, _, path = item.partition(b"\t")
+            rel = path.decode("utf-8", "replace")
+            if is_lock(rel):
+                tree[rel] = meta.split()[2].decode()
+        trees.append(tree)
+    shas = sorted(set(sha for tree in trees for sha in tree.values()))
+    proc = subprocess.run(["git", "-C", repo.root, "cat-file", "--batch"], stdout=subprocess.PIPE,
+                          input="".join(sha + "\n" for sha in shas).encode(), check=True)
+    out, pos, locks = proc.stdout, 0, {}
+    for sha in shas:
+        end = out.index(b"\n", pos)
+        head = out[pos:end].split()
+        if len(head) != 3 or head[0].decode() != sha:
+            raise Usage("git cat-file: no blob %s" % sha)
+        size = int(head[2])
+        locks[sha] = load_json(out[end + 1:end + 1 + size].decode("utf-8", "replace"))
+        pos = end + 1 + size + 1
+    return [dict((rel, locks[sha]) for rel, sha in tree.items()) for tree in trees]
+
+
+def check_spent_amendments(repo, f):
+    history = lock_history(repo)
+    high, names = {}, {}
+    for tree in history:
+        for rel, lock in tree.items():
+            n = spent_count(lock)
+            if n is not None:
+                high[rel] = max(high.get(rel, 0), n)
+                names.setdefault(rel, set()).add(slice_name(lock))
+    current = None
+    for rel in sorted(high):
+        text = repo.cur_text(rel)
+        if text is not None:
+            here = load_json(text)
+            cur = spent_count(here)
+            if cur is None:
+                f.loose("e", rel, 0, "%s %d -> removed" % (SPENT_KEY, high[rel]))
+            elif cur < high[rel]:
+                f.loose("e", rel, line_of(text, '"%s"' % SPENT_KEY), "%s %d -> %d" % (SPENT_KEY, high[rel], cur))
+            if slice_name(here) in names[rel]:
+                continue
+        elif repo.cur_bytes(rel[:-len(".tartarus-lock.json")] + "tartarus.json") is not None:
+            f.loose("e", rel, 0, "%s %d -> lock removed" % (SPENT_KEY, high[rel]))
+            continue
+        # The slice is gone from here. If it moved (its name in a lock that
+        # did not hold that name beside this one), its count moves along.
+        beside = set(p for tree in history if rel in tree for p in tree if slice_name(tree[p]) in names[rel])
+        if current is None:
+            current = dict((p, load_json(repo.cur_text(p))) for p in repo.cur_files(".") if is_lock(p))
+        for p, lock in sorted(current.items()):
+            if p in beside or slice_name(lock) is None or slice_name(lock) not in names[rel]:
+                continue
+            cur = spent_count(lock)
+            if cur is None or cur < high[rel]:
+                f.loose("e", p, 0, "%s %d (as %s) -> %s" % (SPENT_KEY, high[rel], rel, "none" if cur is None else cur))
 
 
 # (f) Verify blocks of done cards
@@ -1450,7 +1540,7 @@ def main():
     for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
                   check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
                   check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
-                  check_assert_baseline, check_obj_const_baseline):
+                  check_assert_baseline, check_obj_const_baseline, check_spent_amendments):
         check(repo, f)
     repins = []
     check_repins(repo, f, repins)

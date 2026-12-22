@@ -17,5 +17,6 @@
     "formal_t_u64_wide.c": "3c3c818c11dfba7f1bb018aff005ec094736e58a45c4848142773db405a5817d"
   },
   "compliance": "portable",
+  "amendments_spent": 1,
   "lock_digest": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
 }

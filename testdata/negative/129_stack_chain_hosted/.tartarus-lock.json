@@ -12,5 +12,6 @@
   },
   "compliance": "c89_lp64",
   "memory": "no_alloc",
+  "amendments_spent": 0,
   "lock_digest": "3c2e233381808f05c9a2a8044b6c0a7921562e68a8bf248fe416713e73251f4e"
 }

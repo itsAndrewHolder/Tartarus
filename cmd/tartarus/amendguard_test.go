@@ -52,10 +52,9 @@ func hasRule(rep diag.Report, rule string) bool {
 func TestAmendGuards(t *testing.T) {
 	dir := copyOsCheckSlice(t)
 	t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
-	// A fresh amendment budget: the copy carries core/t_os's own history.
-	if err := os.Remove(filepath.Join(dir, contract.StateFilename)); err != nil && !os.IsNotExist(err) {
-		t.Fatal(err)
-	}
+	// A fresh amendment budget: the copy carries core/t_os's own history, in
+	// its state file and in its lock (CP 9.13a).
+	freshBudget(t, dir, 0)
 	m, err := contract.LoadManifest(dir)
 	if err != nil {
 		t.Fatal(err)
@@ -153,19 +152,47 @@ func TestAmendGuards(t *testing.T) {
 		t.Fatalf("after re-recording the review, want T-AMEND-L1-FIRST, got exit %d: %+v", code, rep.Diagnostics)
 	}
 
-	// Both fixed: the amendment runs.
+	// Both fixed, but another amendment finishes while this one runs (CP
+	// 9.13a): refused, so two amendments never share one number.
 	storeLayer1()
+	plain := amendSandboxFn
+	amendSandboxFn = func(ctx context.Context, image, d string, deps []docker.DepMount, args ...string) (diag.Report, error) {
+		if err := contract.SaveState(dir, &contract.State{Amendments: []contract.Amendment{{Reason: "the other one"}}}); err != nil {
+			t.Error(err)
+		}
+		return plain(ctx, image, d, deps, args...)
+	}
+	lockBefore, _ := os.ReadFile(filepath.Join(dir, contract.LockFilename))
+	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-L0-LOCK") {
+		t.Fatalf("want a refused concurrent amendment, got exit %d: %+v", code, rep.Diagnostics)
+	}
+	if after, _ := os.ReadFile(filepath.Join(dir, contract.LockFilename)); string(after) != string(lockBefore) {
+		t.Fatal("the refused concurrent amendment changed the lock")
+	}
+	amendSandboxFn, sandboxCalls = plain, 0
+	freshBudget(t, dir, 0)
+
+	// The amendment runs.
 	code, rep = runAmendJSON(t, dir)
 	if code != 0 || rep.Status != diag.StatusPass || rep.Amendments != 1 || sandboxCalls != 1 {
 		t.Fatalf("want an amendment (exit 0, amendments 1, one sandbox run), got exit %d, amendments %d, sandbox %d: %+v",
 			code, rep.Amendments, sandboxCalls, rep.Diagnostics)
 	}
 
+	// CP 9.13a: the amendment is counted in the lock, so it stays spent (and
+	// the report warns) once the state file is gone.
+	if lf, err := contract.LoadLock(dir); err != nil || lf.AmendmentsSpent == nil || *lf.AmendmentsSpent != 1 {
+		t.Fatalf("the amended lock must record 1 spent amendment: %+v %v", lf, err)
+	}
+	if err := os.Remove(filepath.Join(dir, contract.StateFilename)); err != nil {
+		t.Fatal(err)
+	}
+
 	// Exact bytes: any later edit needs a new pass (the review goes stale
 	// with it and is named first).
 	appendComment("edited after the amendment")
-	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-REVIEW-STALE") {
-		t.Fatalf("after a new edit, want a refusal, got exit %d: %+v", code, rep.Diagnostics)
+	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-REVIEW-STALE") || rep.Amendments != 1 || !hasRule(rep, "T-L0-STATE") {
+		t.Fatalf("after a new edit and a lost state file, want a refusal that counts 1 amendment and warns, got exit %d, amendments %d: %+v", code, rep.Amendments, rep.Diagnostics)
 	}
 
 	// No bypass flag exists.

@@ -744,6 +744,20 @@ func outputCheckReport(dir string, m *contract.Manifest, rep diag.Report, asJSON
 	return outputReport(rep, asJSON)
 }
 
+// unreadableLock refuses to re-lock over a contract lock that exists but does
+// not parse: its amendments_spent would be lost (CP 9.13a). A missing lock is
+// no error here.
+func unreadableLock(err error) *diag.Diagnostic {
+	if err == nil || os.IsNotExist(err) {
+		return nil
+	}
+	return &diag.Diagnostic{
+		Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
+		Severity: "error", File: contract.LockFilename, Message: err.Error(),
+		Hint: "Restore " + contract.LockFilename + " from version control: it holds the slice's spent amendments.",
+	}
+}
+
 // majorMinor reduces "v0.4.0" or "0.4.0" to "0.4"; ok is false otherwise.
 func majorMinor(v string) (string, bool) {
 	parts := strings.Split(strings.TrimPrefix(strings.TrimSpace(v), "v"), ".")
@@ -1173,6 +1187,20 @@ func cmdCheck(args []string) int {
 		}, *asJSON)
 	}
 
+	prevLock, lockLoadErr := contract.LoadLock(dir)
+	if *phase == diag.PhaseContract {
+		if d := unreadableLock(lockLoadErr); d != nil {
+			return outputCheckReport(dir, m, diag.Report{
+				Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+				Diagnostics: []diag.Diagnostic{*d},
+			}, *asJSON)
+		}
+	}
+	amendments := contract.CountAmendments(prevLock, st)
+	if w := amendments.Warning(); w != "" {
+		fmt.Fprintln(os.Stderr, "warning: "+w)
+	}
+
 	depMounts, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 	if len(depDiags) > 0 {
 		return outputCheckReport(dir, m, diag.Report{
@@ -1181,7 +1209,7 @@ func cmdCheck(args []string) int {
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-deps", Status: diag.StatusFail, Summary: depsSummary(depDiags),
@@ -1193,15 +1221,19 @@ func cmdCheck(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 	if err := ensureImage(ctx, *image, os.Stderr); err != nil {
-		return outputCheckReport(dir, m, imagePullReport(*phase, m.Name, err), *asJSON)
+		rep := imagePullReport(*phase, m.Name, err)
+		rep.Amendments, rep.MaxAmendments = amendments.Spent, m.MaxAmendments
+		return outputCheckReport(dir, m, rep, *asJSON)
 	}
 
 	if *phase == diag.PhaseContract {
 		runnerArgs := append([]string{"contract"}, depFlags...)
-		rep, err := docker.RunInSandboxWithDeps(ctx, *image, dir, depMounts, runnerArgs...)
+		rep, err := contractSandboxFn(ctx, *image, dir, depMounts, runnerArgs...)
+		rep.Amendments, rep.MaxAmendments = amendments.Spent, m.MaxAmendments
 		if err != nil {
 			return outputCheckReport(dir, m, diag.Report{
 				Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+				Amendments: amendments.Spent, MaxAmendments: m.MaxAmendments,
 				Diagnostics: []diag.Diagnostic{{
 					Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
 					Severity: "error", Message: err.Error(),
@@ -1218,6 +1250,10 @@ func cmdCheck(args []string) int {
 				})
 				return outputCheckReport(dir, m, rep, *asJSON)
 			}
+			// CP 9.13a: a re-lock is no amendment, so the count stays; a lock
+			// that had none starts from what the state file has logged (0 when
+			// new).
+			lf.SetAmendments(amendments.Spent)
 			if werr := contract.WriteLock(dir, lf); werr != nil {
 				rep.Status = diag.StatusFail
 				rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
@@ -1240,7 +1276,7 @@ func cmdCheck(args []string) int {
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-ratchet-policy", Status: diag.StatusFail, Summary: "ratchet forbidden on greenfield",
@@ -1268,7 +1304,7 @@ func cmdCheck(args []string) int {
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-contract-lock", Status: diag.StatusFail, Summary: lockErr.Error(),
@@ -1284,7 +1320,7 @@ func cmdCheck(args []string) int {
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-circuit-breaker", Status: diag.StatusFail, Summary: "retry budget exhausted",
@@ -1349,7 +1385,7 @@ func cmdCheck(args []string) int {
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
@@ -1498,7 +1534,7 @@ func cmdCheck(args []string) int {
 
 	rep.Attempt = st.Attempts
 	rep.MaxRetries = m.MaxRetries
-	rep.Amendments = st.BudgetedAmendments()
+	rep.Amendments = amendments.Spent
 	rep.MaxAmendments = m.MaxAmendments
 	return outputCheckReport(dir, m, rep, *asJSON)
 }
@@ -1692,10 +1728,12 @@ func checkCacheInput(dir string, m *contract.Manifest, imageID string, args []st
 	return keyInput, nil
 }
 
-// inspectVerifyImageFn and amendSandboxFn are test seams (CP 8.21d).
+// inspectVerifyImageFn, amendSandboxFn (CP 8.21d) and contractSandboxFn
+// (CP 9.13a) are test seams.
 var (
 	inspectVerifyImageFn = docker.InspectVerifyImage
 	amendSandboxFn       = docker.RunInSandboxWithDeps
+	contractSandboxFn    = docker.RunInSandboxWithDeps
 )
 
 // amendReviewGuard and amendLayer1Guard return the refusal of `tartarus
@@ -1845,44 +1883,65 @@ func cmdAmend(args []string) int {
 		}, *asJSON)
 	}
 
-	if st.BudgetedAmendments() >= m.MaxAmendments {
+	prevLock, lockLoadErr := contract.LoadLock(dir)
+	if d := unreadableLock(lockLoadErr); d != nil {
 		return outputCheckReport(dir, m, diag.Report{
+			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
+			Diagnostics: []diag.Diagnostic{*d},
+		}, *asJSON)
+	}
+	// CP 9.13a: the budget is checked against the committed lock's count too,
+	// so a deleted state file does not reset it; amend's report says so.
+	amendments := contract.CountAmendments(prevLock, st)
+	output := func(rep diag.Report) int {
+		rep.Amendments, rep.MaxAmendments = amendments.Spent, m.MaxAmendments
+		if w := amendments.Warning(); w != "" {
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L0-state", Tool: "tartarus", RuleID: "T-L0-STATE",
+				Severity: "warning", File: contract.StateFilename, Message: w,
+			})
+		}
+		return outputCheckReport(dir, m, rep, *asJSON)
+	}
+
+	if amendments.Spent >= m.MaxAmendments {
+		return output(diag.Report{
 			Status:        diag.StatusAbortAndEscalate,
 			Phase:         diag.PhaseContract,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Diagnostics: []diag.Diagnostic{{
 				Gate:     "L0-circuit-breaker",
 				Tool:     "tartarus",
 				RuleID:   "T-L0-CIRCUIT-BREAKER",
 				Severity: "error",
-				Message:  fmt.Sprintf("Amendment budget exhausted (%d/%d). Escalate to planner/human.", st.BudgetedAmendments(), m.MaxAmendments),
+				Message:  fmt.Sprintf("Amendment budget exhausted (%d/%d). Escalate to planner/human.", amendments.Spent, m.MaxAmendments),
 			}},
-		}, *asJSON)
+		})
 	}
 
 	depMounts, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 	if len(depDiags) > 0 {
-		return outputCheckReport(dir, m, diag.Report{
+		return output(diag.Report{
 			Status:        diag.StatusFail,
 			Phase:         diag.PhaseContract,
 			Slice:         m.Name,
 			Attempt:       st.Attempts,
 			MaxRetries:    m.MaxRetries,
-			Amendments:    st.BudgetedAmendments(),
+			Amendments:    amendments.Spent,
 			MaxAmendments: m.MaxAmendments,
 			Gates: []diag.GateResult{{
 				Name: "L0-deps", Status: diag.StatusFail, Summary: depsSummary(depDiags),
 			}},
 			Diagnostics: depDiags,
-		}, *asJSON)
+		})
 	}
 
 	prevDigest := ""
-	if prevLock, lerr := contract.LoadLock(dir); lerr == nil {
+	if prevLock != nil {
 		prevDigest = prevLock.LockDigest
 	}
 
@@ -1890,13 +1949,13 @@ func cmdAmend(args []string) int {
 	// re-recorded first (no image needed to say so), then Layer 1 must have
 	// passed on these exact bytes.
 	guardRefusal := func(d *diag.Diagnostic) int {
-		return outputCheckReport(dir, m, diag.Report{
+		return output(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 			Attempt: st.Attempts, MaxRetries: m.MaxRetries,
-			Amendments: st.BudgetedAmendments(), MaxAmendments: m.MaxAmendments,
+			Amendments: amendments.Spent, MaxAmendments: m.MaxAmendments,
 			Gates:       []diag.GateResult{{Name: "L0-amend-guard", Status: diag.StatusFail, Summary: d.Message}},
 			Diagnostics: []diag.Diagnostic{*d},
-		}, *asJSON)
+		})
 	}
 	if d := amendReviewGuard(dir, m); d != nil {
 		return guardRefusal(d)
@@ -1905,7 +1964,7 @@ func cmdAmend(args []string) int {
 	ctx, stop := signalContext()
 	defer stop()
 	if err := ensureImage(ctx, *image, os.Stderr); err != nil {
-		return outputCheckReport(dir, m, imagePullReport(diag.PhaseContract, m.Name, err), *asJSON)
+		return output(imagePullReport(diag.PhaseContract, m.Name, err))
 	}
 	if d := amendLayer1Guard(ctx, *image, dir, m, depMounts, depFlags); d != nil {
 		return guardRefusal(d)
@@ -1914,13 +1973,13 @@ func cmdAmend(args []string) int {
 	runnerArgs := append([]string{"amend"}, depFlags...)
 	rep, err := amendSandboxFn(ctx, *image, dir, depMounts, runnerArgs...)
 	if err != nil {
-		return outputCheckReport(dir, m, diag.Report{
+		return output(diag.Report{
 			Status: diag.StatusFail, Phase: diag.PhaseContract, Slice: m.Name,
 			Diagnostics: []diag.Diagnostic{{
 				Gate: "L0-sandbox", Tool: "docker", RuleID: "T-L0-SANDBOX",
 				Severity: "error", Message: err.Error(),
 			}},
-		}, *asJSON)
+		})
 	}
 
 	if rep.Status == diag.StatusPass {
@@ -1931,15 +1990,22 @@ func cmdAmend(args []string) int {
 				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 				Severity: "error", Message: lerr.Error(),
 			})
-			return outputCheckReport(dir, m, rep, *asJSON)
+			return output(rep)
 		}
-		if werr := contract.WriteLock(dir, lf); werr != nil {
+		lf.SetAmendments(amendments.Spent + 1)
+		// The sandbox takes a while: an amendment that finished meanwhile
+		// must not share this one's number.
+		werr := amendedMeanwhile(dir, amendments.Spent)
+		if werr == nil {
+			werr = contract.WriteLock(dir, lf)
+		}
+		if werr != nil {
 			rep.Status = diag.StatusFail
 			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 				Gate: "L0-lock", Tool: "tartarus", RuleID: "T-L0-LOCK",
 				Severity: "error", Message: werr.Error(),
 			})
-			return outputCheckReport(dir, m, rep, *asJSON)
+			return output(rep)
 		}
 		st.Amendments = append(st.Amendments, contract.Amendment{
 			Timestamp:  time.Now().UTC().Format(time.RFC3339),
@@ -1950,13 +2016,29 @@ func cmdAmend(args []string) int {
 		st.Attempts = 0
 		st.ClearRepeats()
 		_ = contract.SaveState(dir, st)
+		amendments = contract.CountAmendments(lf, st)
 	}
 
 	rep.Attempt = st.Attempts
 	rep.MaxRetries = m.MaxRetries
-	rep.Amendments = st.BudgetedAmendments()
-	rep.MaxAmendments = m.MaxAmendments
-	return outputCheckReport(dir, m, rep, *asJSON)
+	return output(rep)
+}
+
+// amendedMeanwhile reports whether the slice's amendment count moved since
+// this amendment read it.
+func amendedMeanwhile(dir string, spent int) error {
+	st, err := contract.LoadState(dir)
+	if err != nil {
+		return err
+	}
+	lf, err := contract.LoadLock(dir)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if now := contract.CountAmendments(lf, st).Spent; now != spent {
+		return fmt.Errorf("another amendment finished while this one ran (%d spent, was %d): run amend again", now, spent)
+	}
+	return nil
 }
 
 func cmdTriage(args []string) int {

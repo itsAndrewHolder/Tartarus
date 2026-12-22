@@ -14,5 +14,6 @@
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "compliance": "portable",
+  "amendments_spent": 0,
   "lock_digest": "d7bde7d0cf02c01af0e3a1a28e6e8a8ba468cf4acbdfed851c8ec076df86a3f8"
 }

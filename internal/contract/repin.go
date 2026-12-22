@@ -166,6 +166,7 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 		!generatedOutputsMatchIgnoringHeader(lf.GeneratedOutputHashes, old.GeneratedOutputHashes, relKey(nm.Header)) {
 		return nil, fmt.Errorf("re-pin would change a pinned input beyond the migration, refusing")
 	}
+	lf.CarryAmendments(old)
 	st, err := LoadState(dir)
 	if err != nil {
 		return nil, err
@@ -176,7 +177,6 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 		return nil, err
 	}
 	if err := WriteLock(dir, lf); err != nil {
-		_ = os.WriteFile(lockPath, oldLock, 0o644)
 		return nil, err
 	}
 	st.Amendments = append(st.Amendments, Amendment{
@@ -184,8 +184,7 @@ func repinLock(dir, reason string, old *Lockfile) (*Lockfile, error) {
 		PrevDigest: old.LockDigest, NewDigest: lf.LockDigest, Mechanical: true,
 	})
 	if err := SaveState(dir, st); err != nil {
-		_ = os.WriteFile(lockPath, oldLock, 0o644)
-		return nil, err
+		return nil, restoreLock(lockPath, oldLock, err)
 	}
 	return lf, nil
 }
@@ -428,6 +427,7 @@ func RepinDeps(dir, reason string) (*Lockfile, []string, error) {
 			old.SchemaVersion, old.TartarusVersion, old.RulebookRev, lf.SchemaVersion, lf.TartarusVersion, lf.RulebookRev)
 	}
 	lf.DepRefresh = &DepRefresh{PrevLockDigest: old.LockDigest, Moved: moved}
+	lf.CarryAmendments(old)
 	st, err := LoadState(dir)
 	if err != nil {
 		return nil, nil, err
@@ -454,7 +454,7 @@ func RepinDeps(dir, reason string) (*Lockfile, []string, error) {
 // restoreLock puts the old lock back after a failed re-pin and reports both
 // failures if the restore fails too.
 func restoreLock(lockPath string, oldLock []byte, cause error) error {
-	if rerr := os.WriteFile(lockPath, oldLock, 0o644); rerr != nil {
+	if rerr := replaceLockFile(filepath.Dir(lockPath), oldLock); rerr != nil {
 		return fmt.Errorf("%w; restoring the old lock also failed: %v (restore %s by hand)", cause, rerr, lockPath)
 	}
 	return fmt.Errorf("%w (old lock restored, nothing logged)", cause)

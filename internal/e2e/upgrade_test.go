@@ -166,8 +166,12 @@ func TestUpgradeE2E(t *testing.T) {
 	if code != 0 || rep.Status != diag.StatusPass {
 		t.Fatalf("upgraded slice must verify with the 0.4.0 binary:\n%s", raw)
 	}
-	if rep.Amendments != 0 {
-		t.Fatalf("the upgrade must not spend the amendment budget, got %d", rep.Amendments)
+	committed, err := contract.LoadLock(fixture(root, "examples", "ringbuf"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spent := contract.CountAmendments(committed, &contract.State{}).Spent; rep.Amendments != spent {
+		t.Fatalf("the upgrade must neither spend nor reset the amendment budget, got %d, committed %d", rep.Amendments, spent)
 	}
 }
 

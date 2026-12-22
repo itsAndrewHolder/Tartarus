@@ -11,5 +11,6 @@
     "test_mc99.c": "9901f125a5f704298f97e7fc861f9dcc40df9d5f91660958a8a080d0a457fd5c"
   },
   "compliance": "c99_strict",
+  "amendments_spent": 1,
   "lock_digest": "122c05e1696f0610d915fbbae50f299834dfad395b32f4ba6760183ee5a40a85"
 }

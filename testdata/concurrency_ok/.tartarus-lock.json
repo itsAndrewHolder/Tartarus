@@ -10,5 +10,6 @@
   "test_hashes": {
     "test_concurrency_ok.c": "bdd472ae337c7de97fdd1816660a29a14fefbfb22b2222ea710f2e5d34fa5754"
   },
+  "amendments_spent": 0,
   "lock_digest": "f009f1df1e811f7eccaaa346bffcc25041a43052e779bb3e47686611d1a1f220"
 }

@@ -17,5 +17,6 @@
     "bench.c": "8aac15b300cbbb3d6ca451ce7ca110afcb3f627e844c3f6fc5d0bde9b3d4bccd"
   },
   "compliance": "c89_lp64",
+  "amendments_spent": 1,
   "lock_digest": "23655de64c71e3d0e35a29def311454994c3784dd42bf2b55f90c01fb951903d"
 }

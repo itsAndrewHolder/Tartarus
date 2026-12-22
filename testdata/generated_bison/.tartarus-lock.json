@@ -17,5 +17,6 @@
     "parser.c": "43d6851ec7d77b2a9f221286f4ba487a9da5ac61a6d7b79c812d14dded3e6710"
   },
   "compliance": "portable",
+  "amendments_spent": 1,
   "lock_digest": "b02398ecac573ad35b53adb7b5f056eb444bb0184384f09f0fc263977310849e"
 }

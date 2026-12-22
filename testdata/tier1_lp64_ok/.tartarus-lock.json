@@ -11,5 +11,6 @@
     "test_u64add.c": "596fa9da5385d5ef747bbe75378f1e3cc35f676760f17656b86878681fd368ea"
   },
   "compliance": "c89_lp64",
+  "amendments_spent": 1,
   "lock_digest": "7462682e10ed00bfbf2f3d39fefbb246a9c7b67fef2572948cd686661cf8d9b8"
 }

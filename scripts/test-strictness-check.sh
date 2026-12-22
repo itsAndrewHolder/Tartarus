@@ -8,7 +8,8 @@
 # are covered too, and the CP 8.13 free re-pin listing; CP 8.21h adds names
 # held in Go constants (kind g) and sign-loosening's key discovery without
 # --key (temp HOME); CP 8.21c adds kind l (docs/bug-classes.json and
-# docs/asm-budget.json). Ends with
+# docs/asm-budget.json); CP 9.13a adds the locks' spent amendments (kind e).
+# Ends with
 # "test-strictness-check: all tests passed".
 set -eu
 
@@ -512,6 +513,83 @@ printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.js
 printf '{"slice": "t_b", "header_hash": "h2", "dep_locks": {"t_a": "a2"}, "lock_digest": "b3"}\n' >"$T/core/t_b/.tartarus-lock.json"
 expect_pass "an amendment is no free re-pin" "OK: no unsigned loosening"
 grep -q '^REPIN' "$WORK/out" && fail "amendment listed as a free re-pin"
+
+# Spent amendments (CP 9.13a): the lock's amendments_spent never drops below
+# the base or any commit since.
+spent_lock() { # <path under $T> <count or empty>
+    if [ -n "$2" ]; then
+        printf '{\n  "slice": "x",\n  "amendments_spent": %s,\n  "lock_digest": "d1"\n}\n' "$2" >"$T/$1/.tartarus-lock.json"
+    else
+        printf '{\n  "slice": "x",\n  "lock_digest": "d1"\n}\n' >"$T/$1/.tartarus-lock.json"
+    fi
+}
+spent_commit() {
+    gitc "$T" add -A || fail "git add spent"
+    gitc "$T" commit -qm spent || fail "git commit spent"
+}
+spent_base() { # the count is in the base itself
+    fresh; spent_lock core/t_a 3
+    mkdir -p "$T/testdata/fx"
+    printf '{"name": "fx"}\n' >"$T/testdata/fx/tartarus.json"
+    spent_lock testdata/fx 0
+    spent_commit
+    gitc "$T" checkout -qb work || fail "git checkout spent"
+}
+spent_base; expect_pass "spent count unchanged"
+spent_lock core/t_a 4; expect_pass "spent count raised"
+spent_lock core/t_a 2
+expect_fail "kind e spent count lowered" "LOOSENING e core/t_a/.tartarus-lock.json:3 amendments_spent 3 -> 2"
+spent_lock core/t_a ''
+expect_fail "kind e spent count dropped" "LOOSENING e core/t_a/.tartarus-lock.json:0 amendments_spent 3 -> removed"
+spent_lock core/t_a '"3"'
+expect_fail "kind e spent count unreadable" "LOOSENING e core/t_a/.tartarus-lock.json:0 amendments_spent 3 -> removed"
+spent_base; rm "$T/core/t_a/.tartarus-lock.json"
+expect_fail "kind e lock deleted" "LOOSENING e core/t_a/.tartarus-lock.json:0 amendments_spent 3 -> lock removed"
+spent_commit; spent_lock core/t_a 0; spent_commit
+expect_fail "kind e lock deleted and written again" "LOOSENING e core/t_a/.tartarus-lock.json:3 amendments_spent 3 -> 0"
+stage L-100 e; sign_all; expect_pass "kind e spent count signed"
+spent_base; spent_lock testdata/fx ''
+expect_fail "kind e spent count of a fixture" "LOOSENING e testdata/fx/.tartarus-lock.json:0 amendments_spent 0 -> removed"
+rm -r "$T/testdata/fx"; expect_pass "a retired fixture takes its lock along"
+# Recorded on the branch only: the base has no count yet.
+fresh; spent_lock core/t_a ''; spent_commit; gitc "$T" checkout -qb work || fail "git checkout spent 2"
+spent_lock core/t_a 5; expect_pass "first count recorded"
+spent_commit; spent_lock core/t_a 1; spent_commit
+expect_fail "kind e count of this branch lowered" "LOOSENING e core/t_a/.tartarus-lock.json:3 amendments_spent 5 -> 1"
+rm "$T/core/t_a/.tartarus-lock.json"
+expect_fail "kind e lock of this branch deleted" "LOOSENING e core/t_a/.tartarus-lock.json:0 amendments_spent 5 -> lock removed"
+# Recorded in a spelling that no line pattern finds, on an odd path, and in a
+# directory with no manifest.
+spent_base; mkdir -p "$T/testdata/f	x y"
+printf '{"slice": "x",\n "\\u0061mendments_spent":\n 6}\n' | tee "$T/core/t_a/.tartarus-lock.json" >"$T/testdata/f	x y/.tartarus-lock.json"
+spent_commit; spent_lock core/t_a 3; spent_lock "testdata/f	x y" 2
+expect_fail "kind e escaped spelling" "LOOSENING e core/t_a/.tartarus-lock.json:3 amendments_spent 6 -> 3"
+expect_fail "kind e odd path" "LOOSENING e testdata/f.x y/.tartarus-lock.json:3 amendments_spent 6 -> 2"
+# Recorded on a side branch whose merge took the old lock back.
+spent_base; gitc "$T" checkout -qb side || fail "git checkout side"
+spent_lock core/t_a 6; spent_commit
+gitc "$T" checkout -q work || fail "git checkout work"
+printf 'x\n' >"$T/note"; spent_commit
+gitc "$T" merge -q --no-ff -s ours -m merge side || fail "git merge side"
+expect_fail "kind e count of a merged side branch" "LOOSENING e core/t_a/.tartarus-lock.json:3 amendments_spent 6 -> 3"
+# A moved slice keeps its count; a fixture with the same slice name that stood
+# beside it all along is no move.
+spent_base; mv "$T/testdata/fx" "$T/testdata/fz"; expect_pass "a moved fixture with its count"
+spent_base; spent_lock testdata/fx 4; spent_commit
+mv "$T/testdata/fx" "$T/testdata/fz"; spent_lock testdata/fz 0; spent_commit
+expect_fail "kind e count lost in a move" "LOOSENING e testdata/fz/.tartarus-lock.json:0 amendments_spent 4 (as testdata/fx/.tartarus-lock.json) -> 0"
+grep -q 'core/t_a/.tartarus-lock.json' "$WORK/out" && fail "a neighbour with the same slice name was taken for the move"
+# The old place now holds another slice, and the new place held another one.
+mkdir -p "$T/testdata/fx"; printf '{"slice": "y", "amendments_spent": 9}\n' >"$T/testdata/fx/.tartarus-lock.json"
+expect_fail "kind e count lost in a move, old place reused" "LOOSENING e testdata/fz/.tartarus-lock.json:0 amendments_spent 4 (as testdata/fx/.tartarus-lock.json) -> 0"
+spent_base; spent_lock testdata/fx 4
+mkdir -p "$T/testdata/fz"; printf '{"slice": "y", "amendments_spent": 0}\n' >"$T/testdata/fz/.tartarus-lock.json"; spent_commit
+rm -r "$T/testdata/fx"; spent_lock testdata/fz 0
+expect_fail "kind e count lost in a move onto another slice" "LOOSENING e testdata/fz/.tartarus-lock.json:0 amendments_spent 4 (as testdata/fx/.tartarus-lock.json) -> 0"
+# A lock without a usable name is still counted.
+spent_base; printf '{"slice": ["x"], "amendments_spent": 7}\n' >"$T/testdata/fx/.tartarus-lock.json"; spent_commit
+printf '{"slice": ["x"], "amendments_spent": 6}\n' >"$T/testdata/fx/.tartarus-lock.json"
+expect_fail "kind e lock without a name" "LOOSENING e testdata/fx/.tartarus-lock.json:1 amendments_spent 7 -> 6"
 
 # (f) Verify block of a done card
 fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/thing.sh --strict' 'scripts/thing.sh'

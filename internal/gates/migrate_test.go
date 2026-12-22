@@ -337,3 +337,38 @@ func TestMigrateDisallowedFlagsAndLiteralMasking(t *testing.T) {
 		}
 	}
 }
+
+// TestAmendmentCountCarriedByMigrate (CP 9.13a): a mechanical promotion
+// re-locks the slice and keeps its spent amendments.
+func TestAmendmentCountCarriedByMigrate(t *testing.T) {
+	tmp := t.TempDir()
+	copyDirForMigrateTest(t, filepath.Join("..", "..", "testdata", "migrate_c99"), tmp)
+	m, err := contract.LoadManifest(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old, err := contract.ComputeLock(tmp, m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(filepath.Join(tmp, contract.LockFilename)); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	old.SetAmendments(2)
+	if err := contract.WriteLock(tmp, old); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := PromoteSliceMetadata(tmp, m, contract.CompliancePortable, version.Number); err != nil {
+		t.Fatalf("PromoteSliceMetadata: %v", err)
+	}
+	lf, err := contract.LoadLock(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if lf.LockDigest == old.LockDigest {
+		t.Fatal("the promotion did not re-lock the slice")
+	}
+	if lf.AmendmentsSpent == nil || *lf.AmendmentsSpent != 2 {
+		t.Fatalf("amendments_spent = %v, want 2", lf.AmendmentsSpent)
+	}
+}

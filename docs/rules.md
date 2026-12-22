@@ -11,7 +11,7 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 869ff1537b68c9e0897c11258d5fb2af9ed0445ec3d03299fef2e0e4dd29d921 -->
+<!-- source-sha256: 6d4274832fc4fca1756326b8ae1a1d6a7ee0a40b7e657541c322b6c1dce5acf2 -->
 
 Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
@@ -67,7 +67,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 | `T-L0-RED-PHASE-TIMEOUT` | `L0` | Stub test binary timed out during Layer 0 red-phase. | Remove any infinite loops from the stub or test harness. _(fix: `none`)_ | - |
 | `T-L0-REVIEW-DRIFT` | `L0` | The locked review attestation (.tartarus-review.json) changed after the contract lock. | Restore the locked .tartarus-review.json, or re-review the slice and run 'tartarus amend <dir> --reason "..."' if the attestation genuinely changed. _(fix: `none`)_ | - |
 | `T-L0-SANDBOX` | `L0` | Docker sandbox invocation failed before verification could complete. | Ensure dockerd is running, then run 'tartarus doctor'. Tartarus pulls the pinned image automatically. For a local build: TARTARUS_IMAGE=tartarus:dev make image. _(fix: `none`)_ | - |
-| `T-L0-STATE` | `L0` | .tartarus-state.json is unreadable or corrupt. | Inspect .tartarus-state.json for valid JSON or remove it if uninitialized. _(fix: `none`)_ | - |
+| `T-L0-STATE` | `L0` | .tartarus-state.json is unreadable, or missing or behind the lock's amendment count. | Repair .tartarus-state.json or restore it from a backup. Never delete it on a locked slice: it holds the amendment history that 'tartarus repin --deps' follows, and deleting it does not reset max_amendments. _(fix: `none`)_ | - |
 | `T-L0-TIER-CONTAGION` | `L0` | A slice depends on a slice of a less portable tier, or a non-quarantine slice depends on quarantine code. | Raise the dependent's compliance tier honestly (with a compliance_reason), or move the needed code behind a portable interface in a slice of the dependent's tier or lower. _(fix: `none`)_ | - |
 | `T-L0-VERSION-SKEW` | `L0` | The slice's tartarus_version (major.minor) differs from this Tartarus CLI. | Run 'tartarus upgrade <dir> --to <version>' (dry run first, then --apply), or install the release a newer slice targets. _(fix: `none`)_ | - |
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |

@@ -13,5 +13,6 @@
     "stack-oob": "1beb948468103aa65da6d9eab6c814f8938d187f9cf159e9759045a5dd208eee"
   },
   "compliance": "portable",
+  "amendments_spent": 2,
   "lock_digest": "552301ec7a937f555235121f77969b83e36bc8b467e1f17abd96d66cf09c4d82"
 }

@@ -11,5 +11,6 @@
     "test_d17.c": "1d54ebb3b2d9e5998239ddc1d128f8e23d555fde5d0f30b4ec2ca4a9f390fb84"
   },
   "compliance": "c17_strict",
+  "amendments_spent": 1,
   "lock_digest": "0655db4d28e5fc580ed89b99ce6ce35e45b606d25bfad9c14f27100d954ae92c"
 }

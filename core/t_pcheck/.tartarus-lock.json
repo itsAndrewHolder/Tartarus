@@ -13,5 +13,6 @@
   "formal_hashes": {
     "formal_t_pcheck.c": "cc964c51b74988b0e7ab95bb7b3bc6b01a388bb193dd8ba0b4ca0ac0527cb183"
   },
+  "amendments_spent": 5,
   "lock_digest": "c0c13a8cb28a9dff1f24aa14626645f10df8eb1f4291a10f7b4ba5fbd56b0260"
 }

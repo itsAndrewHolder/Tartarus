@@ -10,5 +10,6 @@
   "test_hashes": {
     "test_hot_assert.c": "ccf81ccabfb9103c06db28e08d0835cacee45a243db0f9fec71ec1f94e6cca15"
   },
+  "amendments_spent": 0,
   "lock_digest": "1641089f4eb6e8c95204f0287f131648e5a27df7ce27a396b48ece31c4fac505"
 }

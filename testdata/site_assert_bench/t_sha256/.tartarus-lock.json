@@ -17,5 +17,6 @@
     "bench_sha256.c": "2d280fa1cb0941b158e9579590a9ffd25d9a88e9b6a62a79ae190950b6d7c4e1"
   },
   "compliance": "portable",
+  "amendments_spent": 0,
   "lock_digest": "b0af48605ab8fbc972506ca2c117ce54cf37c395869a73f2f3407eaa9401fd0c"
 }

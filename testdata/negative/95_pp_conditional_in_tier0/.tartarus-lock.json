@@ -9,5 +9,6 @@
   "test_hashes": {
     "test_ppcond.c": "6efa958c0abb76b9f2bf9e1c436624c0e7e0b4cf062cebabbb61f5d85c2c8bc3"
   },
+  "amendments_spent": 0,
   "lock_digest": "b40f0c8d8000881ad8e1f325339849cfaa2dabdd88c8bfa8bc6ec199a2ab87a7"
 }

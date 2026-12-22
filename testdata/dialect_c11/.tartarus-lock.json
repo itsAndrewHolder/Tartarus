@@ -11,5 +11,6 @@
     "test_d11.c": "0df6b553d1aa27d45e8c90ea526389e905e712b11143302ffa3bf4d158ea2c07"
   },
   "compliance": "c11_strict",
+  "amendments_spent": 1,
   "lock_digest": "901c7fddc0aad16bf8b42b5be5484f0081cac4af3aac29b1a6e8f047a291abd0"
 }

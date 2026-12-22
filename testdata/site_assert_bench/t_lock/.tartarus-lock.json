@@ -21,5 +21,6 @@
     "t_sha256": "b0af48605ab8fbc972506ca2c117ce54cf37c395869a73f2f3407eaa9401fd0c"
   },
   "compliance": "portable",
+  "amendments_spent": 0,
   "lock_digest": "bb0375d9cdbaecd03a9682e4525dc6739be59dc05e818a7b6c3ff1da7e7b1e89"
 }

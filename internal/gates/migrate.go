@@ -1195,6 +1195,7 @@ func PromoteSliceMetadata(dir string, m *contract.Manifest, toTier, ver string) 
 		rollback()
 		return noop, err
 	}
+	lf.CarryAmendments(old)
 	if err := contract.WriteLock(dir, lf); err != nil {
 		rollback()
 		return noop, err

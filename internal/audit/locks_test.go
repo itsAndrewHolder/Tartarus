@@ -51,6 +51,9 @@ func relock(t *testing.T, dir string) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if old, err := contract.LoadLock(dir); err == nil {
+		lf.CarryAmendments(old)
+	}
 	if err := contract.WriteLock(dir, lf); err != nil {
 		t.Fatal(err)
 	}

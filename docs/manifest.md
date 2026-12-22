@@ -260,6 +260,26 @@ nothing it owns changed (record or not), the checkpoint report's Loosening
 figure names each one, and a moved pin that does not equal its dependency's
 current lock is a kind e loosening.
 
+### Spent amendments
+
+The lock also records how many budgeted amendments the slice has used, in
+`amendments_spent` (CP 9.13a; beside the digest, never inside it, so no digest
+and no `dep_locks` pin depends on it). The history itself is in
+`.tartarus-state.json`, which git ignores. `max_amendments` is checked against
+the larger of the two numbers, and every report shows that number, so deleting
+the state file resets nothing. When the state file is missing or behind the
+lock, `amend` adds a `T-L0-STATE` warning to its report and `check` prints the
+same line on stderr; both name the two numbers.
+
+Only `amend` raises the count. `repin --deps`, `upgrade`, `migrate`, `gen` and
+a repeated contract phase carry it forward unchanged, and Tartarus refuses to
+write a lock that would lower or drop it, or to replace a lock it cannot read.
+A lock without the field (older than CP 9.13a) still verifies, and only the
+state file counts for it until the next amendment or contract phase records the
+number; a new slice starts at 0. `scripts/strictness-check.sh` compares every
+lock with the base and with every commit since: a count that is lower, gone, or
+lost when a lock was deleted or its slice moved is a kind e loosening.
+
 ### Non-portability is loud
 
 `check` and `amend` attach `compliance_report` to every contract and verify

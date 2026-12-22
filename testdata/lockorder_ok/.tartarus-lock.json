@@ -10,5 +10,6 @@
   "test_hashes": {
     "test_lockorder_ok.c": "b2ca5a7f7ec7fea8109922858cb1048001ff17c7201b3b164e3d6325988d3a7b"
   },
+  "amendments_spent": 0,
   "lock_digest": "aa549e1be0354904a9030c7e933c9d6255930ebb428e380d09e5bea8d7a0a1c3"
 }

@@ -10,5 +10,6 @@
   "test_hashes": {
     "test_abba.c": "11aa180604d17fd5a9e8e353aa3002af3aacb9766b2479f02a50d37b969e2641"
   },
+  "amendments_spent": 0,
   "lock_digest": "222ecac4653270b0194ea755117a680d011961ffeb484638cdfb29c435960d90"
 }

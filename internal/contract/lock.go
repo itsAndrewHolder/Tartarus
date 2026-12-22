@@ -83,7 +83,13 @@ type Lockfile struct {
 	// inside it; tracked in git, so scripts/strictness-check.sh lists every
 	// free re-pin in each checkpoint report. A later amendment drops it.
 	DepRefresh *DepRefresh `json:"dep_refresh,omitempty"`
-	LockDigest string      `json:"lock_digest"`
+	// AmendmentsSpent is how many budgeted amendments the slice has used
+	// (CP 9.13a). The state file that logs them is git-ignored, so deleting it
+	// used to reset the count; this copy is tracked in git, beside the digest
+	// and never inside it. A lock from before CP 9.13a has none and verifies
+	// as before. Read it through CountAmendments.
+	AmendmentsSpent *int   `json:"amendments_spent,omitempty"`
+	LockDigest      string `json:"lock_digest"`
 }
 
 // DepRefresh is the lock's record of a free dependency re-pin.
@@ -150,6 +156,48 @@ func (s *State) BudgetedAmendments() int {
 	}
 	return n
 }
+
+// AmendmentCount is a slice's spent amendments as its lock and its state file
+// each record them (CP 9.13a).
+type AmendmentCount struct {
+	Spent   int // the larger of the two: what max_amendments is checked against
+	InLock  int
+	InState int
+}
+
+// CountAmendments is the one source of a slice's spent amendments: the
+// committed lock's amendments_spent or the state file's budgeted count,
+// whichever is larger. lf is nil for a slice without a lock.
+func CountAmendments(lf *Lockfile, st *State) AmendmentCount {
+	c := AmendmentCount{InState: st.BudgetedAmendments()}
+	if lf != nil && lf.AmendmentsSpent != nil {
+		c.InLock = *lf.AmendmentsSpent
+	}
+	c.Spent = max(c.InLock, c.InState)
+	return c
+}
+
+// Warning names both numbers when the state file is missing or behind the
+// lock, and is empty otherwise.
+func (c AmendmentCount) Warning() string {
+	if c.InState >= c.InLock {
+		return ""
+	}
+	return fmt.Sprintf("%s records %d budgeted amendment(s) but the committed %s records %d: the state file is missing or behind, and %d counts against max_amendments",
+		StateFilename, c.InState, LockFilename, c.InLock, c.Spent)
+}
+
+// CarryAmendments copies old's amendment count unchanged: every lock writer
+// except amend calls it, because only an amendment spends the budget.
+func (lf *Lockfile) CarryAmendments(old *Lockfile) {
+	lf.AmendmentsSpent = nil
+	if old != nil && old.AmendmentsSpent != nil {
+		lf.SetAmendments(*old.AmendmentsSpent)
+	}
+}
+
+// SetAmendments records n spent amendments in the lock.
+func (lf *Lockfile) SetAmendments(n int) { lf.AmendmentsSpent = &n }
 
 // ClearRepeats forgets the recorded fingerprint history (CP 1.3). Called on a
 // clean verify pass and on a fresh contract lock: a clean slate ends the streak.
@@ -449,14 +497,56 @@ func computeLock(sliceDir string, m *Manifest, oracleDiffLines []string, depLock
 	}, nil
 }
 
-// WriteLock writes .tartarus-lock.json inside sliceDir.
+// WriteLock writes .tartarus-lock.json inside sliceDir. It refuses to lower or
+// drop the amendment count of the lock it replaces (CP 9.13a), so a writer
+// that forgets CarryAmendments fails instead of resetting the budget; a lock
+// that does not parse is not replaced either, since its count is unknown. The
+// file is replaced in one step, so a failed write leaves the old lock whole.
 func WriteLock(sliceDir string, lf *Lockfile) error {
+	if lf.AmendmentsSpent != nil && *lf.AmendmentsSpent < 0 {
+		return fmt.Errorf("refusing to write %s: amendments_spent is negative (%d)", LockFilename, *lf.AmendmentsSpent)
+	}
+	old, err := LoadLock(sliceDir)
+	if err != nil && !os.IsNotExist(err) {
+		return fmt.Errorf("refusing to replace an unreadable lock (restore it from version control): %w", err)
+	}
+	if err == nil && old.AmendmentsSpent != nil {
+		if lf.AmendmentsSpent == nil {
+			return fmt.Errorf("refusing to write %s: it would drop amendments_spent (%d)", LockFilename, *old.AmendmentsSpent)
+		}
+		if *lf.AmendmentsSpent < *old.AmendmentsSpent {
+			return fmt.Errorf("refusing to write %s: it would lower amendments_spent from %d to %d", LockFilename, *old.AmendmentsSpent, *lf.AmendmentsSpent)
+		}
+	}
 	data, err := json.MarshalIndent(lf, "", "  ")
 	if err != nil {
 		return err
 	}
-	data = append(data, '\n')
-	return os.WriteFile(filepath.Join(sliceDir, LockFilename), data, 0644)
+	return replaceLockFile(sliceDir, append(data, '\n'))
+}
+
+func replaceLockFile(sliceDir string, data []byte) error {
+	tmp, err := os.CreateTemp(sliceDir, LockFilename+".tmp-*")
+	if err != nil {
+		return err
+	}
+	_, err = tmp.Write(data)
+	if err == nil {
+		err = tmp.Chmod(0o644)
+	}
+	if err == nil {
+		err = tmp.Sync()
+	}
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err == nil {
+		err = os.Rename(tmp.Name(), filepath.Join(sliceDir, LockFilename))
+	}
+	if err != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return err
 }
 
 // LoadLock reads .tartarus-lock.json inside sliceDir.
@@ -468,6 +558,9 @@ func LoadLock(sliceDir string) (*Lockfile, error) {
 	var lf Lockfile
 	if err := json.Unmarshal(data, &lf); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", LockFilename, err)
+	}
+	if lf.AmendmentsSpent != nil && *lf.AmendmentsSpent < 0 {
+		return nil, fmt.Errorf("parse %s: amendments_spent is negative (%d)", LockFilename, *lf.AmendmentsSpent)
 	}
 	return &lf, nil
 }

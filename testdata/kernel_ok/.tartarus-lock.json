@@ -11,5 +11,6 @@
     "test_kok.c": "f7b97c128d1958c61e91e6086885875cefdcdd71831fd30b6515c09bcd9b9ea4"
   },
   "compliance": "gnu11_kernel",
+  "amendments_spent": 1,
   "lock_digest": "c31ab267106476720203b80cdeb18652d3281bfda9f60280bd8808d22bb5f165"
 }

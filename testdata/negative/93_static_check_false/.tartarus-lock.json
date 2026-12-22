@@ -11,5 +11,6 @@
     "test_probe.c": "cd74130aa38a72b0c292caf70e125123050150efe1cbd6c49c8d697431b9a7a7"
   },
   "compliance": "portable",
+  "amendments_spent": 0,
   "lock_digest": "1c0d069ce2027ab85ad135f22966cc2cea94dd6b26c97ab1ed5cadd9623cea6d"
 }

@@ -26,5 +26,6 @@
     "gen_stub.h": "1b85fb23672427e41105ba005bce5da5888f450f7e6e32be8e8bc1999f07b732"
   },
   "compliance": "portable",
+  "amendments_spent": 1,
   "lock_digest": "daf3ed519a381aa87faebe0d1e6dc3b8bb1e77f685088e6a242f849bd5b9becc"
 }

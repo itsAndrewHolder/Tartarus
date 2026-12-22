@@ -1130,6 +1130,19 @@
       ],
       "reason": "Andrew approved on 2026-12-21 (CP 9.13 ruling 2). Q25 confines t_os_thread_create strictly to core/t_threads start-up pool initialization (t_threads_init); every other slice, escaped address, or start-reachable path is rejected with T-L1-THREAD-CREATE. Centralized in Go with zero slice names in C++.",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPYtuvaRpeSW6U8iFPZMgHyqkYPo2eRIQIamMqMzizb043\nWHwaVsqq/coX2AWqLZNXKWpqo30+yP4+6wjKk3nA8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-086",
+      "date": "2026-12-21",
+      "checkpoint": "9.13a",
+      "kind": "k",
+      "what": "The strictness guard gains the spent-amendment ratchet: a lock's amendments_spent that is lower than the highest value recorded in the base or in any commit since, that is gone, or that was lost when the lock was deleted or its slice moved, is a loosening of kind e; the guard suite covers each. No existing rule changes",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=09c81bb656f4518f26c64ef9dfc4aebdea05ba5f9d7f736962bac7847d266ff2",
+        "scripts/test-strictness-check.sh:0 sha256=3586c9b6d64d69ce3756d732315f3d385fa10abf7d8a5d1c7b400d75ba1b4bc2"
+      ],
+      "reason": "Andrew 2026-12-21: yes, as a small checkpoint before 9.14 (card CP 9.13a, step 4), after a deleted state file reset 94 amendment budgets",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHRa8/UcQTyH/r4mBTrcHZm35JKZ/gN9N7vud5ljnz4XYt\nTrjriEKNQrAGKQJgnaxJiMS3N0i0WRNYmm45TDngw=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -11,5 +11,6 @@
     "test_dgnuxx17.cpp": "31e240ab9b66ae8f2807a68f9f8263c4e4380dbf0298ccc61f39a59df02c2321"
   },
   "compliance": "gnu++17_linux",
+  "amendments_spent": 1,
   "lock_digest": "ada2360da51eafecdb061821d2eab0b5d5a120c12b16f27e90e51d2cef774cb0"
 }

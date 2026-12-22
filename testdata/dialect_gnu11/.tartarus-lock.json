@@ -11,5 +11,6 @@
     "test_g11.c": "621379decb25688f47f03a8313eb5806f5f80a19f8b435798bbeae43f92b3af1"
   },
   "compliance": "gnu11_linux",
+  "amendments_spent": 1,
   "lock_digest": "14ac88b79ea54de1e87c5a1637130df035e63c66b2076039ca7ebb5b65cdc127"
 }

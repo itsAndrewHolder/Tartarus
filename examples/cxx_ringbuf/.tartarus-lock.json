@@ -14,5 +14,6 @@
     "formal/ringbuf_harness.cpp": "9738471b075310ea1ca6653fd71185f6b3339b32215c9dd4c1fe8b7947934a35"
   },
   "compliance": "cxx17_strict",
+  "amendments_spent": 2,
   "lock_digest": "9f3f5e4113bc26b43fa0307c201d61db1d303e47a5c565cd9f7d8f162f01fb2b"
 }

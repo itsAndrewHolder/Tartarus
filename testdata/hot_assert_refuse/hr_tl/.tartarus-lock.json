@@ -10,5 +10,6 @@
   "test_hashes": {
     "test_hr_tl.c": "e9330b38b9bc83973db9def43c18074c123c557f42878b752dd9460e619088a5"
   },
+  "amendments_spent": 0,
   "lock_digest": "dc68ab8a7c61aad660765a11d44e0b2e19c91c00ef12ba4e3fc6250cf4f4303f"
 }

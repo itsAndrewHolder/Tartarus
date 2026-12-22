@@ -1092,6 +1092,7 @@ func GenerateContainer(reg *Registry, req ContainerRequest, sliceDir string) (*G
 				rollback()
 				return nil, fmt.Errorf("recompute lock: %w", err)
 			}
+			newLock.CarryAmendments(lf)
 			if err := contract.WriteLock(absSlice, newLock); err != nil {
 				rollback()
 				return nil, fmt.Errorf("write lock: %w", err)

@@ -21,5 +21,6 @@
   },
   "compliance": "portable",
   "memory": "static",
+  "amendments_spent": 2,
   "lock_digest": "edad00091eb8daffe2095806acc7e16428fa945b254fbb4c37635dd3dab95a7f"
 }

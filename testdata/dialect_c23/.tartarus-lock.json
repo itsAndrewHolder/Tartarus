@@ -11,5 +11,6 @@
     "test_d23.c": "8b4356e3baa46e96ff4988b5071ea6e0822262abbdf5824b3ca1ce395311aecb"
   },
   "compliance": "c23_strict",
+  "amendments_spent": 1,
   "lock_digest": "5513bb8fbcb9f41ec35b9e352458d9dec0a9d08e11adaa48f886ba182268e8dd"
 }

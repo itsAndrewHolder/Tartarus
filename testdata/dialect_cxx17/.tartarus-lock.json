@@ -11,5 +11,6 @@
     "test_dcxx17.cpp": "ec3976148e770a54535cdf04d088a7427cda7d6c30abc5010b13942fa7166d4c"
   },
   "compliance": "cxx17_strict",
+  "amendments_spent": 1,
   "lock_digest": "aae4bb76d3ce606009f178de508c6d4884434170e3e0840a3fdc1ed0b25fc654"
 }
