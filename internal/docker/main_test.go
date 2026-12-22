@@ -7,6 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 // hostWorkHelperEnv makes the test binary the registered process of
@@ -22,6 +24,7 @@ func TestMain(m *testing.M) {
 	if dir := os.Getenv(hostWorkHelperEnv); dir != "" {
 		os.Exit(hostWorkHelper(dir))
 	}
+	scripttest.Once("internal/docker") // after the helper, which starts nothing
 	_ = os.Setenv(TokenDirEnv, "off")
 	stamps, err := os.MkdirTemp("", "docker-test-stamps.")
 	if err != nil {

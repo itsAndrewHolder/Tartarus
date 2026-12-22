@@ -20,7 +20,7 @@ var gateCodeDigests = map[string]string{
 
 // closureSourceDigest is srcdigest.Digest of the sources the table was
 // generated from (a run from the source tree checks it).
-const closureSourceDigest = "127c1374f6528f3a54921fa0d65db5a388c37e8d859727816b095227f3cbeef3"
+const closureSourceDigest = "927f5c6d336b539424a791908d79a96eec5682e0dbfc1f660f2f3d1708b3fb38"
 
 // closureEmbedPatterns are the module's //go:embed patterns; the digest
 // covers the files they match.

@@ -22,6 +22,7 @@
 #       step that holds the timing lock is not stuck behind it
 #   T12 go's test limit: 20 minutes by default, after the caller's other
 #       GOFLAGS; the caller's own -timeout wins
+#   T13 the scope limits memory and the number of tasks
 #   T9  refusals and progress: an unreachable inherited registration, a wait
 #       that outlives TARTARUS_QUIET_WAIT, a line per TARTARUS_QUIET_NOTE
 set -eu
@@ -411,5 +412,17 @@ for pair in '|-timeout=20m' '-mod=mod|-mod=mod -timeout=20m' '-timeout=5m|-timeo
 	got=$(GOFLAGS=${pair%%|*} "$HB" bash -c 'printf %s "$GOFLAGS"') || fail "T12: host-bounded failed with GOFLAGS='${pair%%|*}'"
 	[ "$got" = "${pair#*|}" ] || fail "T12: GOFLAGS='${pair%%|*}' became '$got', want '${pair#*|}'"
 done
+
+# --- T13: the scope limits memory and the number of tasks ---
+for v in new old; do
+	for want in MemoryMax=4G MemorySwapMax=0 TasksMax=2048; do
+		grep -qx -e "$want" "$WORK/sr-$v.args" || fail "T13: $want not passed to systemd-run: $(cat "$WORK/sr-$v.args")"
+	done
+done
+# The real scope, where this host has a user manager and the pids controller.
+if systemctl --user show-environment >/dev/null 2>&1; then
+	got=$(env -u TARTARUS_HOST_BOUNDED "$HB" bash -c 'cat "/sys/fs/cgroup$(cut -d: -f3 /proc/self/cgroup | tail -n 1)/pids.max" 2>/dev/null || echo none')
+	[ "$got" = 2048 ] || [ "$got" = none ] || fail "T13: the scope's task limit is $got, want 2048"
+fi
 
 printf '%s\n' 'test-host-bounded: all tests passed'

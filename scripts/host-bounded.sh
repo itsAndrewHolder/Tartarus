@@ -2,8 +2,10 @@
 # scripts/host-bounded.sh -- run a host-side Tartarus command inside the host
 # budget (CP 7.15a): on the CPU island only (taskset), at lower priority
 # (nice 10), with GOMAXPROCS at the island's size and, where a user systemd
-# manager exists, a 4 GiB memory scope. The desktop keeps the reserved CPUs
-# (scripts/host-budget.sh) whatever the command does.
+# manager exists, a scope of 4 GiB memory and 2048 tasks (all Go tests at once
+# reach 1.4 GiB and 274). Files the command writes to a RAM-backed /tmp count as
+# its memory. The desktop keeps the reserved CPUs (scripts/host-budget.sh)
+# whatever the command does.
 #
 # Usage: scripts/host-bounded.sh <command> [args...]
 # The Makefile uses it as SHELL, so every recipe line runs inside it.
@@ -86,7 +88,7 @@ if command -v systemd-run >/dev/null 2>&1 && systemctl --user show-environment >
 	*) set -- "${@//\$/\$\$}" ;;
 	esac
 	exec systemd-run --user --scope --quiet --collect ${literal[@]+"${literal[@]}"} \
-		-p MemoryMax="${TARTARUS_HOST_SCOPE_MEMORY:-4G}" -p MemorySwapMax=0 \
+		-p MemoryMax="${TARTARUS_HOST_SCOPE_MEMORY:-4G}" -p MemorySwapMax=0 -p TasksMax=2048 \
 		--setenv=GOMAXPROCS="$cpus" --setenv=TARTARUS_HOST_BOUNDED_INNER=1 \
 		taskset -c "$island" nice -n 10 "$@"
 fi
