@@ -140,7 +140,10 @@ func (h *proofHarness) check(dir string) proofCheck {
 	_ = os.Remove(filepath.Join(dir, ".tartarus-state.json"))
 	cmd := exec.Command(h.bin, "check", dir, "--phase", "verify", "--json", "--image", h.image)
 	cmd.Env = append(os.Environ(), "TARTARUS_CACHE_DIR="+h.t.TempDir(), "TARTARUS_PROOF_DIR="+h.proofs,
-		"TARTARUS_PROOF_LOG=1", "TARTARUS_PROOF_CACHE=")
+		"TARTARUS_PROOF_LOG=1", "TARTARUS_PROOF_CACHE=",
+		// make verify-run audits 5% of the reused proofs: an audited proof runs
+		// again and is not counted as reused. These tests count the reuse.
+		"TARTARUS_CACHE_AUDIT=0")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	_ = cmd.Run() // a failing slice exits non-zero; the report says why
@@ -224,7 +227,7 @@ func TestProofCacheEquivalence(t *testing.T) {
 				t.Fatalf("%s cold: sent %d, reused %d, stored %d (want 0, 0, >0)", fx, cold.sent, cold.reused, cold.stored)
 			}
 			if l5Gate(cold.report).Status != diag.StatusPass {
-				t.Fatalf("%s cold: L5-cbmc %s: %s", fx, l5Gate(cold.report).Status, l5Gate(cold.report).Summary)
+				t.Fatalf("%s cold: L5-cbmc %s: %+v", fx, l5Gate(cold.report).Status, cold.report.Diagnostics)
 			}
 			warm := h.check(filepath.Join(warmRoot, fx))
 			if warm.reused != cold.stored || warm.stored != 0 {
