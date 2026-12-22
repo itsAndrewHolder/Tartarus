@@ -144,6 +144,23 @@ echo "VERIFICATION SUCCESSFUL"
 		}
 	})
 
+	// CP 8.28b: the note at the repo's own numbers (210 s and 28%), and a
+	// proof that hangs is a failure, not a note.
+	t.Run("repo_numbers", func(t *testing.T) {
+		notes := l5BudgetNotes(programs, []time.Duration{58 * time.Second, 59 * time.Second}, 210*time.Second, 28)
+		if len(notes) != 1 || !strings.Contains(notes[0], "formal_slow.c") || !strings.HasSuffix(notes[0], "past its budget of 58.8s (28% of the 3m30s formal timeout)") {
+			t.Fatalf("notes %q", notes)
+		}
+	})
+	t.Run("hung_proof_fails", func(t *testing.T) {
+		t.Setenv("L5_FAKE_HANG", "1")
+		setTimeout(t, time.Second)
+		out := (&CBMCVerifier{}).runPrograms(context.Background(), fixture, t.TempDir(), "C89", programs, m, 2)
+		if out.Gate.Status != diag.StatusFail || len(out.Diags) != 1 || out.Diags[0].RuleID != "T-L5-CBMC-TIMEOUT" || out.Diags[0].Severity != "error" {
+			t.Fatalf("a hung proof gives status %s and %+v", out.Gate.Status, out.Diags)
+		}
+	})
+
 	t.Run("timeout_names_harness", func(t *testing.T) {
 		timing := filepath.Join(t.TempDir(), "out", "l5-timing.jsonl")
 		t.Setenv(l5timing.FileEnv, timing)

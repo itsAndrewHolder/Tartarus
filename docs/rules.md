@@ -11,7 +11,7 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 6d4274832fc4fca1756326b8ae1a1d6a7ee0a40b7e657541c322b6c1dce5acf2 -->
+<!-- source-sha256: cdcff5e66a299b2f4d2f4d28a8f83b32252118eafa8c92347bc45d6fbeac0459 -->
 
 Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
@@ -90,7 +90,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 | `T-L1-API-PREFIX` | `L1` | Greenfield exported function or enum constant lacks the <slice_name>_ / <SLICE_NAME>_ prefix. | Prefix exported functions with '<slice_name>_' and enum constants with '<SLICE_NAME>_'. _(fix: `none`)_ | - |
 | `T-L1-API-TESTED` | `L1` | An exported header function is never called or referenced in slice tests. | Add at least one test case calling this exported function in tests/*.c. _(fix: `none`)_ | - |
 | `T-L1-ASM-INLINE` | `L1` | Inline assembly (asm, __asm__, __asm or #pragma aux) in a Tier 0 C file or header. | Move the instructions into <name>.<arch>.S with an @tartarus-asm annotation, declare the symbol in the slice header, and call it from C. _(fix: `none`)_ | - |
-| `T-L1-ASM-TREE-DRIFT` | `L1` | A tree source (arch/ assembly a manifest lists in tree_sources) in the image's arch directory is missing or differs from the copy built into Tartarus, which the lock pins. | Rebuild the image from the same tree as the tartarus binary (make image), or point --image at the image built with it. _(fix: `none`)_ | - |
+| `T-L1-ASM-TREE-DRIFT` | `L1` | A tree source (arch/ assembly a manifest lists in tree_sources) in the image's arch directory is missing or differs from the copy built into Tartarus, which the lock pins. | Use the image of the same release as the tartarus binary (without --image and TARTARUS_IMAGE it pulls the pinned one). For a local build: TARTARUS_IMAGE=tartarus:dev make image, from the tree of the binary. _(fix: `none`)_ | - |
 | `T-L1-ASM-UNDECLARED` | `L1` | A global symbol in an isolated assembly file is not declared in the slice header, or the @tartarus-asm symbols list does not match the file. | Declare each .globl/PUBLIC symbol in the slice header and list exactly those symbols in the @tartarus-asm annotation. _(fix: `suggested`)_ | - |
 | `T-L1-ASM-UNDOCUMENTED` | `L1` | An isolated assembly file has no valid @tartarus-asm annotation in its first comment block. | Start the file with a comment containing @tartarus-asm arch=<arch> reason=<why C cannot do this> symbols=<a,b>; arch must match the file name. _(fix: `suggested`)_ | - |
 | `T-L1-ASSERT-DENSITY` | `L1` | Function > 10 logical lines lacks a t_assert(...) invariant check. | Add a real defensive t_assert(...) precondition or loop postcondition. _(fix: `none`)_ | - |

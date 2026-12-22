@@ -3,14 +3,15 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "mcxx",
-  "locked_at": "2026-12-08T12:48:50Z",
+  "locked_at": "2026-12-22T12:43:50Z",
   "manifest_hash": "6679d6e566489f6753b3bb9d060e1329612d202331d461271851e66fbc70aa0f",
   "header_file": "mcxx.hpp",
-  "header_hash": "fd91e230946c334c041e85a9753a9fe5ca3e7819d146066446d83d47aed6515b",
+  "header_hash": "310c3648def03b7e311e79be4ba74bf81437ce627c141be402028c614a60b5ea",
   "test_hashes": {
     "test_mcxx.cpp": "c10437925a60ad4d1792be1fa7aa87a481dc29185783bc0aa0c0ab5a058f8885"
   },
   "compliance": "cxx17_strict",
-  "amendments_spent": 1,
-  "lock_digest": "d1f054d37ce14a97a786610bcfa138a05366232e9e6ac91e7dc8b2ebc34f12be"
+  "memory": "no_alloc",
+  "amendments_spent": 2,
+  "lock_digest": "ddbff56f6af306755bd4fcd9da093e161cde6f3df1649e649da68561ac415198"
 }

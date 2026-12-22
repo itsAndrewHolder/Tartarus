@@ -566,12 +566,15 @@ verify-run:
 	@case $$(cat mode) in \
 	pass) ;; \
 	fail) exit 1 ;; \
+	dirty) echo changed >>Makefile ;; \
+	stray) echo new >stray.txt ;; \
 	sleep) echo $$$$ >"$$TVT_MARK/sleep.pid"; exec sleep 60 ;; \
 	alone) scripts/run-alone.sh TestStub -- sh -c "echo '--- PASS: TestStub (0.00s)'" ;; \
 	quiet) n=0; while [ ! -e "$$TVT_MARK/caller-gone" ] && [ $$n -lt 600 ]; do n=$$((n + 1)); sleep 0.05; done; \
 		scripts/run-alone.sh TestStub -- sh -c "test -e $$TVT_MARK/outside-done && echo '--- PASS: TestStub (0.00s)'" ;; \
 	esac
 EOF
+printf 'bin/\n' >"$SR/.gitignore"
 # docker is a stub that logs its calls; `image ls` shows one leftover trail tag.
 cat >"$STUBBIN/docker" <<'EOF'
 #!/bin/sh
@@ -658,6 +661,16 @@ f2log=$(bash "$TV" status "$SF2" --root "$SR")
 f2log=${f2log#fail }
 grep -q 'stub verify-run mode=fail' "$f2log" || fail "11b: the run's steps did not run (an exported function replaced timeout): $(tail -3 "$f2log")"
 no_leftovers 11b2
+
+# A run whose tests edit a tracked file or leave a new one in the checkout is a
+# fail, although every step passed (CP 7.15a, 9.13c).
+for m in dirty stray; do
+	SD=$(commit_mode "$m")
+	bash "$TV" start "$SD" --root "$SR" >/dev/null 2>&1 || fail "11b: start failed ($m)"
+	wait_for 60 test -e "$TARTARUS_STAMP_DIR/$SD" || fail "11b: no stamp ($m)"
+	st_is "$SD" fail || fail "11b: a run that changed its checkout ($m) is $(bash "$TV" status "$SD" --root "$SR"), want fail"
+	no_leftovers "11b $m"
+done
 
 # 11c: a held timing lock makes a run wait; it passes once the lock is free.
 printf 'pass\n' >"$SR/mode"

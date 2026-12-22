@@ -339,6 +339,11 @@ fi
 			t.Fatal("embedded docs/bench/l5-assert-forms.json has no program rows")
 		}
 		for _, row := range tab.Programs {
+			// CP 7.19g: a program runs bare only where both forms gave the
+			// same verdict.
+			if row.Form == opencode.FormalAssertBare && (row.BareStatus != row.HaltingStatus || row.BareStatus != diag.StatusPass) {
+				t.Errorf("table row %s/%s runs bare although it gave %s, halting %s", row.Slice, row.Harness, row.BareStatus, row.HaltingStatus)
+			}
 			dir := filepath.Join("..", "..", "core", row.Slice)
 			m, err := contract.LoadManifest(dir)
 			if err != nil {

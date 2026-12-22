@@ -69,7 +69,7 @@ func TestSiteAssertGate(t *testing.T) {
 	if baseline.Schema != "assert-baseline/3" || !strings.HasSuffix(baseline.Form, " macro") {
 		t.Fatalf("expected the recorded macro-form baseline, got %q", baseline.Form)
 	}
-	// One archive of the macro tree, shared by both subtests (only the timed
+	// One archive of the macro tree, shared by the cores (only the timed
 	// lanes, which need TARTARUS_IMAGE, read it).
 	var macroTree string
 	if os.Getenv("TARTARUS_IMAGE") != "" {
@@ -90,23 +90,11 @@ func TestSiteAssertGate(t *testing.T) {
 	}
 	t.Run("prototype_cores", func(t *testing.T) {
 		for _, name := range []string{"t_sha256", "t_json", "t_lock"} {
-			checkSiteAssertCore(t, filepath.Join(repo, "testdata", "site_assert_bench", name), name, baseline, runtimeText, true, macroDir)
+			checkSiteAssertCore(t, filepath.Join(repo, "testdata", "site_assert_bench", name), name, baseline, runtimeText, macroDir)
 		}
 	})
-	t.Run("all_cores", func(t *testing.T) {
-		if os.Getenv("TARTARUS_SITE_ASSERT_ALL_CORES") != "1" {
-			t.Skip("all-core assertion migration is scheduled for CP 5.10 through CP 5.12")
-		}
-		entries, err := os.ReadDir(filepath.Join(repo, "core"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		for _, entry := range entries {
-			if entry.IsDir() {
-				checkSiteAssertCore(t, filepath.Join(repo, "core", entry.Name()), entry.Name(), baseline, runtimeText, false, macroDir)
-			}
-		}
-	})
+	// The sweep over the live cores is gone (Andrew, 2026-12-22): they have
+	// grown functions since the macro tree. CP 9.13g records every core's size.
 }
 
 // siteAssertSandbox loads and lock-checks the slice at path and returns its
@@ -199,7 +187,7 @@ func checkRuntimeSizeBudget(t *testing.T, repo, image string) map[string]uint64 
 	return text
 }
 
-func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaseline, runtimeText map[string]uint64, requireBench bool, macroDir func(*testing.T, string) string) {
+func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaseline, runtimeText map[string]uint64, macroDir func(*testing.T, string) string) {
 	t.Helper()
 	image := os.Getenv("TARTARUS_IMAGE")
 	if image == "" {
@@ -209,7 +197,7 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 	if !ok {
 		t.Fatalf("missing macro baseline for %s", name)
 	}
-	dir, m, mounts, flags := siteAssertSandbox(t, path)
+	dir, _, mounts, flags := siteAssertSandbox(t, path)
 	ctx, cancel := context.WithTimeout(context.Background(), 150*time.Second)
 	report, err := docker.RunInSandboxWithDeps(ctx, image, dir, mounts,
 		append([]string{"verify-only", "--gate", sizeGate}, flags...)...)
@@ -269,9 +257,6 @@ func checkSiteAssertCore(t *testing.T, path, name string, baseline assertBaselin
 	}
 	if len(calls) == 0 {
 		t.Fatalf("no assembly call evidence for %s", name)
-	}
-	if !requireBench && len(m.Benches) == 0 {
-		return
 	}
 	if base.Bench.Median == 0 || base.AABand.Runs != 20 || base.AABand.RatioMin <= 0 || base.AABand.RatioMax < 1 {
 		t.Fatalf("missing macro timing or A/A band for %s", name)

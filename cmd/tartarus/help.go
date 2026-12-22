@@ -341,7 +341,7 @@ func cmdHelp(args []string) int {
 		printUsage(topic)
 		return 0
 	}
-	enc := json.NewEncoder(os.Stdout)
+	enc := newJSONOut()
 	enc.SetIndent("", "  ")
 	if topic != "" {
 		c, ok := lookupCLICommand(topic)

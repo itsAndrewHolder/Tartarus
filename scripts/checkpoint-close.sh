@@ -17,6 +17,9 @@
 # (CP 8.11a), run first with --root <root>, reports an unsigned loosening or a
 # bad ledger entry.
 #
+# CP 9.13c: refuses to close a card that is missing from checkpoints/M<n>.md,
+# has an open box ("- [ ]"), no ticked box, or no Evidence paragraph with text.
+#
 # CP 8.21j: then refuses to close while the previous card's close commit has
 # no trailing verify-run pass stamp (scripts/trailing-verify.sh gate): it
 # waits while that run is going, and on a failed run refuses naming its log.
@@ -94,6 +97,50 @@ def run_strictness_check(default_root: Path, root: Path) -> None:
         for line in (proc.stdout + proc.stderr).splitlines():
             print(f"checkpoint-close: {line}", file=sys.stderr)
         die(f"strictness-check failed (exit {proc.returncode}); refusing to close")
+
+
+def check_card(checkpoints: Path, cp: str) -> None:
+    """CP 9.13c: a card closes only when every box of it is ticked and it says
+    on what evidence. Boxes and labels inside a code fence do not count."""
+    name = f"M{cp.split('.')[0]}.md"
+    raw, _, _ = read_text_exact(checkpoints / name, f"checkpoints/{name}")
+    found = fence = inside = False
+    ticked = 0
+    evidence = False
+    open_boxes: list[str] = []
+    for n, line in enumerate(raw.split("\n"), 1):
+        if line.lstrip().startswith("```"):
+            fence = not fence
+            continue
+        if fence:
+            continue
+        if re.match(r"#{1,3} ", line):
+            inside = line.startswith(f"### CP {cp}:")
+            if inside and found:
+                die(f"checkpoints/{name}:{n}: a second card for CP {cp}")
+            found = found or inside
+            continue
+        if not inside:
+            continue
+        box = re.match(r"[\s>]*(?:[-*+]|\d+[.)])\s+\[\s*(\S{0,2})\s*\](?!\()", line)
+        if box and box.group(1) in ("x", "X"):
+            ticked += 1
+        elif box:
+            open_boxes.append(f"{name}:{n}: {line.strip()[:100]}")
+        if re.match(r"\*\*Evidence(?: \([^)]*\))?\.\*\*\s+\S", line):
+            evidence = True
+    if not found:
+        die(f"checkpoints/{name} has no card for CP {cp}; refusing to close")
+    if fence:
+        die(f"checkpoints/{name} has a code fence that never ends; refusing to close")
+    if open_boxes:
+        for box_line in open_boxes:
+            print(f"checkpoint-close: open box: {box_line}", file=sys.stderr)
+        die(f"CP {cp} has {len(open_boxes)} open box(es); tick each on evidence, refusing to close")
+    if ticked == 0:
+        die(f"CP {cp} has no ticked box; refusing to close")
+    if not evidence:
+        die(f'CP {cp} has no "**Evidence.**" paragraph (its text starts on the same line); refusing to close')
 
 
 def run_trailing_gate(default_root: Path, root: Path) -> None:
@@ -960,10 +1007,17 @@ def main() -> int:
     args = parse_args(sys.argv[2:], default_root)
 
     root = Path(args.root).resolve()
+    index_path = root / "docs" / "v0.4.0" / "checkpoints" / "index.md"
+    if not args.reopen:
+        # The card first: the trailing gate below can wait for hours. Both
+        # files are read again after it.
+        raw, ends_nl, _ = read_text_exact(index_path, "checkpoints/index.md")
+        update_index(raw, ends_nl, args.cp, args.next_cp)
+        check_card(index_path.parent, args.cp)
     run_strictness_check(Path(default_root), root)
     if not args.reopen:
         run_trailing_gate(Path(default_root), root)
-    index_path = root / "docs" / "v0.4.0" / "checkpoints" / "index.md"
+        check_card(index_path.parent, args.cp)
     state_path = root / "docs" / "v0.4.0" / "STATE.md"
     budget_path = root / "docker" / "image-budget.json"
 

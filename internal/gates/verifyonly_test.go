@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -49,14 +50,10 @@ func TestVerifyPart(t *testing.T) {
 	if got := pick(diff); !slices.Equal(got, []string{"L4-clang-O2", "L4-gcc-O2"}) {
 		t.Errorf("L4-diff-exec runs %v", got)
 	}
-	// A probe built with a measured gate's profile adds a size row of its own.
-	m.NegativeProbes = []contract.NegativeProbe{{ID: "x", File: "x.c", Gate: "L4-ubsan"}}
+	// A probe is a faulty program: the size budget never measures it (CP 9.13c).
+	m.NegativeProbes = []contract.NegativeProbe{{ID: "x", File: "x.c", Gate: "L4-gcc-O2"}}
 	if verifyPartFor(sizeGate, m).layer4.wants(NegProbeGate) {
-		t.Error("L4-size runs a probe that is not measured")
-	}
-	m.NegativeProbes[0].Gate = "L4-gcc-O2"
-	if !verifyPartFor(sizeGate, m).layer4.wants(NegProbeGate) {
-		t.Error("L4-size drops the row of a probe on a measured gate")
+		t.Error("L4-size runs a negative probe")
 	}
 	var full *verifyPart
 	if !full.wants(cacheLayer1) || !gateFilter(nil).wants("L4-tsan") {
@@ -64,9 +61,10 @@ func TestVerifyPart(t *testing.T) {
 	}
 }
 
-// TestVerifyOnlyRunsItsGate (CP 9.13b): with stand-ins on PATH that log their
-// name and fail, `--only <gate>` starts the gate's own tools and no others.
-func TestVerifyOnlyRunsItsGate(t *testing.T) {
+// standInTools puts stand-ins for every tool a gate starts on PATH. Each
+// appends its name and arguments to the returned log and fails.
+func standInTools(t *testing.T) string {
+	t.Helper()
 	log := filepath.Join(t.TempDir(), "log")
 	tools := t.TempDir()
 	for _, n := range []string{
@@ -80,7 +78,13 @@ func TestVerifyOnlyRunsItsGate(t *testing.T) {
 		}
 	}
 	t.Setenv("PATH", tools)
+	return log
+}
 
+// TestVerifyOnlyRunsItsGate (CP 9.13b): with stand-ins on PATH that log their
+// name and fail, `--only <gate>` starts the gate's own tools and no others.
+func TestVerifyOnlyRunsItsGate(t *testing.T) {
+	log := standInTools(t)
 	slice := func(env string) (string, *contract.Manifest) {
 		dir := t.TempDir()
 		for name, body := range map[string]string{
@@ -176,5 +180,116 @@ func TestTierSkipKeepsItsGate(t *testing.T) {
 		if len(v.Gates) != 1 || v.Gates[0].Name != want || v.Gates[0].Status != diag.StatusSkipped {
 			t.Errorf("env %s: %+v, want %s skipped", env, v.Gates, want)
 		}
+	}
+}
+
+// TestNegProbeMeasuresNoSize (CP 9.13c): a probe is built with a measured
+// gate's profile, but its binary is no row of L4-size, so the slice's budget
+// is never held against a program that is wrong on purpose.
+func TestNegProbeMeasuresNoSize(t *testing.T) {
+	falseBin, err := exec.LookPath("false")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cc := filepath.Join(t.TempDir(), "cc") // "links" a program that exits 1
+	if err := os.WriteFile(cc, []byte("#!/bin/sh\nfor o; do :; done\ncp '"+falseBin+"' \"$o\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "p.c"), []byte("int main(void)\n{\n    return 1;\n}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	sizes := &sizeRun{}
+	profile := buildProfile{Gate: "L4-gcc-O2", Compiler: cc, RuleID: "T-L4-GCC-O2", Sizes: sizes}
+	if out, _ := runProfile(context.Background(), dir, t.TempDir(), nil, []string{filepath.Join(dir, "p.c")}, profile); out.Gate.Status != diag.StatusFail || len(sizes.sizes) != 1 {
+		t.Fatalf("the profile itself must run and measure its program: %+v, %+v", out.Gate, sizes)
+	}
+	sizes.sizes = nil
+	m := &contract.Manifest{NegativeProbes: []contract.NegativeProbe{{ID: "bad", File: "p.c", Gate: "L4-gcc-O2", ExpectFaultClass: diag.FaultTestFailure}}}
+	out := runNegativeProbes(context.Background(), dir, t.TempDir(), nil, nil, []buildProfile{profile}, m)
+	if out.Gate.Status != diag.StatusPass {
+		t.Fatalf("the probe must be caught: %+v %+v", out.Gate, out.Diags)
+	}
+	if len(sizes.sizes) != 0 || len(sizes.diags) != 0 {
+		t.Fatalf("the probe was measured: %+v", sizes)
+	}
+}
+
+// TestOnlyAppliesTierMatrix (CP 9.13c): for a tier whose matrix skips a gate,
+// `--only <gate>` starts nothing and gives the full verify's reason; a gate
+// that is advisory for the tier cannot fail there either.
+func TestOnlyAppliesTierMatrix(t *testing.T) {
+	log := standInTools(t)
+	dir := t.TempDir()
+	for name, body := range map[string]string{"p.h": "int p(void);\n", "p.c": "int p(void)\n{\n    return 0;\n}\n", "test_p.c": "int main(void)\n{\n    return 0;\n}\n"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	checked := 0
+	for _, tier := range contract.ComplianceNames {
+		if tier == contract.CompliancePortable {
+			continue
+		}
+		m := &contract.Manifest{Name: "p", Compliance: tier, Env: "freestanding", Header: "p.h", Sources: []string{"p.c"}, Tests: []string{"test_p.c"}}
+		for _, gate := range VerifyGateNames {
+			cell := Classify(gate, tier)
+			if cell.Mode != ModeSkip {
+				continue
+			}
+			checked++
+			rep := RunVerifyOnly(context.Background(), dir, m, gate)
+			want, _ := applyTierMatrix(tier, []diag.GateResult{{Name: gate}}, nil)
+			if len(rep.Gates) != 1 || rep.Gates[0].Status != diag.StatusSkipped || rep.Gates[0].Summary != want[0].Summary ||
+				len(rep.Diagnostics) != 0 || rep.Status != diag.StatusPass {
+				t.Errorf("%s --only %s: %s, %+v %+v; want %q", tier, gate, rep.Status, rep.Gates, rep.Diagnostics, want[0].Summary)
+			}
+		}
+	}
+	if checked < 20 {
+		t.Fatalf("only %d skipped cells checked", checked)
+	}
+	if raw, err := os.ReadFile(log); err == nil {
+		t.Errorf("a skipped gate started tools:\n%.500s", raw)
+	}
+	advisory := 0
+	for _, tier := range contract.ComplianceNames {
+		for _, gate := range VerifyGateNames {
+			if Classify(gate, tier).Mode != ModeAdvisory {
+				continue
+			}
+			advisory++
+			rep := onlyReport(context.Background(), t.TempDir(), &contract.Manifest{Compliance: tier}, gate,
+				[]diag.GateResult{{Name: gate, Status: diag.StatusFail}}, []diag.Diagnostic{{Gate: gate, RuleID: "T-X", Severity: "error"}}, nil, nil)
+			if rep.Status != diag.StatusPass || rep.Diagnostics[0].Severity != runtimeWarningSeverity {
+				t.Errorf("%s --only %s: advisory gate gives %s %+v", tier, gate, rep.Status, rep.Diagnostics)
+			}
+		}
+	}
+	t.Logf("%d skipped and %d advisory cells", checked, advisory)
+	rep := onlyReport(context.Background(), t.TempDir(), &contract.Manifest{Compliance: "c17_strict"}, "L1-gcc",
+		[]diag.GateResult{{Name: "L1-gcc", Status: diag.StatusFail}}, []diag.Diagnostic{{Gate: "L1-gcc", RuleID: "T-X", Severity: "error"}}, nil, nil)
+	if rep.Status != diag.StatusFail {
+		t.Errorf("a required gate that fails gives %s", rep.Status)
+	}
+}
+
+// TestEveryGateHasOnly (CP 1.7, CP 9.13c): every gate a verify reports can be
+// rerun alone, except the three that are not part of one verify run.
+func TestEveryGateHasOnly(t *testing.T) {
+	not := []string{"L1-ratchet", "L1-ratchet-init", "L4-bench"}
+	for _, g := range AllGateNames() {
+		if !strings.HasPrefix(g, "L0-") && IsVerifyGate(g) == slices.Contains(not, g) {
+			t.Errorf("--only %s: accepted = %v", g, IsVerifyGate(g))
+		}
+	}
+	dir := filepath.Join("..", "..", "testdata", "dialect_gnu11")
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rep := RunVerifyOnly(context.Background(), dir, m, gnuInventoryGate)
+	if len(rep.Gates) != 1 || rep.Gates[0].Status != diag.StatusPass || len(rep.GNUInventory) == 0 || !strings.HasPrefix(rep.Claim, "none (uses GNU extensions: ") {
+		t.Errorf("--only %s: %+v claim %q inventory %+v", gnuInventoryGate, rep.Gates, rep.Claim, rep.GNUInventory)
 	}
 }

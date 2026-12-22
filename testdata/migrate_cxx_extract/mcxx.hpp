@@ -2,7 +2,9 @@
 #ifndef MCXX_HPP
 #define MCXX_HPP
 
+extern "C" {
 #include "tartarus.h"
+}
 
 /* Pure C89-compatible arithmetic helper */
 t_u32 mcxx_add_clamped(t_u32 a, t_u32 b, t_u32 cap);

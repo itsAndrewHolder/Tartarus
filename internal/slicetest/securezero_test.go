@@ -161,6 +161,68 @@ func TestSecureZeroStoresKept(t *testing.T) {
 	})
 }
 
+// TestSecureZeroRuns (CP 6.9): the runtime body clears a window and nothing
+// beside it on x86_64 and i386; the DOS and LEON3 lanes run it through the
+// tests of t_sha256.
+func TestSecureZeroRuns(t *testing.T) {
+	gcc, err := exec.LookPath("gcc")
+	if err != nil {
+		t.Skip("gcc not on PATH")
+	}
+	src, err := os.ReadFile(filepath.Join("..", "..", "include", "tartarus_runtime.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	file := filepath.Join(dir, "run.c")
+	writeFixtureFile(t, file, "#include \"tartarus.h\"\n\n"+secureZeroU32Body(t, string(src), "tartarus_runtime.c")+`
+void t_assert(t_bool ok)
+{
+    if (!ok) {
+        __builtin_trap();
+    }
+}
+
+int main(void)
+{
+    t_u32 b[8];
+    t_u32 off;
+    t_u32 n;
+    t_u32 i;
+
+    for (off = 0U; off <= 8U; ++off) {
+        for (n = 0U; n <= (8U - off); ++n) {
+            for (i = 0U; i < 8U; ++i) {
+                b[i] = 0xA5A5A5A5U + i;
+            }
+            t_secure_zero_u32(&b[off], n);
+            for (i = 0U; i < 8U; ++i) {
+                if (b[i] != (((i >= off) && (i < (off + n))) ? 0U : (0xA5A5A5A5U + i))) {
+                    return 1;
+                }
+            }
+        }
+    }
+    return 0;
+}
+`)
+	for _, ln := range []struct{ name, flag, types string }{{"x86_64", "-m64", "x86_64-gcc"}, {"i386", "-m32", "i386-gcc"}} {
+		t.Run(ln.name, func(t *testing.T) {
+			if ln.name == "i386" && !hostLinksM32(t, gcc) {
+				t.Skip("host cannot build for i386")
+			}
+			bin := filepath.Join(dir, ln.name)
+			if out, err := exec.Command(gcc, "-std=c89", ln.flag, "-O2", "-Wall", "-Wextra", "-Werror",
+				"-I../../include/lanes/"+ln.types, "-I../../include", file, "-o", bin).CombinedOutput(); err != nil {
+				t.Fatalf("build: %v\n%s", err, out)
+			}
+			if out, err := exec.Command(bin).CombinedOutput(); err != nil {
+				t.Fatalf("a window was not cleared, or a neighbour was: %v\n%s", err, out)
+			}
+		})
+	}
+}
+
 // secureZeroHarness proves t_secure_zero_u32 on a symbolic window of a
 // symbolic 8-word buffer: every word in [off, off+n) is zero afterwards and
 // every other word keeps its value. n = 0 with a NULL pointer is also legal.

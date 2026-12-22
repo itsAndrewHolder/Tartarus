@@ -6,6 +6,7 @@ $ tartarus explain --misra Dir5.3 --json
 exit: 0
 --- stdout
 {
+  "report_schema": 2,
   "id": "Dir 5.3",
   "category": "required",
   "severity": "required",

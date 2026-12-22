@@ -85,10 +85,15 @@
         "core/*/.tartarus-lock.json"
       ],
       "tests": [
+        "TestAssertSitesArtifactsE2E",
+        "TestCardCommandsE2E",
         "TestCoverageContinuous",
         "TestDogfoodSelfVerifyE2E",
         "TestF64BitsDiffExecE2E",
+        "TestGeneratedFindingE2E",
         "TestKernelLanesE2E",
+        "TestMCPCheckE2E",
+        "TestMigrateE2E",
         "TestNegProbeOKE2E",
         "TestNegativeFixturesE2E",
         "TestObjConstZeroCostE2E",
@@ -96,7 +101,10 @@
         "TestOsFixturesE2E",
         "TestOsThunksSparcE2E",
         "TestPagingStateE2E",
+        "TestPassingFixturesE2E",
         "TestReportSchemaE2E",
+        "TestSecondCheckIsCachedE2E",
+        "TestStackReportE2E",
         "TestTestProgramsE2E",
         "TestThreadCreationE2E",
         "TestThunkSanitizerE2E",
@@ -127,8 +135,10 @@
       ],
       "tests": [
         "TestAuditGCSGoldenE2E",
+        "TestCardCommandsE2E",
         "TestFixApplyUnlockedE2E",
         "TestObjConstZeroCostE2E",
+        "TestPassingFixturesE2E",
         "TestPositiveExamplesE2E",
         "TestProvenanceE2E",
         "TestRatchetLifecycleE2E",
@@ -144,9 +154,11 @@
         "examples/brownfield_legacy_crc/**",
         "examples/concurrent_counter/**",
         "examples/cxx_ringbuf/**",
+        "examples/host_cat/**",
         "examples/quarantine_iconv/**"
       ],
       "tests": [
+        "TestPassingFixturesE2E",
         "TestPositiveExamplesE2E"
       ],
       "why": "positive examples"
@@ -158,6 +170,7 @@
       "tests": [
         "TestAsmFixtures",
         "TestBudgetE2E",
+        "TestCardCommandsE2E",
         "TestC23KeywordFixture",
         "TestCircuitBreakerE2E",
         "TestContagionFixtures",
@@ -364,6 +377,7 @@
         "core/*/.tartarus-lock.json"
       ],
       "tests": [
+        "TestPassingFixturesE2E",
         "TestThreadCreationE2E"
       ],
       "why": "CP 9.13 thread creation fixtures, parked pool and transitive dependencies"
@@ -410,50 +424,84 @@
     },
     {
       "paths": [
-        "examples/host_cat/**",
-        "testdata/adopted_fuzz/**",
-        "testdata/adopted_kv/**",
-        "testdata/adopted_mixed/**",
-        "testdata/adopted_newleak/**",
         "testdata/atomic_hosted/**",
         "testdata/atomics_ok/**",
         "testdata/bench_ok/**",
         "testdata/c11_atomics/**",
+        "testdata/c11_threads/**",
         "testdata/cbmc_cxx_ok/**",
-        "testdata/cleanroom_ok/**",
-        "testdata/compdb_c23_mixed/**",
-        "testdata/compdb_cxx_mixed/**",
-        "testdata/compdb_make/**",
-        "testdata/compdb_tok/**",
         "testdata/concurrency_ok/**",
         "testdata/dialect_c11/**",
         "testdata/dialect_c17/**",
+        "testdata/dialect_c23/**",
         "testdata/dialect_c99/**",
+        "testdata/dialect_cxx17/**",
         "testdata/dialect_gnu11/**",
         "testdata/dialect_gnuxx17/**",
-        "testdata/exec_oracle/**",
         "testdata/floor_c11/**",
         "testdata/floor_c17/**",
         "testdata/floor_c99/**",
         "testdata/gen_container/**",
-        "testdata/generated_bison/**",
-        "testdata/hot_assert/**",
-        "testdata/hot_assert_refuse/**",
         "testdata/kernel_ok/**",
         "testdata/lockorder_ok/**",
-        "testdata/mechanism_ok/**",
-        "testdata/migrate_c99/**",
-        "testdata/migrate_c99_weaker/**",
         "testdata/migrate_cxx_extract/**",
-        "testdata/near-asm/**",
-        "testdata/nonportable_c99/**",
-        "testdata/runtime_recursion/**",
-        "testdata/runtime_stubs/**",
         "testdata/stack_ok_freestanding/**",
         "testdata/stack_ok_hosted/**",
         "testdata/static_checks_ok/**",
         "testdata/tier1_lp64_ok/**",
         "testdata/u64_repr_ok/**"
+      ],
+      "tests": [
+        "TestPassingFixturesE2E"
+      ],
+      "why": "CP 9.13c: the passing example of a finished card, verified in full"
+    },
+    {
+      "paths": [
+        "testdata/adopted_fuzz/**",
+        "testdata/adopted_kv/**",
+        "testdata/adopted_mixed/**",
+        "testdata/adopted_newleak/**"
+      ],
+      "tests": [
+        "TestAdoptedFixturesE2E"
+      ],
+      "why": "CP 9.13c: the adopted fixtures, adopted for real"
+    },
+    {
+      "paths": [
+        "testdata/migrate_c99/**"
+      ],
+      "tests": [
+        "TestMigrateE2E"
+      ],
+      "why": "CP 9.13c: migrated to Tier 0 and verified"
+    },
+    {
+      "paths": [
+        "testdata/generated_bison/**"
+      ],
+      "tests": [
+        "TestGeneratedFindingE2E"
+      ],
+      "why": "CP 9.13c: a finding in a generated file names its grammar"
+    },
+    {
+      "paths": [
+        "testdata/cleanroom_ok/**",
+        "testdata/compdb_c23_mixed/**",
+        "testdata/compdb_cxx_mixed/**",
+        "testdata/compdb_make/**",
+        "testdata/compdb_tok/**",
+        "testdata/exec_oracle/**",
+        "testdata/hot_assert/**",
+        "testdata/hot_assert_refuse/**",
+        "testdata/mechanism_ok/**",
+        "testdata/migrate_c99_weaker/**",
+        "testdata/near-asm/**",
+        "testdata/nonportable_c99/**",
+        "testdata/runtime_recursion/**",
+        "testdata/runtime_stubs/**"
       ],
       "none": true,
       "why": "read by unit tests only, never by an E2E test"

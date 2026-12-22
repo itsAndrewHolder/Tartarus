@@ -75,16 +75,11 @@ type verifyPart struct {
 // The Layer 4 side reads the tables the runs themselves use.
 func verifyPartFor(gate string, m *contract.Manifest) *verifyPart {
 	if gate == sizeGate {
-		// A negative probe is built with its gate's profile, size row included.
-		probed := slices.ContainsFunc(m.NegativeProbes, func(p contract.NegativeProbe) bool {
-			_, native := nativeSizeLanes[p.Gate]
-			return native
-		})
 		return &verifyPart{
 			calls: []int{cacheLayer2, cacheLayer3, cacheLayer3SPARC64, cacheLayer4},
 			layer4: func(g string) bool {
 				_, native := nativeSizeLanes[g]
-				return native || g == lanes.GateWinLLP64 || probed && g == NegProbeGate
+				return native || g == lanes.GateWinLLP64
 			},
 		}
 	}
@@ -363,41 +358,10 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	rep.Stack = results[cacheLayer1].Stack
 
 	if isGNUTier(compliance) {
-		invOut, inv := runL1GNUInventory(sliceDir, m)
-		rep.Gates = append(rep.Gates, invOut.Gate)
-		rep.Diagnostics = append(rep.Diagnostics, invOut.Diags...)
-		if len(inv) > 0 {
-			rep.GNUInventory = inv
-			kinds := make([]string, 0, len(inv))
-			for _, e := range inv {
-				kinds = append(kinds, e.Kind)
-			}
-			rep.Claim = "none (uses GNU extensions: " + strings.Join(kinds, ", ") + ")"
-		} else {
-			rep.Claim = "MISRA C:2025"
-		}
+		addGNUInventory(&rep, sliceDir, m)
 	}
 
-	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
-	// (the default) are untouched: nothing is skipped, no finding is softened.
-	if compliance != contract.CompliancePortable {
-		rep.Gates, rep.Diagnostics = applyTierMatrix(compliance, rep.Gates, rep.Diagnostics)
-	}
-
-	for _, g := range rep.Gates {
-		if g.Status == diag.StatusFail {
-			rep.Status = diag.StatusFail
-			break
-		}
-	}
-	if compliance == contract.CompliancePortable {
-		if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) }) {
-			rep.Status = diag.StatusFail
-		}
-	} else if hasErrorDiagnostic(rep.Diagnostics) {
-		// Advisory findings were downgraded to warnings; only errors fail.
-		rep.Status = diag.StatusFail
-	}
+	judge(&rep, compliance)
 
 	rep.PagingState = pagingState(allTraces)
 	applyFloorAndClaim(&rep, m)
@@ -426,6 +390,48 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	response.ExecRecords, response.ExecHits, response.Audits = opts.Execs.Results()
 	response.Audits = append(response.Audits, opts.Proofs.Audits()...)
 	return response
+}
+
+// addGNUInventory runs L1-gnu-inventory and sets the claim it decides (U7).
+func addGNUInventory(rep *diag.Report, sliceDir string, m *contract.Manifest) {
+	invOut, inv := runL1GNUInventory(sliceDir, m)
+	rep.Gates = append(rep.Gates, invOut.Gate)
+	rep.Diagnostics = append(rep.Diagnostics, invOut.Diags...)
+	if len(inv) > 0 {
+		rep.GNUInventory = inv
+		kinds := make([]string, 0, len(inv))
+		for _, e := range inv {
+			kinds = append(kinds, e.Kind)
+		}
+		rep.Claim = "none (uses GNU extensions: " + strings.Join(kinds, ", ") + ")"
+	} else {
+		rep.Claim = "MISRA C:2025"
+	}
+}
+
+// judge applies the tier matrix to a report's gates and findings and sets its
+// status. A full verify and `--only` share it, so they give one verdict.
+func judge(rep *diag.Report, compliance string) {
+	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
+	// (the default) are untouched: nothing is skipped, no finding is softened.
+	if compliance != contract.CompliancePortable {
+		rep.Gates, rep.Diagnostics = applyTierMatrix(compliance, rep.Gates, rep.Diagnostics)
+	}
+
+	for _, g := range rep.Gates {
+		if g.Status == diag.StatusFail {
+			rep.Status = diag.StatusFail
+			break
+		}
+	}
+	if compliance == contract.CompliancePortable {
+		if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) }) {
+			rep.Status = diag.StatusFail
+		}
+	} else if hasErrorDiagnostic(rep.Diagnostics) {
+		// Advisory findings were downgraded to warnings; only errors fail.
+		rep.Status = diag.StatusFail
+	}
 }
 
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
@@ -515,7 +521,7 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 // prefix (see IsVerifyGate).
 var VerifyGateNames = []string{
 	"L0-core-lock-verify", "L0-exec-oracle",
-	"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
+	asmGate, "L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-gnu-inventory", "L1-no-suppress", "L1-quarantine-shell", "L1-stamp-justified", "L1-tartarus-lint",
 	"L2-dos",
 	kernelGate, "L3-sparc-leon3", "L3-sparc-user", sparc64UserGate,
 	"L4-setup", "L4-asan-ubsan", asmCheckGate, "L4-coverage", "L4-diff-exec", "L4-msan", "L4-musl", "L4-negprobe", "L4-size", spillGate, "L4-tsan", "L4-tysan", "L4-win-llp64",
@@ -545,6 +551,11 @@ const gateNotForSliceReason = "gate does not run for this slice (its env, triage
 // lane for runs nothing. It used to run the whole layer, or for the last two
 // the whole verify, and drop the rest.
 func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, gate string) diag.Report {
+	compliance := m.EffectiveCompliance()
+	if compliance != contract.CompliancePortable && Classify(gate, compliance).Mode == ModeSkip {
+		// The full verify never runs this gate for this tier (CP 9.13c).
+		return onlyReport(ctx, sliceDir, m, gate, []diag.GateResult{{Name: gate}}, nil, nil, nil)
+	}
 	if strings.HasPrefix(gate, "L2-") || strings.HasPrefix(gate, "L3-") ||
 		(strings.HasPrefix(gate, "L4-") && gate != "L4-diff-exec" && gate != sizeGate) {
 		dir, staged, cleanup, err := stageAssertions(ctx, sliceDir, m)
@@ -594,6 +605,12 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	case strings.HasPrefix(gate, "L5-"):
 		gs, ds = RunLayer5(ctx, sliceDir, m)
 	}
+	return onlyReport(ctx, sliceDir, m, gate, gs, ds, lo, sr)
+}
+
+// onlyReport is the report of RunVerifyOnly: the named gate and its layer's
+// setup gate, judged as the full verify judges them, tier matrix included.
+func onlyReport(ctx context.Context, sliceDir string, m *contract.Manifest, gate string, gs []diag.GateResult, ds []diag.Diagnostic, lo *diag.LockOrderReport, sr *diag.StackReport) diag.Report {
 	// Only L4 has a setup gate today; it explains a failed toolchain step.
 	setup := map[string]string{"L4": "L4-setup"}[gate[:strings.Index(gate, "-")]]
 	keep := func(name string) bool { return name == gate || (setup != "" && name == setup) }
@@ -613,9 +630,6 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	for _, g := range gs {
 		if keep(g.Name) {
 			rep.Gates = append(rep.Gates, g)
-			if g.Status == diag.StatusFail {
-				rep.Status = diag.StatusFail
-			}
 		}
 	}
 	for _, d := range ds {
@@ -638,13 +652,14 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		})
 	}
 
+	if gate == gnuInventoryGate && isGNUTier(m.EffectiveCompliance()) {
+		rep.Gates = nil
+		addGNUInventory(&rep, sliceDir, m)
+	}
+	judge(&rep, m.EffectiveCompliance())
 	applyFloorAndClaim(&rep, m)
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
-
-	if slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) }) {
-		rep.Status = diag.StatusFail
-	}
 	rep.SortAndDedupe()
 	return rep
 }

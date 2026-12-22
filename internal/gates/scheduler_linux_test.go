@@ -52,7 +52,7 @@ func TestSchedulerHostSafety(t *testing.T) {
 		t.Fatalf("%s: %v (run make build)", bin, err)
 	}
 	if out, err := exec.Command("docker", "image", "inspect", "--format", "{{.Id}}", image).CombinedOutput(); err != nil {
-		t.Fatalf("image %s: %v: %s (run make image)", image, err, out)
+		t.Fatalf("image %s: %v: %s (run TARTARUS_IMAGE=tartarus:dev make image)", image, err, out)
 	}
 	budget := envcfg.HostBudget()
 	island := map[int]bool{}

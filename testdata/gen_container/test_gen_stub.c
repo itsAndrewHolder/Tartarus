@@ -25,7 +25,7 @@ int main(void)
     }
 
     ok = gen_stub_get(&box, (t_u32)0U, &out);
-    t_emit_u32("empty_get", (t_u32)ok);
+    t_emit_u32("empty_get", (ok != T_FALSE) ? (t_u32)1U : (t_u32)0U);
     if (ok != T_FALSE) {
         return 1;
     }
@@ -42,7 +42,7 @@ int main(void)
     }
 
     ok = gen_stub_push(&box, (t_u32)99U);
-    t_emit_u32("overflow_push", (t_u32)ok);
+    t_emit_u32("overflow_push", (ok != T_FALSE) ? (t_u32)1U : (t_u32)0U);
     if (ok != T_FALSE) {
         return 1;
     }
@@ -57,7 +57,7 @@ int main(void)
     t_emit_u32("last_val", out);
 
     ok = gen_stub_get(&box, (t_u32)GEN_STUB_CAP, &out);
-    t_emit_u32("oob_get", (t_u32)ok);
+    t_emit_u32("oob_get", (ok != T_FALSE) ? (t_u32)1U : (t_u32)0U);
     if (ok != T_FALSE) {
         return 1;
     }

@@ -499,6 +499,9 @@ func loadManifest(sliceDir string, resolveHostPaths, legacyMemory bool) (*Manife
 	if err := checkNoDeviations(sliceDir, data); err != nil {
 		return nil, err
 	}
+	if err := checkNoMisraClaim(data, m.EffectiveCompliance()); err != nil {
+		return nil, err
+	}
 	if m.MaxRetries == 0 {
 		m.MaxRetries = DefaultMaxRetries
 	}
@@ -515,6 +518,9 @@ func loadManifest(sliceDir string, resolveHostPaths, legacyMemory bool) (*Manife
 		return nil, err
 	}
 	if err := checkManifestFlagFields(data, m.EffectiveCompliance()); err != nil {
+		return nil, err
+	}
+	if err := checkManifestKeys(data); err != nil {
 		return nil, err
 	}
 	m.Memory = declared

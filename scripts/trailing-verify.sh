@@ -827,6 +827,13 @@ trail_run_locked() {
 		TV_VERDICT=fail
 		exit 1
 	fi
+	# CP 7.15a, 9.13c: the tests work on copies, so the checkout is still clean.
+	dirty=$(git -C "$wt" status --porcelain) || dirty="git status failed"
+	if [ -n "$dirty" ]; then
+		printf 'trailing-verify: the run changed its own checkout; a test must work on a copy:\n%s\n' "$dirty"
+		TV_VERDICT=fail
+		exit 1
+	fi
 	t3=$(date +%s)
 	printf 'trailing-verify: %s timing: make image %ss, make verify-run %ss, total %ss\n' "$sha" "$((t1 - t0))" "$((t2 - t1))" "$((t3 - t0))"
 	TV_VERDICT=pass

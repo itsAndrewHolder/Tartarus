@@ -217,7 +217,7 @@ func outputReport(rep diag.Report, asJSON bool) int {
 	if format == "sarif" {
 		printSARIF(&rep)
 	} else if format == "json" {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
 	} else {
@@ -373,7 +373,7 @@ func runImplProfile(ctx context.Context, image string, asJSON bool, docsDir stri
 		}
 	}
 	if asJSON {
-		_, _ = os.Stdout.Write(pretty)
+		_ = printJSON(prof)
 	} else {
 		for _, l := range prof.Lanes {
 			switch {
@@ -442,7 +442,7 @@ func runImageReport(ctx context.Context, image, budgetFile, format string) int {
 	if format == "sarif" {
 		printSARIF(&diag.Report{Status: rep.Status, Diagnostics: rep.Diagnostics})
 	} else if asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
 	} else {
@@ -848,8 +848,7 @@ func cmdRepin(args []string) int {
 		} else if lf != nil {
 			out["lock_digest"] = lf.LockDigest
 		}
-		b, _ := json.MarshalIndent(out, "", "  ")
-		fmt.Println(string(b))
+		_ = printJSON(out)
 		if err != nil {
 			return 1
 		}
@@ -891,16 +890,14 @@ func cmdUpgrade(args []string) int {
 	}
 	if err != nil {
 		if *asJSON {
-			b, _ := json.MarshalIndent(map[string]string{"status": "fail", "error": err.Error()}, "", "  ")
-			fmt.Println(string(b))
+			_ = printJSON(map[string]string{"status": "fail", "error": err.Error()})
 		} else {
 			fmt.Fprintf(os.Stderr, "tartarus upgrade: %v\n", err)
 		}
 		return 1
 	}
 	if *asJSON {
-		b, _ := json.MarshalIndent(plan, "", "  ")
-		fmt.Println(string(b))
+		_ = printJSON(plan)
 		return 0
 	}
 	switch {
@@ -963,7 +960,7 @@ func cmdBench(args []string) int {
 	}
 	report := runBench(pos[0], *image, *lintOnly, *aa)
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(report); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -1410,7 +1407,7 @@ func cmdCheck(args []string) int {
 	// The fix planner needs every source range before diagnostic grouping.
 	if *fast && *assertFixes {
 		rep.Stamp()
-		if err := json.NewEncoder(os.Stdout).Encode(rep); err != nil {
+		if err := newJSONOut().Encode(rep); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
 		}
@@ -2099,7 +2096,7 @@ func cmdTriage(args []string) int {
 		if format == "sarif" {
 			printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase, Diagnostics: tr.Diagnostics})
 		} else if format == "json" {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(tr)
 		} else {
@@ -2146,7 +2143,7 @@ func cmdTriage(args []string) int {
 		// Triage classifies files and has no findings: a valid, empty run.
 		printSARIF(&diag.Report{Status: tr.Status, Phase: tr.Phase})
 	} else if format == "json" {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(tr)
 	} else {
@@ -2339,7 +2336,7 @@ func cmdAdopt(args []string) int {
 		if format == "sarif" {
 			printSARIF(&diag.Report{Status: ar.Status, Phase: ar.Phase, Slice: ar.Project, Gates: ar.Gates, Diagnostics: ar.Diagnostics})
 		} else if format == "json" {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(ar)
 		} else {
@@ -3287,7 +3284,7 @@ func cmdExport(args []string) int {
 		}, *asJSON)
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if bench != nil {
 			_ = enc.Encode(struct {
@@ -3327,7 +3324,7 @@ func cmdExplain(args []string) int {
 	listAll := fs.Bool("list", false, "List all registered Tartarus rule IDs")
 	asJSON := fs.Bool("json", false, "Emit JSON output")
 	misraTexts := fs.String("misra-texts", "", "Your own local MISRA notes file (overrides $"+diag.MisraTextsEnv+"; never shipped)")
-	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: all C90 guidelines)")
+	misraMode := fs.Bool("misra", false, "Explain a MISRA C:2025 guideline's coverage in Tartarus (with --list: every guideline of the coverage table)")
 	tiers := fs.Bool("tiers", false, "Print the tier x gate matrix: every gate as a row, every compliance name as a column")
 	cweMode := fs.Bool("cwe", false, "Explain a CWE weakness: the MISRA guidelines and Tartarus rules covering it, with evidence (with --list: every tracked CWE)")
 	if err := fs.Parse(flagArgs); err != nil {
@@ -3340,12 +3337,10 @@ func cmdExplain(args []string) int {
 		// CP 3.2: the tier x gate matrix, one table for the whole runbook.
 		matrix := gates.BuildTierMatrixReport()
 		if *asJSON {
-			b, err := json.MarshalIndent(matrix, "", "  ")
-			if err != nil {
+			if err := printJSON(matrix); err != nil {
 				fmt.Fprintln(os.Stderr, "error:", err)
 				return 1
 			}
-			fmt.Println(string(b))
 			return 0
 		}
 		if err := matrix.WriteText(os.Stdout); err != nil {
@@ -3363,7 +3358,7 @@ func cmdExplain(args []string) int {
 	if *listAll {
 		rules := diag.AllRules()
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			_ = enc.Encode(rules)
 			return 0
@@ -3401,7 +3396,7 @@ func cmdExplain(args []string) int {
 	if *asJSON {
 		// The licence holder's notes never enter JSON (it is often captured
 		// into reports or agent transcripts).
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if ok {
 			_ = enc.Encode(doc)
@@ -3499,7 +3494,7 @@ func cmdGuide(args []string) int {
 		}
 		if p == "list" {
 			if *asJSON {
-				enc := json.NewEncoder(os.Stdout)
+				enc := newJSONOut()
 				enc.SetIndent("", "  ")
 				if err := enc.Encode(diag.ListPersonas()); err != nil {
 					fmt.Fprintf(os.Stderr, "guide: %v\n", err)
@@ -3516,7 +3511,7 @@ func cmdGuide(args []string) int {
 			return 2
 		}
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(doc); err != nil {
 				fmt.Fprintf(os.Stderr, "guide: %v\n", err)
@@ -3529,7 +3524,7 @@ func cmdGuide(args []string) int {
 	}
 	g := diag.BuildGuide(Version)
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(g); err != nil {
 			fmt.Fprintf(os.Stderr, "guide: %v\n", err)
@@ -3755,7 +3750,7 @@ func cmdFix(args []string) int {
 		}
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(res)
 		return code
@@ -3834,7 +3829,7 @@ func emitMigrateReport(rep gates.MigrateReport, asJSON bool) {
 	diag.FingerprintAll(rep.Diagnostics)
 	diag.FillFaultClasses(rep.Diagnostics)
 	if asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
 		return
@@ -4080,7 +4075,7 @@ func emitBuildReport(rep gates.BuildReport, asJSON bool) {
 	diag.FingerprintAll(rep.Diagnostics)
 	diag.FillFaultClasses(rep.Diagnostics)
 	if asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(rep)
 		return
@@ -4464,7 +4459,7 @@ func explainMisra(pos []string, list, asJSON bool, textsFlag string) int {
 		}
 		return withGuidelineCWE(v, r.EnforcingRuleIDs)
 	}
-	enc := json.NewEncoder(os.Stdout)
+	enc := newJSONOut()
 	enc.SetIndent("", "  ")
 	if list {
 		views := make([]misraCoverageView, 0, len(cov.Rows))
@@ -4678,7 +4673,7 @@ func cmdAudit(args []string) int {
 			return 2
 		}
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(r); err != nil {
 				return 2
@@ -4698,7 +4693,7 @@ func cmdAudit(args []string) int {
 			UpstreamPath: *upstreamPath,
 		})
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(rep); err != nil {
 				return 2
@@ -4719,7 +4714,7 @@ func cmdAudit(args []string) int {
 		}
 		r := audit.BuildUB(l)
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			if err := enc.Encode(r); err != nil {
 				return 2
@@ -4761,7 +4756,7 @@ func cmdAudit(args []string) int {
 			return 2
 		}
 		if *asJSON {
-			if err := json.NewEncoder(os.Stdout).Encode(map[string]any{"summary": summary, "limitations": audit.Limitations()}); err != nil {
+			if err := newJSONOut().Encode(map[string]any{"summary": summary, "limitations": audit.Limitations()}); err != nil {
 				return 2
 			}
 		} else {
@@ -4831,7 +4826,7 @@ func cmdAudit(args []string) int {
 	}
 	g := audit.Build(in)
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(g); err != nil {
 			return 2
@@ -5000,7 +4995,7 @@ func cmdReview(args []string) int {
 		return 2
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(reviewResult{
 			File: contract.ReviewFile, Directive: canon, Stale: stale, Review: rev,
@@ -5106,7 +5101,7 @@ func cmdGenContainer(args []string) int {
 			return 2
 		}
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			if encErr := enc.Encode(struct {
 				Status string `json:"status"`
@@ -5122,7 +5117,7 @@ func cmdGenContainer(args []string) int {
 	}
 
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(res); err != nil {
 			fmt.Fprintf(os.Stderr, "gen container: %v\n", err)
@@ -5154,7 +5149,7 @@ func cmdGenCheckAll(asJSON bool) int {
 	}
 	if err != nil {
 		if asJSON {
-			_ = json.NewEncoder(os.Stdout).Encode(struct {
+			_ = newJSONOut().Encode(struct {
 				Status string `json:"status"`
 				Error  string `json:"error"`
 			}{Status: "fail", Error: err.Error()})
@@ -5164,7 +5159,7 @@ func cmdGenCheckAll(asJSON bool) int {
 		return 1
 	}
 	if asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(res); err != nil {
 			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)
@@ -5214,7 +5209,7 @@ func cmdGenTable(args []string) int {
 			return 1
 		}
 		if *asJSON {
-			_ = json.NewEncoder(os.Stdout).Encode(map[string]string{"status": "pass", "spec": *spec, "note": note})
+			_ = newJSONOut().Encode(map[string]string{"status": "pass", "spec": *spec, "note": note})
 			return 0
 		}
 		fmt.Printf("gen table: wrote %s\n%s", *spec, note)
@@ -5226,7 +5221,7 @@ func cmdGenTable(args []string) int {
 		return 1
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(res)
 		return 0
@@ -5268,7 +5263,7 @@ func cmdGenConst(args []string) int {
 		manifest = append(manifest, c.ManifestCheck())
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(map[string]any{"status": "pass", "header": hdr, "source": src, "checks": checks, "static_checks": manifest})
 		return 0
@@ -5300,7 +5295,7 @@ func cmdGenLaneTypes(args []string) int {
 		return 1
 	}
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		_ = enc.Encode(res)
 		return 0
@@ -5340,7 +5335,7 @@ func cmdGenCheck(args []string) int {
 	res, err := gen.CheckSlice(gen.DefaultRegistry, pos[0])
 	if err != nil {
 		if *asJSON {
-			enc := json.NewEncoder(os.Stdout)
+			enc := newJSONOut()
 			enc.SetIndent("", "  ")
 			if encErr := enc.Encode(struct {
 				Status string `json:"status"`
@@ -5356,7 +5351,7 @@ func cmdGenCheck(args []string) int {
 	}
 
 	if *asJSON {
-		enc := json.NewEncoder(os.Stdout)
+		enc := newJSONOut()
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(res); err != nil {
 			fmt.Fprintf(os.Stderr, "gen check: %v\n", err)

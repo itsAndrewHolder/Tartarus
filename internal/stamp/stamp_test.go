@@ -65,7 +65,24 @@ func TestUnjustifiedProfiles(t *testing.T) {
 		{"gnu11_kernel", evGNU, true},
 		{"gnu11_kernel", evCore, false},
 
-		{"cxx17_strict", evModern, false}, // no rule yet: fail closed
+		{"cxx17_strict", evCpp, true},
+		{"cxx17_strict", evModern, false},
+		{"cxx17_strict", evCore, false},
+		{"cxx20_strict", evCpp, true},
+		{"cxx20_strict", evModern, false},
+		{"cxx20_strict", evCore, false},
+		{"cxx23_strict", evCpp, true},
+		{"cxx23_strict", evModern, false},
+		{"cxx23_strict", evCore, false},
+		{"gnu++17_linux", evCpp, true},
+		{"gnu++17_linux", evGNU, true},
+		{"gnu++17_linux", evCore, false},
+		{"gnu++20_linux", evCpp, true},
+		{"gnu++20_linux", evGNU, true},
+		{"gnu++20_linux", evCore, false},
+		{"gnu++23_linux", evCpp, true},
+		{"gnu++23_linux", evGNU, true},
+		{"gnu++23_linux", evCore, false},
 	}
 	for _, tc := range cases {
 		got, found := Justify(tc.profile, tc.ev)
@@ -74,6 +91,19 @@ func TestUnjustifiedProfiles(t *testing.T) {
 		}
 		if found == "" {
 			t.Errorf("Justify(%s) gave no account of the evidence", tc.profile)
+		}
+	}
+	// CP 3.9: every profile has a row that earns the stamp and one that does not.
+	seen := map[string]map[bool]bool{}
+	for _, tc := range cases {
+		if seen[tc.profile] == nil {
+			seen[tc.profile] = map[bool]bool{}
+		}
+		seen[tc.profile][tc.want] = true
+	}
+	for _, c := range contract.ComplianceNames {
+		if c != contract.CompliancePortable && len(seen[c]) != 2 {
+			t.Errorf("%s needs a row that is justified and one that is not, has %v", c, seen[c])
 		}
 	}
 	// Every non-portable compliance tier has a stated minimum evidence.

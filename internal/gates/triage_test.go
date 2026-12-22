@@ -44,8 +44,39 @@ func TestCxxTriageProposesStrictTier(t *testing.T) {
 		}
 	}
 
-	rep := &TriageReport{Status: diag.StatusPass, Phase: "triage", Root: "."}
+	// CP 9.13c: the label of the file agrees with the advice below it.
+	for _, tc := range []struct {
+		flags      uint32
+		label      string
+		triage, to string
+	}{
+		{featCppHdr, "foreign_quarantine", "tartarus_core", "cxx17_strict"},
+		{featCppKW | featLineComment, "foreign_quarantine", "tartarus_core", "cxx17_strict"},
+		{featCppScopeOp | featWin32Hdr, "foreign_quarantine", "foreign_quarantine", ""},
+		{featIconvLocale, "foreign_quarantine", "foreign_quarantine", ""},
+		{featStdintStdbool, "extract_core", "extract_core", ""},
+	} {
+		if triage, to := triageRoute(tc.flags, tc.label); triage != tc.triage || to != tc.to {
+			t.Errorf("triageRoute(0x%x, %s) = %q, %q, want %q, %q", tc.flags, tc.label, triage, to, tc.triage, tc.to)
+		}
+	}
+	for path, want := range map[string]uint32{
+		"a.cpp": featCppKW, "a.HPP": featCppKW, "a.c": 0, "a.h": 0,
+	} {
+		if got := triageFlags(path, 0); got != want {
+			t.Errorf("triageFlags(%s, 0) = 0x%x, want 0x%x", path, got, want)
+		}
+	}
+	if c, h := triageFlags("a.c", featCppScopeOp|featStdintStdbool), triageFlags("a.h", featCppScopeOp); c != featStdintStdbool || h != featCppScopeOp {
+		t.Errorf("a \"::\" gives 0x%x in a .c file and 0x%x in a header", c, h)
+	}
+	rep := &TriageReport{Status: diag.StatusPass, Phase: "triage", Root: ".", Files: []TriageFileEntry{
+		{Path: "a.cpp", TierName: "Tier 2", Triage: "tartarus_core", Compliance: "cxx17_strict"},
+	}}
 	human := rep.FormatHuman()
+	if !strings.Contains(human, "[Tier 2  -> cxx17_strict") || strings.Contains(human, "-> foreign_quarantine") {
+		t.Errorf("the human output does not propose cxx17_strict for a.cpp:\n%s", human)
+	}
 	if !strings.Contains(human, "full Tartarus QC") || !strings.Contains(human, "migrate --extract") {
 		t.Fatalf("expected C++ QC and migrate --extract guidance in triage human output, got:\n%s", human)
 	}

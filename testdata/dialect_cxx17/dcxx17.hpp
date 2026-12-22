@@ -2,7 +2,9 @@
 #ifndef DCXX17_HPP
 #define DCXX17_HPP
 
+extern "C" {
 #include "tartarus.h"
+}
 
 namespace dcxx17 {
 

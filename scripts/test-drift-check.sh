@@ -621,18 +621,24 @@ expect_rc 2 "T11 bad CLI option"
 # depend on whether that close's trailing run has finished here.
 TARTARUS_STAMP_DIR=$(fresh_stamps t12)
 export TARTARUS_STAMP_DIR
-LC12=$(/bin/bash "$SCRIPT_DIR/trailing-verify.sh" last-close --root "$REPO_ROOT" 2>/dev/null) || LC12=
-if [ -n "$LC12" ]; then
-    printf '%s pass %s\n' "${LC12%% *}" "$WORK/t12.log" >"$TARTARUS_STAMP_DIR/${LC12%% *}"
+# TestCloseScripts runs this suite on a copy of scripts/ alone: there is no
+# live repo there, and every close runs drift-check.sh on the real one.
+if git -C "$REPO_ROOT" rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+    LC12=$(/bin/bash "$SCRIPT_DIR/trailing-verify.sh" last-close --root "$REPO_ROOT" 2>/dev/null) || LC12=
+    if [ -n "$LC12" ]; then
+        printf '%s pass %s\n' "${LC12%% *}" "$WORK/t12.log" >"$TARTARUS_STAMP_DIR/${LC12%% *}"
+    fi
+    run_drift "$REPO_ROOT" --mirrors-dir "$EMPTY_M" --no-docker
+    expect_rc 0 "T12 live repo offline"
+    expect_line_count 12 "T12 live repo offline"
+    for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields plan-coherence trailing-verify; do
+        expect_line OK "$e" "T12 live repo offline"
+    done
+    expect_line UNCHECKED image-budget "T12 live repo offline"
+    expect_line UNCHECKED standalone-mirrors "T12 live repo offline"
+else
+    echo "test-drift-check: T12 needs the live repo; $REPO_ROOT is not a git checkout"
 fi
-run_drift "$REPO_ROOT" --mirrors-dir "$EMPTY_M" --no-docker
-expect_rc 0 "T12 live repo offline"
-expect_line_count 12 "T12 live repo offline"
-for e in index-cards-state index-headings index-narrative-deps roadmap-decisions timing-wording manifest-fields plan-coherence trailing-verify; do
-    expect_line OK "$e" "T12 live repo offline"
-done
-expect_line UNCHECKED image-budget "T12 live repo offline"
-expect_line UNCHECKED standalone-mirrors "T12 live repo offline"
 
 # ===== Test 13: strictness edge OK on a clean git fixture =====
 T13="$WORK/t13"

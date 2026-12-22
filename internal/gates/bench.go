@@ -64,6 +64,10 @@ type BenchReport struct {
 	Error       string             `json:"error,omitempty"`
 }
 
+// benchDriverStd is the standard of Tartarus's own bench driver and probe,
+// Tier 0 code whatever tier the measured slice declares.
+var benchDriverStd, _ = contract.StdFlag(nil)
+
 func LintBenchHarness(ctx context.Context) BenchReport {
 	fail := func(err error) BenchReport {
 		return BenchReport{Status: diag.StatusFail, Error: err.Error()}
@@ -452,7 +456,7 @@ int main(int argc, char **argv)
 	if err := os.WriteFile(src, []byte(driver), 0600); err != nil {
 		return samples, err
 	}
-	if err := compileBench(ctx, slice, bin, []string{"-std=c89", "-O2", "-Wall", "-Wextra", "-Werror"}, src); err != nil {
+	if err := compileBench(ctx, slice, bin, []string{benchDriverStd, "-O2", "-Wall", "-Wextra", "-Werror"}, src); err != nil {
 		return samples, err
 	}
 	for round := 0; round < 3; round++ {
@@ -590,7 +594,7 @@ int main(void)
 	if err := os.WriteFile(src, []byte(probe), 0600); err != nil {
 		return 0, err
 	}
-	buildArgs := append(append([]string{"-std=c89", "-O2", "-I" + includeDir(), src}, cycleSourcePaths(lanes.LaneX8664GCC)...), "-o", bin)
+	buildArgs := append(append([]string{benchDriverStd, "-O2", "-I" + includeDir(), src}, cycleSourcePaths(lanes.LaneX8664GCC)...), "-o", bin)
 	build := runCmd(ctx, CompileTimeout, nil, tmp, "gcc", buildArgs...)
 	if build.ExitCode != 0 {
 		return 0, fmt.Errorf("compile TSC calibration: %v: %s", build.Err, build.Stderr)

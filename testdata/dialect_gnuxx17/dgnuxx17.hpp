@@ -2,7 +2,9 @@
 #ifndef DGNUXX17_HPP
 #define DGNUXX17_HPP
 
+extern "C" {
 #include "tartarus.h"
+}
 
 namespace dgnuxx17 {
 

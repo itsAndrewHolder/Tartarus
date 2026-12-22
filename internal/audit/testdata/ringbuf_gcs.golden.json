@@ -1,4 +1,5 @@
 {
+  "report_schema": 2,
   "schema": 1,
   "standard": "MISRA C:2025 (C90 subset)",
   "slice": "examples/ringbuf",

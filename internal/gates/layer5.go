@@ -865,6 +865,9 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 	}
 	combined := res.Stdout + "\n" + res.Stderr
 	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
+	if len(m.AssertSites.Sites) == 0 && len(asmSymbols(sliceDir, m)) == 0 {
+		locateAssertFailures(ctx, sliceDir, tmpDir, args, diags)
+	}
 	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)
 	var failures []string
 	for id, property := range properties {
@@ -906,6 +909,53 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 			AssertProperties: properties,
 		},
 		Diags: diags,
+	}
+}
+
+// cbmcTraceStateRe is one step of a CBMC text trace.
+var cbmcTraceStateRe = regexp.MustCompile(`^State \d+ file (.+?) function .+ line (\d+) thread (\d+)$`)
+
+// cbmcRuntimeDir holds the runtime copy that the CBMC programs of one stage
+// link.
+func cbmcRuntimeDir(tmpDir string) string { return filepath.Join(tmpDir, "cbmc-runtime") }
+
+// cbmcThreadRe reads the thread from the location under "Violated property:".
+var cbmcThreadRe = regexp.MustCompile(`^\s*file .+ line \d+ thread (\d+)\s`)
+
+// locateAssertFailures (CP 9.13c, for the promise of CP 4.6c) gives a failed
+// t_assert its own file and line. Only Tier 0 slices carry site ids; in every
+// other tier the failing property sits in the injected t_assert_fail, and the
+// finding named a temporary copy of it. The counterexample of that property
+// names the call: the last step of the failing thread outside the runtime is
+// the t_assert. Without a complete counterexample the finding stays as it is.
+func locateAssertFailures(ctx context.Context, sliceDir, tmpDir string, args []string, diags []diag.Diagnostic) {
+	for i := range diags {
+		prop, ok := strings.CutPrefix(diags[i].Message, "Property ")
+		prop, _, _ = strings.Cut(prop, " ")
+		if !ok || !strings.HasPrefix(prop, "t_assert_fail.assertion.") {
+			continue
+		}
+		res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(slices.Clone(args), "--trace", "--property", prop)...)
+		_, trace, found := strings.Cut(res.Stdout, "\nTrace for "+prop+":")
+		trace, rest, violated := strings.Cut(trace, "\nViolated property:")
+		thread := cbmcThreadRe.FindStringSubmatch(rest)
+		if res.TimedOut || !found || !violated || thread == nil {
+			continue
+		}
+		for _, line := range strings.Split(trace, "\n") {
+			m := cbmcTraceStateRe.FindStringSubmatch(strings.TrimSpace(line))
+			if m == nil || m[3] != thread[1] {
+				continue
+			}
+			// Of several programs, each has a work directory of its own below
+			// the stage that holds the runtime copy: compare the directory's name.
+			if filepath.Base(filepath.Dir(m[1])) == filepath.Base(cbmcRuntimeDir(tmpDir)) || strings.HasPrefix(m[1], "<") {
+				continue
+			}
+			diags[i].File = cbmcRelFile(m[1], sliceDir)
+			diags[i].Line, _ = strconv.Atoi(m[2])
+			diags[i].Message = "Assertion failed: a t_assert condition can be false here."
+		}
 	}
 }
 
@@ -1316,7 +1366,7 @@ func cbmcRuntimeInputs(tmpDir string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	dir := filepath.Join(tmpDir, "cbmc-runtime")
+	dir := cbmcRuntimeDir(tmpDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}

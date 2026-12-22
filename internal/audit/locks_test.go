@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -112,6 +113,27 @@ func recordReview(t *testing.T, dir string) {
 func TestLocksValid(t *testing.T) {
 	e := onlyEntry(t, copySlice(t, "core/t_diff"))
 	if !e.LockValid || e.Lock != LockValid || len(e.DriftRules) != 0 || e.Attestation != AttestAbsent || e.Slice != "t_diff" {
+		t.Fatalf("entry = %+v", e)
+	}
+}
+
+// TestLocksTierChange (CP 3.1): another compliance in the manifest after
+// locking is T-L0-CONTRACT-DRIFT, by the same mapping the L0 gate uses.
+func TestLocksTierChange(t *testing.T) {
+	dir := copySlice(t, "testdata/dialect_c99")
+	path := filepath.Join(dir, "tartarus.json")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := strings.Replace(string(raw), `"c99_strict"`, `"c11_strict"`, 1)
+	if changed == string(raw) {
+		t.Fatal("the fixture no longer declares c99_strict")
+	}
+	if err := os.WriteFile(path, []byte(changed), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if e := onlyEntry(t, dir); e.LockValid || e.Lock != LockDrift || !slices.Equal(e.DriftRules, []string{"T-L0-CONTRACT-DRIFT"}) {
 		t.Fatalf("entry = %+v", e)
 	}
 }

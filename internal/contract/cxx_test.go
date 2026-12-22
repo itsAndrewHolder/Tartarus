@@ -52,7 +52,7 @@ func TestCxxTierManifest(t *testing.T) {
 
 	// Same .cpp/.hpp files under a C tier must fail naming allowed extensions.
 	badCDir := writeSlice(t, ComplianceC11Strict, "cxxdemo.hpp", "cxxdemo.cpp", "test_cxxdemo.cpp", "")
-	if _, err := LoadManifest(badCDir); err == nil || !strings.Contains(err.Error(), ".h") {
+	if _, err := LoadManifest(badCDir); err == nil || !strings.Contains(err.Error(), "must have .h extension") {
 		t.Errorf("expected C tier to reject .hpp header naming .h, got %v", err)
 	}
 
@@ -64,7 +64,21 @@ func TestCxxTierManifest(t *testing.T) {
 
 	// foreign_dialect remains forbidden outside foreign_quarantine.
 	badForeign := writeSlice(t, ComplianceCxx17Strict, "cxxdemo.hpp", "cxxdemo.cpp", "test_cxxdemo.cpp", `, "foreign_dialect": "c++17"`)
-	if _, err := LoadManifest(badForeign); err == nil {
-		t.Errorf("expected foreign_dialect to be rejected outside foreign_quarantine")
+	if _, err := LoadManifest(badForeign); err == nil || !strings.Contains(err.Error(), "foreign_dialect") {
+		t.Errorf("expected foreign_dialect to be rejected outside foreign_quarantine, got %v", err)
+	}
+
+	// The quarantine defaults are as they were before the C++ tiers (CP 4.6a).
+	for _, tc := range []struct {
+		m    Manifest
+		want string
+	}{
+		{Manifest{}, "gnu11"},
+		{Manifest{Sources: []string{"a.cpp"}}, "c++17"},
+		{Manifest{ForeignDialect: "c99", Sources: []string{"a.cpp"}}, "c99"},
+	} {
+		if got := tc.m.EffectiveForeignDialect(); got != tc.want {
+			t.Errorf("EffectiveForeignDialect(%q, %v) = %q, want %q", tc.m.ForeignDialect, tc.m.Sources, got, tc.want)
+		}
 	}
 }

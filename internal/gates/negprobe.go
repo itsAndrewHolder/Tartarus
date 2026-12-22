@@ -56,6 +56,7 @@ func runNegativeProbes(ctx context.Context, sliceDir, tmpDir string, incArgs, pr
 			continue
 		}
 		prof.RecordTrace = false
+		prof.Sizes = nil // the budget caps the slice's program, never a faulty one (CP 9.13c)
 		dir, err := os.MkdirTemp(tmpDir, "negprobe-*")
 		if err != nil {
 			run.Outcome = diag.ProbeSkipped

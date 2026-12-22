@@ -301,3 +301,63 @@ func TestL5MergeKeepsFrontendFailure(t *testing.T) {
 		}
 	}
 }
+
+// TestLocateAssertFailures (CP 9.13c, for CP 4.6c): outside Tier 0 a failed
+// t_assert is reported at its call, in C and in C++, and never in a temporary
+// copy of the runtime. Until then every such finding named
+// /tmp/.../tartarus_runtime_verify.c:16.
+func TestLocateAssertFailures(t *testing.T) {
+	bin, work, slice := t.TempDir(), t.TempDir(), t.TempDir()
+	trace := func(file, fn string) string {
+		return "[t_assert_fail.assertion.1] line 16 t_assert_fail reached: FAILURE\n\nTrace for t_assert_fail.assertion.1:\n\n" +
+			"State 5 file " + file + " function " + fn + " line 6 thread 0\n----\n  ok=1\n\n" +
+			"State 9 file " + file + " function " + fn + " line 9 thread 0\n----\n  ok=0\n\n" +
+			"State 10 file " + file + " function other line 3 thread 1\n----\n  x=0\n\n" +
+			"State 11 file " + work + "/cbmc-runtime/tartarus_runtime.c function t_assert line 15 thread 0\n----\n  site=0u\n\n" +
+			"Violated property:\n  file " + work + "/cbmc-runtime/tartarus_runtime_verify.c function t_assert_fail line 16 thread 0\n"
+	}
+	prog := work // the program's own directory
+	run := func(t *testing.T, out string) []diag.Diagnostic {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(bin, "out"), []byte(out), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		fake := "#!/bin/sh\necho \"$*\" >" + bin + "/args\ncat " + bin + "/out\nexit 10\n"
+		if err := os.WriteFile(filepath.Join(bin, "cbmc"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+		diags := []diag.Diagnostic{
+			{File: work + "/cbmc-runtime/tartarus_runtime_verify.c", Line: 16, Message: "Property t_assert_fail.assertion.1 failed at line 16: t_assert_fail reached"},
+			{File: "x.c", Line: 3, Message: "Property f.overflow.1 failed at line 3: arithmetic overflow"},
+		}
+		locateAssertFailures(context.Background(), slice, prog, []string{"--cpp11", "x.cpp"}, diags)
+		if diags[1].File != "x.c" || diags[1].Line != 3 {
+			t.Errorf("another property moved: %+v", diags[1])
+		}
+		return diags
+	}
+	// Alone, and as one of several programs of a stage (runProgramAt).
+	if err := os.Mkdir(filepath.Join(work, "prog-1"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	for _, prog = range []string{work, filepath.Join(work, "prog-1")} {
+		for file, fn := range map[string]string{"formal.cpp": "main()", "formal.c": "main", "box.cpp": "ns::Box::add(this,unsigned_int)"} {
+			d := run(t, trace(filepath.Join(slice, file), fn))[0]
+			if d.File != file || d.Line != 9 || !strings.Contains(d.Message, "t_assert") {
+				t.Errorf("%s in %s: %+v, want %s:9", fn, prog, d, file)
+			}
+		}
+	}
+	args, err := os.ReadFile(filepath.Join(bin, "args"))
+	if err != nil || strings.TrimSpace(string(args)) != "--cpp11 x.cpp --trace --property t_assert_fail.assertion.1" {
+		t.Errorf("cbmc ran with %q (%v)", args, err)
+	}
+	// No trace, or one cut off before its end: the finding stays as it was.
+	whole := trace(filepath.Join(slice, "formal.c"), "main")
+	for _, out := range []string{"VERIFICATION FAILED\n", whole[:strings.Index(whole, "Violated")]} {
+		if d := run(t, out)[0]; d.File != work+"/cbmc-runtime/tartarus_runtime_verify.c" || d.Line != 16 || !strings.HasPrefix(d.Message, "Property t_assert_fail") {
+			t.Errorf("a missing trace changed the finding: %+v", d)
+		}
+	}
+}

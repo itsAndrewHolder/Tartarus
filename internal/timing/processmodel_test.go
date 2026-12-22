@@ -65,7 +65,7 @@ var timingChecks = []timingCheck{
 	{"internal/export/inline_test.go", "TestInlineParity", perRound,
 		"each round is its own sandbox bench run (benchMedianInSandbox), whose harness warms up first"},
 	{"internal/export/restrict_test.go", "TestRestrictParity", perRound,
-		"one sandbox, one bench process per round and side (timed.sh), each timing after an untimed warm-up block"},
+		"one sandbox, one bench process per round and side (timed.sh), each started once the clock of its CPU is up and timing after an untimed warm-up block"},
 	{"internal/gates/siteassert_test.go", "checkSiteAssertCore", perRound,
 		"each round is its own sandbox bench run (siteAssertBenchMedian), whose harness warms up first"},
 	{"internal/gates/bench_test.go", "TestBenchRepeatStability", perRound,

@@ -28,6 +28,9 @@ func TestStdFlagTotal(t *testing.T) {
 		ComplianceGnuxx23Linux: {"-std=gnu++23", false},
 	}
 
+	if len(ComplianceNames) != len(want) {
+		t.Errorf("%d compliance names, want %d", len(ComplianceNames), len(want))
+	}
 	for _, name := range ComplianceNames {
 		m := &Manifest{Compliance: name}
 		flag, pedantic := StdFlag(m)

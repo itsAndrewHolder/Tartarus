@@ -150,7 +150,7 @@ func (h *proofHarness) check(dir string) proofCheck {
 	}
 	m := proofLogRe.FindStringSubmatch(stderr.String())
 	if m == nil {
-		h.t.Fatalf("check %s: no proof cache line (protocol 2 image?)\nstderr:\n%s", dir, stderr.String())
+		h.t.Fatalf("check %s: no proof cache line (protocol 2 image?); report %s: %+v\nstderr:\n%s", dir, run.report.Status, run.report.Diagnostics, stderr.String())
 	}
 	fmt.Sscan(m[1], &run.sent)
 	fmt.Sscan(m[2], &run.reused)

@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"maps"
 	"strings"
 	"testing"
 
@@ -90,7 +91,24 @@ func TestApplyTierMatrixSkipReported(t *testing.T) {
 // TestApplyTierMatrixAdvisoryDowngraded checks that an advisory gate still runs,
 // but its failure becomes a warning instead of a red report.
 func TestApplyTierMatrixAdvisoryDowngraded(t *testing.T) {
-	gate, compliance, _ := findCell(t, ModeAdvisory)
+	// No cell is advisory today, so the test makes one (it is not parallel, so
+	// no other test reads the matrix meanwhile). Until CP 9.13c it skipped
+	// itself in every run.
+	const gate, compliance = "L4-musl", contract.ComplianceC17Strict
+	row := Matrix[gate]
+	seeded := maps.Clone(row)
+	if seeded == nil {
+		seeded = map[string]Cell{}
+	}
+	seeded[compliance] = Cell{Mode: ModeAdvisory, Reason: "seeded"}
+	Matrix[gate] = seeded
+	defer func() {
+		if row == nil {
+			delete(Matrix, gate)
+		} else {
+			Matrix[gate] = row
+		}
+	}()
 	results := []diag.GateResult{{Name: gate, Status: diag.StatusFail, Summary: "1 finding"}}
 	diags := []diag.Diagnostic{{Gate: gate, Tool: "tool", RuleID: "T-ADV", Severity: "error", Message: "informational finding"}}
 
@@ -113,13 +131,12 @@ func TestApplyTierMatrixAdvisoryDowngraded(t *testing.T) {
 }
 
 // findCell returns the first gate/compliance pair whose cell has mode, scanning
-// every gate name against every non-portable compliance. Part A's matrix may
-// skip (or mark advisory) nothing yet, so the test skips instead of failing.
+// every gate name against every non-portable compliance.
 func findCell(t *testing.T, mode string) (gate, compliance string, cell Cell) {
 	t.Helper()
 	names := AllGateNames()
 	if len(names) == 0 {
-		t.Skip("no gates registered yet")
+		t.Fatal("no gates registered")
 	}
 	for _, c := range contract.ComplianceNames {
 		if c == contract.CompliancePortable {
@@ -131,6 +148,6 @@ func findCell(t *testing.T, mode string) (gate, compliance string, cell Cell) {
 			}
 		}
 	}
-	t.Skipf("no gate is %q for any non-portable compliance yet", mode)
+	t.Fatalf("no gate is %q for any non-portable compliance", mode)
 	return "", "", Cell{}
 }

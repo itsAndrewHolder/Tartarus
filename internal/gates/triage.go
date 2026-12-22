@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
@@ -71,6 +72,7 @@ type TriageFileEntry struct {
 	Tier                     uint32   `json:"tier"`
 	TierName                 string   `json:"tier_name"`
 	Triage                   string   `json:"triage"`
+	Compliance               string   `json:"compliance,omitempty"`
 	LogicalLines             uint32   `json:"logical_lines"`
 	CommentLines             uint32   `json:"comment_lines"`
 	FeatureFlags             uint32   `json:"feature_flags"`
@@ -123,8 +125,12 @@ func (r *TriageReport) FormatHuman() string {
 		return b.String()
 	}
 	for _, f := range r.Files {
+		route := f.Triage
+		if f.Compliance != "" {
+			route = f.Compliance
+		}
 		fmt.Fprintf(&b, "  #%02d [%-7s -> %-18s] (%3d LOC) %s\n",
-			f.MigrationOrder, f.TierName, f.Triage, f.LogicalLines, f.Path)
+			f.MigrationOrder, f.TierName, route, f.LogicalLines, f.Path)
 		if f.SuggestedUnverifiedBound != "" {
 			fmt.Fprintf(&b, "       boundary: %s\n", f.SuggestedUnverifiedBound)
 		}
@@ -276,6 +282,34 @@ func BuildRewriteChecklist(flags uint32, tier uint32) ([]string, string) {
 	return items, boundary
 }
 
+// featCpp is every sign of C++ the scanner reports.
+const featCpp = featCppHdr | featCppKW | featCppScopeOp
+
+// triageFlags adds to the scanner's flags what the name of a file says: a .cpp
+// file is C++ even when it uses only what C has too, and a .c file with a "::"
+// is C, because a C++ tier takes no .c source.
+func triageFlags(path string, flags uint32) uint32 {
+	switch lower := strings.ToLower(path); {
+	case isCppPath(lower) || strings.HasSuffix(lower, ".hpp") || strings.HasSuffix(lower, ".hh") || strings.HasSuffix(lower, ".hxx"):
+		return flags | featCppKW
+	case isCSource(path):
+		return flags &^ featCpp
+	}
+	return flags
+}
+
+// triageRoute turns the scanner's label into the manifest fields triage
+// proposes. The scanner knows only C, so it calls every C++ file
+// foreign_quarantine; C++ gets a cxx17_strict slice of its own (CP 4.6d, U3)
+// unless it needs an operating system's headers.
+func triageRoute(flags uint32, label string) (triage, compliance string) {
+	const osHeaders = featPOSIXHdr | featWin32Hdr | featIconvLocale | featPthreadHdr | featSignalHdr
+	if flags&featCpp != 0 && flags&osHeaders == 0 {
+		return "tartarus_core", contract.ComplianceCxx17Strict
+	}
+	return label, ""
+}
+
 // RunTriage walks rootDir and classifies every C/C++/header file using /usr/local/bin/tartarus-cscan.
 func RunTriage(ctx context.Context, rootDir string) TriageReport {
 	rep := TriageReport{
@@ -348,12 +382,15 @@ func RunTriage(ctx context.Context, rootDir string) TriageReport {
 				errs[idx] = fmt.Sprintf("%s: parse cscan json: %v", relPath, uerr)
 				return
 			}
-			checklist, boundary := BuildRewriteChecklist(raw.FeatureFlags, raw.Tier)
+			flags := triageFlags(relPath, raw.FeatureFlags)
+			checklist, boundary := BuildRewriteChecklist(flags, raw.Tier)
+			route, compliance := triageRoute(flags, raw.Triage)
 			entries[idx] = TriageFileEntry{
 				Path:                     filepath.ToSlash(relPath),
 				Tier:                     raw.Tier,
 				TierName:                 raw.TierName,
-				Triage:                   raw.Triage,
+				Triage:                   route,
+				Compliance:               compliance,
 				LogicalLines:             raw.LogicalLines,
 				CommentLines:             raw.CommentLines,
 				FeatureFlags:             raw.FeatureFlags,

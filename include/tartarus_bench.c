@@ -35,7 +35,7 @@ static t_bool t_bench_read_once(t_bench_stamp *stamp)
 
 static t_bool t_bench_read(t_bench_stamp *stamp)
 {
-    unsigned int attempt;
+    t_u32 attempt;
     for (attempt = 0U; attempt < 4U; ++attempt) {
         if (t_bench_read_once(stamp) == T_TRUE) {
             return T_TRUE;
@@ -102,9 +102,9 @@ t_bool t_bench_run(const t_bench_config *config, void *ctx,
 
 static t_bool t_bench_name_ok(const char *name)
 {
-    unsigned int i;
+    t_u32 i;
     t_assert(name[0] != '\0');
-    for (i = 0U; i <= (unsigned int)T_BENCH_NAME_MAX; ++i) {
+    for (i = 0U; i <= (t_u32)T_BENCH_NAME_MAX; ++i) {
         char c = name[i];
         if (c == '\0') {
             return T_TRUE;
@@ -117,11 +117,11 @@ static t_bool t_bench_name_ok(const char *name)
     return T_FALSE;
 }
 
-static unsigned int t_bench_put_str(char text[], unsigned int pos, const char *s)
+static t_u32 t_bench_put_str(char text[], t_u32 pos, const char *s)
 {
-    unsigned int i = pos;
-    unsigned int k = 0U;
-    while ((i < (unsigned int)T_BENCH_LINE_MAX) && (s[k] != '\0')) {
+    t_u32 i = pos;
+    t_u32 k = 0U;
+    while ((i < (t_u32)T_BENCH_LINE_MAX) && (s[k] != '\0')) {
         text[i] = s[k];
         ++i;
         ++k;
@@ -129,12 +129,12 @@ static unsigned int t_bench_put_str(char text[], unsigned int pos, const char *s
     return i;
 }
 
-static unsigned int t_bench_put_u32(char text[], unsigned int pos, t_u32 value)
+static t_u32 t_bench_put_u32(char text[], t_u32 pos, t_u32 value)
 {
     char digits[11];
-    unsigned int first = 10U;
+    t_u32 first = 10U;
     t_u32 n = value;
-    t_assert(pos < (unsigned int)T_BENCH_LINE_MAX);
+    t_assert(pos < (t_u32)T_BENCH_LINE_MAX);
     digits[first] = '\0';
     do {
         --first;
@@ -144,12 +144,12 @@ static unsigned int t_bench_put_u32(char text[], unsigned int pos, t_u32 value)
     return t_bench_put_str(text, pos, &digits[first]);
 }
 
-static unsigned int t_bench_put_cpb(char text[], unsigned int pos, t_u32 ticks, t_u32 bytes)
+static t_u32 t_bench_put_cpb(char text[], t_u32 pos, t_u32 ticks, t_u32 bytes)
 {
-    unsigned int digit;
-    unsigned int i = t_bench_put_u32(text, pos, ticks / bytes);
+    t_u32 digit;
+    t_u32 i = t_bench_put_u32(text, pos, ticks / bytes);
     t_u32 remainder = ticks % bytes;
-    t_assert(i < (unsigned int)T_BENCH_LINE_MAX - 6U);
+    t_assert(i < (t_u32)T_BENCH_LINE_MAX - 6U);
     text[i] = '.';
     ++i;
     for (digit = 0U; digit < 6U; ++digit) {
@@ -164,7 +164,7 @@ static unsigned int t_bench_put_cpb(char text[], unsigned int pos, t_u32 ticks, 
 t_bool t_bench_emit(const char *name, const t_bench_result *result)
 {
     char text[T_BENCH_LINE_MAX];
-    unsigned int n;
+    t_u32 n;
     if ((name == NULL) || (result == NULL)) {
         return T_FALSE;
     }
@@ -182,7 +182,7 @@ t_bool t_bench_emit(const char *name, const t_bench_result *result)
     n = t_bench_put_cpb(text, n, result->median, result->bytes);
     n = t_bench_put_str(text, n, " bytes=");
     n = t_bench_put_u32(text, n, result->bytes);
-    t_assert(n < (unsigned int)T_BENCH_LINE_MAX);
+    t_assert(n < (t_u32)T_BENCH_LINE_MAX);
     n = t_bench_put_str(text, n, "\n");
     return (t_rt_write(1, text, (t_usys)n) == (t_isys)n) ? T_TRUE : T_FALSE;
 }

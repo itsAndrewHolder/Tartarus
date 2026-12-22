@@ -47,6 +47,11 @@ func TestMechanismRefsResolve(t *testing.T) {
 		if strings.TrimSpace(m.Need) == "" || strings.TrimSpace(m.Mechanism) == "" || strings.TrimSpace(m.ComplianceReasoning) == "" {
 			t.Errorf("%s: need, mechanism and compliance_reasoning are required", m.ID)
 		}
+		// CP 2.14: banned loopholes "where applicable": every mechanism but the
+		// tagged variants, whose Tartarus rule is itself the ban.
+		if (len(m.BannedLoopholes) == 0) != (m.ID == "mech-tagged-variants") {
+			t.Errorf("%s: %d banned loopholes", m.ID, len(m.BannedLoopholes))
+		}
 		if len(m.BuiltByCheckpoint) == 0 || len(m.GuidelinesAvoided) == 0 {
 			t.Errorf("%s: needs built_by_checkpoint and guidelines_avoided", m.ID)
 		}

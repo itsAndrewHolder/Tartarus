@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# scripts/test-image-tests.sh (CP 9.13c): scripts/image-tests.sh with a fake go
+# that prints a run's report. Each case spoils one line of a report that
+# passes; the script must refuse it with the line named. Needs no docker.
+set -euo pipefail
+REPO=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+T=$(mktemp -d "${TMPDIR:-/tmp}/image-tests.XXXXXX")
+trap 'rm -rf "$T"' EXIT
+mkdir -p "$T/repo/scripts" "$T/bin"
+cp "$REPO/scripts/image-tests.sh" "$T/repo/scripts/"
+for p in a b c d e f g e2e; do
+	mkdir -p "$T/repo/internal/$p"
+	echo '// TARTARUS_IMAGE' >"$T/repo/internal/$p/x_test.go"
+done
+mkdir "$T/repo/cmd"
+# The fake: the report of all packages, of the tests run by name, of the race run.
+cat >"$T/bin/go" <<'FAKE'
+#!/usr/bin/env bash
+case " $* " in
+*' -race '*) cat "$FAKE/race" ;;
+*' -run '*) cat "$FAKE/named" ;;
+*) echo "$*" >"$FAKE/argv"; cat "$FAKE/all" ;;
+esac
+FAKE
+chmod +x "$T/bin/go"
+export FAKE="$T" PATH="$T/bin:$PATH" TARTARUS_IMAGE=fake:img
+
+# report: what a good run prints.
+report() {
+	sed -n "/^ALLOWED='/,/^'/p" "$REPO/scripts/image-tests.sh" | sed -nE 's/^(Test[^ ]+) .*/    --- SKIP: \1 (0.00s)/p' >"$T/all"
+	printf '%s\n' '--- SKIP: TestSchedulerHostSafety (0.00s)' '    --- SKIP: TestProofCacheEquivalence/cold_equals_warm (0.00s)' '--- PASS: TestX (0.01s)' 'ok  	x	0.1s' >>"$T/all"
+	printf '%s\n' '--- PASS: TestSchedulerHostSafety (9.00s)' '--- PASS: TestProofCacheEquivalence (9.00s)' '    --- PASS: TestProofCacheEquivalence/cold_equals_warm (9.00s)' '--- PASS: TestProofCacheMutants (9.00s)' >"$T/named"
+	echo '--- PASS: TestL5ParallelMatchesSerial (9.00s)' >"$T/race"
+}
+# try <case> <wanted exit> <text>
+try() {
+	local rc=0
+	bash "$T/repo/scripts/image-tests.sh" >"$T/out" 2>&1 || rc=$?
+	if [ "$rc" -ne "$2" ] || ! grep -Fq -- "$3" "$T/out"; then
+		echo "test-image-tests: FAIL: $1: exit $rc, want $2 with '$3'" >&2
+		tail -20 "$T/out" >&2
+		exit 1
+	fi
+	echo "test-image-tests: $1"
+}
+
+report
+try "a full run passes" 0 "image-tests: 7 packages passed, no unlisted skip"
+! grep -q 'internal/e2e' "$T/argv" || { echo "test-image-tests: FAIL: internal/e2e has a run of its own" >&2; exit 1; }
+echo '--- SKIP: TestNew (0.00s)' >>"$T/all"
+try "a skip that is not listed" 1 "image-tests: TestNew skipped although the image is set"
+report
+sed -i '/TestNearAsmSmoke/d' "$T/all"
+try "a listed test that did not skip" 1 "image-tests: TestNearAsmSmoke is listed as skipped, but did not skip"
+report
+sed -i '/TestProofCacheMutants/d' "$T/named"
+try "a named test that did not run" 1 "image-tests: TestProofCacheMutants did not run and pass"
+report
+sed -i 's/PASS: TestProofCacheEquivalence\/cold/SKIP: TestProofCacheEquivalence\/cold/' "$T/named"
+try "a part that skips in the run that names it" 1 "the tests above skipped in the run that names them"
+report
+: >"$T/race"
+try "the race run ran nothing" 1 "image-tests: TestL5ParallelMatchesSerial did not run and pass"
+report
+echo '    x_test.go:9: host cannot build for i386' >>"$T/all"
+try "no 32-bit C library" 1 "install the 32-bit C library"
+report
+rm -r "$T/repo/internal/a"
+try "a package lost" 1 "only 6 packages read TARTARUS_IMAGE"
+echo "test-image-tests: all tests passed"

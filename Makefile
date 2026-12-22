@@ -22,7 +22,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-image test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -106,6 +106,12 @@ lint-docs:
 test-unit:
 	go test -v ./cmd/... ./internal/...
 
+# CP 9.13c: every Go test that needs the image, outside internal/e2e, and no
+# skip that scripts/image-tests.sh does not list. Without it those tests ran only
+# when someone set TARTARUS_IMAGE by hand.
+test-image: build
+	TARTARUS_IMAGE="$(IMAGE)" scripts/image-tests.sh
+
 # CP 7.15a: the objconst pre-conversion commit is fetched first, serially
 # (the test still fetches it itself and fails, never skips, without it); the
 # suite runs; then its timing test runs alone (test-timing-e2e).
@@ -178,6 +184,8 @@ test-timing: build
 	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestBenchRepeatStability/within_3_percent -- go test -v -count=1 -timeout 15m ./internal/gates -run '^TestBenchRepeatStability$$'
 	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestBenchRatioStability/within_3_percent -- go test -v -count=1 -timeout 15m ./internal/gates -run '^TestBenchRatioStability$$'
 	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestSiteAssertGate -- go test -v -count=1 -timeout 30m ./internal/gates -run '^TestSiteAssertGate$$'
+	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestInlineParity/c99_matches_baseline -- go test -v -count=1 -timeout 15m ./internal/export -run '^TestInlineParity$$/^c99_matches_baseline$$'
+	TARTARUS_IMAGE="$(IMAGE)" scripts/run-alone.sh TestRestrictParity/c99_not_slower -- go test -v -count=1 -timeout 15m ./internal/export -run '^TestRestrictParity$$/^c99_not_slower$$'
 	$(MAKE) --no-print-directory test-timing-e2e
 
 # CP 7.17a (Q6): the red-phase rehearsals of t_cscan and t_json keep the
@@ -218,7 +226,8 @@ dogfood: build
 		done; \
 		./bin/tartarus check $$DIRS --phase verify --image $(IMAGE) || exit 1
 
-# CP 7.17a (Q3): one verification = make dogfood then make test-e2e sharing
+# CP 7.17a (Q3): one verification = make dogfood then make test-e2e (and, since
+# CP 9.13c, make test-image) sharing
 # one fresh gate cache, so e2e never re-runs a gate dogfood already ran and
 # nothing from an earlier run counts for L1-L4 (L5 proofs come from the
 # persistent proof store on an exact key). The run cache lives under
@@ -237,7 +246,8 @@ verify-run: build
 		echo "verify-run: gate cache $$RUN" >&2; \
 		export TARTARUS_CACHE_AUDIT="$${TARTARUS_CACHE_AUDIT:-5}"; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory dogfood || exit 1; \
-		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1
+		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1; \
+		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-image || exit 1
 
 check-all: lint-go lint-docs test-unit doctor verify-run lint-runtimes
 

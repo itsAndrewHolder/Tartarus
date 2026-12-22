@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,6 +135,28 @@ func TestStaticChecksProbe(t *testing.T) {
 		ds, _ := runStaticChecks(context.Background(), fixture, m)
 		if len(ds) != 1 || !strings.Contains(ds[0].Message, "static_checks[2]") {
 			t.Fatalf("expected only the matching failure, got %+v", ds)
+		}
+	})
+
+	// CP 5.9: with no targets named, every lane the slice runs on is probed.
+	t.Run("every_lane_is_selected", func(t *testing.T) {
+		m := load(t, fixture)
+		m.Targets = nil
+		var got []string
+		for _, lane := range staticCheckLanes(m) {
+			got = append(got, lane.Name)
+			probe, indices := staticCheckProbe(fixture, m, lane)
+			if len(indices) != len(m.StaticChecks) || !strings.Contains(string(probe), m.StaticChecks[0].Expr) {
+				t.Errorf("lane %s probes checks %v of %d:\n%s", lane.Name, indices, len(m.StaticChecks), probe)
+			}
+		}
+		for _, want := range []string{
+			lanes.LaneX8664GCC, lanes.LaneX8664Clang, lanes.LaneX8664Musl, lanes.LaneI386, lanes.LaneDOS16, lanes.LaneDOS32,
+			lanes.LaneLeon3Bare, lanes.LaneWinLLP64MinGW,
+		} {
+			if !slices.Contains(got, want) {
+				t.Errorf("lane %s is not selected: %v", want, got)
+			}
 		}
 	})
 

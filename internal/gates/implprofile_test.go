@@ -44,9 +44,16 @@ func TestImplProfile(t *testing.T) {
 			t.Errorf("%s: committed profile records a probe failure: %s", l.Lane, l.Error)
 		}
 		path := filepath.Join(dir, ImplDocName(l.Lane))
+		if l.Values != nil && l.Lane == "l4-win-llp64" {
+			t.Errorf("%s: probed, although the image has no runtime for it", l.Lane)
+		}
 		if l.Values == nil {
 			if l.NotProbed == "" {
 				t.Errorf("%s: neither values nor a not-probed reason", l.Lane)
+			}
+			// CP 2.10: only a lane with no runtime in the image goes unprobed.
+			if l.Lane != "l4-win-llp64" {
+				t.Errorf("%s: this lane runs here, so its values must be probed", l.Lane)
 			}
 			if _, err := os.Stat(path); err == nil {
 				t.Errorf("%s: not probed but %s exists", l.Lane, path)

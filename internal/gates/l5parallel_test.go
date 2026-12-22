@@ -263,7 +263,7 @@ func TestL5SkipUnreached(t *testing.T) {
 		root, _ := filepath.Abs("../..")
 		m, err := contract.LoadManifest(filepath.Join(root, "core", "t_str"))
 		if err != nil {
-			t.Skip(err)
+			t.Fatal(err)
 		}
 		var groups [][]string
 		for _, h := range m.FormalHarnesses {

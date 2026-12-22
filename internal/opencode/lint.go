@@ -16,7 +16,7 @@ var unknownLintFlag = regexp.MustCompile(`Unknown command line argument '(-[^']*
 // the fix instead of LLVM's bare usage error.
 func lintError(what string, err error, stderr string) error {
 	if m := unknownLintFlag.FindStringSubmatch(stderr); m != nil {
-		return fmt.Errorf("%s: this image's tartarus-lint does not know %s, so the image is older than this tartarus binary: build the local image (make image) and run with --image tartarus:dev (or TARTARUS_IMAGE=tartarus:dev): %w: %s", what, m[1], err, stderr)
+		return fmt.Errorf("%s: this image's tartarus-lint does not know %s, so the image is older than this tartarus binary: unset TARTARUS_IMAGE and --image to pull the pinned image, or for a local build run 'TARTARUS_IMAGE=tartarus:dev make image' and pass --image tartarus:dev: %w: %s", what, m[1], err, stderr)
 	}
 	return fmt.Errorf("%s: %w: %s", what, err, stderr)
 }

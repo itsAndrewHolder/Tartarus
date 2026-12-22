@@ -2,7 +2,9 @@
 #ifndef CBMC_CXX_HPP
 #define CBMC_CXX_HPP
 
+extern "C" {
 #include "tartarus.h"
+}
 
 namespace cbmc_cxx {
 

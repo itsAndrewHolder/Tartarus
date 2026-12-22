@@ -138,10 +138,14 @@ func TestCmdGuidePersona(t *testing.T) {
 		if errOut != "" {
 			t.Fatalf("unexpected stderr: %q", errOut)
 		}
-		var personas []diag.PersonaGuide
-		if err := json.Unmarshal([]byte(out), &personas); err != nil {
-			t.Fatalf("json.Unmarshal list: %v\nraw:\n%s", err, out)
+		var list struct {
+			Schema int                 `json:"report_schema"`
+			Items  []diag.PersonaGuide `json:"items"`
 		}
+		if err := json.Unmarshal([]byte(out), &list); err != nil || list.Schema != diag.ReportSchemaVersion {
+			t.Fatalf("json.Unmarshal list: %v, report_schema %d\nraw:\n%s", err, list.Schema, out)
+		}
+		personas := list.Items
 		if len(personas) != len(diag.PersonaIDs()) || len(personas) < 10 {
 			t.Fatalf("decoded %d personas, want %d (>=10)", len(personas), len(diag.PersonaIDs()))
 		}

@@ -16,6 +16,12 @@ func checkShippedLocksVerify(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// CP 3.1: the examples' locks too.
+	examples, err := filepath.Glob(filepath.Join("..", "..", "examples", "*", LockFilename))
+	if err != nil || len(examples) < 4 {
+		t.Fatalf("%d example locks (%v), want at least 4", len(examples), err)
+	}
+	locks = append(locks, examples...)
 	// The committed positive probe fixture lock must verify as well.
 	probeOK := filepath.Join("..", "..", "testdata", "negprobe_ok", LockFilename)
 	if len(locks) == 0 {

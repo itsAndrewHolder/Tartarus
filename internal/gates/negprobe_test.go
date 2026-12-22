@@ -35,18 +35,21 @@ func TestNegProbeGatesMatchProfiles(t *testing.T) {
 // tier matrix skips, fails verify with T-L4-NEGPROBE-SKIPPED instead of
 // passing quietly.
 func TestNegProbeCannotRunFails(t *testing.T) {
+	const compliance, gate = "gnu11_kernel", "L4-musl"
 	m := &contract.Manifest{
 		SchemaVersion: contract.ManifestSchemaV2,
-		Compliance:    "c17_strict",
+		Compliance:    compliance,
 		NegativeProbes: []contract.NegativeProbe{
 			{ID: "missing", File: "p1.c", Gate: "L4-asan-ubsan", ExpectFaultClass: diag.FaultSanitizer},
-			{ID: "tier-skip", File: "p2.c", Gate: "L4-gcc-O2", ExpectFaultClass: diag.FaultSanitizer},
+			{ID: "tier-skip", File: "p2.c", Gate: gate, ExpectFaultClass: diag.FaultSanitizer},
 		},
 	}
-	if Classify("L4-gcc-O2", "c17_strict").Mode != ModeSkip {
-		t.Skip("tier matrix no longer skips L4-gcc-O2 for c17_strict; pick another skipped gate")
+	// Until CP 9.13c this test named a cell the matrix had stopped skipping
+	// and skipped itself in every run.
+	if Classify(gate, compliance).Mode != ModeSkip {
+		t.Fatalf("the tier matrix no longer skips %s for %s: name another skipped gate", gate, compliance)
 	}
-	profiles := []buildProfile{{Gate: "L4-gcc-O2"}}
+	profiles := []buildProfile{{Gate: gate}}
 	out := runNegativeProbes(context.Background(), t.TempDir(), t.TempDir(), nil, nil, profiles, m)
 	if out.Gate.Status != diag.StatusFail {
 		t.Fatalf("gate status = %s, want fail", out.Gate.Status)
@@ -58,6 +61,9 @@ func TestNegProbeCannotRunFails(t *testing.T) {
 		if d.RuleID != "T-L4-NEGPROBE-SKIPPED" || d.Severity != "error" {
 			t.Fatalf("want T-L4-NEGPROBE-SKIPPED error, got %+v", d)
 		}
+	}
+	if len(out.Gate.NegativeProbes) != 2 {
+		t.Fatalf("want both probes in the report, got %+v", out.Gate.NegativeProbes)
 	}
 	for _, r := range out.Gate.NegativeProbes {
 		if r.Outcome != diag.ProbeSkipped {

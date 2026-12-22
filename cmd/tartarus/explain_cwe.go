@@ -1,7 +1,6 @@
 package main
 
 import (
-	"encoding/json"
 	"fmt"
 	"os"
 	"strconv"
@@ -122,7 +121,7 @@ func explainCWE(pos []string, list, asJSON bool) int {
 		fmt.Fprintln(os.Stderr, "warning:", err)
 		cov = nil
 	}
-	enc := json.NewEncoder(os.Stdout)
+	enc := newJSONOut()
 	enc.SetIndent("", "  ")
 	if list {
 		views := make([]cweView, 0, len(ref.Entries))

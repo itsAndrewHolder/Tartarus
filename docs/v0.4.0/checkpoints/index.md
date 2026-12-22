@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **339 checkpoint rows (313 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 28 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **341 checkpoint rows (315 active, 6 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 30 · M10 13 · M11 9 · M12 37 (21 active, 16 moved) · M13 24 (16 active; 6 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -296,7 +296,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | done |
 
-## M9: Concurrency, threads, embedded safety and bug-class closure (28)
+## M9: Concurrency, threads, embedded safety and bug-class closure (30)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -315,9 +315,11 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13 | Check Dir 5.3 thread creation against `t_threads` | 9.2, 9.3, 9.10, 9.12 | Q25, Q41 | 9.6 (modified) | done |
 | 9.13a | Keep each slice's amendment count in its committed lock | 8.13, 9.13 | Andrew 2026-12-21 (after CP 9.13) | new in Rev 8.3 (2026-12-21) | done |
 | 9.13b | Stop repeating work inside one checkpoint | 9.13a | Andrew 2026-12-21: speedups and spot checks before 9.14 | new in Rev 8.3 (2026-12-21) | done |
-| 9.13c | Check every finished card against today's code | 9.13b | Andrew 2026-12-21: spot-check the earlier work | new in Rev 8.3 (2026-12-21) | todo |
+| 9.13c | Check every finished card against today's code | 9.13b | Andrew 2026-12-21: spot-check the earlier work | new in Rev 8.3 (2026-12-21) | done |
 | 9.13d | Tie every card to the path to Ambrosia and OlympOS | 9.13c | Andrew 2026-12-21: plan coherence is the path to Ambrosia and OlympOS; retire both mirror repos | new in Rev 8.3 (2026-12-21) | todo |
 | 9.13e | Reuse results across checkpoints when only one tool changed | 9.13b, 9.13c | Andrew 2026-12-21: speedups before 9.14 | new in Rev 8.3 (2026-12-21) | todo |
+| 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
+| 9.13g | Record the size of every core on every lane | 9.13c | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.14 | Build `t_ctx` context switch and coroutines | 3.4, 7.27, 9.10 | Q39b | new in Rev 8 | todo |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | todo |
 | 9.16 | Add `T-L1-RESOURCE-LEAK` | 8.1 | — | 9.10 (renumbered) | todo |

@@ -7,6 +7,7 @@ $ tartarus explain --misra 22.11 --json
 exit: 0
 --- stdout
 {
+  "report_schema": 2,
   "id": "Rule 22.11",
   "category": "required",
   "severity": "required",

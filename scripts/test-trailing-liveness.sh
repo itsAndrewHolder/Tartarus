@@ -142,6 +142,9 @@ verify-run:
 	sleep) echo $$$$ >"$$TVT_MARK/sleep.pid"; exec sleep 120 ;; \
 	esac
 EOF
+# CP 9.13c: a run that leaves its checkout changed fails; bin/ is ignored, as in
+# the real repo.
+printf 'bin/\n' >"$SR/.gitignore"
 row() { # row <status>
 	printf '| ID | Title | Status |\n| :- | :- | :- |\n| 7.1 | Card | x | %s |\n' "$1" >"$SR/docs/v0.4.0/checkpoints/index.md"
 }

@@ -148,7 +148,12 @@ TARTARUS_CHECK_JOBS=1 go ""
 sed 's/ jobs=.*//' "$FAKE/argv" | diff <(before) - || fail_t "set: one job must keep the old order"
 echo "test-preflight-slices: the same $(wc -l <"$T/before") checks as before, at most $max at once"
 
-go "t_b:fast 0.05 fail"
+# t_b is judged once t_a, before it in the list, has ended. t_c and t_d take
+# longer than t_a, so no job is free for t_e before that (with equal times the
+# order of t_a and t_c was chance).
+go "t_b:fast 0.05 fail
+t_c:fast 20 pass
+t_d:fast 20 pass"
 [ "$RC" -eq 1 ] || fail_t "l1: exit $RC, want 1"
 want "card-preflight fx: FAIL step 4 slices: Layer 1 of core/t_b (fail)"
 want "  T-FAKE x.c:7 planted in t_b:fast"

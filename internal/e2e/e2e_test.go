@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -633,6 +634,32 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		}
 	})
 
+	// CP 5.11: the generated .hpp is compiled as C++, so a header that is
+	// good C89 but no C++ (a parameter named class) fails the same gate.
+	t.Run("94_header_is_no_cxx", func(t *testing.T) {
+		workDir := t.TempDir()
+		copyDir(t, filepath.Join(root, "testdata", "negative", "94_extern_c_in_tier0_header"), workDir)
+		path := filepath.Join(workDir, "xc.h")
+		header, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		text := strings.NewReplacer("#ifdef __cplusplus\nextern \"C\" {\n#endif\n", "", "#ifdef __cplusplus\n}\n#endif\n", "",
+			"xc_inc(t_u32 x)", "xc_inc(t_u32 class)").Replace(string(header))
+		if strings.Contains(text, "extern") || !strings.Contains(text, "class") {
+			t.Fatalf("the fixture's header changed:\n%s", header)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "contract", "--image", image, "--json")
+		if code == 0 || !slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool {
+			return d.Gate == "L0-polyglot-header" && d.Tool == "clang++" && d.Severity == "error"
+		}) {
+			t.Fatalf("clang++ must refuse the header:\n%s", raw)
+		}
+	})
+
 	// CP 8.21a: a test program that halts with a t_os handle open fails
 	// every posix lane gate that runs it (T-L4-HANDLE-LEAK), although it
 	// exits 0; the uart lanes never run it. 105 leaves the handle open on an
@@ -657,7 +684,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			byGate[d.Gate] = true
 		}
 		t.Logf("T-L4-HANDLE-LEAK on: %v", byGate)
-		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage", "L4-clang-O0", "L4-msan", "L4-tysan"} {
 			if !byGate[name] {
 				t.Errorf("no T-L4-HANDLE-LEAK on %s", name)
 			}
@@ -913,6 +940,9 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
 			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			if want, ok := locatedNegatives[tc.dir]; ok && !want.in(rep, tc.gate, tc.ruleID) {
+				t.Errorf("no %s from %s at %s:%d with a hint and a message matching %q: %+v", tc.ruleID, tc.gate, want.file, want.line, want.message, rep.Diagnostics)
+			}
 			if tc.dir == "131_thread_create_direct" || tc.dir == "132_thread_create_late" {
 				found := false
 				for _, d := range rep.Diagnostics {
@@ -1334,7 +1364,7 @@ func TestTriageMixedRepoE2E(t *testing.T) {
 		"tier1b_fast.c":    {2, "extract_core"},
 		"tier1c_net.c":     {3, "extract_core"},
 		"tier2_iconv.c":    {4, "foreign_quarantine"},
-		"tier2_bridge.cpp": {4, "foreign_quarantine"},
+		"tier2_bridge.cpp": {4, "tartarus_core"}, // CP 4.6d: a cxx17_strict slice
 	}
 	for path, exp := range wantTriage {
 		f, ok := got[path]
@@ -1345,6 +1375,9 @@ func TestTriageMixedRepoE2E(t *testing.T) {
 			t.Fatalf("file %s got tier=%d triage=%q, want tier=%d triage=%q",
 				path, f.Tier, f.Triage, exp.tier, exp.triage)
 		}
+	}
+	if got["tier2_bridge.cpp"].Compliance != contract.ComplianceCxx17Strict || got["tier2_iconv.c"].Compliance != "" {
+		t.Fatalf("triage proposes %q for the C++ file and %q for the C one", got["tier2_bridge.cpp"].Compliance, got["tier2_iconv.c"].Compliance)
 	}
 	if len(got["tier0_math.c"].RewriteChecklist) != 0 {
 		t.Fatalf("false positive checklist items on Tier 0 comment/string traps: %v", got["tier0_math.c"].RewriteChecklist)
@@ -1615,7 +1648,7 @@ int main(void)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
-			t.Fatalf("expected full 28-gate verify pass after zero-clobber amend:\n%s", raw)
+			t.Fatalf("expected full 29-gate verify pass after zero-clobber amend:\n%s", raw)
 		}
 	})
 
@@ -1728,7 +1761,7 @@ t_u32 wraptest_step(t_u32 a, t_u32 b, t_u32 rot)
 		}
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
-			t.Fatalf("wraptest full 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+			t.Fatalf("wraptest full 29-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 	})
 }
@@ -1752,7 +1785,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		}
 		code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(base, "t_lock"), "--phase", "verify", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass || len(rep.Gates) != 29 {
-			t.Fatalf("t_lock multi-dep 28-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
+			t.Fatalf("t_lock multi-dep 29-gate verify failed (gates=%d):\n%s", len(rep.Gates), raw)
 		}
 		foundCoreLock := false
 		foundCov := false
@@ -3111,7 +3144,7 @@ func TestF64BitsDiffExecE2E(t *testing.T) {
 				t.Fatalf("L4-diff-exec %s:\n%s", g.Status, raw)
 			}
 			t.Logf("L4-diff-exec: %s", g.Summary)
-			for _, lane := range []string{"dos", "leon3"} {
+			for _, lane := range []string{"dos16", "dos32", "leon3"} { // CP 6.12a: both DOS modes
 				if !strings.Contains(strings.ToLower(g.Summary), lane) {
 					t.Errorf("L4-diff-exec summary %q does not name a %s trace", g.Summary, lane)
 				}
@@ -3623,7 +3656,7 @@ func TestTestProgramsE2E(t *testing.T) {
 			byGate[d.Gate] = true
 		}
 		t.Logf("T-TEST-EXIT on: %v", byGate)
-		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage"} {
+		for _, name := range []string{"L3-sparc-user", "L3-sparc64-user", "L4-gcc-O0", "L4-gcc-O2", "L4-clang-O2", "L4-asan-ubsan", "L4-musl", "L4-coverage", "L4-clang-O0", "L4-msan", "L4-tysan"} {
 			if !byGate[name] {
 				t.Errorf("no T-TEST-EXIT on %s", name)
 			}

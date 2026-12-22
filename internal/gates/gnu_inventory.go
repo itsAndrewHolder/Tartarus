@@ -52,11 +52,14 @@ func scanGNUExtensions(src string) map[string][]int {
 	return hits
 }
 
+// gnuInventoryGate counts GNU extensions; it runs for GNU tiers only.
+const gnuInventoryGate = "L1-gnu-inventory"
+
 // runL1GNUInventory counts GNU extension uses in a Tier 3 (gnu*) slice and
 // emits informational findings plus a structured inventory (CP 4.5, U7).
 func runL1GNUInventory(sliceDir string, m *contract.Manifest) (gateOutput, []diag.GNUInventoryEntry) {
 	start := time.Now()
-	g := diag.GateResult{Name: "L1-gnu-inventory", Status: diag.StatusPass}
+	g := diag.GateResult{Name: gnuInventoryGate, Status: diag.StatusPass}
 
 	byKind := make(map[string][]string)
 	var ds []diag.Diagnostic
@@ -81,7 +84,7 @@ func runL1GNUInventory(sliceDir string, m *contract.Manifest) (gateOutput, []dia
 				loc := fmt.Sprintf("%s:%d", filepath.ToSlash(clean), ln)
 				byKind[kind] = append(byKind[kind], loc)
 				ds = append(ds, diag.Diagnostic{
-					Gate:     "L1-gnu-inventory",
+					Gate:     gnuInventoryGate,
 					Tool:     "tartarus",
 					RuleID:   "T-L1-GNU-INVENTORY",
 					Severity: "info",

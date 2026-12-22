@@ -40,6 +40,9 @@ TARTARUS_STAMP_DIR="$WORK/verify-stamps"
 TARTARUS_TRAILING_POLL=1
 export TARTARUS_STAMP_DIR TARTARUS_TRAILING_POLL
 mkdir -p "$TARTARUS_STAMP_DIR"
+# Run under host-bounded.sh or make, the gate would refuse to wait for its own
+# caller (Test 18).
+unset TARTARUS_HOST_WORK_FD
 
 # --- Fake docker binary (size + id controlled via env vars) ---
 FAKEBIN="$WORK/fakebin"
@@ -98,6 +101,25 @@ git_base() {
     git -C "$1" add -A || fail "git_base add $1"
     git -C "$1" -c user.name=t -c user.email=t@example.invalid \
         -c commit.gpgsign=false commit -qm base || fail "git_base commit $1"
+}
+
+# --- Helper: append a card that may close (CP 9.13c) to its milestone file ---
+make_card() {
+    cat >>"$1/docs/v0.4.0/checkpoints/M${2%%.*}.md" <<EOF
+### CP $2: Fixture card
+
+**Done when.**
+- [x] The first criterion holds.
+- [x] The second one too.
+
+**Verify.**
+\`\`\`bash
+# - [ ] a box in a code block is no criterion
+\`\`\`
+
+**Evidence.** Proven by a test.
+
+EOF
 }
 
 # --- Helper: build a compact, realistic v0.4.0 fixture copy ---
@@ -177,6 +199,10 @@ EOF
 
 - Untouched prose section with fake counts: 123 done, 456 to do.
 EOF
+
+    for c in 5.11 5.12 7.1 7.2 7.3 8.1 8.2 13.1 13.2; do
+        make_card "$dst" "$c"
+    done
 
     cat >"$dst/docker/image-budget.json" <<'EOF'
 {
@@ -586,6 +612,7 @@ printf '%s\n' "$err" | grep -q "malformed milestone heading" \
 F12="$WORK/f12"
 mkdir -p "$F12/docs/v0.4.0/checkpoints" "$F12/docker"
 cp "$REPO_ROOT/docs/v0.4.0/checkpoints/index.md" "$F12/docs/v0.4.0/checkpoints/index.md"
+cp "$REPO_ROOT"/docs/v0.4.0/checkpoints/M*.md "$F12/docs/v0.4.0/checkpoints/"
 cp "$REPO_ROOT/docs/v0.4.0/STATE.md" "$F12/docs/v0.4.0/STATE.md"
 cp "$REPO_ROOT/docker/image-budget.json" "$F12/docker/image-budget.json"
 git_base "$F12"
@@ -623,6 +650,31 @@ PY
 if [ -n "$todo_pair" ]; then
     live_cp=${todo_pair%%|*}
     live_next=${todo_pair#*|}
+    # CP 9.13c: the live card still has open boxes, so its close is refused;
+    # then its boxes are ticked and it gets an Evidence paragraph.
+    rc=0
+    err=$("$CLOSE_SH" "$live_cp" --next "$live_next" --root "$F12" 2>&1 >/dev/null) || rc=$?
+    if grep -q "^- \[ \]" "$F12/docs/v0.4.0/checkpoints/M${live_cp%%.*}.md"; then
+        [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -q "open box" \
+            || fail "Test 12: the live card $live_cp closed with open boxes (exit $rc): $err"
+    fi
+    python3 - "$F12/docs/v0.4.0/checkpoints/M${live_cp%%.*}.md" "$live_cp" <<'PY'
+import re, sys
+path, cp = sys.argv[1:]
+out = []
+inside = False
+for line in open(path, encoding="utf-8"):
+    if re.match(r"#{1,3} ", line):
+        inside = line.startswith(f"### CP {cp}:")
+        out.append(line)
+        if inside:
+            out.append("\n**Evidence.** Test 12.\n")
+        continue
+    out.append(re.sub(r"^(\s*- )\[ \]", r"\1[x]", line) if inside else line)
+open(path, "w", encoding="utf-8").write("".join(out))
+PY
+    git -C "$F12" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam "tick $live_cp" \
+        || fail "Test 12: commit of the ticked card"
     sed -n '/^## Deferred/,$p' "$F12/docs/v0.4.0/STATE.md" >"$WORK/f12_tail_before"
     "$CLOSE_SH" "$live_cp" --next "$live_next" --date 2026-12-12 \
         --summary "Fixture close of CP $live_cp." --root "$F12" >/dev/null \
@@ -759,11 +811,10 @@ printf '%s running %s %s /logs/wait.log\n' "$CLOSE71D" "$sleep_pid" "$sleep_star
 ) &
 WRITER18=$!
 rc=0
-TARTARUS_TRAILING_WAIT=20 "$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F18" \
-    >/dev/null 2>&1 || rc=$?
+err=$(TARTARUS_TRAILING_WAIT=20 "$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-16 --root "$F18" 2>&1 >/dev/null) || rc=$?
 wait "$WRITER18" 2>/dev/null || true
 kill "$sleep_pid" 2>/dev/null || true
-[ "$rc" -eq 0 ] || fail "Test 18: close after the gate waited for a pass exited $rc, want 0"
+[ "$rc" -eq 0 ] || fail "Test 18: close after the gate waited for a pass exited $rc, want 0: $err"
 grep -qxF '| 7.2 | Generate rule docs | 7.1 | Rev 8.3 Q17 | none | done |' \
     "$F18/docs/v0.4.0/checkpoints/index.md" || fail "Test 18: row 7.2 not flipped to done"
 
@@ -888,5 +939,55 @@ err=$(TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-18 --ro
 printf '%s\n' "$err" | grep -q "checkpoint 7.1 has status 'done' in index.md, expected 'todo'" \
     || fail "Test 23: unexpected duplicate-close refusal: $err"
 assert_unchanged "$F23" "$S23" "Test 23"
+
+# =============================================================================
+# Test 24 (CP 9.13c): a card with an open box, without a box, without its
+# Evidence paragraph or without a section is not closed, and nothing is written
+# =============================================================================
+card_refused() { # <name> <python edit of the text t> <message>
+    F24="$WORK/f24-$1"
+    make_fixture "$F24"
+    python3 - "$F24/docs/v0.4.0/checkpoints/M7.md" "$2" <<'PY' || fail "Test 24 $1: edit"
+import sys
+path, edit = sys.argv[1:]
+t = open(path, encoding="utf-8").read()
+scope = {"t": t}
+exec(edit, scope)
+assert scope["t"] != t, "the edit changed nothing"
+open(path, "w", encoding="utf-8").write(scope["t"])
+PY
+    S24="$WORK/s24-$1"
+    snapshot_dir "$F24" "$S24"
+    rc=0
+    err=$("$CLOSE_SH" 7.1 --next 7.2 --root "$F24" 2>&1 >/dev/null) || rc=$?
+    [ "$rc" -eq 1 ] || fail "Test 24 $1: exited $rc, want 1: $err"
+    printf '%s\n' "$err" | grep -qF -- "$3" || fail "Test 24 $1: unexpected refusal: $err"
+    assert_unchanged "$F24" "$S24" "Test 24 $1"
+}
+card_refused open-box 't = t.replace("- [x] The second", "- [ ] The second", 1)' "CP 7.1 has 1 open box(es)"
+card_refused open-star 't = t.replace("- [x] The second", "  * [ ] The second", 1)' "CP 7.1 has 1 open box(es)"
+card_refused open-numbered 't = t.replace("- [x] The second", "2. [ ] The second", 1)' "CP 7.1 has 1 open box(es)"
+card_refused odd-mark 't = t.replace("- [x] The second", "- [~] The second", 1)' "CP 7.1 has 1 open box(es)"
+card_refused open-wide 't = t.replace("- [x] The second", "> - [  ] The second", 1)' "CP 7.1 has 1 open box(es)"
+card_refused all-open 't = t.replace("- [x]", "- [ ]", 2)' "CP 7.1 has 2 open box(es)"
+card_refused no-box 't = t.replace("- [x]", "-", 2)' "CP 7.1 has no ticked box"
+card_refused no-evidence 't = t.replace("**Evidence.** Proven by a test.", "Proven by a test.", 1)' 'has no "**Evidence.**" paragraph'
+card_refused empty-evidence 't = t.replace("**Evidence.** Proven by a test.", "**Evidence.**", 1)' 'has no "**Evidence.**" paragraph'
+card_refused fenced-evidence 't = t.replace("**Evidence.** Proven by a test.", "```text\n**Evidence.** Proven by a test.\n```", 1)' 'has no "**Evidence.**" paragraph'
+card_refused no-card 't = t.replace("### CP 7.1:", "### CP 7.1b:", 1)' "has no card for CP 7.1"
+card_refused two-cards 't = t.replace("### CP 7.2:", "### CP 7.1:", 1)' "a second card for CP 7.1"
+card_refused open-fence 't = t.replace("```\n\n**Evidence", "\n**Evidence", 3)' "a code fence that never ends"
+# An open box of another card is that card's; a dated Evidence paragraph counts.
+F24="$WORK/f24-pass"
+make_fixture "$F24"
+python3 - "$F24/docs/v0.4.0/checkpoints/M7.md" <<'PY' || fail "Test 24 pass: edit"
+import sys
+t = open(sys.argv[1], encoding="utf-8").read()
+head, tail = t.split("### CP 7.2:")
+head = head.replace("**Evidence.**", "- [a link](x.md) is no box.\n\n**Evidence (2026-12-22).**")
+open(sys.argv[1], "w", encoding="utf-8").write(head + "### CP 7.2:" + tail.replace("- [x]", "- [ ]"))
+PY
+"$CLOSE_SH" 7.1 --next 7.2 --root "$F24" >/dev/null 2>"$WORK/f24_err" \
+    || fail "Test 24 pass: refused: $(cat "$WORK/f24_err")"
 
 printf '%s\n' 'checkpoint-close: all tests passed'

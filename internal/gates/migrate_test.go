@@ -115,6 +115,55 @@ func TestMigrateDryRunChangesNothing(t *testing.T) {
 	}
 }
 
+// TestPlanLinkageGuards (CP 9.13c): a portable file has no C++ linkage guard
+// since CP 5.11, so migrate deletes the usual one and blocks on any other.
+func TestPlanLinkageGuards(t *testing.T) {
+	const usual = "#ifndef A_H\n#define A_H\n\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n\nint a(void);\n\n#ifdef __cplusplus\n} /* extern \"C\" */\n#endif\n\n#endif\n"
+	for _, tc := range []struct {
+		name, in, want string
+		blockers       int
+	}{
+		{"usual", usual, "#ifndef A_H\n#define A_H\n\nint a(void);\n\n#endif\n", 0},
+		{"if defined", strings.ReplaceAll(usual, "#ifdef __cplusplus", "#if defined(__cplusplus)"), "#ifndef A_H\n#define A_H\n\nint a(void);\n\n#endif\n", 0},
+		{"line comment", strings.ReplaceAll(usual, "/* extern \"C\" */", "// extern \"C\""), "#ifndef A_H\n#define A_H\n\nint a(void);\n\n#endif\n", 0},
+		{"no blank lines", "#define A 1\n#ifdef __cplusplus\nextern \"C\" {\n#endif\nint a(void);\n", "#define A 1\nint a(void);\n", 0},
+		{"with an else", "#ifdef __cplusplus\n#define X extern \"C\"\n#else\n#define X\n#endif\n", "", 1},
+		{"bare", "extern \"C\" int a(void);\n", "", 1},
+		{"in a comment", "/* extern \"C\" and __cplusplus */\nint a(void);\n", "", 0},
+	} {
+		dir := t.TempDir()
+		path := filepath.Join(dir, "a.h")
+		if err := os.WriteFile(path, []byte(tc.in), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		m := &contract.Manifest{Name: "a", Compliance: contract.ComplianceC99Strict, Header: "a.h"}
+		rep, plan, err := PlanMigrate(dir, m, MigrateOptions{ToTier: contract.CompliancePortable})
+		if err != nil || rep.Blockers != tc.blockers {
+			t.Errorf("%s: %d blockers, want %d (%v): %+v", tc.name, rep.Blockers, tc.blockers, err, rep.Edits)
+			continue
+		}
+		if err := ApplyMigrateEdits(dir, plan); err != nil {
+			t.Fatal(err)
+		}
+		want := tc.want
+		if want == "" {
+			want = tc.in // nothing to apply
+		}
+		if got, _ := os.ReadFile(path); string(got) != want {
+			t.Errorf("%s: got\n%s\nwant\n%s", tc.name, got, want)
+		}
+	}
+	// Tier 1 to 3 headers keep their guard.
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "a.h"), []byte(usual), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	rep, _, err := PlanMigrate(dir, &contract.Manifest{Name: "a", Compliance: contract.ComplianceC11Strict, Header: "a.h"}, MigrateOptions{ToTier: contract.ComplianceC99Strict})
+	if err != nil || len(rep.Edits) != 0 {
+		t.Errorf("a c99_strict target plans edits: %v %+v", err, rep.Edits)
+	}
+}
+
 func TestMigrateAppliesMechanicalC99Edits(t *testing.T) {
 	src := filepath.Join("..", "..", "testdata", "migrate_c99")
 	tmp := t.TempDir()
@@ -147,6 +196,9 @@ func TestMigrateAppliesMechanicalC99Edits(t *testing.T) {
 		}
 		if strings.Contains(string(b), "//") {
 			t.Errorf("%s still contains // line comment:\n%s", f, string(b))
+		}
+		if strings.Contains(string(b), "__cplusplus") || strings.Contains(string(b), "extern") {
+			t.Errorf("%s keeps its C++ linkage guard:\n%s", f, string(b))
 		}
 	}
 

@@ -745,7 +745,7 @@ func TestFeatureMacroRejectedTier0CFlags(t *testing.T) {
 }
 
 // TestFeatureMacroAllowedTier1To3 (CP 8.44, Q39b): Tiers 1-3 keep their
-// feature-test macros in defines and cflags/extra-flag fields.
+// feature-test macros in defines and the oracle's cflags.
 func TestFeatureMacroAllowedTier1To3(t *testing.T) {
 	tiers := []string{ComplianceC89LP64, ComplianceC11Strict, ComplianceGNU11Linux}
 	for _, tier := range tiers {
@@ -754,7 +754,6 @@ func TestFeatureMacroAllowedTier1To3(t *testing.T) {
   "compliance": %q,
   "compliance_reason": "Tier 1-3 slice intentionally keeps platform feature-test macros",
   "defines": ["_POSIX_C_SOURCE=200809L", "__STDC_WANT_LIB_EXT1__=1"],
-  "cflags": ["-D_GNU_SOURCE"],
   "legacy_oracle": {"dialect": "c11", "sources": ["old.c"], "cflags": ["-D_GNU_SOURCE"]}`, tier))
 			dir := writeManifestSlice(t, body)
 			m, err := LoadManifest(dir)
@@ -763,6 +762,12 @@ func TestFeatureMacroAllowedTier1To3(t *testing.T) {
 			}
 			if len(m.Defines) != 2 || m.LegacyOracle == nil || len(m.LegacyOracle.CFlags) != 1 {
 				t.Fatalf("tier %s manifest dropped defines/cflags: defines=%v oracle=%+v", tier, m.Defines, m.LegacyOracle)
+			}
+			// There is no top-level cflags: it was accepted and ignored until
+			// CP 9.13c, so a macro set there never reached a compiler.
+			dead := strings.Replace(body, `"defines":`, `"cflags": ["-D_GNU_SOURCE"], "defines":`, 1)
+			if _, err := LoadManifest(writeManifestSlice(t, dead)); err == nil || !strings.Contains(err.Error(), `unknown field "cflags"`) {
+				t.Fatalf("tier %s: err = %v, want the unused top-level cflags refused", tier, err)
 			}
 		})
 	}

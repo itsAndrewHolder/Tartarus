@@ -84,6 +84,11 @@ func TestRepoFormalTimeout(t *testing.T) {
 			t.Errorf("%s: %s is %s, the Makefile says %s", p.file, L5BudgetShareEnv, got, share)
 		}
 	}
+	// CP 9.13c: the numbers themselves (L-071), not only their agreement. The
+	// note of a slow proof then names 28% of 3m30s.
+	if limit != "210" || share != "28" {
+		t.Errorf("the CBMC limit is %s s and the slow-proof share %s%%, want 210 and 28", limit, share)
+	}
 }
 
 // TestRepoGoTestTimeout (CP 8.28b) holds the two scripts that raise go's

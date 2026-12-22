@@ -31,9 +31,10 @@ const (
 	// (no other rule may be invented: unregistered "T-..." ids are forbidden).
 	MigrateEditRuleID = "migrate-edit"
 
-	// migrateLineCommentFixID / migrateHoistDeclFixID name the two machine fixes.
-	migrateLineCommentFixID = "migrate-line-comment"
-	migrateHoistDeclFixID   = "migrate-hoist-decl"
+	// These name the machine fixes.
+	migrateLineCommentFixID  = "migrate-line-comment"
+	migrateHoistDeclFixID    = "migrate-hoist-decl"
+	migrateLinkageGuardFixID = "migrate-linkage-guard"
 )
 
 // MigrateEdit is one line-level remediation the target tier requires.
@@ -582,8 +583,18 @@ func PlanMigrate(dir string, m *contract.Manifest, opts MigrateOptions) (Migrate
 			hoistedLines = hlines
 		}
 
+		guardLines := map[int]bool{}
+		if opts.ToTier == contract.CompliancePortable {
+			edits, fixes := planLinkageGuards(full, rel, lines, guardLines)
+			rep.Edits = append(rep.Edits, edits...)
+			syn.Diagnostics = append(syn.Diagnostics, fixes...)
+		}
+
 		for i, sl := range lines {
 			lineNo := i + 1
+			if guardLines[lineNo] {
+				continue
+			}
 			if sl.hasLC && disallowed&featLineComment != 0 && sl.lcCol >= 0 {
 				body := sanitizeLineComment(sl.comment)
 				e := MigrateEdit{
@@ -673,6 +684,52 @@ func PlanMigrate(dir string, m *contract.Manifest, opts MigrateOptions) (Migrate
 	rep.Diff = diff
 	rep.Skipped = append(rep.Skipped, plan.Skipped...)
 	return rep, plan, nil
+}
+
+// planLinkageGuards removes the C++ linkage guards of a slice that becomes
+// portable (CP 9.13c): since CP 5.11 a Tier 0 file has none, and the .hpp that
+// `tartarus export` generates carries the linkage. The usual three-line guard
+// is a machine edit; any other use of __cplusplus or extern "C" is a blocker.
+// covered receives the lines of the guards.
+func planLinkageGuards(full, rel string, lines []scanLine, covered map[int]bool) ([]MigrateEdit, []diag.Diagnostic) {
+	const action = `Delete the extern "C" guard: a Tier 0 file has no C++ linkage; C++ code includes the <slice>.hpp that tartarus export generates.`
+	code := func(i int) string {
+		if i >= len(lines) {
+			return ""
+		}
+		c := strings.Join(strings.Fields(lines[i].code), " ")
+		return strings.Replace(c, "# ", "#", 1)
+	}
+	var edits []MigrateEdit
+	var fixes []diag.Diagnostic
+	for i := range lines {
+		n := i + 1
+		if covered[n] {
+			continue
+		}
+		opens := code(i) == "#ifdef __cplusplus" || code(i) == "#if defined(__cplusplus)"
+		if opens && (code(i+1) == `extern "C" {` || code(i+1) == "}") && strings.HasPrefix(code(i+2), "#endif") && i+3 < len(lines) {
+			end := i + 3 // the first line kept
+			if i > 0 && strings.TrimSpace(lines[i-1].raw) == "" && strings.TrimSpace(lines[end].raw) == "" && end+1 < len(lines) {
+				end++ // one blank line stays, not two
+			}
+			for l := n; l <= end; l++ {
+				covered[l] = true
+			}
+			edits = append(edits, MigrateEdit{File: rel, Line: n, Feature: "linkage_guard", FixID: migrateLinkageGuardFixID,
+				Action: action, AutoFixable: true, Snippet: strings.TrimSpace(lines[i+1].raw)})
+			fixes = append(fixes, diag.Diagnostic{Gate: MigrateManifestGate, Tool: "tartarus", RuleID: MigrateEditRuleID,
+				Severity: "warning", File: full, Line: n, Message: action,
+				Fixes: []diag.Fix{{ID: migrateLinkageGuardFixID, Applicability: diag.ApplicabilityMachine,
+					Range: diag.Range{StartLine: n, StartCol: 1, EndLine: end + 1, EndCol: 1}}}})
+			continue
+		}
+		if strings.Contains(code(i), "__cplusplus") || strings.HasPrefix(code(i), `extern "C"`) {
+			edits = append(edits, MigrateEdit{File: rel, Line: n, Feature: "linkage_guard", FixID: migrateLinkageGuardFixID,
+				Action: action, Snippet: strings.TrimSpace(lines[i].raw)})
+		}
+	}
+	return edits, fixes
 }
 
 // isCSource reports whether a path is a C source (not a header, not C++).

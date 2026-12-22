@@ -237,6 +237,33 @@ func TestAffectedMap(t *testing.T) {
 		if len(core) < 4 {
 			t.Fatalf("the fixtures reach only %v", core)
 		}
+		// CP 9.13c: the same for the fixtures TestPassingFixturesE2E mirrors.
+		passing := map[string]bool{}
+		var mirror func(dir string)
+		mirror = func(dir string) {
+			mf, err := contract.LoadManifest(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, d := range mf.Deps {
+				passing[path.Base(d)] = true
+				mirror(filepath.Join(repo, "core", path.Base(d)))
+			}
+		}
+		for _, f := range passingFixtures {
+			mirror(filepath.Join(repo, "testdata", f.dir))
+			if sel := m.Select([]string{"testdata/" + f.dir + "/x.c"}); !sel.All && !slices.Contains(sel.Tests, "TestPassingFixturesE2E") {
+				t.Errorf("testdata/%s does not select TestPassingFixturesE2E: %+v", f.dir, sel)
+			}
+		}
+		if len(passing) < 2 {
+			t.Fatalf("the passing fixtures reach only %v", passing)
+		}
+		for name := range passing {
+			if sel := m.Select([]string{"core/" + name + "/" + name + ".c"}); !sel.All && !slices.Contains(sel.Tests, "TestPassingFixturesE2E") {
+				t.Errorf("core/%s is a dependency of a passing fixture, but its change does not select TestPassingFixturesE2E: %+v", name, sel)
+			}
+		}
 		for name := range core {
 			if sel := m.Select([]string{"core/" + name + "/" + name + ".c"}); !sel.All && !slices.Contains(sel.Tests, "TestMisra25") {
 				t.Errorf("core/%s is staged beside a testdata/misra25 fixture, but its change does not select TestMisra25: %+v", name, sel)
@@ -277,7 +304,7 @@ func TestAffectedMap(t *testing.T) {
 				}
 			}
 		}
-		if n < 30 {
+		if n < 12 { // 42 before CP 9.13c, which gave most of them an E2E test
 			t.Errorf("checked only %d directories", n)
 		}
 	})

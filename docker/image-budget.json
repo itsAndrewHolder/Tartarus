@@ -373,6 +373,11 @@
       "checkpoint": "9.13",
       "bytes": 33512,
       "reason": "Measured 2026-12-21 on tartarus:dev rebuilt for CP 9.13 (f85bfc7b7ec9, 3684172878 bytes, up from 3684139366 on pre-9.13 7a2983deed00). Adds per-TU Dir 5.3 thread-creation site collector (ThreadCreateSites in checks_threads.cpp / stackgraph.cpp) in tartarus-lint. No new component."
+    },
+    {
+      "checkpoint": "9.13c",
+      "bytes": 5,
+      "reason": "Measured 2026-12-22 on tartarus:dev rebuilt for CP 9.13c (7bcf2aafd019, 3684172883 bytes, up from 3684172878 on pre-9.13c f85bfc7b7ec9). include/tartarus_bench.c uses t_u32 in place of unsigned int. No new component."
     }
   ],
   "wine_allowance_bytes": 0

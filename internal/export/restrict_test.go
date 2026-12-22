@@ -294,6 +294,29 @@ for v in e89 e99; do
 done
 `
 
+// restrictWakeScript defines timed: it runs one program on the highest CPU the
+// sandbox may use, once that CPU's clock is up. On a power-saving profile an
+// idle CPU climbs for seconds, and a program of 0.1 s was timed on the climb:
+// ten measurements out of ten had an A/A spread of 20% to 37% (CP 9.13c). The
+// same wait as runOnBenchCPU's: a busy loop until the clock read 80% of its
+// limit twice in a row, 20 s at most; then the A/A ceiling judges.
+const restrictWakeScript = `cpu=$(taskset -cp $$ | sed 's/.*[ ,-]//')
+freq=/sys/devices/system/cpu/cpu$cpu/cpufreq
+timed() {
+  taskset -c "$cpu" sh -c 'while :; do :; done' &
+  busy=$! steady=0 n=0
+  while [ "$steady" -lt 2 ] && [ "$n" -lt 40 ]; do
+    sleep 0.5
+    n=$((n + 1))
+    cur=$(cat "$freq/scaling_cur_freq" 2>/dev/null || echo 1) max=$(cat "$freq/scaling_max_freq" 2>/dev/null || echo 1)
+    if [ "$((cur * 5))" -ge "$((max * 4))" ]; then steady=$((steady + 1)); else steady=0; fi
+  done
+  kill "$busy"
+  wait "$busy" 2>/dev/null || true
+  taskset -c "$cpu" "$@"
+}
+`
+
 // prepareRestrictPair exports both variants into one work directory with the
 // consumer drivers beside them.
 func prepareRestrictPair(t *testing.T) string {
@@ -403,14 +426,14 @@ func TestRestrictParity(t *testing.T) {
 		}
 		work := prepareRestrictPair(t)
 		var script strings.Builder
-		script.WriteString(restrictBuildScript + "\n")
+		script.WriteString(restrictBuildScript + restrictWakeScript)
 		for round := 0; round < inlinePairRounds; round++ {
 			order := []string{"e89", "e99"}
 			if round%2 == 1 {
 				order = []string{"e99", "e89"}
 			}
 			for _, v := range order {
-				script.WriteString("echo \"== bench " + v + " " + strconv.Itoa(round) + "\"\n/tmp/" + v + "/bench\n")
+				script.WriteString("echo \"== bench " + v + " " + strconv.Itoa(round) + "\"\ntimed /tmp/" + v + "/bench\n")
 			}
 		}
 		writeFiles(t, work, map[string]string{"timed.sh": script.String()})
