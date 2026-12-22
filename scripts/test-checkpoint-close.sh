@@ -652,9 +652,11 @@ if [ -n "$todo_pair" ]; then
     live_next=${todo_pair#*|}
     # CP 9.13c: the live card still has open boxes, so its close is refused;
     # then its boxes are ticked and it gets an Evidence paragraph.
-    rc=0
-    err=$("$CLOSE_SH" "$live_cp" --next "$live_next" --root "$F12" 2>&1 >/dev/null) || rc=$?
-    if grep -q "^- \[ \]" "$F12/docs/v0.4.0/checkpoints/M${live_cp%%.*}.md"; then
+    # a reopened card keeps its ticked boxes, so there is nothing to refuse.
+    if awk -v c="### CP $live_cp:" 'index($0, c) == 1 { p = 1; next } /^#{1,3} / { p = 0 } p && /^ *- \[ \]/ { f = 1 } END { exit !f }' \
+        "$F12/docs/v0.4.0/checkpoints/M${live_cp%%.*}.md"; then
+        rc=0
+        err=$("$CLOSE_SH" "$live_cp" --next "$live_next" --root "$F12" 2>&1 >/dev/null) || rc=$?
         [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -q "open box" \
             || fail "Test 12: the live card $live_cp closed with open boxes (exit $rc): $err"
     fi
