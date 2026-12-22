@@ -18,15 +18,21 @@ import (
 var leon3ExitRe = regexp.MustCompile(`T_LEON3_EXIT:(-?\d+)`)
 var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
 
+// sparc32Gate is the 32-bit SPARC lane a slice has: the bare-metal LEON3 for
+// a freestanding slice, the hosted user-mode lane for every other.
+func sparc32Gate(m *contract.Manifest) string {
+	if m.Env == "freestanding" {
+		return "L3-sparc-leon3"
+	}
+	return "L3-sparc-user"
+}
+
 // RunLayer3SPARC executes the dual 32-bit big-endian SPARC V8 gate:
 //   - freestanding: bare-metal LEON3 (qemu-system-sparc -M leon3_generic)
 //   - hosted: qemu-sparc32plus user-mode against 32-bit SPARC glibc
 func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
+	gateName := sparc32Gate(m)
 	if m.Triage == "foreign_quarantine" {
-		gateName := "L3-sparc-user"
-		if m.Env == "freestanding" {
-			gateName = "L3-sparc-leon3"
-		}
 		return gateOutput{
 			Gate: diag.GateResult{
 				Name:    gateName,
@@ -40,18 +46,13 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		sparcLane = lanes.LaneLeon3Bare
 	}
 	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, sparcLane)) == 0 {
-		gateName := "L3-sparc-user"
-		if m.Env == "freestanding" {
-			gateName = "L3-sparc-leon3"
-		}
 		o, tr := asmSkip(gateName, "sparc", "sparc32")
 		return o, []TraceResult{tr}
 	}
 	// CP 7.13b: one build and run per test program the lane selects.
-	gateName := "L3-sparc-user"
 	run := runSPARCUser
 	if m.Env == "freestanding" {
-		gateName, run = "L3-sparc-leon3", runSPARCLeon3
+		run = runSPARCLeon3
 	}
 	progs := testPrograms(sliceDir, m, sparcLane)
 	outs := make([]gateOutput, len(progs))

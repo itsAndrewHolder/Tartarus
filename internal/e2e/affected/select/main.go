@@ -71,11 +71,10 @@ func main() {
 // codeTables is the closure table committed at base (nil when base has
 // none or another schema) and a fresh walk of the working tree.
 func codeTables(base string) (*affected.Code, error) {
-	head, err := closure.Generate(".", closure.Options{})
+	code, err := affected.Walk(".", closure.Options{})
 	if err != nil {
 		return nil, err
 	}
-	code := &affected.Code{Head: head}
 	raw, err := gitBytes("show", base+":"+closure.GeneratedJSON)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "e2e-affected: no closure table at %s; any code path selects the whole suite\n", base)

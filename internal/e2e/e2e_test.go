@@ -2956,7 +2956,8 @@ func TestCppcheckMisraRekeyE2E(t *testing.T) {
 	bin, image, root := requireE2E(t)
 	workDir := lockFixture(t, root, "70_cppcheck_misra_rekey")
 	_, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--only", "L1-cppcheck-misra", "--image", image, "--json")
-	if legacyYear := fmt.Sprint(2011 + 1); strings.Contains(raw, legacyYear) {
+	// The repro line names the random temporary directory, digits included.
+	if legacyYear := fmt.Sprint(2011 + 1); strings.Contains(strings.ReplaceAll(raw, workDir, ""), legacyYear) {
 		t.Fatalf("report mentions %s:\n%s", legacyYear, raw)
 	}
 	for _, d := range rep.Diagnostics {
@@ -4041,9 +4042,77 @@ func TestKernelLanesE2E(t *testing.T) {
 	})
 }
 
+// TestOnlyIsTheFullVerdictE2E (CP 9.13b): `check --only <gate>` runs only what
+// the gate needs, and says of the gate what the full verify says: status,
+// size rows, summary and findings. The slices cover both SPARC lanes, a
+// size, a trace, an oracle and a Layer 1 finding that fail.
+func TestOnlyIsTheFullVerdictE2E(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+	built := []string{"L4-size", "L4-diff-exec"}
+	var layer1 []string
+	for _, g := range gates.VerifyGateNames {
+		if strings.HasPrefix(g, "L1-") {
+			layer1 = append(layer1, g)
+		}
+	}
+	for _, c := range []struct {
+		name, fails string
+		gates       []string
+	}{
+		{"33_size_budget", "L4-size", built},
+		{"19_endian_divergence", "L4-diff-exec", built},
+		{"24_oracle_behavior_drift", "L4-diff-exec", built},
+		{"129_stack_chain_hosted", "L1-tartarus-lint", append(layer1, built...)},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
+			dir := negativeFixtureDir(t, bin, image, root, c.name, c.fails)
+			said := func(rep diag.Report, gate string) string {
+				var out []string
+				for _, g := range rep.Gates {
+					if g.Name == gate {
+						// A replayed Layer 1 result carries the cache's mark.
+						summary := strings.TrimSuffix(strings.TrimSuffix(g.Summary, "cached"), " (cached)")
+						raw, err := json.Marshal(g.Sizes)
+						if err != nil {
+							t.Fatal(err)
+						}
+						out = append(out, fmt.Sprintf("%s %s %q %s", g.Name, g.Status, summary, raw))
+					}
+				}
+				for _, d := range rep.Diagnostics {
+					if d.Gate == gate {
+						out = append(out, fmt.Sprintf("%s %s %s:%d %s", d.RuleID, d.Severity, d.File, d.Line, d.Message))
+					}
+				}
+				return strings.Join(out, "\n")
+			}
+			_, full, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+			if !strings.Contains(said(full, c.fails), c.fails+" "+diag.StatusFail) {
+				t.Fatalf("the full verify must fail %s:\n%s", c.fails, raw)
+			}
+			for _, gate := range c.gates {
+				code, only, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", gate, "--image", image, "--json")
+				want := said(full, gate)
+				if want == "" { // a gate this slice does not have
+					want = gate + ` skipped "gate does not run for this slice (its env, triage or toolchain excludes it)" null`
+				}
+				if got := said(only, gate); got != want {
+					t.Errorf("--only %s says\n%s\nthe full verify says\n%s", gate, got, want)
+				}
+				if (code != 0) != (gate == c.fails) {
+					t.Errorf("--only %s: exit %d:\n%s", gate, code, raw)
+				}
+			}
+		})
+	}
+}
+
 // The native trace must survive the runner, invocation cache and CLI.
 // Bare targets in the same verification are intentionally resident.
 func TestPagingStateE2E(t *testing.T) {
+	t.Parallel() // CP 9.13b: it was serial for no reason; it checks its own copy, and the run caps sandboxes (run_test.go)
 	// CP 8.27a: core/t_spill with its committed lock and its dependencies,
 	// copied: checked in place, it wrote its state into the repo, and every
 	// Go package whose tests read core/ ran again after an E2E run.

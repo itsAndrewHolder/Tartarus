@@ -5,6 +5,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"strconv"
 	"testing"
 	"time"
 
@@ -111,6 +112,7 @@ func TestRepoGoTestTimeout(t *testing.T) {
 
 func TestSandboxResources(t *testing.T) {
 	const g = int64(1) << 30
+	const third = (17*g-HostScopeMemory)/3 - ((17*g-HostScopeMemory)/3)%SandboxMemoryStep // 4352 MiB
 	tests := []struct {
 		name      string
 		host      Host
@@ -122,20 +124,25 @@ func TestSandboxResources(t *testing.T) {
 		jobsEnv   string
 		checkJobs string
 	}{
-		{name: "defaults on a 16-core 32g host: two hands on the 12-CPU island", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3},
+		{name: "defaults on a 16-core 32g host: three hands on the 12-CPU island", host: Host{16, 32 * g}, wantCPUs: 4, wantMem: 6 * g, programs: 10, wantJobs: 2},
+		{name: "TARTARUS_CHECK_JOBS=2: two hands", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3, checkJobs: "2"},
 		{name: "TARTARUS_CHECK_JOBS=1: one full-size sandbox", host: Host{16, 32 * g}, wantCPUs: 8, wantMem: 8 * g, programs: 10, wantJobs: 4, checkJobs: "1"},
-		{name: "a 27g host splits the memory budget", host: Host{16, 27 * g}, wantCPUs: 6, wantMem: (17*g - HostScopeMemory) / 2, programs: 10, wantJobs: 3},
+		{name: "a 27g host splits the memory budget, in whole steps", host: Host{16, 27 * g}, wantCPUs: 4, wantMem: third, programs: 10, wantJobs: 2},
+		{name: "an 8-CPU island holds two", host: Host{12, 32 * g}, wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "4-CPU 16g CI runner", host: Host{4, 16 * g}, wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "4-CPU runner asks for 64 CPUs", host: Host{4, 16 * g}, cpus: "64", mem: "64g", wantCPUs: 4, wantMem: 8 * g, programs: 10, wantJobs: 2},
 		{name: "small host: memory clamped to half", host: Host{8, 6 * g}, wantCPUs: 8, wantMem: 3 * g, programs: 10, wantJobs: 1},
 		{name: "tiny host: half its memory", host: Host{2, 3 * g}, wantCPUs: 2, wantMem: 3 * g / 2, programs: 10, wantJobs: 1},
 		{name: "explicit small values", host: Host{16, 32 * g}, cpus: "2", mem: "2048m", wantCPUs: 2, wantMem: 2 * g, programs: 10, wantJobs: 1},
-		{name: "garbage gives defaults", host: Host{16, 32 * g}, cpus: "-3", mem: "lots", wantCPUs: 6, wantMem: 8 * g, programs: 10, wantJobs: 3},
-		{name: "unknown host memory keeps the default", host: Host{16, 0}, wantCPUs: 6, wantMem: 8 * g, programs: 3, wantJobs: 3},
-		{name: "one program never fans out", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 1, wantJobs: 1},
-		{name: "TARTARUS_L5_JOBS=1 is the serial path", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, jobsEnv: "1", wantJobs: 1},
-		{name: "TARTARUS_L5_JOBS above programs", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 3, jobsEnv: "9", wantJobs: 3},
-		{name: "TARTARUS_L5_JOBS invalid", host: Host{16, 32 * g}, wantCPUs: 6, wantMem: 8 * g, programs: 10, jobsEnv: "0", wantJobs: 3},
+		{name: "garbage gives defaults", host: Host{16, 32 * g}, cpus: "-3", mem: "lots", wantCPUs: 4, wantMem: 6 * g, programs: 10, wantJobs: 2},
+		{name: "a size asked for just under the host's limit is used as given", host: Host{16, 29205184512}, mem: "14040350720", wantCPUs: 4, wantMem: 14040350720, programs: 10, wantJobs: 2},
+		{name: "a size above the limit gets the limit, in whole steps", host: Host{16, 29205184512}, mem: "20g", wantCPUs: 4, wantMem: 13312 << 20, programs: 10, wantJobs: 2},
+		{name: "a size asked for is used as given", host: Host{16, 32 * g}, mem: "5000000001", wantCPUs: 4, wantMem: 5000000001, programs: 10, wantJobs: 2},
+		{name: "unknown host memory keeps the default", host: Host{16, 0}, wantCPUs: 4, wantMem: 8 * g, programs: 3, wantJobs: 2},
+		{name: "one program never fans out", host: Host{16, 32 * g}, wantCPUs: 4, wantMem: 6 * g, programs: 1, wantJobs: 1},
+		{name: "TARTARUS_L5_JOBS=1 is the serial path", host: Host{16, 32 * g}, wantCPUs: 4, wantMem: 6 * g, programs: 10, jobsEnv: "1", wantJobs: 1},
+		{name: "TARTARUS_L5_JOBS above programs", host: Host{16, 32 * g}, wantCPUs: 4, wantMem: 6 * g, programs: 3, jobsEnv: "9", wantJobs: 3},
+		{name: "TARTARUS_L5_JOBS invalid", host: Host{16, 32 * g}, wantCPUs: 4, wantMem: 6 * g, programs: 10, jobsEnv: "0", wantJobs: 2},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -166,6 +173,64 @@ func TestSandboxResources(t *testing.T) {
 	t.Setenv(L5SkipUnreachedEnv, "")
 	if !L5SkipUnreached() {
 		t.Error("the skip is on by default")
+	}
+}
+
+// TestSandboxSizeIsOne (CP 9.13b): a check, and each sandbox of a run that
+// holds CheckJobs of them side by side, take one size; and a few pages more or
+// less of host memory do not change it. The size is part of every gate key.
+func TestSandboxSizeIsOne(t *testing.T) {
+	const g = int64(1) << 30
+	for _, k := range []string{CheckJobsEnv, HostReserveCPUsEnv, HostReserveMemoryEnv} {
+		t.Setenv(k, "")
+	}
+	for _, h := range []Host{
+		{16, 29205184512}, // the host the two sizes were seen on
+		{16, 32*g - 700<<20}, {32, 64*g - 1300<<20}, {8, 16*g - 300<<20}, {4, 16*g - 300<<20}, {4, 8*g - 200<<20},
+	} {
+		budget := func(h Host) Budget {
+			ids := make([]int, h.CPUs)
+			for i := range ids {
+				ids[i] = i
+			}
+			return BudgetFor(ids, h.MemoryBytes, "", "", "")
+		}
+		one := SandboxFor(h, "", "")
+		if one.MemoryBytes%SandboxMemoryStep != 0 {
+			t.Errorf("%+v: %d bytes is no whole number of steps", h, one.MemoryBytes)
+		}
+		if err := CheckPlan(budget(h), one); err != nil {
+			t.Errorf("%+v: %v", h, err)
+		}
+		for n := 1; n <= CheckJobs(budget(h)); n++ {
+			if got := splitFor(one, budget(h), n); got != one {
+				t.Errorf("%+v: one of %d side by side is %+v, a check is %+v", h, n, got, one)
+			}
+		}
+		for _, less := range []int64{4 << 10, 64 << 10, 1 << 20} {
+			if got := SandboxFor(Host{h.CPUs, h.MemoryBytes - less}, "", ""); got != one {
+				t.Errorf("%+v less %d bytes: %+v, want %+v", h, less, got, one)
+			}
+		}
+	}
+	// More side by side than the size allows: each takes a smaller share, and
+	// all of them still fit.
+	b := Budget{CPUs: 12, MemoryBytes: 17 * g}
+	if got := splitFor(Sandbox{CPUs: 8, MemoryBytes: 8 * g}, b, 3); got.CPUs != 4 || got.MemoryBytes != 4352<<20 || 3*got.MemoryBytes+HostScopeMemory > b.MemoryBytes {
+		t.Errorf("a third of 12 CPUs and 17g = %+v", got)
+	}
+}
+
+// TestCheckJobsDefault holds the preflight's job count to the default that
+// sizes the sandboxes it starts.
+func TestCheckJobsDefault(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join(scripttest.Stage(t, "../..", "scripts"), "scripts", "preflight-slices.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^PREFLIGHT_JOBS_DEFAULT=(\d+)$`).FindAllSubmatch(data, -1)
+	if len(m) != 1 || string(m[0][1]) != strconv.Itoa(DefaultCheckJobs) {
+		t.Fatalf("preflight-slices.sh sets %q, envcfg's DefaultCheckJobs is %d", m, DefaultCheckJobs)
 	}
 }
 

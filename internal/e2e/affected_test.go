@@ -2,17 +2,21 @@ package e2e
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
 	"os"
+	"path"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/closure"
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/e2e/affected"
 )
 
@@ -47,6 +51,44 @@ func e2eTestNames(t *testing.T) []string {
 	}
 	slices.Sort(names)
 	return names
+}
+
+// lockReaders returns the units of this package that may read a committed
+// lock: every function that names the lock file or loads a lock, and
+// objConstTree, which copies core/ whole. A new one counts until it is shown
+// here to touch only its own copy.
+func lockReaders(t *testing.T) map[string]bool {
+	t.Helper()
+	files, err := filepath.Glob("*_test.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := regexp.MustCompile(`LockFilename|LoadLock|tartarus-lock`)
+	ownCopy := map[string]bool{
+		"copyDir":         true, // leaves the lock out
+		"lockSliceDir":    true, // removes the copy's lock and writes a new one
+		"TestFix":         true, // compares the lock it wrote before and after
+		"TestAffectedMap": true, // this file: reads no lock
+		"lockReaders":     true,
+	}
+	out := map[string]bool{closure.E2EPackage + ".objConstTree": true}
+	fset := token.NewFileSet()
+	for _, f := range files {
+		src, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		af, err := parser.ParseFile(fset, f, src, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range af.Decls {
+			if fd, ok := d.(*ast.FuncDecl); ok && !ownCopy[fd.Name.Name] && names.Match(src[fset.Position(fd.Pos()).Offset:fset.Position(fd.End()).Offset]) {
+				out[closure.E2EPackage+"."+fd.Name.Name] = true
+			}
+		}
+	}
+	return out
 }
 
 // TestAffectedMap (CP 7.19b, CP 7.19e) checks the affected-test map: a
@@ -106,8 +148,8 @@ func TestAffectedMap(t *testing.T) {
 		}
 	})
 
-	t.Run("every_test_named", func(t *testing.T) {
-		want := e2eTestNames(t)
+	committedTable := func(t *testing.T) *closure.Table {
+		t.Helper()
 		raw, err := os.ReadFile(filepath.Join("..", "..", closure.GeneratedJSON))
 		if err != nil {
 			t.Fatal(err)
@@ -116,6 +158,139 @@ func TestAffectedMap(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		return tab
+	}
+
+	// CP 9.13b: a committed lock is read by the tests that say so in their
+	// code, and by nothing in the image.
+	t.Run("lock_files", func(t *testing.T) {
+		tab := committedTable(t)
+		readers := lockReaders(t)
+		var want []string
+		for _, r := range tab.Roots {
+			name, ok := strings.CutPrefix(r.Name, closure.E2EPrefix)
+			if !ok {
+				continue
+			}
+			for id := range tab.UnitIDs(r.Name) {
+				if readers[id] {
+					want = append(want, name)
+					break
+				}
+			}
+		}
+		slices.Sort(want)
+		if len(want) < 15 {
+			t.Fatalf("only %d tests read a committed lock; the scan missed some: %v", len(want), want)
+		}
+		for _, p := range []string{"core/t_os/.tartarus-lock.json", "core/t_map/.tartarus-lock.json", "core/t_threads/.tartarus-lock.json", "core/t_sort/.tartarus-lock.json"} {
+			if sel := m.Select([]string{p}); sel.All || !slices.Equal(sel.Tests, want) {
+				t.Errorf("%s: want the tests that read a committed lock:\n got %+v\nwant %v", p, sel, want)
+			}
+		}
+		if sel := m.Select([]string{"core/t_os/.tartarus-lock.json", "core/t_os/t_os.c"}); !sel.All {
+			t.Errorf("a lock beside its slice's source: %+v", sel)
+		}
+		ignore, err := os.ReadFile(filepath.Join("..", "..", ".dockerignore"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Contains(strings.Split(string(ignore), "\n"), "**/.tartarus-*.json") {
+			t.Error(".dockerignore no longer keeps lock files out of the image: they need the whole suite again")
+		}
+	})
+
+	// CP 9.13b: a rule fixture that names a core slice in "deps" is staged
+	// with it (stageFixtureDeps), so the slice's change reaches TestMisra25.
+	t.Run("fixture_deps", func(t *testing.T) {
+		repo := filepath.Join("..", "..")
+		manifests, err := filepath.Glob(filepath.Join(repo, "testdata", "misra25", "*", "*", contract.ManifestFilename))
+		if err != nil {
+			t.Fatal(err)
+		}
+		core := map[string]bool{}
+		var follow func(slug, manifest string)
+		follow = func(slug, manifest string) {
+			raw, err := os.ReadFile(manifest)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var mf struct {
+				Deps []string `json:"deps"`
+			}
+			if err := json.Unmarshal(raw, &mf); err != nil {
+				t.Fatalf("%s: %v", manifest, err)
+			}
+			for _, d := range mf.Deps {
+				name := path.Base(d)
+				dep := filepath.Join(repo, "testdata", "misra25", slug, name, contract.ManifestFilename)
+				if _, err := os.Stat(dep); err != nil {
+					core[name] = true
+					dep = filepath.Join(repo, "core", name, contract.ManifestFilename)
+				}
+				follow(slug, dep)
+			}
+		}
+		for _, f := range manifests {
+			follow(filepath.Base(filepath.Dir(filepath.Dir(f))), f)
+		}
+		if len(core) < 4 {
+			t.Fatalf("the fixtures reach only %v", core)
+		}
+		for name := range core {
+			if sel := m.Select([]string{"core/" + name + "/" + name + ".c"}); !sel.All && !slices.Contains(sel.Tests, "TestMisra25") {
+				t.Errorf("core/%s is staged beside a testdata/misra25 fixture, but its change does not select TestMisra25: %+v", name, sel)
+			}
+		}
+	})
+
+	// CP 9.13b: a directory a "none" rule names is named by no E2E test and no
+	// transcript.
+	t.Run("none_dirs_unread", func(t *testing.T) {
+		var text []byte
+		for _, g := range []string{"*_test.go", filepath.Join("transcripts", "*.txt")} {
+			files, err := filepath.Glob(g)
+			if err != nil || len(files) == 0 {
+				t.Fatalf("%s: %v (%d files)", g, err, len(files))
+			}
+			for _, f := range files {
+				if f == "affected_test.go" {
+					continue
+				}
+				raw, err := os.ReadFile(f)
+				if err != nil {
+					t.Fatal(err)
+				}
+				text = append(text, raw...)
+			}
+		}
+		n := 0
+		for _, r := range m.Rules {
+			for _, p := range r.Paths {
+				dir, ok := strings.CutSuffix(p, "/**")
+				if !r.None || !ok || !strings.HasPrefix(p, "testdata/") && !strings.HasPrefix(p, "examples/") {
+					continue
+				}
+				n++
+				if name := path.Base(dir); regexp.MustCompile(`["/` + "`" + `]` + regexp.QuoteMeta(name) + `["/` + "`" + `\s]`).Match(text) {
+					t.Errorf("affected.json says no E2E test reads %s, but one names %q", dir, name)
+				}
+			}
+		}
+		if n < 30 {
+			t.Errorf("checked only %d directories", n)
+		}
+	})
+
+	t.Run("ledger_selects_none", func(t *testing.T) {
+		if sel := m.Select([]string{"docs/loosening-ledger.json", "docs/allowed_signers"}); sel.All || len(sel.Tests) != 0 {
+			t.Errorf("the signed ledger: %+v", sel)
+		}
+	})
+
+	t.Run("every_test_named", func(t *testing.T) {
+		want := e2eTestNames(t)
+		tab := committedTable(t)
 		var roots []string
 		for _, r := range tab.Roots {
 			if n, ok := strings.CutPrefix(r.Name, closure.E2EPrefix); ok {
@@ -251,6 +426,43 @@ func TestAffectedSelect(t *testing.T) {
 		sel := m.SelectCode([]string{"internal/gates/layer2.go"}, &affected.Code{Head: base})
 		if !sel.All {
 			t.Errorf("no table at BASE must select the whole suite: %+v", sel)
+		}
+	})
+	// CP 9.13b: closure_gen.go changes with nearly every commit. It is judged
+	// by the walk it is written from, and refused when the two disagree.
+	t.Run("generated_file", func(t *testing.T) {
+		fresh := &affected.Code{Base: base, Head: base}
+		if sel := m.SelectCode([]string{closure.GeneratedGo, closure.GeneratedJSON}, fresh); sel.All || len(sel.Tests) != 0 {
+			t.Errorf("generated files that hold what the walk writes: %+v", sel)
+		}
+		if sel := m.SelectCode([]string{closure.GeneratedGo, "internal/gates/new.json"}, fresh); !sel.All || len(sel.Uncovered) != 1 {
+			t.Errorf("an unknown path beside closure_gen.go must select all: %+v", sel)
+		}
+		if sel := m.SelectCode([]string{closure.GeneratedGo}, &affected.Code{Head: base}); !sel.All {
+			t.Errorf("no table at BASE: %+v", sel)
+		}
+		// The tree's own files, against a walk of changed sources: what a
+		// source edit without make build leaves behind.
+		const file = "internal/gates/layer2.go"
+		raw, err := os.ReadFile(filepath.Join(repo, file))
+		if err != nil {
+			t.Fatal(err)
+		}
+		code, err := affected.Walk(repo, closure.Options{Overlay: map[string][]byte{file: inBody("runLayer2DOSBoth")(raw)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		code.Base = base
+		if !slices.Contains(code.Stale, closure.GeneratedGo) {
+			t.Errorf("closure_gen.go does not hold the changed code's digests, yet stale = %v", code.Stale)
+		}
+		for _, changed := range [][]string{{closure.GeneratedGo}, {file}, nil} {
+			if sel := m.SelectCode(changed, code); !sel.All {
+				t.Errorf("a stale closure_gen.go must select all (changed %v): %+v", changed, sel)
+			}
+		}
+		if code, err = affected.Walk(repo, closure.Options{}); err != nil || len(code.Stale) != 0 {
+			t.Errorf("the committed files (run `make build`): stale %v, %v", code.Stale, err)
 		}
 	})
 	t.Run("data_rules_still_apply", func(t *testing.T) {

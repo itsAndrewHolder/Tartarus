@@ -80,7 +80,8 @@ func TestBenchIRQs(t *testing.T) {
 
 // TestPreflightSlices (CP 8.27a) runs scripts/test-preflight-slices.sh with a
 // fake tartarus: the preflight's slices step side by side runs exactly the
-// (slice, gate) checks of the one-at-a-time loop it replaced, a failure names
+// (slice, gate) checks of the one-at-a-time loop it replaced, less the lanes a
+// slice does not have (CP 9.13b), a failure names
 // the first failing check of the list and stops the rest, and a stopped step
 // leaves no check running.
 func TestPreflightSlices(t *testing.T) {

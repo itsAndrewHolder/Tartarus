@@ -163,7 +163,10 @@ own walk from the test function and `TestMain`; a test that reaches `requireE2E`
 file the table read is judged by declaration digests (the table committed at `BASE`
 against a fresh walk of the working tree; no table at `BASE` selects the whole suite);
 other paths by the data map `internal/e2e/affected.json` (schema 2, fixtures, docs,
-scripts, the image's inputs). Another test is never a test's writer (one test's writes
+scripts, the image's inputs). `closure_gen.go` and `closure_gen.json` are written from that
+walk, so they select nothing themselves; when either is not what a fresh walk writes, the
+whole suite runs (CP 9.13b). A committed `core/*/.tartarus-lock.json` never enters the image
+(`.dockerignore`) and selects the tests that read one. Another test is never a test's writer (one test's writes
 reach another only when both run).
 
 **Options considered at CP 7.19d.**
@@ -302,13 +305,26 @@ sources for the built target) rebuilds the image before the slices are checked.
 `--plan` prints what the diff touches and why, and runs nothing.
 
 **Slices side by side, Go tests once** (CP 8.27a). The slices step starts several checks
-at once (`scripts/preflight-slices.sh`): Layer 1 two at a time, because the sandbox size
-is part of the gate cache key and dogfood shares those results; the L3 gates three at a
-time, 4 CPUs each, because an `--only` run uses no gate cache. `TARTARUS_CHECK_JOBS` sets
-both. The host-wide ledger (§5) still holds every sandbox inside the island and the memory
+at once (`scripts/preflight-slices.sh`), `TARTARUS_CHECK_JOBS` of them (default 3) at the
+size every check takes, so Layer 1 shares its results with dogfood and the E2E run (§5). A
+slice is asked for the L3 lanes it has, by its manifest's `env`: `L3-sparc-leon3` when
+freestanding, `L3-sparc-user` and `L3-sparc64-user` otherwise, and `L3-kernel` always
+(CP 9.13b; asked for both 32-bit lanes, a slice ran its own one twice). A lane the runner
+says the slice does not have fails the step: the slice's own lane did not run.
+The host-wide ledger (§5) still holds every sandbox inside the island and the memory
 budget. Results are judged in list order, the first failure stops the running checks, and a
 stopped preflight removes its own job's containers. The same (slice, gate) checks run as
-one at a time (`TestPreflightSlices`).
+one at a time, less the lanes a slice does not have (`TestPreflightSlices`,
+`TestPreflightL3Gates`).
+
+**`--only <gate>` runs what the gate needs** (CP 9.13b). A Layer 1 or Layer 4 gate runs
+alone. `L4-size` and `L4-diff-exec` are built from other gates' binaries and traces, so they
+run the lanes that give one: L2, the SPARC lanes and four native L4 builds for the size; L2,
+the SPARC and kernel lanes and the two `-O2` builds for the traces (`verifyPartFor`,
+`internal/gates/verify.go`). They run no Layer 1, no proof and no sanitizer. Before, a Layer 1
+or Layer 4 gate ran its whole layer and these two the whole verify, and the rest was dropped.
+`TestOnlyIsTheFullVerdictE2E` holds each to what the full verify says of the gate. An
+`--only` run still reads and writes no cache.
 
 Go replays a package's test result while the files, directories and variables its tests
 read are unchanged; a directory counts with the modification time of each entry. Four
@@ -374,12 +390,26 @@ the entry is deleted. The fresh-cache run at each card end stays.
 
 **Briareus and Cottus: slices side by side.** Measured first (CP 8.21b/8.21d timing
 files): the island was 9-30% busy in every Verify step, under the card's 60% line, so
-`tartarus check <dir>...` over several slices runs `TARTARUS_CHECK_JOBS` (default 2,
-clamped so each sandbox has at least 4 CPUs and 4 GiB) child checks at once, prints each
-slice's output whole and in order under `=== Checking <dir> ===`, and `make dogfood`
-checks all its slices in one such run. The default sandbox is sized for that split
-(island / jobs CPUs, at most 8; the memory budget less the host scope, / jobs, at most
-8 GiB), the size the E2E run already used, so dogfood and E2E share gate-cache keys.
+`tartarus check <dir>...` over several slices runs `TARTARUS_CHECK_JOBS` (default 3 since
+CP 9.13b, before that 2; clamped so each sandbox has at least 4 CPUs and 4 GiB) child
+checks at once, prints each slice's output whole and in order under
+`=== Checking <dir> ===`, and `make dogfood` checks all its slices in one such run.
+
+**One sandbox size** (CP 9.13b). A sandbox takes one share of that split: island / jobs
+CPUs, at most 8; the memory budget less the host scope, / jobs, at most 8 GiB. The size is
+part of every gate key and of every program run's key, so whoever starts a check must start
+it at the same size to reuse a result. From CP 8.21e to 9.13a the text here said dogfood and
+the E2E run did; they did not (6 CPUs and 4), and nothing noticed, because a missed reuse
+looks like work. Now a single check, the preflight, dogfood and the E2E run all take
+`envcfg.SandboxResources`, and `TestSandboxKeyIsTheChecks` compares the keys. A size that
+comes from the host's memory total is a whole number of 256 MiB steps
+(`envcfg.SandboxMemoryStep`): the kernel's `MemTotal` moves by a few pages from boot to boot,
+and each boot used to miss every stored gate. A total within a few pages of a step can still
+change the size once. A size given in `TARTARUS_SANDBOX_MEMORY` is used as given, up to the
+host's limit. `TARTARUS_CHECK_JOBS` sizes the checks only: whoever sets it sets
+`TARTARUS_E2E_CONTAINERS` to the same number, or the E2E run keeps 3 and shares nothing. On
+this desktop: 4 CPUs, 4352 MiB, 2 L5 programs at once per sandbox, 3 sandboxes.
+
 Every sandbox container (`RunInSandboxWithDeps`, `RunToolInSandbox`) first takes CPU
 tokens equal to its `--cpus` and reserves its `--memory` in a host-wide ledger
 (`~/.cache/tartarus/tokens/ledger.json` under an flock, `internal/docker/tokens.go`):

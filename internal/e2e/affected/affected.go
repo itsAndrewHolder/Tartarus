@@ -8,7 +8,9 @@
 // is selected when its root (its own walk from the test function and
 // TestMain, plus every main package when it runs the binary) reaches a
 // changed declaration. No table at BASE selects the whole suite for any
-// code path.
+// code path. CP 9.13b: the two files generated from that walk say nothing
+// the declarations do not, so they select nothing themselves; when either is
+// not what a fresh walk writes, the whole suite runs.
 //
 // Files no walk can see (fixtures, docs, scripts, the image's inputs) are
 // judged by the data map (internal/e2e/affected.json): rules of path globs
@@ -22,10 +24,12 @@
 package affected
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path"
+	"path/filepath"
 	"sort"
 	"strings"
 
@@ -74,6 +78,34 @@ type Selection struct {
 // BASE (nil when BASE has none) and a fresh walk of the working tree.
 type Code struct {
 	Base, Head *closure.Table
+	// Stale lists the generated files (closure.GeneratedGo, GeneratedJSON)
+	// of the working tree that differ from what the walk writes.
+	Stale []string
+}
+
+// Walk is the Head side of a Code: a fresh walk of the module at root, and
+// which of its generated files differ from what that walk writes.
+func Walk(root string, opts closure.Options) (*Code, error) {
+	files, err := closure.Files(root, opts)
+	if err != nil {
+		return nil, err
+	}
+	code := &Code{}
+	for _, f := range files {
+		if f.Path == closure.GeneratedJSON {
+			if code.Head, err = closure.Parse(f.Data); err != nil {
+				return nil, err
+			}
+		}
+		have, err := os.ReadFile(filepath.Join(root, filepath.FromSlash(f.Path)))
+		if err != nil || !bytes.Equal(have, f.Data) {
+			code.Stale = append(code.Stale, f.Path)
+		}
+	}
+	if code.Head == nil {
+		return nil, fmt.Errorf("closure walk: no %s", closure.GeneratedJSON)
+	}
+	return code, nil
 }
 
 // Load reads and validates a map file.
@@ -218,6 +250,12 @@ func (m *Map) SelectCode(changed []string, code *Code) Selection {
 			}
 		}
 	}
+	if code != nil {
+		for _, f := range code.Stale {
+			sel.All = true
+			sel.AllBy = append(sel.AllBy, f+" (stale: run make build)")
+		}
+	}
 	for _, c := range changed {
 		c = strings.TrimPrefix(path.Clean(strings.ReplaceAll(c, "\\", "/")), "./")
 		covered := false
@@ -228,6 +266,9 @@ func (m *Map) SelectCode(changed []string, code *Code) Selection {
 				sel.All = true
 				sel.AllBy = append(sel.AllBy, c+" (no closure table at BASE)")
 			}
+		}
+		if c == closure.GeneratedGo && code != nil && len(code.Stale) == 0 {
+			covered = true
 		}
 		for _, r := range m.Rules {
 			if !matchAny(r.Paths, c) || matchAny(r.Except, c) {

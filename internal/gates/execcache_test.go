@@ -622,12 +622,15 @@ func TestCacheAudit(t *testing.T) {
 
 // TestSpillMemorySkipReason (CP 8.21e): the allow-listed L4-spill skip text
 // is the one spillApplies gives, so layer4 of a no_alloc or static slice is
-// stored.
+// stored; and that of a paged slice without a container (CP 9.13b).
 func TestSpillMemorySkipReason(t *testing.T) {
 	for _, mem := range []string{contract.MemoryNoAlloc, contract.MemoryStatic} {
 		out, run := spillApplies(&contract.Manifest{Memory: mem})
 		if run || !keyedSkip(out.Gate.Summary) || out.Gate.Summary != spillMemorySkipReason(mem) {
 			t.Errorf("memory %q: spillApplies = %+v (run %v); want an allow-listed skip %q", mem, out, run, spillMemorySkipReason(mem))
 		}
+	}
+	if out, run := spillApplies(&contract.Manifest{Memory: contract.MemoryPaged}); run || !keyedSkip(out.Gate.Summary) || out.Gate.Summary != spillNoContainerReason {
+		t.Errorf("a paged slice without a container: spillApplies = %+v (run %v); want an allow-listed skip", out, run)
 	}
 }

@@ -114,7 +114,8 @@ test-unit:
 # sandbox containers they start are capped run-wide by
 # TARTARUS_E2E_CONTAINERS (default 3 since CP 8.21j, measured faster with the same verdicts;
 # 2 from CP 7.19b, Andrew 2026-12-12; at most what the host budget holds;
-# above 1 the island and memory are split between them; internal/e2e/run_test.go).
+# each has the size every check takes (CP 9.13b), so the run reuses what dogfood
+# passed; internal/e2e/run_test.go).
 # Shared fixtures are copied once per run. test-e2e-affected BASE=<commit>
 # runs only the tests the change since BASE reaches (Go code by the closure
 # table, CP 7.19e; other paths by internal/e2e/affected.json; a path neither
@@ -188,7 +189,7 @@ test-timing: build
 # depend on it, spill deps included (CP 7.19, 7.19a, 7.24: t_pool, t_vec, t_map, t_sb and t_list link t_spill).
 # CP 9.9: t_atomic, t_spinlock and t_page_shared come before the shared t_pool and t_vec.
 # CP 8.21e: every slice is copied first, then one `tartarus check` over all of
-# them runs $$TARTARUS_CHECK_JOBS (default 2) side by side on the island, each
+# them runs $$TARTARUS_CHECK_JOBS (default 3) side by side on the island, each
 # sandbox taking CPU tokens and memory from the host-wide ledger; the output
 # comes per slice, in this order, under "=== Checking <dir> ===".
 dogfood: build

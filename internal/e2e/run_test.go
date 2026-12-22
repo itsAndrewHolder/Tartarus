@@ -26,10 +26,12 @@ import (
 // TARTARUS_E2E_CONTAINERS sets the cap: default 3 (CP 8.21j: the whole suite
 // on one commit, fresh cache each run, alone: 2 slots 811 and 763 s, 3 slots
 // 673, 667 and 643 s, the same verdicts in every run; it was 2 from CP 7.19b,
-// Andrew 2026-12-12: 1239 s to 752 s), at most maxSandboxSlots of the host
-// budget (1 on a host too small to split). Above 1 the island and the memory
-// budget are split between the slots, so the caps of all live sandboxes
-// still fit what scripts/host-bounded.sh allows; 1 keeps the full sandbox.
+// Andrew 2026-12-12: 1239 s to 752 s), at most envcfg.MaxSandboxSlots of the
+// host budget (1 on a host too small to split). Each sandbox has the size a
+// check takes (CP 9.13b: the same gate keys, so the run reuses what dogfood
+// passed), cut further only when more slots are asked for than that size
+// allows, so the caps of all live sandboxes still fit what
+// scripts/host-bounded.sh allows.
 //
 // Shared fixtures (core slices and fixtures that more than one test copies)
 // are copied once into the run directory, read-only, with their committed
@@ -46,14 +48,8 @@ import (
 // ContainersEnv sets the run's sandbox cap; DefaultSlots applies when unset.
 const (
 	ContainersEnv = "TARTARUS_E2E_CONTAINERS"
-	DefaultSlots  = 3
+	DefaultSlots  = envcfg.DefaultCheckJobs
 	SlotAtEnv     = "TARTARUS_E2E_SLOT_AT"
-)
-
-// minSlotCPUs and minSlotMemory are the smallest sandbox a split slot gets.
-const (
-	minSlotCPUs         = 4
-	minSlotMemory int64 = 4 << 30
 )
 
 var e2eRun struct {
@@ -72,18 +68,6 @@ var sharedFixtures = []string{
 	"core/t_page", "core/t_page_policy", "core/t_spill",
 	"core/t_cscan", "core/t_json", "core/t_sha256", "core/t_lock",
 	"examples/ringbuf", "testdata/negprobe_ok",
-}
-
-// maxSandboxSlots is the most sandboxes the host budget holds at once, each
-// at least minSlotCPUs and minSlotMemory; never below 1.
-func maxSandboxSlots(b envcfg.Budget) int {
-	n := b.CPUs / minSlotCPUs
-	if b.MemoryBytes > 0 {
-		if m := int((b.MemoryBytes - envcfg.HostScopeMemory) / minSlotMemory); m < n {
-			n = m
-		}
-	}
-	return max(n, 1)
 }
 
 // sandboxSlots reads the cap: default DefaultSlots, clamped to [1, max].
@@ -105,7 +89,7 @@ func setupE2ERun() error {
 		return nil
 	}
 	budget := envcfg.HostBudget()
-	maxN := maxSandboxSlots(budget)
+	maxN := envcfg.MaxSandboxSlots(budget)
 	n, err := sandboxSlots(os.Getenv(ContainersEnv), maxN)
 	if err != nil {
 		return err
@@ -132,21 +116,8 @@ func setupE2ERun() error {
 		return fmt.Errorf("run directory %q has a quote or newline", dir)
 	}
 
-	if n > 1 {
-		// Split the island and the memory budget between the slots, never
-		// above a size already asked for.
-		res := envcfg.SandboxResources()
-		cpus := min(res.CPUs, budget.CPUs/n)
-		mem := res.MemoryBytes
-		if budget.MemoryBytes > 0 {
-			mem = min(mem, (budget.MemoryBytes-envcfg.HostScopeMemory)/int64(n))
-		}
-		if err := os.Setenv(envcfg.SandboxCPUsEnv, strconv.Itoa(cpus)); err != nil {
-			return err
-		}
-		if err := os.Setenv(envcfg.SandboxMemoryEnv, strconv.FormatInt(mem, 10)); err != nil {
-			return err
-		}
+	if err := setSandboxSize(n); err != nil {
+		return err
 	}
 	switch at := strings.TrimSpace(os.Getenv(SlotAtEnv)); at {
 	case "", "container":
@@ -204,6 +175,19 @@ func setupE2ERun() error {
 		}
 	}
 	return nil
+}
+
+// setSandboxSize gives this process and every tartarus it runs the size of
+// one of n sandboxes. One slot keeps the size a check takes by itself.
+func setSandboxSize(n int) error {
+	if n <= 1 {
+		return nil
+	}
+	res := envcfg.SandboxSplit(n)
+	if err := os.Setenv(envcfg.SandboxCPUsEnv, strconv.Itoa(res.CPUs)); err != nil {
+		return err
+	}
+	return os.Setenv(envcfg.SandboxMemoryEnv, strconv.FormatInt(res.MemoryBytes, 10))
 }
 
 // teardownE2ERun removes the run directory.
@@ -402,6 +386,41 @@ func TestSlotCap(t *testing.T) {
 	}
 }
 
+// TestSandboxKeyIsTheChecks (CP 9.13b): a check started by hand (or by make
+// dogfood) and one this run starts have one gate key, so the run reuses what
+// the other passed. The size is set the way setupE2ERun sets it.
+func TestSandboxKeyIsTheChecks(t *testing.T) {
+	for _, k := range []string{envcfg.SandboxCPUsEnv, envcfg.SandboxMemoryEnv, envcfg.CheckJobsEnv} {
+		t.Setenv(k, "")
+	}
+	dir := filepath.Join("..", "..", "examples", "ringbuf")
+	m, err := contract.LoadManifest(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := func() string {
+		in, err := gates.NewCacheInput(dir, m, "sha256:one", []string{"verify"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return gates.Key(in, "layer1")
+	}
+	check := key()
+	n, err := sandboxSlots("", envcfg.MaxSandboxSlots(envcfg.HostBudget()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := setSandboxSize(n); err != nil {
+		t.Fatal(err)
+	}
+	if n > 1 && os.Getenv(envcfg.SandboxMemoryEnv) == "" {
+		t.Fatal("the run set no size")
+	}
+	if got := key(); got != check {
+		t.Errorf("one of %d sandboxes of this run (%+v) has another gate key than a check", n, envcfg.SandboxResources())
+	}
+}
+
 // TestSandboxSlots (CP 7.19b): the cap's default, its clamp to the host
 // budget and the refused values; and the budget's slot count.
 func TestSandboxSlots(t *testing.T) {
@@ -429,8 +448,8 @@ func TestSandboxSlots(t *testing.T) {
 		{16, 0, 4},        // memory unknown: CPUs decide
 		{2, 64 << 30, 1},
 	} {
-		if got := maxSandboxSlots(envcfg.Budget{CPUs: c.cpus, MemoryBytes: c.mem}); got != c.want {
-			t.Errorf("maxSandboxSlots(%d CPUs, %d B) = %d, want %d", c.cpus, c.mem, got, c.want)
+		if got := envcfg.MaxSandboxSlots(envcfg.Budget{CPUs: c.cpus, MemoryBytes: c.mem}); got != c.want {
+			t.Errorf("MaxSandboxSlots(%d CPUs, %d B) = %d, want %d", c.cpus, c.mem, got, c.want)
 		}
 	}
 }

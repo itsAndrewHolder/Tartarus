@@ -31,13 +31,36 @@ type gateOutput struct {
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
-	gs, ds, _, _ := runLayer1WithReports(ctx, sliceDir, m, false)
+	gs, ds, _, _ := runLayer1WithReports(ctx, sliceDir, m, false, nil)
 	return gs, ds
 }
 
-func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
+// layer1Check is one Layer 1 gate: every finding run returns carries the
+// gate's own name.
+type layer1Check struct {
+	gate string
+	run  func() gateOutput
+}
+
+// runLayer1Checks runs the checks want names, side by side, in list order.
+func runLayer1Checks(checks []layer1Check, want gateFilter) []gateOutput {
+	checks = slices.DeleteFunc(checks, func(c layer1Check) bool { return !want.wants(c.gate) })
+	outputs := make([]gateOutput, len(checks))
+	var wg sync.WaitGroup
+	for i, c := range checks {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			outputs[i] = c.run()
+		}()
+	}
+	wg.Wait()
+	return outputs
+}
+
+func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
 	if m.Triage == "foreign_quarantine" {
-		gs, ds := runLayer1Quarantine(ctx, sliceDir, m)
+		gs, ds := runLayer1Quarantine(ctx, sliceDir, m, want)
 		return gs, ds, nil, nil
 	}
 	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
@@ -57,11 +80,11 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 	resDir := clangResourceDir(ctx)
 
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
-	runners := []func() gateOutput{
-		func() gateOutput { return runL1GCC(ctx, sliceDir, m, incArgs, allC) },
-		func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) },
-		func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) },
-		func() gateOutput {
+	checks := []layer1Check{
+		{"L1-gcc", func() gateOutput { return runL1GCC(ctx, sliceDir, m, incArgs, allC) }},
+		{"L1-clang", func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) }},
+		{"L1-clang-tidy", func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) }},
+		{"L1-cppcheck-misra", func() gateOutput {
 			if isCxx || Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Mode == ModeSkip {
 				return gateOutput{Gate: diag.GateResult{
 					Name:    "L1-cppcheck-misra",
@@ -70,10 +93,10 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 				}}
 			}
 			return runL1Cppcheck(ctx, sliceDir, m, srcs)
-		},
-		func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC, assertFixes) },
-		func() gateOutput { return runL1NoSuppress(sliceDir, m) },
-		func() gateOutput {
+		}},
+		{"L1-tartarus-lint", func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC, assertFixes) }},
+		{"L1-no-suppress", func() gateOutput { return runL1NoSuppress(sliceDir, m) }},
+		{"L1-c23-forward", func() gateOutput {
 			if isCxx {
 				return gateOutput{Gate: diag.GateResult{
 					Name:    "L1-c23-forward",
@@ -82,9 +105,9 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 				}}
 			}
 			return runL1C23Forward(ctx, sliceDir, incArgs, allC)
-		},
-		func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) },
-		func() gateOutput {
+		}},
+		{asmGate, func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) }},
+		{StampJustifiedGate, func() gateOutput {
 			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
 			for _, gh := range m.GeneratedHeaders() {
 				stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(gh)))
@@ -95,19 +118,9 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 				}
 			}
 			return runL1StampJustified(ctx, sliceDir, m, stamped)
-		},
+		}},
 	}
-
-	outputs := make([]gateOutput, len(runners))
-	var wg sync.WaitGroup
-	wg.Add(len(runners))
-	for i, fn := range runners {
-		go func(idx int, f func() gateOutput) {
-			defer wg.Done()
-			outputs[idx] = f()
-		}(i, fn)
-	}
-	wg.Wait()
+	outputs := runLayer1Checks(checks, want)
 
 	gates := make([]diag.GateResult, 0, len(outputs))
 	var diags []diag.Diagnostic
@@ -729,7 +742,7 @@ func isNonBlockingThreadInfo(d diag.Diagnostic) bool {
 	return d.Severity == "info" && d.RuleID == threadCreateRule && d.Gate == "L1-quarantine-shell"
 }
 
-func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
+func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest, want gateFilter) ([]diag.GateResult, []diag.Diagnostic) {
 	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
 	tests := sliceTestPaths(sliceDir, m)
 	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
@@ -746,11 +759,11 @@ func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manif
 		lintTargets = srcs
 	}
 
-	runners := []func() gateOutput{
-		func() gateOutput {
+	checks := []layer1Check{
+		{"L1-quarantine-shell", func() gateOutput {
 			return runL1QuarantineShell(ctx, sliceDir, m, dialect, caps, incArgs, resDir, lintTargets)
-		},
-		func() gateOutput {
+		}},
+		{"L1-gcc", func() gateOutput {
 			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
 			args = append(args, incArgs...)
 			args = append(args, srcs...)
@@ -768,8 +781,8 @@ func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manif
 				}}
 			}
 			return gateOutput{Gate: g, Diags: ds}
-		},
-		func() gateOutput {
+		}},
+		{"L1-clang", func() gateOutput {
 			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
 			args = append(args, incArgs...)
 			args = append(args, srcs...)
@@ -787,19 +800,9 @@ func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manif
 				}}
 			}
 			return gateOutput{Gate: g, Diags: ds}
-		},
+		}},
 	}
-
-	outputs := make([]gateOutput, len(runners))
-	var wg sync.WaitGroup
-	wg.Add(len(runners))
-	for i, fn := range runners {
-		go func(idx int, f func() gateOutput) {
-			defer wg.Done()
-			outputs[idx] = f()
-		}(i, fn)
-	}
-	wg.Wait()
+	outputs := runLayer1Checks(checks, want)
 
 	gates := make([]diag.GateResult, 0, len(outputs))
 	var diags []diag.Diagnostic

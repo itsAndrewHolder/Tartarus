@@ -32,8 +32,11 @@
         "core/t_page_policy/**",
         "core/t_spill/**"
       ],
+      "except": [
+        "core/*/.tartarus-lock.json"
+      ],
       "all": true,
-      "why": "the image, the build or the run itself: every test runs them (these core slices are copied into the image; go.sum would be a dependency; Go code and embedded files are judged by the closure table)"
+      "why": "the image, the build or the run itself: every test runs them (these core slices are copied into the image; go.sum would be a dependency; Go code and embedded files are judged by the closure table; a committed lock never enters it, see .dockerignore, and has its own rule)"
     },
     {
       "paths": [
@@ -60,10 +63,63 @@
       "paths": [
         "core/**"
       ],
+      "except": [
+        "core/*/.tartarus-lock.json"
+      ],
       "tests": [
         "TestObjConstZeroCostE2E"
       ],
       "why": "TestObjConstZeroCostE2E copies the whole core tree and checks every core in its baseline"
+    },
+    {
+      "paths": [
+        "testdata/site_assert_bench/**"
+      ],
+      "tests": [
+        "TestObjConstZeroCostE2E"
+      ],
+      "why": "TestObjConstZeroCostE2E measures the runtime-only probe t_rtonly"
+    },
+    {
+      "paths": [
+        "core/*/.tartarus-lock.json"
+      ],
+      "tests": [
+        "TestCoverageContinuous",
+        "TestDogfoodSelfVerifyE2E",
+        "TestF64BitsDiffExecE2E",
+        "TestKernelLanesE2E",
+        "TestNegProbeOKE2E",
+        "TestNegativeFixturesE2E",
+        "TestObjConstZeroCostE2E",
+        "TestOnlyIsTheFullVerdictE2E",
+        "TestOsFixturesE2E",
+        "TestOsThunksSparcE2E",
+        "TestPagingStateE2E",
+        "TestReportSchemaE2E",
+        "TestTestProgramsE2E",
+        "TestThreadCreationE2E",
+        "TestThunkSanitizerE2E",
+        "TestUpgradeE2E",
+        "TestUpgradeRefusesModifiedTest",
+        "TestUpgradeStampOnly",
+        "TestV030FeaturesE2E"
+      ],
+      "why": "CP 9.13b: every test that reads a committed lock (TestAffectedMap derives the list from the closure table); the others lock their own copy"
+    },
+    {
+      "paths": [
+        "core/t_host/**",
+        "core/t_sort/**",
+        "core/t_str/**"
+      ],
+      "except": [
+        "core/*/.tartarus-lock.json"
+      ],
+      "tests": [
+        "TestMisra25"
+      ],
+      "why": "CP 9.13b: rule fixtures under testdata/misra25 depend on these slices (TestAffectedMap follows their deps); the fixture is locked fresh"
     },
     {
       "paths": [
@@ -304,6 +360,9 @@
         "core/t_spinlock/**",
         "core/t_ring/**"
       ],
+      "except": [
+        "core/*/.tartarus-lock.json"
+      ],
       "tests": [
         "TestThreadCreationE2E"
       ],
@@ -351,17 +410,22 @@
     },
     {
       "paths": [
+        "examples/host_cat/**",
         "testdata/adopted_fuzz/**",
         "testdata/adopted_kv/**",
         "testdata/adopted_mixed/**",
         "testdata/adopted_newleak/**",
+        "testdata/atomic_hosted/**",
+        "testdata/atomics_ok/**",
         "testdata/bench_ok/**",
+        "testdata/c11_atomics/**",
         "testdata/cbmc_cxx_ok/**",
         "testdata/cleanroom_ok/**",
         "testdata/compdb_c23_mixed/**",
         "testdata/compdb_cxx_mixed/**",
         "testdata/compdb_make/**",
         "testdata/compdb_tok/**",
+        "testdata/concurrency_ok/**",
         "testdata/dialect_c11/**",
         "testdata/dialect_c17/**",
         "testdata/dialect_c99/**",
@@ -376,14 +440,17 @@
         "testdata/hot_assert/**",
         "testdata/hot_assert_refuse/**",
         "testdata/kernel_ok/**",
+        "testdata/lockorder_ok/**",
         "testdata/mechanism_ok/**",
         "testdata/migrate_c99/**",
         "testdata/migrate_c99_weaker/**",
         "testdata/migrate_cxx_extract/**",
+        "testdata/near-asm/**",
         "testdata/nonportable_c99/**",
         "testdata/runtime_recursion/**",
         "testdata/runtime_stubs/**",
-        "testdata/site_assert_bench/**",
+        "testdata/stack_ok_freestanding/**",
+        "testdata/stack_ok_hosted/**",
         "testdata/static_checks_ok/**",
         "testdata/tier1_lp64_ok/**",
         "testdata/u64_repr_ok/**"
@@ -427,10 +494,18 @@
     },
     {
       "paths": [
+        "docs/loosening-ledger.json",
+        "docs/allowed_signers"
+      ],
+      "none": true,
+      "why": "CP 9.13b: the signed ledger of loosenings and its signers: read by scripts/strictness-check.sh and scripts/sign-loosening.sh only"
+    },
+    {
+      "paths": [
         "internal/gates/closure_gen.json"
       ],
       "none": true,
-      "why": "generated from the Go sources the closure table judges by declaration; no E2E test reads it"
+      "why": "generated from the Go sources the closure table judges by declaration; no E2E test reads it. closure_gen.go, generated beside it, is judged in code: it must hold what a fresh walk writes (CP 9.13b)"
     },
     {
       "paths": [

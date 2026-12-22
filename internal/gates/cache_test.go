@@ -37,6 +37,27 @@ func TestGateCache(t *testing.T) {
 		}}
 	}
 
+	// CP 9.13b: the kernel's MemTotal moves by a few pages from boot to boot,
+	// and each such boot used to miss every stored result.
+	t.Run("key_survives_a_boot", func(t *testing.T) {
+		in, _ := newInput(t)
+		key := func(mem int64) string {
+			ids := make([]int, 16)
+			for i := range ids {
+				ids[i] = i
+			}
+			in.setResources(envcfg.SandboxFor(envcfg.Host{CPUs: 16, MemoryBytes: mem}, "", ""), envcfg.BudgetFor(ids, mem, "", "", ""))
+			return Key(in, "L1-gcc")
+		}
+		const total = int64(29205184512)
+		if key(total) != key(total-64<<10) {
+			t.Error("64 KiB less host memory gives another gate key")
+		}
+		if key(total) == key(total/2) {
+			t.Error("half the host memory must give another gate key")
+		}
+	})
+
 	t.Run("key_changes", func(t *testing.T) {
 		for name, mutate := range map[string]func(*testing.T, *CacheInput, string){
 			"source": func(t *testing.T, in *CacheInput, path string) {
@@ -330,6 +351,8 @@ func TestCachedSkipAllowList(t *testing.T) {
 		skip("L3-kernel", kernelNoOSReason),
 		skip("L3-kernel", kernelNoOSReason+" (cached)"),
 		skip("L2-dos", "skipped (no dos variant)"),
+		skip("L4-win-llp64", "skipped (no win-llp64 variant)"),
+		skip("L4-spill", spillNoContainerReason),
 		skip("L4-musl", tierSkip),
 		skip("L4-asan-ubsan", "test_a: skipped (no test program selected on this lane); test_b: skipped (no test program selected on this lane)"),
 		skip("L4-tsan", "gate does not run for this slice (its env, triage or toolchain excludes it)"),

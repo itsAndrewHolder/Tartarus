@@ -2,19 +2,20 @@
 # scripts/preflight-slices.sh (CP 8.27a): the slice checks of
 # scripts/card-preflight.sh step 4, sourced. Every slice of the L1 list gets
 # one `check --fast`, then every slice of the L3 list gets one
-# `check --only <gate>` per gate of PREFLIGHT_L3_GATES: the checks the step
-# ran one at a time before CP 8.27a, now several side by side.
+# `check --only <gate>` per L3 lane it has (l3_gates): the checks the step
+# ran one at a time before CP 8.27a, now several side by side. CP 9.13b: a
+# slice has one 32-bit SPARC lane, the bare LEON3 or the hosted one, by its
+# manifest's env. Asked for both, it ran the one it has twice.
 #
 # Host limits: each check is its own `tartarus check`, so each sandbox takes
 # its CPUs and memory from the host-wide ledger (internal/docker/tokens.go)
 # and waits there when the island or the memory budget is full. The job counts
 # below only say how many checks are started; they never raise the budget.
-#   L1  TARTARUS_CHECK_JOBS, default 2: the sandbox size is part of the gate
-#       cache key, so L1 keeps the size `make dogfood` and the card's own
-#       `check --fast` lines use, and all of them share results.
-#   L3  TARTARUS_CHECK_JOBS, default 3 (the E2E suite's split, 4 CPUs each
-#       instead of 6, the same deadline): an `--only` run reads and writes no
-#       gate cache.
+# Both lists run TARTARUS_CHECK_JOBS at once (default 3, envcfg's
+# DefaultCheckJobs; TestCheckJobsDefault compares them) at the size every
+# check takes, so Layer 1 shares its results with `make dogfood`, the E2E run
+# and the card's own `check --fast` lines (the size is part of the gate key).
+# An `--only` run reads and writes no gate cache.
 #
 # Order: results are judged and printed in list order, so a failure names the
 # first failing check of the list whatever finished first. A failure stops
@@ -26,7 +27,7 @@
 # The caller sets CP, WORK, TARTARUS_IMAGE and fail(), and runs in the repo
 # root. Tests: scripts/test-preflight-slices.sh.
 
-PREFLIGHT_L3_GATES=(L3-sparc-leon3 L3-sparc-user L3-kernel L3-sparc64-user)
+PREFLIGHT_JOBS_DEFAULT=3
 # How long a stopped check has to remove its container before it is killed.
 PREFLIGHT_STOP_GRACE=${PREFLIGHT_STOP_GRACE:-40}
 
@@ -96,17 +97,35 @@ l1_judge() {
 	echo "card-preflight $CP: L1 core/$s pass ($cached of $total gates cached)"
 }
 
-# An L3 task is (slice, gate): task i is gate i mod 4 of slice i div 4.
+# l3_gates <slice>: the L3 gates the slice has a lane for, one per line. Every
+# env but freestanding (hosted, kernel, or none in an adopted manifest) runs on
+# the hosted SPARC lanes, as in internal/gates/layer3.go. L3-kernel is always
+# asked for: whether a slice makes OS calls is the runner's to say.
+l3_gates() {
+	local env
+	env=$(jq -r '.env // ""' "core/$1/tartarus.json") || return 1
+	case "$env" in
+	freestanding) printf '%s\n' L3-sparc-leon3 L3-kernel ;;
+	hosted | kernel | '') printf '%s\n' L3-sparc-user L3-kernel L3-sparc64-user ;;
+	*)
+		echo "core/$1/tartarus.json: env is $env, not freestanding, hosted or kernel" >&2
+		return 1
+		;;
+	esac
+}
+
+# An L3 task is one "<slice> <gate>" of L3_TASKS, a slice's tasks together.
 l3_start() {
-	local s=${L3_SLICES[$(($1 / ${#PREFLIGHT_L3_GATES[@]}))]} g=${PREFLIGHT_L3_GATES[$(($1 % ${#PREFLIGHT_L3_GATES[@]}))]}
-	export TARTARUS_CHECK_JOBS=$L3_JOBS # the sandbox size for this split
+	local s=${L3_TASKS[$1]% *} g=${L3_TASKS[$1]#* }
 	exec ./bin/tartarus check "core/$s" --phase verify --only "$g" --image "$TARTARUS_IMAGE" --json >"$WORK/l3-$s-$g.json" 2>"$WORK/l3-$s-$g.err"
 }
 l3_judge() {
-	local s=${L3_SLICES[$(($1 / ${#PREFLIGHT_L3_GATES[@]}))]} g=${PREFLIGHT_L3_GATES[$(($1 % ${#PREFLIGHT_L3_GATES[@]}))]} out st
+	local s=${L3_TASKS[$1]% *} g=${L3_TASKS[$1]#* } next=${L3_TASKS[$(($1 + 1))]:-} out st
 	out="$WORK/l3-$s-$g.json"
 	# A report that passes without naming the gate is no pass of that gate.
-	st=$(jq -r --arg g "$g" '[.gates[]? | select(.name == $g) | .status][0] // (if .status == "pass" or .status == "skipped" then "gate not in the report" else .status end) // "no report"' "$out" 2>/dev/null || echo "no report")
+	# A gate the runner says the slice has no lane for was the wrong one to ask:
+	# the slice's own lane did not run.
+	st=$(jq -r --arg g "$g" '[.gates[]? | select(.name == $g) | if .status == "skipped" and (.summary // "" | startswith("gate does not run for this slice")) then "not a lane of this slice" else .status end][0] // (if .status == "pass" or .status == "skipped" then "gate not in the report" else .status end) // "no report"' "$out" 2>/dev/null || echo "no report")
 	case "$st" in
 	pass | skipped) ;;
 	*)
@@ -115,18 +134,22 @@ l3_judge() {
 		fail "$g of core/$s (${st:-no report})"
 		;;
 	esac
-	if [ $((($1 + 1) % ${#PREFLIGHT_L3_GATES[@]})) -eq 0 ]; then
+	if [ "${next% *}" != "$s" ]; then
 		echo "card-preflight $CP: L3 core/$s pass"
 	fi
 }
 
 # preflight_slices: L1_SLICES, then L3_SLICES (arrays the plan wrote).
 preflight_slices() {
-	local t l1_jobs=${TARTARUS_CHECK_JOBS:-2}
+	local t s g gates jobs=${TARTARUS_CHECK_JOBS:-$PREFLIGHT_JOBS_DEFAULT}
 	# wait -n -p needs bash 5.1.
 	[ "$((BASH_VERSINFO[0] * 100 + BASH_VERSINFO[1]))" -ge 501 ] || fail "bash $BASH_VERSION is older than 5.1"
-	L3_JOBS=${TARTARUS_CHECK_JOBS:-3}
-	case "$l1_jobs" in '' | 0* | *[!0-9]*) fail "TARTARUS_CHECK_JOBS=$l1_jobs is not a positive number" ;; esac
+	case "$jobs" in '' | 0* | *[!0-9]*) fail "TARTARUS_CHECK_JOBS=$jobs is not a positive number" ;; esac
+	L3_TASKS=()
+	for s in "${L3_SLICES[@]}"; do
+		gates=$(l3_gates "$s") || fail "no L3 lanes for core/$s"
+		for g in $gates; do L3_TASKS+=("$s $g"); done
+	done
 	# A job of this run's own, never an inherited one: pool_stop removes every
 	# container of it.
 	POOL_JOB=preflight-$$-$(date +%s)
@@ -136,10 +159,10 @@ preflight_slices() {
 	trap 'exit 130' INT
 	trap 'exit 143' TERM
 	t=$SECONDS
-	pool "$l1_jobs" l1_start l1_judge "${#L1_SLICES[@]}"
-	echo "card-preflight $CP: L1 of ${#L1_SLICES[@]} slice(s) in $((SECONDS - t)) s ($l1_jobs side by side)"
+	pool "$jobs" l1_start l1_judge "${#L1_SLICES[@]}"
+	echo "card-preflight $CP: L1 of ${#L1_SLICES[@]} slice(s) in $((SECONDS - t)) s ($jobs side by side)"
 	t=$SECONDS
-	pool "$L3_JOBS" l3_start l3_judge $((${#L3_SLICES[@]} * ${#PREFLIGHT_L3_GATES[@]}))
-	echo "card-preflight $CP: L3 of ${#L3_SLICES[@]} slice(s) in $((SECONDS - t)) s ($L3_JOBS side by side)"
+	pool "$jobs" l3_start l3_judge "${#L3_TASKS[@]}"
+	echo "card-preflight $CP: L3 of ${#L3_SLICES[@]} slice(s), ${#L3_TASKS[@]} lane(s), in $((SECONDS - t)) s ($jobs side by side)"
 	trap - HUP INT TERM
 }

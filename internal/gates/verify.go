@@ -9,6 +9,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
 // RunVerify batches Layers 1, 2 (DOS), 3 (SPARC), 4 (Linux + Windows LLP64),
@@ -48,6 +49,57 @@ type VerifyOptions struct {
 	// Execs (CP 8.21e) is the host's program runs for this slice; nil runs
 	// every program.
 	Execs *ExecSession
+	// part limits the run to what one gate needs (RunVerifyOnly); nil runs
+	// every invocation. Such a run is never cached or replayed.
+	part *verifyPart
+}
+
+// gateFilter (CP 9.13b) says which of a layer's gates to run; nil is all.
+type gateFilter func(gate string) bool
+
+func (f gateFilter) wants(gate string) bool { return f == nil || f(gate) }
+
+func onlyGate(gate string) gateFilter {
+	return func(g string) bool { return g == gate }
+}
+
+// verifyPart is what the full verify runs for one gate that is built from
+// other gates' artifacts: the invocations, and which gates of Layer 4.
+type verifyPart struct {
+	calls  []int
+	layer4 gateFilter
+}
+
+// verifyPartFor returns the part L4-size (every lane that measures its
+// binary) or L4-diff-exec (every lane that records a trace) is built from.
+// The Layer 4 side reads the tables the runs themselves use.
+func verifyPartFor(gate string, m *contract.Manifest) *verifyPart {
+	if gate == sizeGate {
+		// A negative probe is built with its gate's profile, size row included.
+		probed := slices.ContainsFunc(m.NegativeProbes, func(p contract.NegativeProbe) bool {
+			_, native := nativeSizeLanes[p.Gate]
+			return native
+		})
+		return &verifyPart{
+			calls: []int{cacheLayer2, cacheLayer3, cacheLayer3SPARC64, cacheLayer4},
+			layer4: func(g string) bool {
+				_, native := nativeSizeLanes[g]
+				return native || g == lanes.GateWinLLP64 || probed && g == NegProbeGate
+			},
+		}
+	}
+	traced := map[string]bool{}
+	for _, p := range layer4ProfilesFor(m) {
+		traced[p.Gate] = p.RecordTrace
+	}
+	return &verifyPart{
+		calls:  []int{cacheLayer2, cacheLayer3, cacheLayer3Kernel, cacheLayer3SPARC64, cacheLayer4},
+		layer4: func(g string) bool { return traced[g] },
+	}
+}
+
+func (p *verifyPart) wants(invocation int) bool {
+	return p == nil || slices.Contains(p.calls, invocation)
 }
 
 // RunVerifyInvocations replays eligible layer outputs and runs missing layers.
@@ -94,7 +146,7 @@ func invokeExecOracle(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyI
 }
 
 func invokeLayer1(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
-	gs, ds, lo, sr := runLayer1WithReports(ctx, a.lockedDir, a.original, false)
+	gs, ds, lo, sr := runLayer1WithReports(ctx, a.lockedDir, a.original, false, nil)
 	return VerifyInvocation{Gates: gs, Diags: ds, LockOrder: lo, Stack: sr}
 }
 
@@ -143,7 +195,11 @@ func invokeLayer3SPARC64(ctx context.Context, a invocationArgs, sizes *sizeRun) 
 }
 
 func invokeLayer4(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
-	gs, ds, traces := RunLayer4(ctx, a.sliceDir, a.m, sizes)
+	var want gateFilter
+	if a.opts.part != nil {
+		want = a.opts.part.layer4
+	}
+	gs, ds, traces := runLayer4(ctx, a.sliceDir, a.m, sizes, want)
 	return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
 }
 
@@ -221,6 +277,9 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	hits := make([]bool, len(verifyInvocationCalls))
 	var wg sync.WaitGroup
 	for i, call := range verifyInvocationCalls {
+		if !opts.part.wants(i) {
+			continue
+		}
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -414,7 +473,7 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 		l1Stack = cached.Stack
 	} else {
 		callCtx, interrupted := trackCacheInterruption(ctx)
-		l1Gates, l1Diags, l1LockOrder, l1Stack = runLayer1WithReports(callCtx, sliceDir, m, assertFixes)
+		l1Gates, l1Diags, l1LockOrder, l1Stack = runLayer1WithReports(callCtx, sliceDir, m, assertFixes, nil)
 		if inputs != nil {
 			v := VerifyInvocation{Gates: l1Gates, Diags: l1Diags, LockOrder: l1LockOrder, Stack: l1Stack, Interrupted: interrupted.Load()}
 			if v.cacheable() {
@@ -473,10 +532,18 @@ func IsVerifyGate(gate string) bool {
 	return strings.HasPrefix(gate, "L4-gcc-") || strings.HasPrefix(gate, "L4-clang-")
 }
 
-// RunVerifyOnly (CP 1.7) reruns one verify gate: it runs only the layer that
-// produces the gate and keeps that gate, its layer's setup gate and their
-// diagnostics. L4-diff-exec and L4-size consume artifacts from L2, L3 and
-// L4, so they rerun full verify and filter. It never touches the lock, state or ratchet.
+// gateNotForSliceReason is what `--only <gate>` says of a gate the slice does
+// not have. scripts/preflight-slices.sh matches its start (TestPreflightL3Gates).
+const gateNotForSliceReason = "gate does not run for this slice (its env, triage or toolchain excludes it)"
+
+// RunVerifyOnly (CP 1.7) reruns one verify gate and keeps that gate, its
+// layer's setup gate and their diagnostics. It never touches the lock, state
+// or ratchet. CP 9.13b: it runs only what the gate needs. Every L1 and L4
+// gate stands alone; L4-diff-exec and L4-size are built from the L2, L3 and
+// L4 runs that record a trace or a size, so they run those (verifyPartFor)
+// and no Layer 1, no proof and no other L4 gate; an L3 gate the slice has no
+// lane for runs nothing. It used to run the whole layer, or for the last two
+// the whole verify, and drop the rest.
 func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, gate string) diag.Report {
 	if strings.HasPrefix(gate, "L2-") || strings.HasPrefix(gate, "L3-") ||
 		(strings.HasPrefix(gate, "L4-") && gate != "L4-diff-exec" && gate != sizeGate) {
@@ -501,13 +568,15 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 			gs, ds = []diag.GateResult{out.Gate}, out.Diags
 		}
 	case gate == "L4-diff-exec" || gate == sizeGate:
-		full := RunVerify(ctx, sliceDir, m)
-		if len(full.Gates) == 1 && full.Gates[0].Name == "L1-tartarus-lint" && full.Status == diag.StatusFail {
+		full := RunVerifyInvocationsWith(ctx, sliceDir, m, nil, VerifyOptions{part: verifyPartFor(gate, m)}).Report
+		if !slices.ContainsFunc(full.Gates, func(g diag.GateResult) bool { return g.Name == gate }) {
+			// The assertions could not be staged, so no lane ran: that
+			// failure is the result, not a skipped gate.
 			return full
 		}
-		gs, ds, lo, sr = full.Gates, full.Diagnostics, full.LockOrder, full.Stack
+		gs, ds = full.Gates, full.Diagnostics
 	case strings.HasPrefix(gate, "L1-"):
-		gs, ds, lo, sr = runLayer1WithReports(ctx, sliceDir, m, false)
+		gs, ds, lo, sr = runLayer1WithReports(ctx, sliceDir, m, false, onlyGate(gate))
 	case gate == "L2-dos":
 		out, _ := RunLayer2DOS(ctx, sliceDir, m)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
@@ -517,11 +586,11 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	case gate == sparc64UserGate:
 		out, _ := RunLayer3SPARC64(ctx, sliceDir, m, nil)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
-	case strings.HasPrefix(gate, "L3-"):
+	case gate == sparc32Gate(m):
 		out, _ := RunLayer3SPARC(ctx, sliceDir, m, nil)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
 	case strings.HasPrefix(gate, "L4-"):
-		gs, ds, _ = RunLayer4(ctx, sliceDir, m, nil)
+		gs, ds, _ = runLayer4(ctx, sliceDir, m, nil, onlyGate(gate))
 	case strings.HasPrefix(gate, "L5-"):
 		gs, ds = RunLayer5(ctx, sliceDir, m)
 	}
@@ -565,7 +634,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	if !produced {
 		rep.Gates = append(rep.Gates, diag.GateResult{
 			Name: gate, Status: diag.StatusSkipped,
-			Summary: "gate does not run for this slice (its env, triage or toolchain excludes it)",
+			Summary: gateNotForSliceReason,
 		})
 	}
 

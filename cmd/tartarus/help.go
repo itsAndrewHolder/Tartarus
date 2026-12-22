@@ -66,7 +66,7 @@ var cliCommands = []cliCommandDoc{
 		Summary: "Run Layer 0 contract lock/red-phase or batched Layer 1-5 verification",
 		Usage: []string{
 			"tartarus check <dir> [--phase contract|verify] [--fast | --only <gate> | --no-formal] [--lane-profile <dir>] [--no-cache] [--max-diagnostics 50] [--format text|json|sarif] [--image tartarus:dev] [--json]",
-			"tartarus check <dir> <dir>... [same flags]   (several slices side by side: TARTARUS_CHECK_JOBS, default 2; output per slice, in order)",
+			"tartarus check <dir> <dir>... [same flags]   (several slices side by side: TARTARUS_CHECK_JOBS, default 3; output per slice, in order)",
 		},
 	},
 	{

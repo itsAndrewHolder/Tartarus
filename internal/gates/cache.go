@@ -115,14 +115,18 @@ func NewCacheInput(dir string, m *contract.Manifest, image string, flags []strin
 	if err := gateCodeUsable(); err != nil {
 		return in, err
 	}
-	res, budget := envcfg.SandboxResources(), envcfg.HostBudget()
-	in.SandboxCPUs, in.SandboxMemory = res.CPUs, res.MemoryBytes
-	in.L5Jobs = envcfg.L5Jobs(1<<20, res)
-	in.Island, in.BenchCPU = budget.IslandList(), budget.BenchCPU
+	in.setResources(envcfg.SandboxResources(), envcfg.HostBudget())
 	in.L5AssertForm = envcfg.L5AssertForm()
 	in.L5OnlyProgram = envcfg.L5OnlyProgram()
 	in.L5NoFallback = envcfg.L5NoFallback()
 	return in, nil
+}
+
+// setResources fills the fields the machine and the sandbox size decide.
+func (in *CacheInput) setResources(res envcfg.Sandbox, budget envcfg.Budget) {
+	in.SandboxCPUs, in.SandboxMemory = res.CPUs, res.MemoryBytes
+	in.L5Jobs = envcfg.L5Jobs(1<<20, res)
+	in.Island, in.BenchCPU = budget.IslandList(), budget.BenchCPU
 }
 
 func cacheLintDialect(m *contract.Manifest, std string) string {
@@ -269,19 +273,20 @@ func cacheableGate(g diag.GateResult) bool {
 // again (CP 7.15a).
 var keyedSkipReasons = func() map[string]bool {
 	set := map[string]bool{
-		"skipped (foreign_quarantine thin shell)":                                     true,
-		"skipped (concurrent hosted slice requires POSIX threads)":                    true,
-		"skipped (concurrent hosted slice without formal_harnesses)":                  true,
-		"skipped (no test program selected on this lane)":                             true,
-		"x86_64-w64-mingw32-g++ not installed in image":                               true,
-		"schema_version 1 slice: no Stamp v2 to justify":                              true,
-		"no non-portable stamps: nothing to justify":                                  true,
-		"gate does not run for this slice (its env, triage or toolchain excludes it)": true,
-		sparc64FreestandingReason:                                                     true,
-		reasonMuslNoCxxDriver:                                                         true,
-		kernelNoOSReason:                                                              true,
-		spillMemorySkipReason(contract.MemoryNoAlloc):                                 true,
-		spillMemorySkipReason(contract.MemoryStatic):                                  true,
+		"skipped (foreign_quarantine thin shell)":                    true,
+		"skipped (concurrent hosted slice requires POSIX threads)":   true,
+		"skipped (concurrent hosted slice without formal_harnesses)": true,
+		"skipped (no test program selected on this lane)":            true,
+		"x86_64-w64-mingw32-g++ not installed in image":              true,
+		"schema_version 1 slice: no Stamp v2 to justify":             true,
+		"no non-portable stamps: nothing to justify":                 true,
+		gateNotForSliceReason:                                        true,
+		sparc64FreestandingReason:                                    true,
+		reasonMuslNoCxxDriver:                                        true,
+		kernelNoOSReason:                                             true,
+		spillMemorySkipReason(contract.MemoryNoAlloc):                true,
+		spillMemorySkipReason(contract.MemoryStatic):                 true,
+		spillNoContainerReason:                                       true,
 	}
 	tierReason := func(reason string) {
 		set[reason] = true
@@ -301,7 +306,9 @@ var keyedSkipReasons = func() map[string]bool {
 }()
 
 // asmVariantSkip is asmSkip's reason: the slice has no variant for an arch.
-var asmVariantSkip = regexp.MustCompile(`^skipped \(no [a-z0-9_]+ variant\)$`)
+// CP 9.13b: the hyphen of win-llp64 too; without it Layer 4 of every slice
+// with assembly was never stored.
+var asmVariantSkip = regexp.MustCompile(`^skipped \(no [a-z0-9_-]+ variant\)$`)
 
 // keyedSkip reports whether every part of a skip summary is an allow-listed
 // reason. Merged gates join their programs' or rows' lines ("<name>:

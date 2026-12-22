@@ -304,12 +304,16 @@ func SandboxResources() Sandbox {
 	return SandboxFor(HostResources(), os.Getenv(SandboxCPUsEnv), os.Getenv(SandboxMemoryEnv))
 }
 
-// SandboxFor resolves the container size for a host. CPUs default to
-// min(8, host CPUs); memory defaults to 8g. Both are clamped so a value
-// above the host never reaches Docker: CPUs to the host budget's island
-// (CP 7.15a; the reserve is $TARTARUS_HOST_RESERVE_CPUS), memory to half
-// the host's total and to the memory budget less the host scope. An
-// unparsable or non-positive value gives the default.
+// SandboxFor resolves the container size for a host. The default is one
+// share of the host budget split CheckJobs ways, at most 8 CPUs and 8g.
+// Both are clamped so a value above the host never reaches Docker: CPUs to
+// the host budget's island (CP 7.15a; the reserve is
+// $TARTARUS_HOST_RESERVE_CPUS), memory to half the host's total and to the
+// memory budget less the host scope. An unparsable or non-positive value
+// gives the default. CP 9.13b: every size that comes from the host's
+// memory total is a whole number of SandboxMemorySteps (the total differs by
+// a few pages from boot to boot, and the size is in every gate key); a
+// size asked for is used as given.
 func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
 	online := make([]int, max(h.CPUs, 1))
 	for i := range online {
@@ -318,9 +322,11 @@ func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
 	budget := BudgetFor(online, h.MemoryBytes, os.Getenv(HostReserveCPUsEnv), os.Getenv(HostReserveMemoryEnv), "")
 	hostCPUs := budget.CPUs
 	// CP 8.21e: by default the island holds CheckJobs sandboxes side by
-	// side (two hands where two fit, one full-size sandbox on a small
-	// host), so check, make dogfood and the E2E run size every sandbox
-	// alike and share gate-cache keys.
+	// side (one full-size sandbox on a small host). CP 9.13b: a single
+	// check, the preflight, make dogfood and the E2E run all take this size
+	// (SandboxSplit gives the E2E run the same share), so one gate key
+	// serves them all. Until then only the comment said so: dogfood ran at
+	// 6 CPUs, the E2E run at 4, and neither reused the other's results.
 	jobs := CheckJobs(budget)
 	cpus := min(MaxDefaultSandboxCPUs, max(hostCPUs/jobs, 1))
 	if n, err := strconv.Atoi(strings.TrimSpace(cpusEnv)); err == nil && n > 0 {
@@ -328,7 +334,7 @@ func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
 	}
 	mem := DefaultSandboxMemory
 	if jobs > 1 && budget.MemoryBytes > 0 {
-		mem = min(mem, (budget.MemoryBytes-HostScopeMemory)/int64(jobs))
+		mem = min(mem, memoryShare(budget, jobs))
 	}
 	if n, ok := ParseMemory(memEnv); ok {
 		mem = n
@@ -336,9 +342,48 @@ func SandboxFor(h Host, cpusEnv, memEnv string) Sandbox {
 	if h.MemoryBytes > 1 {
 		// CP 7.15a: and to what the budget leaves beside the host scope,
 		// so CheckPlan never refuses a size this function chose.
-		mem = min(mem, h.MemoryBytes/2, budget.MemoryBytes-HostScopeMemory)
+		if limit := min(h.MemoryBytes/2, budget.MemoryBytes-HostScopeMemory); mem > limit {
+			mem = wholeSteps(limit)
+		}
 	}
 	return Sandbox{CPUs: cpus, MemoryBytes: mem}
+}
+
+// SandboxMemoryStep (CP 9.13b) is the unit of a sandbox size taken from the
+// host's memory total. A total that lands on either side of a step still
+// gives two sizes; a few pages elsewhere do not.
+const SandboxMemoryStep int64 = 256 << 20
+
+// wholeSteps rounds n down to a whole number of steps; a size under one step
+// stays as it is.
+func wholeSteps(n int64) int64 {
+	if n < SandboxMemoryStep {
+		return n
+	}
+	return n - n%SandboxMemoryStep
+}
+
+// memoryShare is one of n equal shares of the memory budget less the host
+// scope.
+func memoryShare(b Budget, n int) int64 {
+	return wholeSteps((b.MemoryBytes - HostScopeMemory) / int64(n))
+}
+
+// SandboxSplit (CP 9.13b) is the size of each of n sandboxes side by side:
+// SandboxResources, cut to one share of the host budget where n of that size
+// would not fit. For n up to CheckJobs that is the size a check takes.
+func SandboxSplit(n int) Sandbox {
+	return splitFor(SandboxResources(), HostBudget(), n)
+}
+
+func splitFor(s Sandbox, b Budget, n int) Sandbox {
+	if n > 1 {
+		s.CPUs = min(s.CPUs, max(b.CPUs/n, 1))
+		if b.MemoryBytes > 0 {
+			s.MemoryBytes = min(s.MemoryBytes, memoryShare(b, n))
+		}
+	}
+	return s
 }
 
 // ParseMemory reads bytes or a number with a k, m or g suffix (any case,
@@ -446,8 +491,9 @@ func CacheAuditPercent() int {
 const (
 	// CheckJobsEnv sets how many sandboxes run side by side (check over
 	// several slices, make dogfood) and so the default sandbox size.
+	// CP 9.13b: 3, the E2E run's count since CP 8.21j; it was 2.
 	CheckJobsEnv     = "TARTARUS_CHECK_JOBS"
-	DefaultCheckJobs = 2
+	DefaultCheckJobs = 3
 	// MinSlotCPUs and MinSlotMemory are the smallest sandbox a split gives.
 	MinSlotCPUs         = 4
 	MinSlotMemory int64 = 4 << 30

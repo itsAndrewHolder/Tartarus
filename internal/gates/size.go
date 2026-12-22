@@ -335,13 +335,15 @@ func (r *sizeRun) coff(ctx context.Context, lane, dir string, objects []string) 
 	r.record(lane, size, nil)
 }
 
+// nativeSizeLanes are the native L4 profiles L4-size measures, by gate.
+var nativeSizeLanes = map[string]string{
+	"L4-gcc-O2":   lanes.LaneX8664GCC,
+	"L4-clang-O2": lanes.LaneX8664Clang,
+	"L4-musl":     lanes.LaneX8664Musl,
+}
+
 func measureNative(r *sizeRun, gate, path string) {
-	switch gate {
-	case "L4-gcc-O2":
-		r.elf(lanes.LaneX8664GCC, path, "")
-	case "L4-clang-O2":
-		r.elf(lanes.LaneX8664Clang, path, "")
-	case "L4-musl":
-		r.elf(lanes.LaneX8664Musl, path, "")
+	if lane, ok := nativeSizeLanes[gate]; ok {
+		r.elf(lane, path, "")
 	}
 }

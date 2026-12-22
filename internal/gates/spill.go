@@ -80,6 +80,12 @@ func spillMemorySkipReason(memory string) string {
 	return fmt.Sprintf("memory is %q: no page space can spill", memory)
 }
 
+// spillNoContainerReason is L4-spill's skip for a paged slice that generates
+// no paged container and has no workload (core/t_page, core/t_spill). It
+// follows from the manifest alone too, and is stored since CP 9.13b;
+// TestSpillMemorySkipReason keeps it equal to spillApplies' own text.
+const spillNoContainerReason = "no paged container: the slice generates none and declares no spill workload"
+
 // spillApplies decides whether L4-spill runs on m: ok, or the skip or
 // failure that replaces the run.
 func spillApplies(m *contract.Manifest) (gateOutput, bool) {

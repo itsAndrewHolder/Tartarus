@@ -2,9 +2,12 @@
 # scripts/test-preflight-slices.sh (CP 8.27a): scripts/preflight-slices.sh
 # with a fake tartarus that logs its argv and how many of it are alive.
 #   set      the checks run are exactly those of the loop it replaced (one
-#            check --fast per L1 slice, four check --only per L3 slice), each
+#            check --fast per L1 slice, one check --only per L3 lane), each
 #            once, with the same arguments, and never more than the job count
-#            at once
+#            at once. The only ones gone (CP 9.13b) name a lane the slice does
+#            not have
+#   lanes    a slice asked for the wrong lane, or with an unknown env, fails
+#            the step: its own lane never ran
 #   l1 / l3  a failing check fails the step with the slice, the gate and the
 #            diagnostics; no check starts after it, none is left running, and
 #            the job's cleanup runs
@@ -35,7 +38,7 @@ if [ "$1" = cleanup ]; then
 fi
 (
 	flock 9
-	echo "$* jobs=${TARTARUS_CHECK_JOBS:-} job=${TARTARUS_JOB:-}" >>"$FAKE/argv"
+	echo "$* jobs=${TARTARUS_CHECK_JOBS:-} cpus=${TARTARUS_SANDBOX_CPUS:-} mem=${TARTARUS_SANDBOX_MEMORY:-} job=${TARTARUS_JOB:-}" >>"$FAKE/argv"
 	: >"$FAKE/live.$$"
 	pool=l1
 	[ "${5:-}" != --only ] || pool=l3
@@ -64,8 +67,10 @@ echo "$slice:$gate" >>"$FAKE/done"
 diags='[]'
 name=$gate
 [ "$status" != othergate ] || name=L3-other status=pass
+summary=cached
+[ "$status" != nolane ] || summary="gate does not run for this slice (its env, triage or toolchain excludes it)" status=skipped
 [ "$status" != fail ] || diags='[{"rule_id":"T-FAKE","file":"x.c","line":7,"message":"planted in '"$slice:$gate"'"}]'
-printf '{"status":"%s","gates":[{"name":"%s","status":"%s","summary":"cached"}],"diagnostics":%s}\n' "$status" "$name" "$status" "$diags"
+printf '{"status":"%s","gates":[{"name":"%s","status":"%s","summary":"%s"}],"diagnostics":%s}\n' "$status" "$name" "$status" "$summary" "$diags"
 [ "$status" = pass ]
 FAKE
 chmod +x "$T/bin/tartarus"
@@ -88,7 +93,7 @@ preflight_slices
 echo "step done"
 RUN
 export T REPO FAKE="$T/state"
-unset TARTARUS_CHECK_JOBS
+unset TARTARUS_CHECK_JOBS TARTARUS_SANDBOX_CPUS TARTARUS_SANDBOX_MEMORY
 export TARTARUS_JOB=outer # an inherited job: never used, never cleaned up
 
 # go <plan lines>: one run; sets RC, output in $T/out.
@@ -103,13 +108,21 @@ go() {
 want() { grep -Fq -- "$1" "$T/out" || fail_t "no '$1' in the output"; }
 
 export L1="t_a t_b t_c t_d t_e" L3="t_b t_a t_c"
+for s in a:hosted b:freestanding c:hosted d:mixed; do
+	mkdir -p "$T/core/t_${s%:*}"
+	echo "{\"env\":\"${s#*:}\"}" >"$T/core/t_${s%:*}/tartarus.json"
+done
 
-# set: the loop before CP 8.27a, as a list of argv.
+# set: the loop before CP 8.27a, as a list of argv, less the lanes a slice
+# does not have: those only ever reported a skip (the other 32-bit SPARC lane
+# after running the slice's own once more).
 before() {
-	local s g
+	local s g no
 	for s in $L1; do echo "check core/$s --phase verify --fast --image fake:img --json"; done
 	for s in $L3; do
+		case "$s" in t_b) no="L3-sparc-user L3-sparc64-user" ;; *) no=L3-sparc-leon3 ;; esac
 		for g in L3-sparc-leon3 L3-sparc-user L3-kernel L3-sparc64-user; do
+			case " $no " in *" $g "*) continue ;; esac
 			echo "check core/$s --phase verify --only $g --image fake:img --json"
 		done
 	done
@@ -123,10 +136,10 @@ sed 's/ jobs=.*//' "$FAKE/argv" | sort >"$T/after"
 diff "$T/before" "$T/after" || fail_t "set: the checks differ from the loop before CP 8.27a (< before, > after)"
 max=$(sort -n "$FAKE/livecount" | tail -1)
 max1=$(sort -n "$FAKE/livecount.l1" | tail -1) max3=$(sort -n "$FAKE/livecount.l3" | tail -1)
-[ "$max1" -eq 2 ] || fail_t "set: $max1 L1 checks at once, want 2"
+[ "$max1" -eq 3 ] || fail_t "set: $max1 L1 checks at once, want 3"
 [ "$max3" -eq 3 ] || fail_t "set: $max3 L3 checks at once, want 3"
-grep -F -- '--fast' "$FAKE/argv" | grep -q 'jobs= ' || fail_t "set: L1 must keep the default sandbox size (its cache key)"
-[ "$(grep -F -- '--only' "$FAKE/argv" | grep -vc 'jobs=3 ')" -eq 0 ] || fail_t "set: an L3 sandbox is not sized for three side by side"
+[ "$(grep -vc 'jobs= cpus= mem= ' "$FAKE/argv")" -eq 0 ] || fail_t "set: a check does not run at the default sandbox size (it is in the gate key)"
+[ "$(sort "$T/after" | uniq -d | wc -l)" -eq 0 ] || fail_t "set: a check ran twice"
 [ ! -e "$FAKE/cleanup" ] || fail_t "set: a passing step ran the job cleanup"
 [ "$(sed 's/.* job=//' "$FAKE/argv" | sort -u | wc -l)" -eq 1 ] || fail_t "set: the checks do not share one job"
 TARTARUS_CHECK_JOBS=1 go ""
@@ -142,9 +155,18 @@ want "  T-FAKE x.c:7 planted in t_b:fast"
 ! grep -q 'L3-\|core/t_e' "$FAKE/argv" || fail_t "l1: checks started long after the failure"
 echo "test-preflight-slices: a Layer 1 failure names its slice and stops the step"
 
+go "t_c:L3-sparc-user 0.05 nolane"
+[ "$RC" -eq 1 ] || fail_t "lanes: exit $RC, want 1"
+want "FAIL step 4 slices: L3-sparc-user of core/t_c (not a lane of this slice)"
+L3="t_a t_d" go ""
+[ "$RC" -eq 1 ] || fail_t "lanes: unknown env: exit $RC, want 1"
+want "core/t_d/tartarus.json: env is mixed, not freestanding, hosted or kernel"
+[ ! -e "$FAKE/argv" ] || fail_t "lanes: checks ran before the lanes were known"
+echo "test-preflight-slices: a wrong or unknown lane fails the step"
+
 go "t_b:L3-kernel 0.05 fail
-t_b:L3-sparc64-user 20 pass
-t_a:L3-sparc-leon3 20 pass"
+t_a:L3-sparc-user 20 pass
+t_a:L3-kernel 20 pass"
 [ "$RC" -eq 1 ] || fail_t "l3: exit $RC, want 1"
 want "card-preflight fx: FAIL step 4 slices: L3-kernel of core/t_b (fail)"
 want "  T-FAKE planted in t_b:L3-kernel"
@@ -174,18 +196,18 @@ want "FAIL step 4 slices: L3-kernel of core/t_c (gate not in the report)"
 echo "test-preflight-slices: a check without a report of its gate fails the step"
 
 rm -f "$FAKE"/*
-printf 't_a:fast 30 pass\nt_b:fast 30 pass\n' >"$FAKE/plan"
+printf 't_a:fast 30 pass\nt_b:fast 30 pass\nt_c:fast 30 pass\n' >"$FAKE/plan"
 bash "$T/run.sh" >"$T/out" 2>&1 &
 pid=$!
 for _ in $(seq 1 300); do
-	[ "$(cat "$FAKE/livecount" 2>/dev/null | wc -l)" -lt 2 ] || break
+	[ "$(cat "$FAKE/livecount" 2>/dev/null | wc -l)" -lt 3 ] || break
 	sleep 0.1
 done
 kill -TERM "$pid"
 RC=0
 wait "$pid" || RC=$?
 [ "$RC" -eq 143 ] || fail_t "term: exit $RC, want 143"
-[ "$(wc -l <"$FAKE/termed")" -eq 2 ] || fail_t "term: not every check was stopped"
+[ "$(wc -l <"$FAKE/termed")" -eq 3 ] || fail_t "term: not every check was stopped"
 set -- "$FAKE"/live.*
 [ ! -e "$1" ] || fail_t "term: checks still alive: $*"
 grep -q -- '^cleanup --job ' "$FAKE/cleanup" || fail_t "term: no job cleanup"

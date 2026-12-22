@@ -76,7 +76,7 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Deliver Tier 0 concurrency with zero deviations (`t_atomic_u32`, `t_spinlock`, thread-safe paging containers, the `t_threads` start-up pool, `t_ctx`) plus the lock, C11 thread and atomic checkers (Q41 = B). Close the remaining bug classes: stack depth, resource and padding leaks, Trojan Source, ISR rules.
 **Entry condition.** `v0.4.0-m8` tagged; the M8 rule harness (8.1), the `L4-spill` lane (7.19) and `t_os` clocks and wait/notify (7.14) exist.
 **Exit condition.** ABBA and indirect self-deadlock fixtures fail; C11 checkers pass their fixtures on `c11_strict`; paging containers shared under `t_spinlock` pass cross-thread spill and invalidation tests under TSan and CBMC; `t_threads` passes CBMC slot bookkeeping and a TSan run, and returns `T_THREADS_FULL` instead of queuing; the 6 × 1.8 KB stack chain fails; every bug-class and ISR fixture fails as expected; `audit` prints the weak-memory limitation.
-**Checkpoints.** 9.1 … 9.23, plus 9.13a (24; 9.13a added by Andrew 2026-12-21 after CP 9.13)
+**Checkpoints.** 9.1 … 9.23, plus 9.13a–9.13e (28; 9.13a added by Andrew 2026-12-21 after CP 9.13, 9.13b–9.13e the same day after CP 9.13a)
 
 ## M10: Design rules and test rigor
 

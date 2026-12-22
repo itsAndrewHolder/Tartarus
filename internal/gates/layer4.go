@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -43,8 +44,24 @@ type buildProfile struct {
 // RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
 // returning gate results, diagnostics, and execution traces for Differential Execution.
 func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+	return runLayer4(ctx, sliceDir, m, sizes, nil)
+}
+
+// layer4Job is one Layer 4 gate. No job reads what another builds: they share
+// only tmpDir, under names of their own.
+type layer4Job struct {
+	gate string
+	run  func() (gateOutput, []TraceResult)
+}
+
+func untraced(run func() gateOutput) func() (gateOutput, []TraceResult) {
+	return func() (gateOutput, []TraceResult) { return run(), nil }
+}
+
+// runLayer4 is RunLayer4 for the gates want names (CP 9.13b).
+func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	if m.Triage == "foreign_quarantine" {
-		return runQuarantineLayer4(ctx, sliceDir, m, sizes)
+		return runQuarantineLayer4(ctx, sliceDir, m, sizes, want)
 	}
 	tmpDir, err := mkdirTempFixed("tartarus-l4")
 	if err != nil {
@@ -80,11 +97,18 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 
 	profiles := layer4ProfilesFor(m)
 	asmX86 := laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)
+	// The asm check runs after the compiler profiles: see the end.
+	asmCheck := func() ([]diag.GateResult, []diag.Diagnostic) {
+		if !want.wants(asmCheckGate) {
+			return nil, nil
+		}
+		o := runAsmCheck(ctx, sliceDir, tmpDir, m)
+		return []diag.GateResult{o.Gate}, o.Diags
+	}
 	if hasAsm(m) && len(asmX86) == 0 {
-		asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
+		gates, diags := asmCheck()
 		// CP 3.4: no x86_64 variant, so every native build skips rather than
 		// failing to link.
-		gates := []diag.GateResult{asm.Gate}
 		names := []string{}
 		for _, p := range profiles {
 			names = append(names, p.Gate)
@@ -106,14 +130,14 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			spillOut, _ = asmSkip(spillGate, "x86_64", "x86_64")
 		}
 		gates = append(gates, spillOut.Gate)
-		asm.Diags = append(asm.Diags, spillOut.Diags...)
+		diags = append(diags, spillOut.Diags...)
 		if len(m.NegativeProbes) > 0 {
 			// No native profile is built, so every probe fails as unable to run.
 			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
 			gates = append(gates, o.Gate)
-			return gates, append(asm.Diags, o.Diags...), nil
+			diags = append(diags, o.Diags...)
 		}
-		return gates, asm.Diags, nil
+		return gates, diags, nil
 	}
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
@@ -134,51 +158,9 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		})
 	}
 
-	extra := 2
-	if len(m.NegativeProbes) > 0 {
-		extra++
-	}
-	hasAnalyzer := isGNUTier(m.EffectiveCompliance())
-	analyzerIdx := -1
-	if hasAnalyzer {
-		analyzerIdx = len(profiles) + extra
-		extra++
-	}
-	// CP 7.19: the L4-spill fault-injection lane (a skip unless paged).
-	spillIdx := len(profiles) + extra
-	extra++
-	outputs := make([]gateOutput, len(profiles)+extra)
-	traces := make([][]TraceResult, len(profiles))
-	var wg sync.WaitGroup
-	wg.Add(len(profiles) + extra)
-	if hasAnalyzer {
-		go func() {
-			defer wg.Done()
-			outputs[analyzerIdx] = runL4GCCAnalyzer(ctx, sliceDir, m, incArgs)
-		}()
-	}
-	go func() {
-		defer wg.Done()
-		outputs[spillIdx] = RunSpill(ctx, sliceDir, tmpDir, m)
-	}()
-	if len(m.NegativeProbes) > 0 {
-		// CP 3.7: probes build with the slice sources but never its tests.
-		var probeInputs []string
-		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
-		probeInputs = append(probeInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
-		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
-		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
-		probeInputs = append(probeInputs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
-		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
-		go func() {
-			defer wg.Done()
-			outputs[len(profiles)+2] = runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, profiles, m)
-		}()
-	}
-
-	for i, prof := range profiles {
-		go func(idx int, p buildProfile) {
-			defer wg.Done()
+	var jobs []layer4Job
+	for _, p := range profiles {
+		jobs = append(jobs, layer4Job{p.Gate, func() (gateOutput, []TraceResult) {
 			// The sources agree across profiles, but pthread_t is a pointer
 			// on musl and an unsigned long on glibc. Use each lane's ABI.
 			gateLanes := lanes.ForGate(p.Gate, false)
@@ -198,34 +180,62 @@ func RunLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 				outs[j] = out
 				trs = append(trs, labelTraces(prog, tr)...)
 			}
-			outputs[idx] = mergeProgramOutputs(p.Gate, progs, outs)
-			traces[idx] = trs
-		}(i, prof)
+			return mergeProgramOutputs(p.Gate, progs, outs), trs
+		}})
 	}
-	go func() {
-		defer wg.Done()
-		if hasAsm(m) {
-			// A SysV x86_64 `.S` is not a Windows-ABI object (CP 3.4).
-			o, _ := asmSkip("L4-win-llp64", "win-llp64", "x86_64-win")
-			outputs[len(profiles)] = o
-			return
-		}
-		outputs[len(profiles)] = runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
-	}()
-	go func() {
-		defer wg.Done()
-		outputs[len(profiles)+1] = runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, progs, func(p testProgram) []string {
-			return append(inputsFor(p), uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...))...)
-		})
-	}()
+	jobs = append(jobs,
+		layer4Job{lanes.GateWinLLP64, untraced(func() gateOutput {
+			if hasAsm(m) {
+				// A SysV x86_64 `.S` is not a Windows-ABI object (CP 3.4).
+				o, _ := asmSkip(lanes.GateWinLLP64, "win-llp64", "x86_64-win")
+				return o
+			}
+			return runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
+		})},
+		layer4Job{"L4-coverage", untraced(func() gateOutput {
+			return runCoverageGate(ctx, sliceDir, tmpDir, m, incArgs, progs, func(p testProgram) []string {
+				return append(inputsFor(p), uniquePaths(append(append([]string{runtimeAsmPath("linux", "x86_64")}, cycleSourcePaths(lanes.LaneX8664GCC)...), asmX86...))...)
+			})
+		})})
+	if len(m.NegativeProbes) > 0 {
+		// CP 3.7: probes build with the slice sources but never its tests.
+		var probeInputs []string
+		probeInputs = append(probeInputs, sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)...)
+		probeInputs = append(probeInputs, depSourcePaths(m, lanes.LaneX8664GCC)...)
+		probeInputs = append(probeInputs, rtMathSourcePath(m)...)
+		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
+		probeInputs = append(probeInputs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
+		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
+		jobs = append(jobs, layer4Job{NegProbeGate, untraced(func() gateOutput {
+			return runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, profiles, m)
+		})})
+	}
+	if isGNUTier(m.EffectiveCompliance()) {
+		jobs = append(jobs, layer4Job{"L4-gcc-analyzer", untraced(func() gateOutput {
+			return runL4GCCAnalyzer(ctx, sliceDir, m, incArgs)
+		})})
+	}
+	// CP 7.19: the L4-spill fault-injection lane (a skip unless paged).
+	jobs = append(jobs, layer4Job{spillGate, untraced(func() gateOutput {
+		return RunSpill(ctx, sliceDir, tmpDir, m)
+	})})
+	jobs = slices.DeleteFunc(jobs, func(j layer4Job) bool { return !want.wants(j.gate) })
+
+	outputs := make([]gateOutput, len(jobs))
+	traces := make([][]TraceResult, len(jobs))
+	var wg sync.WaitGroup
+	for i, j := range jobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			outputs[i], traces[i] = j.run()
+		}()
+	}
 	wg.Wait()
 
 	// Run the short object-only check after the compiler profiles so its
 	// tool invocations do not queue behind them on the sandbox CPU quota.
-	asm := runAsmCheck(ctx, sliceDir, tmpDir, m)
-	gates := make([]diag.GateResult, 0, len(outputs)+1)
-	gates = append(gates, asm.Gate)
-	diags := asm.Diags
+	gates, diags := asmCheck()
 	for _, o := range outputs {
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
@@ -998,7 +1008,7 @@ func winMSVCDiagnostics(gateName, srcBase, stderr string) ([]diag.Diagnostic, in
 	return kept, dropped
 }
 
-func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
 	tmpDir, err := mkdirTempFixed("tartarus-l4q")
 	if err != nil {
 		res := []diag.GateResult{{
@@ -1064,6 +1074,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 		})
 	}
 
+	profs = slices.DeleteFunc(profs, func(p qProfile) bool { return !want.wants(p.Gate) })
 	outputs := make([]gateOutput, len(profs))
 	var wg sync.WaitGroup
 	wg.Add(len(profs))
