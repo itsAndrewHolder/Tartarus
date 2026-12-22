@@ -10,8 +10,8 @@
 #   - docs/v0.4.0/checkpoints/index.md (flip <cp> todo->done, refresh Totals
 #     and every milestone heading count from the rows by status)
 #   - docs/v0.4.0/STATE.md (Plan revision counts, Current, Next, Done log row)
-#   - docs/path.md, the table of open cards (scripts/plan-coherence.sh
-#     --write-md, CP 9.13d)
+#   - docs/path.md, the table of open cards, and docs/bug-classes.md, the
+#     generated views scripts/plan-coherence.sh --write-md writes (CP 9.13d)
 #   - docker/image-budget.json (only when --image-budget is passed; bytes are
 #     always measured via `docker image inspect`, never supplied manually)
 #

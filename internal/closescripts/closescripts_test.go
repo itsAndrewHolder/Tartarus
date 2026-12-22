@@ -25,7 +25,7 @@ func TestCloseScripts(t *testing.T) {
 		name, want string
 		reads      []string
 	}{
-		{"checkpoint-close", "checkpoint-close: all tests passed", []string{"docs/v0.4.0/STATE.md", "docs/v0.4.0/checkpoints/*.md", "docker/image-budget.json"}},
+		{"checkpoint-close", "checkpoint-close: all tests passed", []string{"docs", "docker/image-budget.json"}},
 		{"drift-check", "drift-check: all tests passed", nil},
 		{"report-scripts", "report-scripts: all tests passed", nil},
 		{"strictness-check", "test-strictness-check: all tests passed", nil},

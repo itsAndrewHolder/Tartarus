@@ -15,6 +15,9 @@ import (
 )
 
 func TestGateCache(t *testing.T) {
+	// make verify-run audits 5% of the reused results: an audited one runs
+	// again. This test counts the runs; the audit has its own (execcache_test.go).
+	t.Setenv(envcfg.CacheAuditEnv, "0")
 	ctx := context.Background()
 	newInput := func(t *testing.T) (CacheInput, string) {
 		t.Helper()
