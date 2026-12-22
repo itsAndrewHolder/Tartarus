@@ -610,10 +610,8 @@ printf '%s\n' "$err" | grep -q "malformed milestone heading" \
 # Test 12: Live copy of the real repo's v0.4.0 docs (recount + prose invariance)
 # =============================================================================
 F12="$WORK/f12"
-mkdir -p "$F12/docs/v0.4.0/checkpoints" "$F12/docker"
-cp "$REPO_ROOT/docs/v0.4.0/checkpoints/index.md" "$F12/docs/v0.4.0/checkpoints/index.md"
-cp "$REPO_ROOT"/docs/v0.4.0/checkpoints/M*.md "$F12/docs/v0.4.0/checkpoints/"
-cp "$REPO_ROOT/docs/v0.4.0/STATE.md" "$F12/docs/v0.4.0/STATE.md"
+mkdir -p "$F12/docker"
+cp -R "$REPO_ROOT/docs" "$F12/docs" # all of it: the open-card table reads many files
 cp "$REPO_ROOT/docker/image-budget.json" "$F12/docker/image-budget.json"
 git_base "$F12"
 
@@ -685,6 +683,14 @@ PY
     sed -n '/^## Deferred/,$p' "$F12/docs/v0.4.0/STATE.md" >"$WORK/f12_tail_after"
     cmp -s "$WORK/f12_tail_before" "$WORK/f12_tail_after" \
         || fail "Test 12: live copy prose sections after Done log were modified"
+    # CP 9.13d: path.md lists the open cards; a close takes the card out of it
+    # and a reopen puts it back.
+    grep -q "^| $live_cp |" "$F12/docs/path.md" \
+        && fail "Test 12: docs/path.md still lists the closed card $live_cp as open"
+    "$CLOSE_SH" "$live_cp" --reopen --reason "Test 12." --root "$F12" >/dev/null 2>"$WORK/f12_err" \
+        || fail "Test 12: reopen of the live copy failed: $(cat "$WORK/f12_err")"
+    grep -q "^| $live_cp |" "$F12/docs/path.md" \
+        || fail "Test 12: docs/path.md does not list the reopened card $live_cp"
 else
     # All checkpoints done: still verify missing --next refusal on live copy.
     rc=0

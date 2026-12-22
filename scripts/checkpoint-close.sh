@@ -10,6 +10,8 @@
 #   - docs/v0.4.0/checkpoints/index.md (flip <cp> todo->done, refresh Totals
 #     and every milestone heading count from the rows by status)
 #   - docs/v0.4.0/STATE.md (Plan revision counts, Current, Next, Done log row)
+#   - docs/path.md, the table of open cards (scripts/plan-coherence.sh
+#     --write-md, CP 9.13d)
 #   - docker/image-budget.json (only when --image-budget is passed; bytes are
 #     always measured via `docker image inspect`, never supplied manually)
 #
@@ -1002,6 +1004,29 @@ def write_files_atomically(
                 pass
 
 
+def refresh_path_table(root: Path) -> None:
+    """docs/path.md lists the open cards, so a close or a reopen changes it
+    (CP 9.13d). The row is already written: a failure here is a loud note, and
+    drift-check.sh stays red until the table is written."""
+    if not (root / "docs" / "path.json").is_file():
+        return
+    script = Path(sys.argv[1]) / "scripts" / "plan-coherence.sh"
+    try:
+        r = subprocess.run(
+            ["bash", str(script), "--root", str(root), "--write-md"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, text=True, timeout=60,
+        )
+        failure = "" if r.returncode == 0 else r.stderr.strip() or f"exit {r.returncode}"
+    except (OSError, subprocess.SubprocessError) as e:
+        failure = str(e)
+    if failure:
+        print(
+            f"checkpoint-close: docs/path.md NOT refreshed ({failure}); "
+            "run scripts/plan-coherence.sh --write-md",
+            file=sys.stderr,
+        )
+
+
 def main() -> int:
     default_root = sys.argv[1]
     args = parse_args(sys.argv[2:], default_root)
@@ -1062,6 +1087,7 @@ def main() -> int:
     writes.append((state_path, new_state, state_raw, state_st))
 
     write_files_atomically(writes)
+    refresh_path_table(root)
 
     if args.reopen:
         print(

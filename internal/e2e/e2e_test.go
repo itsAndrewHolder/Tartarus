@@ -136,7 +136,14 @@ func copyOsSlice(t *testing.T, root, dir string) {
 
 func runTartarusJSON(t *testing.T, bin string, args ...string) (int, diag.Report, string) {
 	t.Helper()
+	return runTartarusJSONEnv(t, nil, bin, args...)
+}
+
+// runTartarusJSONEnv is runTartarusJSON with variables added to the environment.
+func runTartarusJSONEnv(t *testing.T, env []string, bin string, args ...string) (int, diag.Report, string) {
+	t.Helper()
 	cmd := exec.Command(bin, args...)
+	cmd.Env = append(os.Environ(), env...)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr

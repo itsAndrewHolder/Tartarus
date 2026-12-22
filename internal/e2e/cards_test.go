@@ -675,7 +675,9 @@ func TestSecondCheckIsCachedE2E(t *testing.T) {
 	mirrorFixtureDeps(t, root, mirror, src, map[string]bool{})
 	check := func() (diag.Report, time.Duration) {
 		start := time.Now()
-		code, rep, raw := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
+		// make verify-run audits 5% of the reused results: an audited gate runs
+		// again. This test asks whether results are reused at all.
+		code, rep, raw := runTartarusJSONEnv(t, []string{"TARTARUS_CACHE_AUDIT=0"}, bin, "check", dir, "--phase", "verify", "--image", image, "--json")
 		if code != 0 {
 			t.Fatalf("core/t_lock fails:\n%s", raw)
 		}
