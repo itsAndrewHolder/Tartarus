@@ -315,7 +315,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13 | Check Dir 5.3 thread creation against `t_threads` | 9.2, 9.3, 9.10, 9.12 | Q25, Q41 | 9.6 (modified) | done |
 | 9.13a | Keep each slice's amendment count in its committed lock | 8.13, 9.13 | Andrew 2026-12-21 (after CP 9.13) | new in Rev 8.3 (2026-12-21) | done |
 | 9.13b | Stop repeating work inside one checkpoint | 9.13a | Andrew 2026-12-21: speedups and spot checks before 9.14 | new in Rev 8.3 (2026-12-21) | done |
-| 9.13c | Check every finished card against today's code | 9.13b | Andrew 2026-12-21: spot-check the earlier work | new in Rev 8.3 (2026-12-21) | todo |
+| 9.13c | Check every finished card against today's code | 9.13b | Andrew 2026-12-21: spot-check the earlier work | new in Rev 8.3 (2026-12-21) | done |
 | 9.13d | Tie every card to the path to Ambrosia and OlympOS | 9.13c | Andrew 2026-12-21: plan coherence is the path to Ambrosia and OlympOS; retire both mirror repos | new in Rev 8.3 (2026-12-21) | todo |
 | 9.13e | Reuse results across checkpoints when only one tool changed | 9.13b, 9.13c | Andrew 2026-12-21: speedups before 9.14 | new in Rev 8.3 (2026-12-21) | todo |
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
