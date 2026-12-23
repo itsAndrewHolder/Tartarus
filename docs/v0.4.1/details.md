@@ -115,6 +115,58 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
   - short-routine timing verdicts from instruction counts plus a static pipeline model in m4 (layout spread and quiet mode are v0.4.0 CP 8.21k);
   - the unverified-path rule's gap ledger: owner, release, containment claim, and stale rows fail.
 
+## Firmware start, macOS and the BSDs (Andrew, 2026-12-23)
+
+**Ruled.** Portability of the code justifies a place in v0.4.1. A UEFI start is necessary, because running on bare metal needs it. The atomics and `t_ctx` join the macOS plan. OpenBSD, FreeBSD and NetBSD get lanes. A legacy BIOS start is necessary too.
+
+**What was run (2026-12-23, scratch trials, not gates).** The tests were built from the files `tartarus export` writes, with clang 20 and each system's own headers and static C library, and run on the real kernels in QEMU.
+
+| System | Exported cores that compile unchanged | Their test programs | A system call made by our own instruction | A stack in ordinary memory |
+| :- | :- | :- | :- | :- |
+| OpenBSD 8.0 | 26 of 32 | 32 of 33 pass; one was stopped, see below | **killed** | **killed** |
+| FreeBSD 15.2 | 26 of 32 | 33 of 33 pass | works | works |
+| NetBSD 11.1 | 26 of 32 | 33 of 33 pass | works | works |
+| DragonFly 6.4.2 | 26 of 32 | 33 of 33 pass | works | works |
+
+- **The six others** are `t_os` and the cores on top of it: `t_host`, `t_opt`, `t_page_policy`, `t_spill`, `t_threads`. Their assembly refuses to build, which is right: it holds Linux call numbers, and number 1 means "write" on Linux and "exit" on a BSD.
+- **OpenBSD's test that was stopped** is `test_t_ring_tsan`. OpenBSD's installer kernel uses one processor, and the test waits in a loop without giving the processor away. 1,000 items took 2 s and 4,000 took 8 s, so 100,000 would take about 200 s. For the same reason `test_t_atomic_tsan` fails on NetBSD with one processor and passes with two. This is a fault of the tests on a machine with one processor, not of the cores or the systems.
+
+**Two OpenBSD rules touch our design.**
+1. **System calls only from the C library.** `t_os` makes its own on Linux. OpenBSD stops such a program (`pinsyscalls`). macOS has no stable call numbers either, so both need the same backend.
+2. **A stack must be memory marked as stack.** `t_ctx` (CP 9.14) runs on stacks the caller supplies, and a static array is not marked. Two ways out were run and work: `mmap` with `MAP_STACK`, and `sigaltstack` set and unset on the page-aligned memory, which marks it and clears it. So `t_ctx` stays as planned and `t_os` gets a call that prepares stack memory; on Linux it does nothing.
+
+OpenBSD also wants a landing mark (`endbr64`, `bti c`) as the first instruction of a function called through a pointer, on processors that check it. The compiler writes the mark; our generated assembly has none, so only assembly is affected, and only when it is called through a pointer. The x86 test machine does not check. What was run instead: on an emulated ARM64 processor that checks, a call through a pointer to a function without the mark is stopped (SIGILL), and with the mark, or called directly, it works. GNU `ld -z cet-report=error` names `t_atomic.x86_64.S` as unmarked, so a static check needs no such processor. The repair is one line in each generator. A trial that traps under `qemu-<cpu>` leaves a crash record on the host whatever the core limit is, so the guest must catch the signal.
+
+**One backend for five systems (`os:t_os-libc`).** `core/t_os` has C-library versions of nine calls already (`t_os_sys_*_libc.c`). The rest follows the same pattern:
+- Every number comes from the system's headers: the clock ids, `O_TMPFILE`, `MSG_NOSIGNAL` and the signal and socket numbers are Linux values today.
+- `t_thread_native_t` is an `unsigned long`; on the BSDs and macOS the thread handle is a pointer.
+- Waiting on a word differs: OpenBSD has `futex` in its library, FreeBSD `_umtx_op`, NetBSD a system call without a library function, DragonFly `umtx_sleep`. POSIX mutexes and condition variables work on all of them.
+- Binding a thread to a processor: OpenBSD has no such call, so it reports "not supported".
+
+Estimate: about 2 checkpoints for the backend, which the macOS row needs in any case, and 1 to 2 for the lanes. FreeBSD and NetBSD start with a kernel and one small program of ours; OpenBSD starts from its 12 MB installer disk. DragonFly shares FreeBSD's origin, showed nothing new and has only a 505 MB live disk, so it needs no lane of its own: run it by hand at a release. The lanes need two processors, or tests that yield.
+
+**UEFI (`lane:uefi-x64`).** Tried in QEMU with free firmware: a 28,591-byte program with no startup assembly, built by the MinGW compiler that is in the image, ran one million random atomic operations equal to the C model and a correct SHA-256. The firmware is 4.2 MB. The trial stayed inside the firmware's services. Still to do: leave them (`ExitBootServices`), own page tables, an own stack and own fault handlers, all from the arch tables, and the same tests again. Estimate: 1 to 2 checkpoints. It needs CP 12.8 (Windows convention and object format) and the startup generator. ARM64 follows in a later release. Signed start (Secure Boot) is an OlympOS question.
+
+**Legacy BIOS (`lane:bios-x86`).** The DOS lanes start through a BIOS today, but FreeDOS does it, not our code, and `lane:L2-x86-bare32` is loaded by QEMU itself. Tried in QEMU: a 512-byte boot sector of ours loads 6,116 bytes, enters 32-bit mode and calls C; on an emulated 486 with 16 MB, one million random atomic operations equal the C model and the SHA-256 is right. The boot sector is startup code, so the startup generator writes it. Estimate: less than 1 checkpoint after `lane:L2-x86-bare32`. The 64-bit start from a BIOS belongs to OlympOS.
+
+**macOS (`asm:macho-variants`).** The x86_64 instructions are the Linux ones; section lines and the leading underscore differ. arm64 comes from the M12 arm64 rows and avoids `x18`. From memory, not checked here: macOS has no `pipe2`, `accept4` or `futex` by those names, and only a hint for binding a thread to a processor. The macOS card checks this against the SDK, and the C-library backend gets a second form for each.
+
+**Does this ever end?** (Andrew's question, 2026-12-23: Plan 9, Haiku and others.) A system differs from the others in four things: how arguments are passed, the file format of assembly, the numbers and calls of the system, and the sizes of the C types. The first three are tables and one backend; the fourth is a generated header. Two systems nobody aimed at were tried the same day:
+
+| System | What was tried | Result |
+| :- | :- | :- |
+| Haiku (headers of 2026-12-23) | Compile only, with clang | 26 of 32 cores, the same six missing as on the BSDs. It has a POSIX C library, so `os:t_os-libc` should serve it |
+| Plan 9 (9front 11952) | Its own compiler and C library, run in QEMU | 19 of the 26 cores are plain C: all 19 build and 18 pass their tests |
+
+Plan 9 needed the type header of the Windows lane (`long` has 32 bits, pointers 64) and the portable `t_u64_pair.c`. `t_f64` stops because Plan 9 turns floating-point traps on for every program. The seven other cores need the atomics in Plan 9's own assembler language. No line of a core was changed.
+
+**A bug class the register does not have** (proposed, needs Andrew's yes): floating-point traps assumed off. No Plan 9 is needed to catch it: the tests of `t_f64` and `t_rtmath` run once more on Linux with the traps switched on, beside the flush-to-zero run (`FLT-FTZ`). Either the core clears the way first, or its contract says that the caller must.
+
+**Proposed rule: when a system gets a lane** (needs Andrew's yes; it applies Rev 8.3 Q8, "one executed lane per bug class nothing else catches", to systems).
+1. **A lane:** the system shows a class of bug that no other lane shows, or Andrew names it.
+2. **Expected to work, no lane:** it has a POSIX C library. DragonFly, Haiku and illumos belong here. The exported tests are run by hand when someone asks.
+3. **A port:** it has its own way in everything, as Plan 9. The port kit says what to supply: a type header, a row in each table and the calls of `t_os` (27 on Linux). The exported tests say when it is done.
+
 ## Prove the guards, simplify the rest (Andrew, 2026-12-19)
 
 **Decided (Andrew, 2026-12-19):** the MISRA checks and the other gates are guardrails, because AI-written code cannot be trusted. They stay until Ambrosia can do their job, whether or not they find anything today. v0.4.1 proves that each guard fires and simplifies the process around the guards. v0.4.0 is still being built; where one of its remaining cards owns an item, the card is named.

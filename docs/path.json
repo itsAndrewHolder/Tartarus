@@ -145,7 +145,8 @@
 {"id": "olympos", "title": "OlympOS: an operating system whose main language is Ambrosia", "source": "docs/roadmap.md", "needs": [
   {"id": "language", "need": "Ambrosia, with its product libraries", "from": ["step:stage4"]},
   {"id": "kernel", "need": "The lessons of the microkernel proof of concept", "from": ["step:olympos-poc"]},
-  {"id": "axioms", "need": "Its own axiom set", "from": ["step:olympos-poc"]}
+  {"id": "axioms", "need": "Its own axiom set", "from": ["step:olympos-poc"]},
+  {"id": "firmware", "need": "A PC can start it, with UEFI firmware or a legacy BIOS", "from": ["item:lane:uefi-x64", "item:lane:bios-x86"]}
 ]}
 ],
 "open": [

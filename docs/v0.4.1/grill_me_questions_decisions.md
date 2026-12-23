@@ -112,3 +112,14 @@ Detail: `details.md`, "Prove the guards, simplify the rest" and "Function size a
 | Guards | The MISRA checks and other gates stay until Ambrosia can do their job, findings or not. Test code proves that each one fires. | Own | Andrew: "There's a trust issue when it comes to AI." |
 | A3 (preliminary) | Every item has a milestone in `draft.md`, with a map from the old numbers: (m0) guards; (m1) early answers; (m2) runtime split and function shape; (m3) types and machine tables; (m4) measurement and baselines; (m5) proof cost and behaviour checks; (m6) agent tools; (m7) existing machines; (m8) library; (m9) ready-made emulators; (m10) own simulators; (m11) CHERI and macOS; (m12) semantics and front end; (m13) Kampe and the interpreter; (m14) release. | Own ("make the milestones make sense and categorize things properly"; "Add the things that don't have a milestone yet") | The order is the agent's proposal. Andrew settles it in the follow-up grill-me (A20). |
 | Plan pack | The v0.4.1 pack and later ones are organized and deterministic. | Own | The shape in the draft (structured cards, generated views) is the agent's proposal, fixed at the plan pack. |
+
+## Later rulings (Andrew, 2026-12-23, after CP 9.13f)
+
+Detail: `details.md`, "Firmware start, macOS and the BSDs".
+
+| Q# | Decision | Option | Notes / conditions |
+| :- | :- | :- | :- |
+| UEFI | A program started by UEFI firmware lands in v0.4.1. | Own | Andrew: "A UEFI start is necessary, as if we want to run bare metal, UEFI support is 100% needed." |
+| BIOS | A PC with a legacy BIOS can start our program; lands in v0.4.1. | Own | Andrew: "Legacy BIOS stuff is also necessary to support too, if it isn't already." |
+| BSD lanes | OpenBSD, FreeBSD and NetBSD get lanes in v0.4.1, with a `t_os` that calls the C library. | With | DragonFly by hand at a release. |
+| macOS assembly | The macOS plan includes the atomics and `t_ctx`. | With | They were missing, as they were for Windows. |

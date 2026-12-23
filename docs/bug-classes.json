@@ -496,6 +496,30 @@
       "source": "docs/v0.4.1/grill_me_questions_decisions.md",
       "anchor": "| A19 |",
       "summary": "work per input size, half-updated state and call order each get a catcher in v0.4.1"
+    },
+    {
+      "id": "v041-uefi",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| UEFI | A program started by UEFI firmware lands in v0.4.1.",
+      "summary": "a UEFI start lands in v0.4.1: bare metal needs it"
+    },
+    {
+      "id": "v041-macos-asm",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| macOS assembly |",
+      "summary": "the macOS plan includes the atomics and t_ctx"
+    },
+    {
+      "id": "v041-bsd",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| BSD lanes | OpenBSD, FreeBSD and NetBSD get lanes in v0.4.1",
+      "summary": "OpenBSD, FreeBSD and NetBSD lanes in v0.4.1, on a t_os that calls the C library"
+    },
+    {
+      "id": "v041-bios",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| BIOS | A PC with a legacy BIOS can start our program",
+      "summary": "a legacy BIOS start lands in v0.4.1"
     }
   ],
   "items": [
@@ -1261,6 +1285,31 @@
       ]
     },
     {
+      "id": "lane:uefi-x64",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-uefi",
+      "after": [
+        "card:arch-facts"
+      ],
+      "note": "UEFI firmware in QEMU starts our program; core tests before and after leaving the firmware's services"
+    },
+    {
+      "id": "lane:bios-x86",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-bios",
+      "after": [
+        "card:arch-facts",
+        "lane:L2-x86-bare32"
+      ],
+      "note": "a PC BIOS in QEMU loads our generated boot sector, which starts the bare32 program"
+    },
+    {
       "id": "lane:cl2000",
       "kind": "lane",
       "release": "v0.4.1",
@@ -1462,6 +1511,9 @@
       "status": "planned",
       "home": "docs/v0.4.1/draft.md",
       "decision": "cp821g-P4b",
+      "after": [
+        "os:t_os-libc"
+      ],
       "note": "t_os macOS backend on libSystem"
     },
     {
@@ -1472,6 +1524,18 @@
       "home": "docs/v0.4.1/draft.md",
       "decision": "cp821g-P4b",
       "note": "Mach-O assembly runtime, x86_64 and arm64"
+    },
+    {
+      "id": "asm:macho-variants",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-macos-asm",
+      "after": [
+        "rt:macho"
+      ],
+      "note": "t_atomic and t_ctx for macOS x86_64 and arm64, from the generator's tables"
     },
     {
       "id": "lane:darling",
@@ -1504,6 +1568,27 @@
       "home": "docs/v0.4.1/draft.md",
       "decision": "cp821g-P4b",
       "note": "off by default, the user's own Mac"
+    },
+    {
+      "id": "os:t_os-libc",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-bsd",
+      "note": "t_os through the system's own C library and headers: the BSDs and macOS"
+    },
+    {
+      "id": "lane:bsd-exec",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-bsd",
+      "after": [
+        "os:t_os-libc"
+      ],
+      "note": "OpenBSD, FreeBSD and NetBSD in QEMU run the cores' tests, with two processors and with one"
     },
     {
       "id": "lane:tinycc",
@@ -2444,6 +2529,17 @@
       ]
     },
     {
+      "id": "ABI-LANDING",
+      "axis": "abi",
+      "definition": "an assembly function reached through a pointer has no landing mark (endbr64, bti c)",
+      "catchers": [
+        {
+          "item": "lane:bsd-exec",
+          "how": "the linker names every object without the mark; no special processor needed"
+        }
+      ]
+    },
+    {
       "id": "ABI-MIXEDCOMP",
       "axis": "abi",
       "definition": "a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width)",
@@ -2557,6 +2653,32 @@
         {
           "item": "gate:L3-kernel",
           "how": "real kernels on i386, sparc and sparc64"
+        },
+        {
+          "item": "lane:bsd-exec",
+          "how": "OpenBSD stops a system call made outside the C library; Linux numbers fail on every BSD"
+        }
+      ]
+    },
+    {
+      "id": "OS-STACKMEM",
+      "axis": "os-seam",
+      "definition": "a stack placed in ordinary memory (OpenBSD accepts only memory marked as a stack)",
+      "catchers": [
+        {
+          "item": "lane:bsd-exec",
+          "how": "t_ctx on OpenBSD"
+        }
+      ]
+    },
+    {
+      "id": "OS-ONECPU",
+      "axis": "os-seam",
+      "definition": "a thread waits in a loop without giving the processor away, as if every machine had two",
+      "catchers": [
+        {
+          "item": "lane:bsd-exec",
+          "how": "one run with a single processor and a time limit"
         }
       ]
     },

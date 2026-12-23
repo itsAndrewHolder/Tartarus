@@ -240,6 +240,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | `language` | Ambrosia, with its product libraries | `step:stage4` |
 | `kernel` | The lessons of the microkernel proof of concept | `step:olympos-poc` |
 | `axioms` | Its own axiom set | `step:olympos-poc` |
+| `firmware` | A PC can start it, with UEFI firmware or a legacy BIOS | `item:lane:uefi-x64`; `item:lane:bios-x86` |
 
 **Open, not decided:**
 

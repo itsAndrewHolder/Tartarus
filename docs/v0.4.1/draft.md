@@ -32,7 +32,7 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | **m8** | Library | New lanes should test the finished library |
 | **m9** | New machines, ready-made emulators | The cheapest new lanes first |
 | **m10** | New machines, our own simulators | Needs compilers shown to work in m1 |
-| **m11** | CHERI and macOS | The largest tools, in their own image |
+| **m11** | CHERI, the BSDs and macOS | The largest tools, in their own image |
 | **m12** | C semantics and front end | Kampe and the interpreter stand on it |
 | **m13** | Kampe and the evaluation-order interpreter | Catches what no real machine shows |
 | **m14** | Release | Full run, published numbers, sign-off |
@@ -173,6 +173,8 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 | 32-bit bare x86 (`lane:L2-x86-bare32`) | Runs under stock QEMU with generated startup | NEW |
 | AVR (`lane:L3-avr`) | Runs with 16-bit pointers and a 32-bit `double` | NEW, MCU |
 | ppc64 big-endian (`lane:ppc64be`) | Runs with function descriptors and double-double `long double` | RULINGS |
+| UEFI start on a PC (`lane:uefi-x64`) | UEFI firmware in QEMU starts our program with nothing under it. The core tests pass, then the program takes the machine over from the firmware and passes them again | FIRMWARE |
+| Legacy BIOS start on a PC (`lane:bios-x86`) | A PC BIOS in QEMU loads our generated boot sector, which starts the same 32-bit program as `lane:L2-x86-bare32`; the core tests pass on an emulated 486 | FIRMWARE |
 | ARMv5 bare (`lane:armv5`) | A misaligned load returns wrong data and the lane catches it | RULINGS |
 | SPARC follow-ups | LEON Linux boots or the reason is recorded; SPARC float modes have an independent check | RISKS, LAST |
 | Device register order and barriers | A rule and a failing example cover register byte order and missing barriers | DOMAIN |
@@ -188,12 +190,15 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 
 Each simulator also carries programs that must fail, so we can tell when it stops catching something.
 
-## m11: CHERI and macOS
+## m11: CHERI, the BSDs and macOS
 
 | Item | Done when | Detail |
 | :- | :- | :- |
 | CHERIoT and Morello (`lane:cheriot`, `lane:morello`) | Forged, byte-copied and out-of-bounds pointers trap at both pointer shapes | CHERI |
-| macOS backend and runtime (`os:t_os-macos`, `rt:macho`) | `t_os` works through libSystem on x86_64 and arm64 | RULINGS |
+| `t_os` through the C library (`os:t_os-libc`) | One backend calls the system's own C library and takes every number from its headers. The BSDs and macOS use it, so it comes first | FIRMWARE |
+| BSD lanes (`lane:bsd-exec`) | All cores and their tests run on OpenBSD, FreeBSD and NetBSD in QEMU, once with two processors and once with one. The linker names every assembly file without a landing mark | FIRMWARE |
+| macOS backend and runtime (`os:t_os-macos`, `rt:macho`) | `t_os` works through libSystem on x86_64 and arm64, with its numbers taken from the system's headers and a thread handle that may be a pointer | RULINGS, FIRMWARE |
+| Atomics and `t_ctx` for macOS (`asm:macho-variants`) | Both cores pass on x86_64 and arm64, generated from the tables of CP 9.14 and 12.8, so every core exports for macOS | FIRMWARE |
 | Darling lane (rest of `probe:darling`, `lane:darling`) | macOS programs run in the extended image, with its size measured | RULINGS |
 | Mach-O checks and remote Mac (`check:macho-static`, `remote:macos-ssh`) | Static checks pass; running on the user's own Mac is off by default | RULINGS |
 
@@ -298,6 +303,7 @@ Rulings before 2026-12-19 use the old numbers.
 | CONTORT | Every bug class caught: the contortion scope |
 | COST | Proposals from the verification-cost research |
 | DOMAIN | Domain-coverage gaps |
+| FIRMWARE | Firmware start, macOS and the BSDs |
 | DSP | DSP lanes on our own simulator |
 | EARLY | Proposals from the CP 6.1–6.4 leftovers |
 | GUARD | Prove the guards, simplify the rest |

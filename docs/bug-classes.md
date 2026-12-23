@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 95 classes, 137 items, 59 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 98 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -119,6 +119,7 @@ Counts: 95 classes, 137 items, 59 decisions, 4 risks; 3 classes are ruled except
 | `ABI-SYMNAME` | assembly symbols assume one name decoration | `lane:dos16` (v0.4.0): Watcom trailing underscore; `lane:win-llp64-mingw` (v0.4.0): PE/COFF names; `check:macho-static` (v0.4.1): Mach-O leading underscore |  |  |  |
 | `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows; `card:9.14` (v0.4.0): SPARC window-flush row in the ABI table, clobber test on SPARC |  |  |  |
 | `ABI-RESERVEDREG` | hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64) | `check:macho-static` (v0.4.1): no x18 in arm64 assembly |  |  |  |
+| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `lane:bsd-exec` (v0.4.1): the linker names every object without the mark; no special processor needed |  |  |  |
 | `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
 | `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
 | `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |
@@ -136,7 +137,9 @@ Counts: 95 classes, 137 items, 59 decisions, 4 risks; 3 classes are ruled except
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `OS-SYSCALL` | system-call ABI differences per kernel | `gate:L3-kernel` (v0.4.0): real kernels on i386, sparc and sparc64 |  |  |  |
+| `OS-SYSCALL` | system-call ABI differences per kernel | `gate:L3-kernel` (v0.4.0): real kernels on i386, sparc and sparc64; `lane:bsd-exec` (v0.4.1): OpenBSD stops a system call made outside the C library; Linux numbers fail on every BSD |  |  |  |
+| `OS-STACKMEM` | a stack placed in ordinary memory (OpenBSD accepts only memory marked as a stack) | `lane:bsd-exec` (v0.4.1): t_ctx on OpenBSD |  |  |  |
+| `OS-ONECPU` | a thread waits in a loop without giving the processor away, as if every machine had two | `lane:bsd-exec` (v0.4.1): one run with a single processor and a time limit |  |  |  |
 | `OS-WIN-CRT` | Windows imports beyond kernel32 and msvcrt | `card:12.8` (v0.4.0): PE import check under Wine; `card:12.13` (v0.4.0): native Windows |  |  | `pilot:msvcrt` (v0.5.0) |
 | `OS-FAULTS` | system calls assumed to succeed whole (EINTR, short reads and writes, ENOSPC, EAGAIN) | `gate:hostile-os-seam` (v0.4.1): every call fails once, short I/O |  |  | `pilot:msvcrt` (v0.5.0) |
 | `OS-Y2038` | a 32-bit time_t or a monotonic clock assumed | `gate:hostile-os-seam` (v0.4.1): a clock past 2038 and one going backwards |  |  |  |
@@ -288,3 +291,7 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `asm-A3` | `docs/v0.4.0/STATE.md` | one startup generator for every bare lane, LEON3 included: hand-written product assembly 156 -> 0 lines; generated startup self-test per lane |  |
 | `asm-A4` | `docs/v0.4.0/STATE.md` | whole memory maps in arch/, linker scripts generated; 9.10 stack bound against each lane real stack; LEON3 guard region |  |
 | `v041-A19` | `docs/v0.4.1/grill_me_questions_decisions.md` | work per input size, half-updated state and call order each get a catcher in v0.4.1 |  |
+| `v041-uefi` | `docs/v0.4.1/grill_me_questions_decisions.md` | a UEFI start lands in v0.4.1: bare metal needs it |  |
+| `v041-macos-asm` | `docs/v0.4.1/grill_me_questions_decisions.md` | the macOS plan includes the atomics and t_ctx |  |
+| `v041-bsd` | `docs/v0.4.1/grill_me_questions_decisions.md` | OpenBSD, FreeBSD and NetBSD lanes in v0.4.1, on a t_os that calls the C library |  |
+| `v041-bios` | `docs/v0.4.1/grill_me_questions_decisions.md` | a legacy BIOS start lands in v0.4.1 |  |

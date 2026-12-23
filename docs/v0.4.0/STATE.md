@@ -447,7 +447,9 @@ Before CP 9.13j starts: 12 of its 13 cores have spent every amendment, so it ope
 | 2 | **Newer C standards:** `export` checks each slice in its own standard. | CP 9.13h step 7; 11.9 step 6 builds on it |
 | 3 | **No limit without a way out:** a report that calls something impossible names what would lift it: the card, or a proposed new one, and its cost. | agent-brain `docs/PROCEDURES.md` §5.3 |
 
-**Other systems than Windows** (measured 2026-12-23 with clang's targets; compiled, not run). On x86-64 today's file gives the same machine code on Linux, FreeBSD, OpenBSD, NetBSD, illumos and Haiku. macOS needs the same instructions in another object file. The Windows version also fits UEFI firmware, whose specification asks for the same registers. On ARM64 the five systems tried pass arguments alike. So three tables (instruction, convention, object format) cover them all, and CP 12.8 makes them. What stays different for each system is `t_os`: files, clocks and threads.
+**Other systems than Windows** (measured 2026-12-23 with clang's targets). On x86-64 today's file gives the same machine code on Linux, FreeBSD, OpenBSD, NetBSD, illumos and Haiku. macOS needs the same instructions in another object file. The Windows version also fits UEFI firmware, whose specification asks for the same registers. On ARM64 the five systems tried pass arguments alike. So three tables (instruction, convention, object format) cover them all, and CP 12.8 makes them. What stays different for each system is `t_os`: files, clocks and threads.
+
+**Run later that day:** 26 of the 32 exported cores compile unchanged on OpenBSD 8.0, FreeBSD 15.2, NetBSD 11.1 and DragonFly 6.4.2 and their tests run there (one OpenBSD test was too slow on one processor to finish); the six others wait for a `t_os` that calls the C library. A first UEFI program ran two cores. Andrew put into v0.4.1: a UEFI start, a legacy BIOS start, lanes for OpenBSD, FreeBSD and NetBSD, and the macOS atomics and `t_ctx`. Facts and estimates: `docs/v0.4.1/details.md`, "Firmware start, macOS and the BSDs".
 
 ### Found during CP 9.13f (2026-12-23)
 
