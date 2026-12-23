@@ -329,7 +329,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.20 | Add `T-L1-NULL-ARITH` | 8.1 | — | 9.13 (split, part 2/3) | todo |
 | 9.21 | Add `T-L1-SECRET-WIPE` | 8.1, 6.9 | — | 9.13 (split, part 3/3) | todo |
 | 9.22 | Add `T-L1-ISR-SHARED-STATE` | 8.1, 9.5 | Q18 | 9.14 (renumbered) | todo |
-| 9.23 | Add `T-L1-ISR-REACHABLE` | 9.10, 9.22 | Q18, Q27 | 9.15 (renumbered) | todo |
+| 9.23 | Add `T-L1-ISR-REACHABLE` | 9.10, 9.18, 9.22 | Q18, Q27 | 9.15 (renumbered) | todo |
 
 ## M10: Design rules and test rigor (13)
 
@@ -359,7 +359,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 11.4 | Add `W0-no-orphan-files` | 11.1 | D8 | 11.2 (split, part 2/3) | todo |
 | 11.5 | Add `W0-lock-sync` | 11.1 | — | 11.2 (split, part 3/3) | todo |
 | 11.6 | Schedule workspace slices with a 2-job default | 11.1, 5.6 | — | 11.3 (renumbered) | todo |
-| 11.7 | Aggregate stack and lock order across the workspace | 9.2, 9.10, 11.6 | Q27 | 11.4 (split, part 1/2) | todo |
+| 11.7 | Aggregate stack and lock order across the workspace | 9.2, 9.10, 9.23, 11.6 | Q27 | 11.4 (split, part 1/2) | todo |
 | 11.8 | Report the workspace `portable_ratio` | 3.11, 11.6 | D2, D13 | 11.4 (split, part 2/2) | todo |
 | 11.9 | Export executables and kernel images | 3.1, 11.1 | D9 | 11.5 (renumbered) | todo |
 
@@ -378,7 +378,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.9 | Accept the Win32 `t_os`/`t_host` backend under `L4-win-exec` | 7.20, 12.8 | Q42, Q39 | new in Rev 8 | todo |
 | 12.10 | Add the `--allow-paid-runners` cost guard | 0.3 | Q42 | new in Rev 8 | todo |
 | 12.11 | Generate forge CI with `tartarus ci init --forge` | 0.6, 12.10 | Q42, Q36 | new in Rev 8 | todo |
-| 12.12 | Classify Wine-only failures and confirm them with `tartarus remote windows --ssh` | 12.8 | Q42 | new in Rev 8 | todo |
+| 12.12 | Classify Wine-only failures and confirm them with `tartarus remote windows --ssh` | 12.8, 12.10 | Q42 | new in Rev 8 | todo |
 | 12.13 | Run Tartarus's own CI on the free real-Windows runner | 12.8, 12.9, 12.11 | Q42 | new in Rev 8 | todo |
 | 12.13a | Compare one build on six real Windows versions | 12.8, 12.9, 12.13 | Andrew 2026-12-13, 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
 | 12.14 | Accept per-slice linker scripts in HAL slices | 3.4 | Q39 | 12.8 (modified) | todo |
@@ -386,8 +386,8 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.16 | Wire the sync hook contract to the real HALs | 9.8, 12.15 | — | 12.9 (split, part 2/3) | todo |
 | 12.17 | Add `T-L0-CORE-DEPENDS-ON-HAL` | 12.14 | — | 12.10 (renumbered) | todo |
 | 12.18 | Add `T-L1-MMIO-OUTSIDE-HAL` | 12.15 | Q39 | 12.11 (modified) | todo |
-| 12.19 | Add the `L3-armv6m` strict-alignment lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4, 12.14 | Q33, LR | 12.12 (renumbered) | todo |
-| 12.20 | Add the `L3-riscv64-virt` bare-metal lane (lane record) | 0.5, 0.9, 2.10, 12.14, 12.15 | Q34, LR | 12.13 (renumbered) | todo |
+| 12.19 | Add the `L3-armv6m` strict-alignment lane (lane record) | 0.5, 0.9, 2.10, 3.3, 9.14, 12.4, 12.14, 12.15, 12.16 | Q33, LR | 12.12 (renumbered) | todo |
+| 12.20 | Add the `L3-riscv64-virt` bare-metal lane (lane record) | 0.5, 0.9, 2.10, 9.14, 12.14, 12.15, 12.16 | Q34, LR | 12.13 (renumbered) | todo |
 | 12.21 | Add fixmap windows for runtime-discovered devices | 12.15, 12.20 | Q39 | 12.9 (split, part 3/3) | todo |
 | 12.22 | Run diff-exec across every execution lane v0.4.0 keeps and re-baseline `t_u64` (final lane differential) | 6.5, 12.8, 12.9, 12.12, 12.19, 12.20 | Q33, Q15, Q35, Q42; Rev 8.3 Q2: re-cut to the lanes v0.4.0 keeps | 12.7 (modified) | todo |
 | 12.23 | Add `hpc_accel` triage, `scalar_ref` and `L4-accel-diff` | 3.2, 6.11 | D10; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.14 (modified) | moved |
@@ -404,7 +404,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.34 | Add call-plan dispatch for runtime-known signatures | 12.33 | FFI | new in Rev 8 | todo |
 | 12.35 | Support Docker Desktop on macOS and Windows | 0.7, 0.8 | Q36 | new in Rev 8 | todo |
 | 12.36 | Guide `check` on a plain folder to init, triage or adopt | 4.8, 4.9 | Q36 | new in Rev 8 | todo |
-| 12.37 | Add the `tartarus cc` driver | 4.8, 4.13 | Q11 | 12.16 (renumbered) | todo |
+| 12.37 | Add the `tartarus cc` driver | 4.8, 4.13, 12.35 | Q11 | 12.16 (renumbered) | todo |
 
 ## M13: Reference domains and self-audit (29)
 
@@ -413,7 +413,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.1 | Build `examples/hpc_fir_filter` (scalar, SIMD `.S`, NEON, `t_threads`) | 5.5, 9.12, 12.24, 12.25 | D10, Q25; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 13.1 (modified) | moved |
 | 13.2 | Build `examples/embedded_m0` | 5.3, 6.12, 9.22, 9.23, 12.15, 12.19 | Q18, Q39 | 13.2 (modified) | todo |
 | 13.3 | Build `examples/kernel_frames` on `L3-riscv64-virt` | 6.3, 7.5, 12.20, 12.21 | Q34, Q39 | 13.3 (modified) | todo |
-| 13.4 | Build `examples/workspace_pipeline` | 7.21, 11.9, 12.9 | Q23, Q42 | 13.4 (modified) | todo |
+| 13.4 | Build `examples/workspace_pipeline` | 7.21, 11.8, 11.9, 12.9 | Q23, Q42 | 13.4 (modified) | todo |
 | 13.5 | Build `examples/gpu_map` | 12.30, 12.31, 12.32 | GPU; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | new in Rev 8 | moved |
 | 13.6 | Add the `make self-audit` driver | 1.5, 3.12 | — | 13.5 (renumbered) | todo |
 | 13.6a | Prove the 56 MISRA rules that only the Cppcheck addon reports | 8.16, 13.6 | Andrew 2026-12-22 (CP 9.13d) | new in Rev 8.3 (2026-12-22) | todo |
@@ -426,7 +426,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 13.9 | Report required capacity from `t_json_escape_str` | — | Rev 8.2 Q7–Q8 | superseded by 4.0c | superseded |
 | 13.10 | Limit `t_json` nesting depth | — | Rev 8.2 Q7 | superseded by 4.0c | superseded |
 | 13.11 | Make `t_json` scanning table-driven | — | Rev 8.2 Q6–Q7 | superseded by 4.0c / 13.8 | superseded |
-| 13.12 | Wire `core/t_sha256` into `L4-bench` (>= 1.00x the reference SHA-256) and v0.4.0 rulebook/coverage | 4.0b, 5.5, 10.1, 13.6 | Rev 8.2 Q6, Q9, Q16 | 13.11–13.14 (consolidated Rev 8.2) | todo |
+| 13.12 | Wire `core/t_sha256` into `L4-bench` (>= 1.00x the reference SHA-256) and v0.4.0 rulebook/coverage | 4.0b, 5.5, 10.1, 13.6, 13.8 | Rev 8.2 Q6, Q9, Q16 | 13.11–13.14 (consolidated Rev 8.2) | todo |
 | 13.13 | Add the `t_sha256` full-block fast path | — | Rev 8.2 Q6, Q9 | superseded by 4.0b / 13.12 | superseded |
 | 13.14 | Add `t_sha256` named constants and statuses | — | Rev 8.2 Q9 | superseded by 4.0b | superseded |
 | 13.15 | Split `sha256_compress` | — | Rev 8.2 Q9 | superseded by 4.0b / 13.12 | superseded |

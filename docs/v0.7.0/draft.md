@@ -10,7 +10,7 @@ Verify what actually ships, not only the source. The four Crucible items from th
 
 1. **Proof-backed defensive-site classification.** Keyed by the hidden assertion site ids from CP 5.8, with no macros and zero deviations. It is the strict prerequisite for MC/DC floors.
 2. **As-deployed MC/DC.** `L4-mcdc` measured on the exported amalgamation, plus `L0-export-parity`: the exported drop-in behaves exactly like the verified slice.
-3. **Crash-consistency snapshot testing.** `L4-crash` over spill and VFS state, plus the invariant that a secret page never appears in a snapshot.
+3. **Crash-consistency snapshot testing.** `L4-crash` over spill and VFS state (question, review 2026-12-22: no release builds a VFS, so what is the subject besides the spill state?), plus the invariant that a secret page never appears in a snapshot.
 4. **Binary equivalence across compilers and optimisation levels.** `L4-objequiv` over `{gcc, clang} × {O0, O2, O3, Os, lto}`.
 
 ## RSI thread
@@ -30,7 +30,7 @@ Verify what actually ships, not only the source. The four Crucible items from th
 ## Rough milestones
 
 1. Defensive-site classification (prerequisite).
-2. `L4-objequiv`, which has the widest reuse.
+2. `L4-objequiv`, which has the widest reuse. (2026-12-22: a published checker compares GCC's last internal form with the riscv64 machine code function by function. It unrolls loops 16 times at most, leaves out functions that store a local's address, and has no 32-bit SPARC or 16-bit x86. "No difference found" is evidence, not proof. Worth one trial on the small cores before we write our own.)
 3. `L4-mcdc` and `L0-export-parity`.
 4. `L4-crash`.
 5. Crucible on the C slices and the seed path, then on user slices. [**Changed (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the Go host release is excluded.]

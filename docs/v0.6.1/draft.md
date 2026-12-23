@@ -66,7 +66,7 @@ Plan revision Rev 8.3 (the grill-me on the plan of attack, decision rows Q1–Q2
 
 | Item | What it gives | Note |
 | :- | :- | :- |
-| The OlympOS grill-me | OlympOS's own axiom set, locked with Andrew | One session. Nothing about OlympOS is decided before it; the open questions are in `docs/path.md` |
+| The OlympOS grill-me | OlympOS's own axiom set, locked with Andrew | One session. Nothing about OlympOS is decided before it; the open questions are in `docs/path.md`, options and published costs in `docs/research/olympos-poc-inputs.md` |
 | The abstract specification of the kernel objects and revocation | What a kernel object is, who may use it, and what taking it back means, before any kernel code | After the grill-me; Horkos proves the kernel's functions against it |
 
 **Wave 2 lanes and domains, from v0.4.0 (Q2; the v0.4.0 cards stay in `docs/v0.4.0/checkpoints/` as the specification, status `moved`):**

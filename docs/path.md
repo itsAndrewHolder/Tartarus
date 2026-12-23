@@ -157,6 +157,11 @@ Source: [`docs/research/path-to-ambrosia_decisions.md`](research/path-to-ambrosi
 | `front-end` | The lexer and front end it shares with the seed | `item:fe:stage1`; `docs/v0.4.1/draft.md`: Regex core and scanner generator (Q14) |
 | `programs` | Real programs to compile and compare | `item:lane:tinycc`; `item:gate:mixed-link`; `card:12.37` |
 
+**Open, not decided:**
+
+- Which release gives what the compiler needs before it: a preprocessor, the semantics of all of C89 with each machine's calling convention, a fixed typed intermediate form, an object writer, a linker, the arithmetic helpers, and a test corpus. No release has them today (docs/research/owned-compiler-inputs.md)
+- Whether the first compiler covers one machine and one core only (proposal: riscv64, 64-bit integers, no floating point, t_rtmath and then t_arena, its objects linked with tests built by GCC and Clang)
+
 ### `c89-libraries`: Our own C89 libraries and Windows backends; start at the mastery gate
 
 Source: [`docs/research/path-to-ambrosia_decisions.md`](research/path-to-ambrosia_decisions.md)

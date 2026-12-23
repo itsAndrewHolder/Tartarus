@@ -404,6 +404,18 @@ Consolidated with the 2026-12-05 vision in `docs/roadmap.md` (the canonical road
 
 ## Notes for later
 
+### Review of the plans, beside CP 9.13e (2026-12-22)
+
+Andrew asked for a hard look at the open plans while long checks ran. Documents only; every finding
+says whether it was run or only read. No card was added, moved or dropped.
+
+- **Green reports that are not earned** (`research/verdict-integrity-2026-12-22.md`): a slice that returns `table[i]` unchecked passes all 25 gates, because without a written harness the prover knows only the tests' values. An empty harness passes too, and a test can print the DOS exit marker itself.
+- **Core contracts** (`research/core-contract-holes-2026-12-22.md`): a pool or list handle is live again after 4,095 reuses of its slot; `t_json_escape_str` in place writes past its buffer; `t_cscan` rates a file Tier 0 when a comment over two lines hides a system header. No proof reaches 83 of 397 exported functions.
+- **Our own lint** (`research/lint-misses-2026-12-22.md`): 13 of 15 short programs that break a rule pass that rule.
+- **Guards that pass when they saw nothing** (`research/guard-holes-2026-12-22.md`): 17 gates and 7 scripts or tests, and the runtimes under the verdicts.
+- **Order of the plan** (`research/plan-order-2026-12-22.md`): missing dependencies added to eight cards; every one points backwards.
+- **Open for Andrew:** a card CP 9.13h for the guard holes, generated harnesses for functions that take numbers, what a pool slot does at its last generation, whether cards of one file may close together, and a home for the repairs in `t_pool`, `t_list`, `t_vec`, `t_os`, `t_sb`, `t_page`, `t_page_policy` and `t_host`.
+
 ### Found during CP 9.13d (2026-12-22)
 
 - **CP 9.13c had to be reopened.** Its trailing run failed in one test, `TestProofCacheEquivalence/cold_equals_warm`: `make verify-run` sets `TARTARUS_CACHE_AUDIT=5`, the check inside the test inherited it, and a reused proof was run again and counted as not reused. The product was right, the test was not. The two proof-cache tests now switch auditing off for their own checks (both pass with `TARTARUS_CACHE_AUDIT=100`). The reopen showed a second fault: `scripts/test-checkpoint-close.sh` Test 12 looked for open boxes in the whole milestone file instead of the live card's own, so no card whose boxes were already ticked could be closed again.

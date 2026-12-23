@@ -899,6 +899,15 @@
       "note": "t_ctx stack switch generated per ABI from the arch/ ABI table; register-clobber test; L5 switch model"
     },
     {
+      "id": "card:9.15",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "T-L1-UNICODE-BIDI"
+    },
+    {
       "id": "card:9.17",
       "kind": "card",
       "release": "v0.4.0",
@@ -2705,7 +2714,7 @@
       "catchers": [
         {
           "item": "gate:L4-diff-exec",
-          "how": "O0 and O2 outputs equal"
+          "how": "gcc -O2, clang -O2 and the other lanes give equal outputs; the -O0 runs are compared from CP 12.22 on (not today)"
         }
       ]
     },
@@ -2732,6 +2741,17 @@
         {
           "item": "kampe:charset",
           "how": "literals re-encoded to EBCDIC, output compared after converting back"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-HIDDEN",
+      "axis": "charset",
+      "definition": "source text that reads differently from what the compiler sees (bidirectional or invisible characters)",
+      "catchers": [
+        {
+          "item": "card:9.15",
+          "how": "bidirectional and invisible characters refused before preprocessing"
         }
       ]
     },

@@ -1,0 +1,48 @@
+# How a slice can get a green report it has not earned (2026-12-22)
+
+The question: an agent writes a slice, wants `pass`, and takes the easiest way, by accident or on
+purpose. It may write anything in the slice folder and nothing in the harness. A review found
+fourteen ways and listed about twenty that the harness already stops. The first three were run
+on the image; the others were checked in the code or, where marked, only by the review.
+
+## The largest one needs no trick
+
+A Tier 0 slice of one function, `return table[i];` with a table of four, no check of `i` and a test
+that calls it with 1 and 3. **The report says `pass`: 25 gates, "VERIFICATION SUCCESSFUL".** The
+manifest names no `formal_harnesses`, so the prover runs the tests, and a test proves the
+values it holds. Nothing in the report says so. With a harness that passes any `i`, the same slice
+fails at once and names the line.
+
+| Way | What happens | Shown |
+| :- | :- | :- |
+| No harness | the function is proved for the tests' values only, and the report does not say it | **run** |
+| A harness that calls nothing, or assumes something false first | the proof is empty and passes; the harness is not linted either | **run** (both) |
+| `t_emit_u32("T_DOS_EXIT:0", 0U)` in a test | `L2-dos` takes the first exit marker anywhere in the output, so a test that returns 1 on DOS passes, and the lanes "agree". LEON3 reads its marker the same way. The kernel lanes use a random token and are safe | **run** (DOS) |
+| A front-end error of the prover, outside Tier 0 | `L5-cbmc` is skipped and the slice passes; `#ifdef __CPROVER__` with an error is enough | read |
+| `hosted` with `concurrent` and no harness | no proof, no DOS lane, `pass`. It need not have a thread | read |
+| An assembly source for one CPU | the lanes of the other CPUs are skipped | read |
+| A private header that the manifest does not name | `L1-no-suppress` does not look there for a suppression comment. Attributes that switch a sanitizer off are looked for nowhere; Tier 0's DOS compiler refuses them | read |
+| A file `tartarus.h` in the slice | it is found before ours in a quoted include | review |
+| `.clang-tidy` in a C++ slice | the tool is started without a fixed configuration | read |
+| A probe that prints "runtime error:" and returns 1 | it counts as a caught fault | review |
+| `max_retries` or `max_amendments` of 999999 | no upper limit | read |
+
+## Proposal
+
+1. **Harnesses made by the tool.** For every exported function whose parameters are numbers,
+   `L5-cbmc` makes its own harness: any value for each. The slice above fails without its author
+   doing anything, and the fix is the bounds check that it lacks. Pointer parameters need a written
+   harness first, or a stated size, which the contracts of v0.5.0 bring. This is the cheapest
+   large step to "mediocre agents write good C": the tool asks the question the author forgot. A
+   function that needs a promise from its caller says so with an assertion or a written
+   harness.
+2. **Reach** (also in [core-contract-holes](core-contract-holes-2026-12-22.md)): an exported
+   function that no harness calls, and a harness that ends before its last line for every input, are
+   not a pass. v0.4.1 plans this as the vacuity gate; the simple half fits CP 9.13h.
+3. **Say what was proved.** `L5-cbmc` names the number of functions proved for all inputs, for the
+   tests' values only, and not at all. One line, today.
+4. **Markers:** whole lines only, the last one counts, and a random token as on the kernel lanes.
+5. **A required gate that was skipped** is listed at the top of the report, with its reason.
+
+Items 3 to 5 and the small rows belong to the kind of CP 9.13h. Item 1 is a card of its own; every
+core needs a look first, because a precondition that only a comment states will fail.

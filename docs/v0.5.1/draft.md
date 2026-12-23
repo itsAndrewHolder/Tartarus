@@ -21,7 +21,7 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 
 - **Speed is the RSI multiplier.** The rewrite runs the verify loop many thousands of times, so loop latency dominates its cost; milestone 2 measures the split before anything is cut. The work:
   - verification profiles (`verify --profile t0..t4` from the tier matrix);
-  - content-digest verdict caches, keyed by slice, deps, toolchain and image;
+  - content-digest verdict caches, keyed by slice, deps and the content of the tools and libraries a gate can read (the gate cache does this since CP 9.13e);
   - gate parallelism;
   - cheaper image rebuilds;
   - incremental re-verify in under 60 s;
@@ -40,26 +40,38 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 4. The dual-run harness and its fixture corpus, built from the existing E2E and negative fixtures. [**Moved (Andrew, 2026-12-16, Go until Ambrosia Q5; Rev 9):** the harness and its corpus are built at Ascension as one tool with the reference/target twin comparator; they are not deleted.]
 5. Port pilots: one leaf package each from `diag`, `contract` and `fix`, ported and proven report-identical. [**Dropped (Andrew, 2026-12-16, Go until Ambrosia Q3, Q9):** no leaf package is ported, so there are no port pilots.] Proof of method, not the migration.
 6. Replay the v0.5.0 runtime pilot on the pinned inputs. Fix each failure and the gap that let it escape. Check other callers and targets for the same defect. Feed the results into the API freeze, diagnostic guidance, lint rules, proof obligations, budgets and migration plan.
-7. The `go-toolchain` replace target added to the ledger.
+7. The `go-toolchain` replace target added to the ledger. [**Follows from Go until Ambrosia Q5 (review 2026-12-22):** the target is the Ambrosia host at the Ascension handoff.]
 
 ## Exit criteria (draft)
 
-- Incremental re-verify of an unchanged slice takes under 60 s, on one named reference measurement: `core/t_json`, x86_64 lane, warm cache, CPUs 14–15, the pinned image digest, one job at a time. The roadmap's freestanding 16-bit lane entry is gated on this same measurement.
+- Incremental re-verify of an unchanged slice takes under 60 s, on one named reference measurement: `core/t_json`, x86_64 lane, warm cache, CPUs 14–15, the pinned image digest, one job at a time. (An unchanged slice mostly looks results up. The number that an author feels is the re-verify after one function body changed; milestone 2 measures it, and this line should name it too.) The roadmap's freestanding 16-bit lane entry is gated on this same measurement.
 - The dual-run harness passes on the pilot packages across the full corpus. [**Dropped (Andrew, 2026-12-16, Go until Ambrosia Q3, Q5; Rev 9):** the pilots are dropped; the harness and its corpus move to the Ascension handoff, where the asymmetric Go-vs-Ambrosia dual-run runs on the whole corpus.]
 - The port inventory has no gap without a planned Tier 0 mechanism. [**Dropped (Andrew, 2026-12-16, Go until Ambrosia Q1, Q3):** the port inventory is dropped with the C89 host port.]
 - Scoreboard: verify wall time is down against v0.5.0 by more than the A/A band of two pinned runs (reports; blocks from v0.6.1), and handholding does not regress.
 - Horkos verifies every pilot package with no axiomatic annotation, and the per-function cache hit is shown in the inner loop.
-- Horkos's measured run over one full mid-size package is within the inner-loop target (gates v0.6.0 self-verification).
+- Horkos's measured run over one full mid-size package is within the inner-loop target (gates v0.6.0 self-verification). [**Both lines lost their subject on 2026-12-16** (Go until Ambrosia Q3, Q9: no package is ported, so there are no pilots; review 2026-12-22). Question for the grill-me: which C code takes their place. Proposal: three existing cores of different kinds, `t_arena`, `t_str` and `t_pool`, and Horkos's own checker as the mid-size one, with the target as a number.]
 - Total L5 wall time of all cores is down against the frozen v0.4.1 baseline. **Decided (Andrew, 2026-12-10, grill-me C5):** superseded by grill-me C5. The target is set from the measured share of each remaining lever against the v0.4.1 frozen baseline, not carried over as 40%, and the opt-in lanes are outside it.
 - Reconcile opened, repaired, reopened and outstanding pilot findings. Every repair has a failing prior case, a passing replay and a valid control. For a lint miss, verify the rule, location and any rewrite, then rerun the checker. For a false alarm, prove the valid case passes and a real violation still fails. Resolve all defects affecting safety, evidence validity or a frozen contract before freezing it. Any remaining action stays open with a named owner, regression test and explicit future plan item until independently verified.
 - Loop latency is recorded per lane, including the 16-bit DOS lane's boot-versus-work split (today one 15 s budget hides it), so a later freestanding 16-bit lane (roadmap, "Later or undecided") starts from measured numbers.
-- The refinement check runs at the freeze: every frozen slice API carries a refinement check — a weaker precondition and a stronger postcondition — so a caller the old contract excluded is covered by the frozen one [**Added (Andrew, 2026-12-16, Rev 9):** the refinement check (weaker precondition, stronger postcondition) at the freeze (`docs/research/path-to-ambrosia_decisions.md`, "v0.5.1" — Added).]
+- The refinement check runs at the freeze: every frozen slice API carries a refinement check — the precondition is not stronger and the postcondition is not weaker, both at once (milestone 2's "or" names which of the two a change improves; the other may not get worse) — so every caller the old contract served is still served [**Added (Andrew, 2026-12-16, Rev 9):** the refinement check (weaker precondition, stronger postcondition) at the freeze (`docs/research/path-to-ambrosia_decisions.md`, "v0.5.1" — Added).]
 
 ## Open questions
 
 1. *[Regex answered by Rev 8.3 Q14; see above.]* Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
 2. Does the C89 host shell out to `docker`, or speak the API over a socket through `t_os`? [**Moot (Andrew, 2026-12-16, Go until Ambrosia Q1):** there is no C89 host.]
 3. Can goroutine-based gate parallelism map onto the `t_threads` parked pool with zero deviations? [**Moot (Andrew, 2026-12-16, Go until Ambrosia Q1):** gate parallelism stays in the Go host.]
+
+4. **What would this freeze fix too early?** (Review 2026-12-22, read from the headers.) After the freeze a change of these goes through a recorded deprecation. The owned compiler, the microkernel and a capability machine may need them different. Decide each before the freeze:
+
+| Header | Fixed today | Who needs it different |
+| :- | :- | :- |
+| `t_os.h` | 13 open handles, held inside `t_os_t`; paths of at most 255 bytes; `t_os_seek` moves by a `t_i32`; the back ends are POSIX and UART | A compiler with many include files; large files; Windows and macOS |
+| `t_arena.h` | The default alignment is 8, counted from the start of the chunk | Code that stores a 16-byte capability (Morello) and does not ask for more |
+| `t_ring.h` | There is no call that gives a reserved slot back | A producer that fails between the two steps |
+| `t_pool.h` | One generated instance with 4,095 generations; a release does not compare it with the live one | Anything that uses a handle as a right |
+| `t_fmt.h` | One formatted value is at most 32 characters | `printf` of our own library; floating-point output |
+
+A possible way out: freeze the generator's output rules and not one instance.
 
 ## Proposals from the CP 6.2 side quest (2026-12-08; not locked, for the grill-me)
 
@@ -83,7 +95,7 @@ Drafted by the frontier. Horkos (v0.5.0) is a core feature for all C; v0.5.1 is 
 
 ### Reconciliation after the adversarial review (2026-12-08)
 
-- [amend] **One cache key, defined once.** The two key proposals above (used-symbol/TU set; function-granular Horkos verdicts) and the per-harness L5 key (v0.4.1) are one shape: content digests of everything the verdict reads (sources reached, abstracts of callees, harness), plus engine and gate version, options (unwind, profile), toolchain, image, used-symbol set and lemma-library digest. The shape is fixed in v0.5.0 when per-function verdicts first exist; v0.5.1 adds grains, never fields, so the format the C89 host inherits does not change under it. [**Changed (Andrew, 2026-12-16, Go until Ambrosia):** there is no C89 host; the Go host keeps the format and the Ambrosia host inherits it at Ascension.] A stale verdict is a false pass, so a key test proves each field invalidates.
+- [amend] **One cache key, defined once.** The two key proposals above (used-symbol/TU set; function-granular Horkos verdicts) and the per-harness L5 key (v0.4.1) are one shape: content digests of everything the verdict reads (sources reached, abstracts of callees, harness), plus engine and gate version, options (unwind, profile), the content of the tools and libraries it runs (never the image's ID, CP 9.13e; for a per-function verdict neither, see v0.5.0 "What a per-function verdict is keyed on"), used-symbol set and lemma-library digest. The shape is fixed in v0.5.0 when per-function verdicts first exist; v0.5.1 adds grains, never fields, so the format the C89 host inherits does not change under it. [**Changed (Andrew, 2026-12-16, Go until Ambrosia):** there is no C89 host; the Go host keeps the format and the Ambrosia host inherits it at Ascension.] A stale verdict is a false pass, so a key test proves each field invalidates.
 - [new] **The harness-structure wins, scheduled.** The research estimate puts harness structure and caching (30–50% of L5 wall time) ahead of the engine (10–25%). v0.4.1 lands per-harness unwind; v0.5.1 adds concrete-prefix splitting of wide symbolic inputs. Harness concurrency on the bounded runner landed early, in v0.4.0 as CP 7.12a (Andrew's ruling, 2026-12-10): the L5 sum over the cores fell from 924 s to 467 s. Each lands with its before/after row in `docs/bench/l5-baseline.json`.
 - [amend] **The port inventory includes the prover path.** Horkos and the front end are already Tier 0 C89 (v0.5.0) and need no port; the inventory states it, and lists what does: the L5 driver that launches `cbmc`, `goto-cc` and `goto-instrument`, solver timeouts, and the container control it needs. Open question 2 (shell out to `docker` or speak the socket API) gets a milestone here, because v0.6.0 self-verification depends on it.
 - [new] **Measure Horkos's share.** Report the L5 wall-time drop per rung against the v0.4.1 baseline [**Decided (Andrew, 2026-12-10, grill-me C4):** this release decides CBMC's retirement from the automatic nightly audit record. Until then CBMC leaves the gate per property class as Horkos covers it and keeps auditing nightly; a disagreement between the engines opens a blocking finding], so the 10–25% estimate is confirmed or corrected before v0.6.0 plans on it.

@@ -149,6 +149,8 @@
 ]}
 ],
 "open": [
+{"step": "owned-compiler", "question": "Which release gives what the compiler needs before it: a preprocessor, the semantics of all of C89 with each machine's calling convention, a fixed typed intermediate form, an object writer, a linker, the arithmetic helpers, and a test corpus. No release has them today (docs/research/owned-compiler-inputs.md)"},
+{"step": "owned-compiler", "question": "Whether the first compiler covers one machine and one core only (proposal: riscv64, 64-bit integers, no floating point, t_rtmath and then t_arena, its objects linked with tests built by GCC and Clang)"},
 {"step": "olympos-poc", "question": "Which axioms OlympOS holds, and what budget it gets"},
 {"step": "olympos-poc", "question": "How processes talk to each other: the shape of a message and who may block"},
 {"step": "olympos-poc", "question": "Whether the proof goal is full refinement of the abstract specification, or a direction to work towards"},

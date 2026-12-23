@@ -10,7 +10,7 @@ Decision rows Q1–Q20 in `docs/v0.4.0/STATE.md` ("Rev 8.3 decisions"); plan `do
 - **Speculative features leave v0.5.0, their annotation slots kept (Q11).** Z4 recursion and adopted code, and `t_hot_assert` removal (with its exit criterion below), move to v0.5.x after Z6 (`docs/v0.5.1/draft.md`). `t_lower` for C99–C23, GNU and kernel C, and C++ through lowering (milestone 5, decision C3); checking code under other byte widths (B2 amended); the constant-time property (B15's v0.4.1 gate stays) move after v0.6.0 (`docs/v0.6.1/draft.md`). Reference and target twins as a second projection customer go with `tplibc`. **Kept here:** the abstract grammar's slots for byte widths, secrets and recursion measures (about 1 card); their checkers wait, and a lint counts unchecked annotations at every release. Recursion stays in Horkos's scope (all of C).
 - **A symbolic machine model (CP 8.21g P1; a requirement, Andrew 2026-12-17).** Byte width, integer widths and integer representation are parameters of Horkos's abstract carrier from day one, not fixed values. Range and overflow proofs (Z1, Z2) hold at C89's minimum widths for every `CHAR_BIT` of 8 or more. Evaluation-order independence reuses CP 8.32's analysis. Horkos and Kampe check each other: a disagreement is a finding in one of them.
 - **Proof latency and its four cliffs (CP 8.21g P11; Andrew 2026-12-17).** Z6's exit also records per-function figures on Tier 0 slices (cache hit, one-function re-proof, cold; p50 and p95), set beside Zeus's budget of 100 ms / 500 ms / 2 s; they are recorded, not gated. Each cliff has an owner here and a fixture proving it cannot happen:
-  - a module-wide alias summary inside a function key → the per-function verdict cache (keys: abstract, body, callee abstracts);
+  - a module-wide alias summary inside a function key → the per-function verdict cache (its key: "What a per-function verdict is keyed on" below);
   - contract digests over raw text → Z2's canonical form;
   - solver-encoding instability → the proof certificates;
   - global settings (image ID, timeout) inside a per-function key → the per-function cache, with settings moved to a per-run key.
@@ -129,15 +129,54 @@ Three stages are research problems, not only engineering, and are planned as suc
 - **Z3 invariant inference** over interacting domains is a shape analysis in general; the two-step domain split and the residue cap keep it bounded.
 - **Z4 termination** is undecidable in general; Horkos checks a stated variant and never synthesises one.
 
+### Ways to a false "proved" (review 2026-12-22; inputs for the grill-me, nothing decided)
+
+An adversarial review assumed that the engine says `proved` for something false and asked how. Each row names what would catch it. Rows 1 to 4 change what a milestone must show; they are the ones to decide first.
+
+| # | How it happens | What would catch it |
+| :- | :- | :- |
+| 1 | The generator forgets an obligation (a branch, an overflow check) and hashes the rest correctly. The certificate is then valid for a weaker theorem | The checker works out the list of obligations from the source itself. The fault injection of Q20b breaks the **generator** too (a missing branch, a turned inequality, a forgotten overflow check), not only the checker |
+| 2 | Z6 replaces a call by the callee's contract although its `setup` can never be met, its results contradict each other, or its write set is too short | Before a contract is used: `setup` can be met, a returning state exists, every place the callee may write gets an unknown value, and no contract proves itself except by induction |
+| 3 | Z6 comes before Z3b and Z5, so a projected fact may rest on initialisation or arithmetic that nothing has checked yet | A fact is projected only when each step it needs is discharged; the rest stays with CBMC on the whole body |
+| 4 | "Minimum widths" (P1) are taken as the whole machine. Promotions decide the type a sum is done in: `t_u16 * t_u16` is signed where `int` has 32 bits and unsigned where it has 16 | Each expression carries its promoted type per profile. A profile that no lane header matches is `not_checked`, never `proved` |
+| 5 | One region per pointer hides overlap: a character pointer into a struct, an output parameter inside the object it describes, an inner pointer that leaves its array but not the allocation, a pointer one past the end | Track the allocation, its lifetime, the inner object, offset, alignment and which bytes were written, each on its own; one fixture for each |
+| 6 | A solver answer is misread: a timeout, half an answer, or success on another formula | Expected properties are listed before the run and compared after it; anything else is `not_checked` |
+| 7 | A lemma was proved for small values and is used for all | A lemma carries its range, and its use checks it. (`core/t_u64/formal_t_u64_mul.c` proves some products only for small operands) |
+| 8 | Ghost state makes a step look done: reserve, commit without writing, read | A ghost step needs the real step; the unwritten slot fails as uninitialised |
+
+**Residue counts can be bent.** "At most 10% of the cores' loops" needs the list of loops frozen before the milestone, or splitting an easy loop improves the number.
+
+**The first thing to build, so that we could be wrong early:** one function, `t_pool_gen_next` (`core/t_pool/t_pool.c`), from source to checked certificate. Claim: it returns `gen + 1` for 1 to 4094 and 1 for every other input, with no undefined arithmetic. Planted faults: `<` becomes `<=`; the generator leaves out input 4095 and all digests are made again. Stop and think again if either survives, or if the checker must believe the generator's list.
+
+**How small the checker can be (read on 2026-12-22).** A checker of about 550 lines of C exists for one kind of proof only: proofs over plain true-or-false variables that name every step (LRAT). Every checker found for proofs about machine words is far larger, and none covers the step from the C program to the formula. So "a person can read it in an afternoon" holds if our certificates end in LRAT, and if turning words into bits is done, or checked, by code of ours that is counted in the same size. Asking for proofs also costs: in one trial with 21,125 word-level problems, a third fewer were solved within the time limit once proofs were written. The proofs of large problems reach gigabytes; keep each obligation small.
+
+**A contract that says too little is the likelier fault.** In published trials with agents that write code and contract together, 90 to 95% of the programs one verifier accepted carried no postcondition at all, and 11 to 15% of those that passed a check for one still failed hidden tests. Three cheap checks follow: a function with a result and no postcondition is reported; every postcondition is refuted by at least one wrong body; and a changed abstract is shown to the reader before any proof result.
+
 ### Where abstracts live (question for the grill-me)
 
 Tier 0 allows no syntax beyond C89 and no preprocessor beyond `#include` and the include guard, so the reference's `~ [ ... ]` cannot appear in a Tier 0 source. Recommendation: abstracts are structured comments on the prototype in the slice header (beside the existing `@tartarus-*` markers), so the contract lock covers them and they are written before the body (derivation-first, the v0.5.0 "derivation-first slice template" proposal above). Adopted code may carry no abstracts at first: Horkos infers bottom-up summaries, shows them as proposed abstracts, and a shrink-only ratchet counts functions not yet verified.
 
 ### Speed, honestly
 
-- Per-function verdicts are cached by (abstract digest, body digest, callee abstract digests): a body edit that keeps the abstract re-checks one function, and no caller. This is the modular cache v0.5.1 generalises.
+- Per-function verdicts are cached: a body edit that keeps the abstract re-checks one function, and no caller. The key is in the next section. This is the modular cache v0.5.1 generalises.
 - Expected effect on today's L5 wall time (research estimate, to be measured): Horkos alone removes about 10–25%, because most of today's CBMC time is bit-precise value proofs Horkos does not attempt; harness structure, per-harness unwind and caching remove about 30–50% more. Horkos does not help arithmetic equivalence (the CP 6.4 multiplier); the lemma rung and same-structure references do.
 - Therefore the v0.5.0 speed exit is stated per rung, against `docs/bench/l5-baseline.json`, not as one headline number.
+
+### What a per-function verdict is keyed on
+
+[amend 2026-12-22, review during CP 9.13e] The first form of this key was the abstract, the body and the callees' abstracts. That is too little: a changed `typedef`, constant, macro, target width or lemma would have left an old verdict in use. The rule is the one the gate cache and the proof cache follow today (`docs/gate-keys.md`): **a verdict is keyed on everything the proof read.**
+
+- **From the code:** the function's abstract and its preprocessed body; every type, constant, macro value, string literal and file-scope object they reach, with its declaration; the abstract of every callee, and of every function an indirect call may reach.
+- **From the question:** the list of obligations and the target profile (byte width, integer widths, representation).
+- **From the engine:** its version, the lemma library, and each option that can change an answer.
+- **Not in the key:** the image, time limits and the number of processors. That needs two things: nothing but `proved` and `refuted` is stored (never a timeout, `not_checked` or an interrupted run), and the engine reads nothing from its surroundings that the record below does not show. The sampled audit re-proves a share of the hits to test the second.
+- **One way to read.** The engine reads its input through one interface that records what was asked. The key is made from that record, and a read that bypasses it fails the run. A list written by hand would be wrong sooner or later.
+
+**What the per-function verdicts do not say.** Each one assumes its callees' abstracts. So every run, cached or not, puts them together again: every callee is `proved`; a declared gap below a function makes its result an assumption that the report names, never `proved`; every cycle in the call graph has a measure that gets smaller; no `setup` is impossible to meet; and all verdicts have the same target profile and the same set of linked files. This step is cheap and is never cached.
+
+**Exit for the cache:** one fixture for each kind of input above, where a change to that input alone changes the key; a read outside the interface fails; the sampled audit of today's caches (`TARTARUS_CACHE_AUDIT`) covers these entries too.
+
+**Question for the grill-me:** the order above puts this cache after Z6, but Z6's exit records the time of a cache hit. Either the key and the store land before Z6 (recommended: it is the recording interface that is hard to add later), or that figure leaves Z6's exit.
 
 ### Methods borrowed, products not
 

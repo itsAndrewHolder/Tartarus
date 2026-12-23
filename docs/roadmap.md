@@ -48,7 +48,7 @@ A citation of the form `file:line` was right on the date of its section. The fil
 | v0.5.1 | Freeze the core APIs and the Standard Library additively, and make the verify loop fast |
 | v0.6.0 | "Tempering": the msvcrt.dll stress test's lessons fixed in the Go host and the C slices; the owned C89 front end replaces libclang, and Cppcheck's fate is decided beside it |
 | v0.6.1 | Harden v0.6.0; the RSI scoreboard runs itself and blocks on regressions |
-| v0.6.x | Breadth: wave 2 lanes and domains as table rows written once in C |
+| v0.6.x | Breadth: wave 2 lanes and domains as table rows of the Go runner (ported once, at Ascension) |
 | v0.7.0 | "Crucible": as-deployed verification |
 | v0.7.1 | Harden and measure v0.7.0 (the X.Y.1 pattern) |
 | v0.8.0 | "Firewall": agent-era trust (test provenance, tautology detection, independent spec oracles) |
@@ -106,9 +106,9 @@ Owning our own libc is an extreme goal, and assembly is the unknown. Tartarus fi
 2. No scoreboard row regresses, and the handholding row improves.
 3. The mediocre agent's TartarusBench pass rate meets a set target, with a near-zero loop rate, and every escalation is a ready decision.
 4. No gate defect or stale fixture reaches an agent.
-5. The Crucible gates (v0.7.0) are green on Tartarus's own release.
+5. The Crucible gates (v0.7.0) are green on Tartarus's own release: its C slices and the seed path (the Go host is outside, Go until Ambrosia Q5).
 
-Both former open points are settled (Andrew, 2026-12-10, v0.4.1 grill-me C7): criterion 5 makes the gate wait for v0.7.0 and then for two more releases, and v0.7.0's draft now gates on the criteria instead of only "assessing and reporting" them.
+Both former open points are settled (Andrew, 2026-12-10, v0.4.1 grill-me C7): criterion 5 makes the gate wait for v0.7.0 and then for two more releases, and v0.7.0's draft now gates on the criteria instead of only "assessing and reporting" them. **Open again (review 2026-12-22):** the paragraph above says "two consecutive releases", this one v0.7.0 "and then two more"; that is two releases or three, and v0.7.0 cannot itself wait for a second release. For Andrew at the v0.7.0 grill-me. Criteria 3 ("a set target") and 4 need a number and a way to count before then.
 
 The libc architecture recorded on 2026-12-07 (`tplibc-core`, `tplibc-hosted`, `tglibc`; no combined libc) and the Tier -1 design below stay valid; only their schedule moves behind this gate. They are no longer v0.7.0–v0.8.0 work.
 

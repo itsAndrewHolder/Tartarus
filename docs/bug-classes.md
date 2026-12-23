@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 94 classes, 136 items, 59 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 95 classes, 137 items, 59 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -151,7 +151,7 @@ Counts: 94 classes, 136 items, 59 decisions, 4 risks; 3 classes are ruled except
 | :- | :- | :- | :- | :- | :- |
 | `TC-LINEAGE` | a construct every GCC, Clang and Open Watcom accepts beyond C89, or a behaviour they share by accident | `gate:L1-gcc` (v0.4.0): strict C89 compile; `gate:L1-clang` (v0.4.0): strict C89 compile; `lane:tinycc` (v0.4.1): a fourth lineage executes every slice |  |  |  |
 | `TC-UBOPT` | the optimiser exploits undefined behaviour | `gate:L4-gcc-O2` (v0.4.0): optimised build; `gate:L4-clang-O2` (v0.4.0): optimised build; `gate:L4-asan-ubsan` (v0.4.0): UB on executed paths; `gate:L5-cbmc` (v0.4.0): all inputs |  |  |  |
-| `TC-OPTEQUIV` | behaviour changes between optimisation levels | `gate:L4-diff-exec` (v0.4.0): O0 and O2 outputs equal |  |  |  |
+| `TC-OPTEQUIV` | behaviour changes between optimisation levels | `gate:L4-diff-exec` (v0.4.0): gcc -O2, clang -O2 and the other lanes give equal outputs; the -O0 runs are compared from CP 12.22 on (not today) |  |  |  |
 | `TC-HOSTENV` | a verdict depends on the host (locale, time zone, paths, directory order, CPU count) | `check:reproducible-build` (v0.4.0): reproducible builds; `gate:repro-contortion` (v0.4.1): verdicts bit-identical across host settings |  |  |  |
 
 ## charset
@@ -159,6 +159,7 @@ Counts: 94 classes, 136 items, 59 decisions, 4 risks; 3 classes are ruled except
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
 | `CS-EBCDIC` | an ASCII execution character set assumed | `kampe:charset` (v0.4.1): literals re-encoded to EBCDIC, output compared after converting back |  |  |  |
+| `TEXT-HIDDEN` | source text that reads differently from what the compiler sees (bidirectional or invisible characters) | `card:9.15` (v0.4.0): bidirectional and invisible characters refused before preprocessing |  |  |  |
 
 ## limits
 

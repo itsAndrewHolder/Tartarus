@@ -234,6 +234,24 @@ Each simulator also carries programs that must fail, so we can tell when it stop
 7. Every rule has a fix, or a hint with an example.
 8. The full suite is green at the release commit.
 
+## Review of 2026-12-22 (inputs for the grill-me's follow-up, nothing decided)
+
+An adversarial review asked how this release could pass and still miss a class of bug.
+
+**Work that v0.4.0 does already.** m0 "Exported code is linted" is CP 9.13f; the size of every core in m4 starts from CP 9.13g's table (unused runtime bytes and 32-bit DOS stay here); m0 "9.4 and 18.8 apply on Tiers 1 to 3" is CP 13.6d. When those cards are closed, the rows here use their evidence and nothing is built twice.
+
+**"Has a catcher that has run" is weaker than it reads.**
+
+- *It ran* is not *it compared*. The register said that `L4-diff-exec` compares the `-O0` and `-O2` outputs; only the `-O2` builds record a trace (`internal/gates/layer4.go`), and the gate passes when it compared nothing. The text is corrected; the `-O0` runs join at CP 12.22, or earlier if Andrew takes the card proposed in `docs/v0.4.0/research/guard-holes-2026-12-22.md`. The same question belongs to every row: which two things were compared, and how many?
+- *On a core slice* is too little where a lane skips almost every slice, as sparc64 does today. A row should name the slice and the lane that showed it.
+- *A guard with a lower and an upper bound* is accepted before a narrowing conversion without comparing the bounds with the target's range (`tools/tartarus-lint/src/checks_misra25.cpp`). A guard that lets 100000 through before a 16-bit conversion belongs among the guard-fire tests.
+- *Thin contracts* pass every gate. A function that returns a value and promises nothing about it is a report today (`docs/v0.4.1/details.md`). Proposed: every important postcondition is refuted by at least one wrong body, and the abstract shows what was refuted.
+- *A tool that failed quietly* passes in 17 gates and 7 scripts or tests; the list, with what was run and what was only read, is `docs/v0.4.0/research/guard-holes-2026-12-22.md`. m0's guard-fire tests should cover the tool wrappers too.
+
+**A test of the completeness claim (one day; proposed as exit criterion 9).** Someone who has not read the register gets only the headers of ten small public functions, chosen by a fixed rule, and writes 30 wrong bodies, at least one per function being a believable misreading of its text. Each runs through the full check. One fault that no class covers fails the claim "every class is known". One that a class covers and nothing catches fails that class. 30 catches prove nothing for good, but they are the first evidence that does not come from the register's own authors.
+
+**Measuring agents.** Fewer than about 100 seeded tasks cannot show a change of 10 points, so the 12 tasks of TartarusBench v1 can report and not compare. Record the number of repair rounds: published trials gain most of what they gain in the first five.
+
 ## Rules for this release
 
 - No guard is removed or loosened without Andrew's signed ruling.
