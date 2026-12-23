@@ -76,9 +76,9 @@ Plan revision Rev 8.3 (the grill-me on the plan of attack, decision rows Q1–Q2
 | 12.1 | `L4-wasm32` lane | E3 WASM build and Foundry's WASM domain move with it (a mission change by Andrew) |
 | 12.2 | wasm-only false-failure guard (second interpreter) | |
 | 12.3 | `export --wasm` | |
-| 12.5 | AArch64 user-mode lane | **Returned to v0.4.1, m9 (Andrew, 2026-12-23)**; this row stays as the record |
-| 12.6 | Thumb-2 user-mode lane | 32-bit non-x86 meanwhile: `L3-armv6m`, LEON3; reuses the runner of 12.5 |
-| 12.7 | RISC-V 64 user-mode lane | |
+| 12.5 | AArch64 user-mode lane | **Returned to v0.4.1 (Andrew, 2026-12-23)**; this row stays as the record |
+| 12.6 | Thumb-2 user-mode lane | **Returned to v0.4.1 (Andrew, 2026-12-23)**; this row stays as the record |
+| 12.7 | RISC-V 64 user-mode lane | **Returned to v0.4.1 (Andrew, 2026-12-23)**; this row stays as the record |
 | 12.23 | `hpc_accel` triage, `scalar_ref`, `L4-accel-diff` | E3 HPC build and Foundry's HPC domain move with the chain |
 | 12.24 | Hand-written SIMD `.S` kernels as Tier 0 | not Tier -1 (`docs/roadmap.md`, Tier -1) |
 | 12.25 | NEON `hpc_accel` under `qemu-aarch64` | needs 12.5, which v0.4.1 builds |

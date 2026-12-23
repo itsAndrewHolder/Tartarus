@@ -513,7 +513,13 @@
       "id": "v041-aarch64",
       "source": "docs/v0.4.1/grill_me_questions_decisions.md",
       "anchor": "| ARM64 lane | The ARM64 user-mode lane (CP 12.5) returns to v0.4.1",
-      "summary": "the ARM64 user-mode lane (CP 12.5) returns to v0.4.1; Thumb-2, RISC-V 64 and WebAssembly stay in v0.6.x"
+      "summary": "the ARM64 user-mode lane (CP 12.5) returns to v0.4.1"
+    },
+    {
+      "id": "v041-thumb2-riscv64",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Thumb-2 and RISC-V 64 lanes |",
+      "summary": "the Thumb-2 and RISC-V 64 user-mode lanes (CP 12.6, 12.7) return to v0.4.1; WebAssembly stays in v0.6.x"
     },
     {
       "id": "v041-bsd",
@@ -1486,6 +1492,38 @@
         "card:arch-facts"
       ],
       "note": "CP 12.5: ARM64 programs under qemu-aarch64 -cpu max; generated t_atomic and t_ctx"
+    },
+    {
+      "id": "lane:L3-riscv64-user",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-thumb2-riscv64",
+      "names": [
+        "L3-riscv64-user"
+      ],
+      "after": [
+        "card:arch-facts",
+        "lane:L3-aarch64-user"
+      ],
+      "note": "CP 12.7: RISC-V 64 programs under qemu-riscv64; its t_atomic and t_ctx rows come from CP 12.20"
+    },
+    {
+      "id": "lane:L3-thumb2-user",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-thumb2-riscv64",
+      "names": [
+        "L3-thumb2-user"
+      ],
+      "after": [
+        "card:arch-facts",
+        "lane:L3-aarch64-user"
+      ],
+      "note": "CP 12.6: Thumb-2 (ARMv7-A) programs under qemu-arm; own t_atomic and t_ctx rows"
     },
     {
       "id": "lane:armv5",

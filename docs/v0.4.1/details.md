@@ -149,7 +149,7 @@ Estimate: about 2 checkpoints for the backend, which the macOS row needs in any 
 
 **Legacy BIOS (`lane:bios-x86`).** The DOS lanes start through a BIOS today, but FreeDOS does it, not our code, and `lane:L2-x86-bare32` is loaded by QEMU itself. Tried in QEMU: a 512-byte boot sector of ours loads 6,116 bytes, enters 32-bit mode and calls C; on an emulated 486 with 16 MB, one million random atomic operations equal the C model and the SHA-256 is right. The boot sector is startup code, so the startup generator writes it. Estimate: less than 1 checkpoint after `lane:L2-x86-bare32`. The 64-bit start from a BIOS belongs to OlympOS.
 
-**macOS (`asm:macho-variants`).** The x86_64 instructions are the Linux ones; section lines and the leading underscore differ. The arm64 rows of `t_atomic` and `t_ctx` come from the ARM64 lane in m9 ("The ARM64 lane" below), where they are tested as Linux files under `qemu-aarch64 -cpu max` in the image. They begin with `bti c` and avoid `x18`. From memory, not checked here: macOS has no `pipe2`, `accept4` or `futex` by those names, and only a hint for binding a thread to a processor. The macOS card checks this against the SDK, and the C-library backend gets a second form for each.
+**macOS (`asm:macho-variants`).** The x86_64 instructions are the Linux ones; section lines and the leading underscore differ. The arm64 rows of `t_atomic` and `t_ctx` come from the ARM64 lane in m9 ("The ARM64, RISC-V 64 and Thumb-2 lanes" below), where they are tested as Linux files under `qemu-aarch64 -cpu max` in the image. They begin with `bti c` and avoid `x18`. From memory, not checked here: macOS has no `pipe2`, `accept4` or `futex` by those names, and only a hint for binding a thread to a processor. The macOS card checks this against the SDK, and the C-library backend gets a second form for each.
 
 **Does this ever end?** (Andrew's question, 2026-12-23: Plan 9, Haiku and others.) A system differs from the others in four things: how arguments are passed, the file format of assembly, the numbers and calls of the system, and the sizes of the C types. The first three are tables and one backend; the fourth is a generated header. Two systems nobody aimed at were tried the same day:
 
@@ -167,25 +167,31 @@ Plan 9 needed the type header of the Windows lane (`long` has 32 bits, pointers 
 2. **Expected to work, no lane:** it has a POSIX C library. DragonFly, Haiku and illumos belong here. The exported tests are run by hand when someone asks.
 3. **A port:** it has its own way in everything, as Plan 9. The port kit says what to supply: a type header, a row in each table and the calls of `t_os` (27 on Linux). The exported tests say when it is done.
 
-## The ARM64 lane (Andrew, 2026-12-23)
+## The ARM64, RISC-V 64 and Thumb-2 lanes (Andrew, 2026-12-23)
 
-Rev 8.3 Q2 moved the lane out of v0.4.0 (CP 12.5), and the five lanes that returned on 2026-12-17 (P3) were others. Andrew brought it back on 2026-12-23, by the lane rule: he named it. Its place in m9 is the agent's proposal, like the order of the other milestones. It shows no bug class of its own. Unsigned `char` has the DOS lanes and `L4-unsigned-char`, weak ordering has `lane:litmus`. It is here because this release writes the first ARM64 assembly anyway, and because phones, Macs and `tglibc` need ARM64.
+Rev 8.3 Q2 moved the three lanes out of v0.4.0 (CP 12.5, 12.7, 12.6), and the five lanes that returned on 2026-12-17 (P3) were others. Andrew brought them back on 2026-12-23, by the lane rule: he named them, ARM64 first and the other two because they reuse its runner. WebAssembly stays in v0.6.x. Their place in m9 is the agent's proposal, like the order of the other milestones.
 
-The specification is the card of CP 12.5 in `docs/v0.4.0/checkpoints/M12.md`. Since it was written, five things changed:
+None shows a bug class of its own. Unsigned `char` has the DOS lanes and `L4-unsigned-char`, weak ordering has `lane:litmus`. ARM64 is here because this release writes the first ARM64 assembly anyway, and because phones, Macs and `tglibc` need it.
 
-1. **Assembly is generated.** The ARM64 bodies of `t_atomic` and `t_ctx` become rows of `arch/ops/atomics.json` and of CP 9.14's table, and the startup a row of the startup table (`card:arch-facts`). The two runtime functions of the card's step 9 are part of the system-call file that `internal/osgen` writes for each processor; it knows four today, and ARM64 becomes the fifth.
-2. **Landing marks.** Every entry begins with `bti c`, no file uses `x18`, and the tests run under `qemu-aarch64 -cpu max`. A test that traps catches its own signal, or the host keeps a crash record.
-3. **The gate has an account** (CP 9.13h, 9.13i): it shows which programs it built and ran.
-4. **The runner is new.** CP 12.19 makes `internal/gates/layer3_xarch.go` for ARMv6-M, which boots a whole machine and reads a serial port. This lane runs one program under `qemu-aarch64`, so it brings its own runner, which the Thumb-2 and RISC-V 64 lanes then reuse.
-5. **`L4-diff-exec` includes the lane when it lands,** since CP 12.22 is finished by then.
+The specifications are the three cards in `docs/v0.4.0/checkpoints/M12.md`. Since they were written, five things changed:
 
-What it does not show: the emulator runs on an x86 processor, which orders memory more strictly than ARM64 does, so a missing barrier can pass here; `lane:litmus` is the check for that.
+1. **Assembly is generated.** The bodies of `t_atomic` and `t_ctx` become rows of `arch/ops/atomics.json` and of CP 9.14's table, and each startup a row of the startup table (`card:arch-facts`). The two runtime functions of step 9 are part of the system-call file that `internal/osgen` writes for each processor; it knows four today.
+2. **Landing marks.** On ARM64 every entry begins with `bti c`, no file uses `x18`, and the tests run under `qemu-aarch64 -cpu max`. A test that traps catches its own signal, or the host keeps a crash record.
+3. **Each gate has an account** (CP 9.13h, 9.13i): it shows which programs it built and ran.
+4. **The runner is new, and shared.** CP 12.19 makes `internal/gates/layer3_xarch.go` for ARMv6-M, which boots a whole machine and reads a serial port. These lanes run one program under `qemu-aarch64`, `qemu-riscv64` or `qemu-arm`: one runner, three rows.
+5. **`L4-diff-exec` includes each lane when it lands,** since CP 12.22 is finished by then.
 
-**Open, for the follow-up grill-me: a real ARM64 Linux kernel.** By Andrew's rule (CP 7.13 risk review, Q2) a processor family that ships our own system-call code also gets a row in `L3-kernel`. The card's lane is freestanding: it writes and exits, and runs no `t_os`. Two ways: this lane alone now, and `t_os` for ARM64 Linux with its kernel row later, at the latest before `tglibc` uses either; or both here.
+| Lane | What v0.4.0 brings already | What is left | Estimate |
+| :- | :- | :- | :- |
+| ARM64 (12.5), first | nothing | the runner, and the ARM64 rows | 1 to 2 checkpoints |
+| RISC-V 64 (12.7) | the `t_atomic` and `t_ctx` rows, with `L3-riscv64-virt` (CP 12.20) | the startup, the runtime functions and the lane record | less than 1 |
+| Thumb-2 (12.6) | the divide helpers, with `L3-armv6m` (CP 12.19) | its own rows, since ARMv6-M has no `LDREX`/`STREX`, and a runtime library for float and 64-bit arithmetic | about 1 |
 
-The Thumb-2, RISC-V 64 and WebAssembly user-mode lanes stay in v0.6.x. No bug class needs them.
+The compilers and emulators are in the image. All three are full tier: they never slow the edit loop, but a close runs them.
 
-Estimate: 1 to 2 checkpoints for the lane, and about 1 more with `t_os` and the kernel row. The compiler and the emulator are in the image. The lane is full tier, so it never slows the edit loop.
+What they do not show: the emulator runs on an x86 processor, which orders memory more strictly than these three do, so a missing barrier can pass here; `lane:litmus` is the check for that.
+
+**Open, for the follow-up grill-me: real Linux kernels for them.** By Andrew's rule (CP 7.13 risk review, Q2) a processor family that ships our own system-call code also gets a row in `L3-kernel`. The cards' lanes are freestanding: they write and exit, and run no `t_os`. Two ways: these lanes alone now, and `t_os` with a kernel row for a processor later, at the latest before `tglibc` uses either; or both here. `t_os` with its kernel row is about 1 checkpoint more for each processor, and ARM64 matters most.
 
 ## Prove the guards, simplify the rest (Andrew, 2026-12-19)
 

@@ -176,6 +176,7 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 | UEFI start on a PC (`lane:uefi-x64`) | UEFI firmware in QEMU starts our program with nothing under it. The core tests pass, then the program takes the machine over from the firmware and passes them again | FIRMWARE |
 | Legacy BIOS start on a PC (`lane:bios-x86`) | A PC BIOS in QEMU loads our generated boot sector, which starts the same 32-bit program as `lane:L2-x86-bare32`; the core tests pass on an emulated 486 | FIRMWARE |
 | ARM64 Linux programs (`lane:L3-aarch64-user`) | CP 12.5's card, brought back: every slice that runs freestanding passes on an emulated ARM64 processor that enforces landing marks, `t_atomic`, `t_spinlock` and `t_ctx` included, and `L4-diff-exec` compares the lane | ARM64 |
+| RISC-V 64 and Thumb-2 Linux programs (`lane:L3-riscv64-user`, `lane:L3-thumb2-user`) | CP 12.7 and 12.6, brought back: the same as for ARM64, on its runner; on Thumb-2 the startup provably runs in Thumb state | ARM64 |
 | ARMv5 bare (`lane:armv5`) | A misaligned load returns wrong data and the lane catches it | RULINGS |
 | SPARC follow-ups | LEON Linux boots or the reason is recorded; SPARC float modes have an independent check | RISKS, LAST |
 | Device register order and barriers | A rule and a failing example cover register byte order and missing barriers | DOMAIN |
@@ -300,7 +301,7 @@ Rulings before 2026-12-19 use the old numbers.
 | Code | Section of `details.md` |
 | :- | :- |
 | ARCH | Arch facts: startup and memory map |
-| ARM64 | The ARM64 lane |
+| ARM64 | The ARM64, RISC-V 64 and Thumb-2 lanes |
 | CHERI | CHERI lanes |
 | CONTORT | Every bug class caught: the contortion scope |
 | COST | Proposals from the verification-cost research |

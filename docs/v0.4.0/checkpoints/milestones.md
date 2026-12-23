@@ -94,10 +94,10 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 
 ## M12: Platforms, domains and Windows
 
-**Purpose.** Add the lanes v0.4.0 keeps (Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, call gates and call-plan FFI. Rev 8.3 Q2 (2026-12-12) moved wasm32, the ARM and RISC-V user-mode lanes, HPC acceleration, the GPU map lane and MPI (12.1–12.3, 12.5–12.7, 12.23–12.32) to wave 2 after v0.6.0, as lane-table rows written once in C. The AArch64 lane (12.5) came back to v0.4.1 on 2026-12-23. Finish the user-facing platform story: forge CI templates with a cost guard, remote Windows, Docker Desktop, plain-folder onboarding and `tartarus cc`.
+**Purpose.** Add the lanes v0.4.0 keeps (Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, call gates and call-plan FFI. Rev 8.3 Q2 (2026-12-12) moved wasm32, the ARM and RISC-V user-mode lanes, HPC acceleration, the GPU map lane and MPI (12.1–12.3, 12.5–12.7, 12.23–12.32) to wave 2 after v0.6.0, as lane-table rows written once in C. The AArch64, Thumb-2 and RISC-V 64 lanes (12.5–12.7) came back to v0.4.1 on 2026-12-23. Finish the user-facing platform story: forge CI templates with a cost guard, remote Windows, Docker Desktop, plain-folder onboarding and `tartarus cc`.
 **Entry condition.** `v0.4.0-m11` tagged; `export` (11.9), `t_os` (7.12), `t_host` (7.20) and the sync hook contract (9.8) exist.
 **Exit condition.** Each lane-adding checkpoint has recorded its live `doctor` probe, Dir 1.1 profile, ledger entry and measured image delta; the Win32 `t_host` fixture passes under `L4-win-exec`; the final all-lane diff-exec (12.22, re-cut by Rev 8.3 Q2 to the lanes v0.4.0 keeps) passes after Wine noise-guard classification; MMIO fixtures pass on LEON3 and RISC-V with no integer→pointer conversion; nothing billable runs without `--allow-paid-runners`; `CC="tartarus cc" make` builds the reference project with 0 orphans.
-**Checkpoints.** 12.1 … 12.37, plus 12.13a (38 rows; 21 active, 16 moved to wave 2 by Rev 8.3 Q2, one of them (12.5) to v0.4.1 since; 12.11 closes with 12.10; 12.13a added by Andrew 2026-12-22 during CP 9.13d)
+**Checkpoints.** 12.1 … 12.37, plus 12.13a (38 rows; 21 active, 16 moved to wave 2 by Rev 8.3 Q2, three of them (12.5–12.7) to v0.4.1 since; 12.11 closes with 12.10; 12.13a added by Andrew 2026-12-22 during CP 9.13d)
 
 ## M13: Reference domains and self-audit
 

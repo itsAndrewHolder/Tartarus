@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 99 classes, 143 items, 64 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -294,6 +294,7 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `v041-A19` | `docs/v0.4.1/grill_me_questions_decisions.md` | work per input size, half-updated state and call order each get a catcher in v0.4.1 |  |
 | `v041-uefi` | `docs/v0.4.1/grill_me_questions_decisions.md` | a UEFI start lands in v0.4.1: bare metal needs it |  |
 | `v041-macos-asm` | `docs/v0.4.1/grill_me_questions_decisions.md` | the macOS plan includes the atomics and t_ctx |  |
-| `v041-aarch64` | `docs/v0.4.1/grill_me_questions_decisions.md` | the ARM64 user-mode lane (CP 12.5) returns to v0.4.1; Thumb-2, RISC-V 64 and WebAssembly stay in v0.6.x |  |
+| `v041-aarch64` | `docs/v0.4.1/grill_me_questions_decisions.md` | the ARM64 user-mode lane (CP 12.5) returns to v0.4.1 |  |
+| `v041-thumb2-riscv64` | `docs/v0.4.1/grill_me_questions_decisions.md` | the Thumb-2 and RISC-V 64 user-mode lanes (CP 12.6, 12.7) return to v0.4.1; WebAssembly stays in v0.6.x |  |
 | `v041-bsd` | `docs/v0.4.1/grill_me_questions_decisions.md` | OpenBSD, FreeBSD and NetBSD lanes in v0.4.1, on a t_os that calls the C library |  |
 | `v041-bios` | `docs/v0.4.1/grill_me_questions_decisions.md` | a legacy BIOS start lands in v0.4.1 |  |

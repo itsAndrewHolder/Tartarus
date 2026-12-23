@@ -126,10 +126,11 @@ Detail: `details.md`, "Firmware start, macOS and the BSDs".
 | Lane rule | A system gets a lane if it shows a class of bug no other lane shows, or if Andrew names it. With a POSIX C library it is expected to work without one. A system that differs in everything is a port. | With | Andrew was wary of "a whack-a-mole situation that we never see the end of". |
 | Float traps | The float tests run once more with floating-point traps on. | With | Found on Plan 9; Linux shows it too. |
 
-## Later ruling (Andrew, 2026-12-23, after CP 9.13h)
+## Later rulings (Andrew, 2026-12-23, after CP 9.13h)
 
-Detail: `details.md`, "The ARM64 lane".
+Detail: `details.md`, "The ARM64, RISC-V 64 and Thumb-2 lanes".
 
 | Q# | Decision | Option | Notes / conditions |
 | :- | :- | :- | :- |
-| ARM64 lane | The ARM64 user-mode lane (CP 12.5) returns to v0.4.1. Supersedes Rev 8.3 Q2 for this card. | With | m9 is the agent's proposal. Open: whether a real ARM64 Linux kernel comes with it. Thumb-2, RISC-V 64 and WebAssembly stay in v0.6.x. Andrew: "Let's move the ARM64 lane to 0.4.1 plan". |
+| ARM64 lane | The ARM64 user-mode lane (CP 12.5) returns to v0.4.1. Supersedes Rev 8.3 Q2 for this card. | With | m9 is the agent's proposal. Open: whether real Linux kernels come with it. Andrew: "Let's move the ARM64 lane to 0.4.1 plan". |
+| Thumb-2 and RISC-V 64 lanes | The Thumb-2 and RISC-V 64 user-mode lanes (CP 12.6, 12.7) return to v0.4.1 too. Supersedes Rev 8.3 Q2 for these cards. | Own | WebAssembly stays in v0.6.x. Andrew: "Why not throw Thumb-2 and RISC-V 64 user mode in 0.4.1 as well since they're cheap. The WebAssembly thing can wait." |
