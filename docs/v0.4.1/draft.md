@@ -175,6 +175,7 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 | ppc64 big-endian (`lane:ppc64be`) | Runs with function descriptors and double-double `long double` | RULINGS |
 | UEFI start on a PC (`lane:uefi-x64`) | UEFI firmware in QEMU starts our program with nothing under it. The core tests pass, then the program takes the machine over from the firmware and passes them again | FIRMWARE |
 | Legacy BIOS start on a PC (`lane:bios-x86`) | A PC BIOS in QEMU loads our generated boot sector, which starts the same 32-bit program as `lane:L2-x86-bare32`; the core tests pass on an emulated 486 | FIRMWARE |
+| ARM64 Linux programs (`lane:L3-aarch64-user`) | CP 12.5's card, brought back: every slice that runs freestanding passes on an emulated ARM64 processor that enforces landing marks, `t_atomic`, `t_spinlock` and `t_ctx` included, and `L4-diff-exec` compares the lane | ARM64 |
 | ARMv5 bare (`lane:armv5`) | A misaligned load returns wrong data and the lane catches it | RULINGS |
 | SPARC follow-ups | LEON Linux boots or the reason is recorded; SPARC float modes have an independent check | RISKS, LAST |
 | Device register order and barriers | A rule and a failing example cover register byte order and missing barriers | DOMAIN |
@@ -198,7 +199,7 @@ Each simulator also carries programs that must fail, so we can tell when it stop
 | `t_os` through the C library (`os:t_os-libc`) | One backend calls the system's own C library and takes every number from its headers. The BSDs and macOS use it, so it comes first | FIRMWARE |
 | BSD lanes (`lane:bsd-exec`) | All cores and their tests run on OpenBSD, FreeBSD and NetBSD in QEMU, once with two processors and once with one. | FIRMWARE |
 | macOS backend and runtime (`os:t_os-macos`, `rt:macho`) | `t_os` works through libSystem on x86_64 and arm64, with its numbers taken from the system's headers and a thread handle that may be a pointer | RULINGS, FIRMWARE |
-| Atomics and `t_ctx` for macOS (`asm:macho-variants`) | Both cores pass on x86_64 and arm64, generated from the tables of CP 9.14 and 12.8, so every core exports for macOS. The arm64 files are the first ones, carry landing marks, and pass under an emulated processor that enforces the marks | FIRMWARE |
+| Atomics and `t_ctx` for macOS (`asm:macho-variants`) | Both cores pass on x86_64 and arm64, generated from the tables of CP 9.14 and 12.8, so every core exports for macOS. The arm64 instructions are those of `lane:L3-aarch64-user` (m9); only the object format and the names differ | FIRMWARE |
 | Darling lane (rest of `probe:darling`, `lane:darling`) | macOS programs run in the extended image, with its size measured | RULINGS |
 | Mach-O checks and remote Mac (`check:macho-static`, `remote:macos-ssh`) | Static checks pass; running on the user's own Mac is off by default | RULINGS |
 
@@ -299,6 +300,7 @@ Rulings before 2026-12-19 use the old numbers.
 | Code | Section of `details.md` |
 | :- | :- |
 | ARCH | Arch facts: startup and memory map |
+| ARM64 | The ARM64 lane |
 | CHERI | CHERI lanes |
 | CONTORT | Every bug class caught: the contortion scope |
 | COST | Proposals from the verification-cost research |

@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 99 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 99 classes, 143 items, 64 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -48,7 +48,7 @@ Counts: 99 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled except
 | `INT-MINRANGE` | int or long assumed to hold more than its minimum C89 range | `lane:dos16` (v0.4.0): int at 16 bits; `lane:i386-gcc` (v0.4.0): long at 32 bits; `lane:win-llp64-mingw` (v0.4.0): long at 32 bits on a 64-bit CPU; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  |  |
 | `INT-ONES` | two's complement assumed (ones' complement and sign-magnitude are legal C89) | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no bitwise operations on possibly negative signed values; `horkos:symbolic-model` (v0.5.0): proved for every legal machine shape |  |  | `pilot:msvcrt` (v0.5.0) |
 | `INT-PAD` | integer types assumed to have no padding bits or trap representations | `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `rule:repr-reliance` (v0.4.1): no reads of an object's bytes outside a plain copy |  |  | `pilot:msvcrt` (v0.5.0) |
-| `CHAR-SIGN` | plain char signedness assumed | `lane:dos16` (v0.4.0): unsigned plain char (Open Watcom); `lane:dos32` (v0.4.0): unsigned plain char; `gate:L4-unsigned-char` (v0.4.1): -funsigned-char build and diff-exec on x86_64 |  |  |  |
+| `CHAR-SIGN` | plain char signedness assumed | `lane:dos16` (v0.4.0): unsigned plain char (Open Watcom); `lane:dos32` (v0.4.0): unsigned plain char; `gate:L4-unsigned-char` (v0.4.1): -funsigned-char build and diff-exec on x86_64; `lane:L3-aarch64-user` (v0.4.1): unsigned plain char, on a 64-bit machine |  |  |  |
 | `INT-NARROW` | a conversion loses value or changes sign | `gate:L1-gcc` (v0.4.0): -Wconversion, -Wsign-conversion; `gate:L1-clang` (v0.4.0): -Wconversion, -Wsign-conversion |  |  |  |
 | `INT-WRAP` | unsigned arithmetic wraps where it was not meant to | `gate:L4-asan-ubsan` (v0.4.0): unsigned-integer-overflow; `gate:L5-cbmc` (v0.4.0): --unsigned-overflow-check |  |  |  |
 
@@ -120,7 +120,7 @@ Counts: 99 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled except
 | `ABI-SYMNAME` | assembly symbols assume one name decoration | `lane:dos16` (v0.4.0): Watcom trailing underscore; `lane:win-llp64-mingw` (v0.4.0): PE/COFF names; `check:macho-static` (v0.4.1): Mach-O leading underscore |  |  |  |
 | `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows; `card:9.14` (v0.4.0): SPARC window-flush row in the ABI table, clobber test on SPARC |  |  |  |
 | `ABI-RESERVEDREG` | hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64) | `check:macho-static` (v0.4.1): no x18 in arm64 assembly |  |  |  |
-| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `card:9.14` (v0.4.0): L4-asm-check reads the first instruction of every global x86_64 function; `asm:macho-variants` (v0.4.1): its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function |  |  |  |
+| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `card:9.14` (v0.4.0): L4-asm-check reads the first instruction of every global x86_64 function; `lane:L3-aarch64-user` (v0.4.1): its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function |  |  |  |
 | `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
 | `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
 | `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |
@@ -294,5 +294,6 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `v041-A19` | `docs/v0.4.1/grill_me_questions_decisions.md` | work per input size, half-updated state and call order each get a catcher in v0.4.1 |  |
 | `v041-uefi` | `docs/v0.4.1/grill_me_questions_decisions.md` | a UEFI start lands in v0.4.1: bare metal needs it |  |
 | `v041-macos-asm` | `docs/v0.4.1/grill_me_questions_decisions.md` | the macOS plan includes the atomics and t_ctx |  |
+| `v041-aarch64` | `docs/v0.4.1/grill_me_questions_decisions.md` | the ARM64 user-mode lane (CP 12.5) returns to v0.4.1; Thumb-2, RISC-V 64 and WebAssembly stay in v0.6.x |  |
 | `v041-bsd` | `docs/v0.4.1/grill_me_questions_decisions.md` | OpenBSD, FreeBSD and NetBSD lanes in v0.4.1, on a t_os that calls the C library |  |
 | `v041-bios` | `docs/v0.4.1/grill_me_questions_decisions.md` | a legacy BIOS start lands in v0.4.1 |  |

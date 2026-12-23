@@ -27,7 +27,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 - The `t_os` adapter family (Q39b) is split by capability: core I/O and exit (7.12), clocks and wait/notify (7.14), signal flags (7.15), FP environment (7.16), sockets and event polling (7.17), affinity/NUMA (9.11), MPI (12.26). M7 accepts the POSIX and UART backends; the Win32 backend is accepted under Wine in 12.9.
 - Recursion: the Rule 17.2 ban in Tiers 1–3 (7.7) lands right after `t_vec` (7.6), because its fix hint names the `t_vec` worklist.
 - M8 closes the C90 Mandatory rules with one detector family per gap (8.33–8.38); 8.39 is a verification-only coverage gate.
-- Diff-exec across every execution lane (12.22) comes after the last lane v0.4.0 keeps (Wine + Win32, ARMv6-M, RISC-V bare metal) and the Wine noise-guard classification (12.12). Rev 8.3 Q2 moved the wasm, AArch64, Thumb-2 and RISC-V user lanes and the wasm guard (12.1–12.3, 12.5–12.7) to wave 2, so 12.22 is re-cut to 6.5, 12.8, 12.9, 12.12, 12.19 and 12.20. `L4-accel-diff` and the GPU scalar-reference diffs are separate accelerator-vs-scalar checks.
+- Diff-exec across every execution lane (12.22) comes after the last lane v0.4.0 keeps (Wine + Win32, ARMv6-M, RISC-V bare metal) and the Wine noise-guard classification (12.12). Rev 8.3 Q2 moved the wasm, AArch64, Thumb-2 and RISC-V user lanes and the wasm guard (12.1–12.3, 12.5–12.7) to wave 2 (AArch64 is in v0.4.1 since 2026-12-23), so 12.22 is re-cut to 6.5, 12.8, 12.9, 12.12, 12.19 and 12.20. `L4-accel-diff` and the GPU scalar-reference diffs are separate accelerator-vs-scalar checks.
 - The four Dir 4.5/4.6/4.8/4.9 lint rules move from Rev 7's 2.13 into M8 (8.12–8.15) to obey Axiom 7; 2.18 records them as the owners.
 - The `rulebook_rev: 4` bump and its migration fixtures land with 10.1, not with manifest schema v2 (3.1).
 - The runtimes reach full Tier 0 in 13.20; the final self-audit (13.22, full fuzz and mutation per Q28) depends on it, and the release (14.11) re-runs it.
@@ -321,7 +321,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13g | Record the size of every core on every lane | 9.13c | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13h | Fix the known checks that pass when they saw nothing | 9.13e, 9.13f | Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8.3 (2026-12-22) | done |
-| 9.13i | Make every gate, lane, proof and script show what it looked at | 9.13h | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
+| 9.13i | Make every gate, lane, proof and script show what it looked at | 9.13h | Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13j | Repair the 13 cores whose code and header disagree | 9.13g, 9.13i | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13k | Add 64-bit handles to `t_pool` and `t_list` | 9.13j | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13l | Prove by itself every function a harness can be generated for | 9.13i, 9.13k | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
@@ -377,7 +377,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.2 | Guard against wasm-only false failures (second interpreter: lane record) | 12.1, 0.5, 0.9 | Q35, Q26, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.1 (split, part 2/2) | moved |
 | 12.3 | Add `export --wasm` | 11.9, 12.1 | Q35; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.2 (renumbered) | moved |
 | 12.4 | Share freestanding `memcpy`/`memset`/`memmove` across runtimes | 0.13 | — | 12.3 (renumbered) | todo |
-| 12.5 | Add the AArch64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.4 (renumbered) | moved |
+| 12.5 | Add the AArch64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4 | Q33, LR; Andrew 2026-12-23: moved to v0.4.1 (m9, `docs/v0.4.1/draft.md`), before that by Rev 8.3 Q2 to wave 2 | 12.4 (renumbered) | moved |
 | 12.6 | Add the Thumb-2 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.5 (renumbered) | moved |
 | 12.7 | Add the RISC-V 64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.6 (renumbered) | moved |
 | 12.8 | Add the `L4-win-exec` Wine lane (lane record) | 0.5, 0.9, 2.10, 3.3, 9.14 | Q42, Q12, Q26, LR; Andrew 2026-12-23 | new in Rev 8 | todo |

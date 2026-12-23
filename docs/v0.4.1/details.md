@@ -135,7 +135,7 @@ The bug-class table is `docs/bug-classes.json`, generated as `docs/bug-classes.m
 1. **System calls only from the C library.** `t_os` makes its own on Linux. OpenBSD stops such a program (`pinsyscalls`). macOS has no stable call numbers either, so both need the same backend.
 2. **A stack must be memory marked as stack.** `t_ctx` (CP 9.14) runs on stacks the caller supplies, and a static array is not marked. Two ways out were run and work: `mmap` with `MAP_STACK`, and `sigaltstack` set and unset on the page-aligned memory, which marks it and clears it. So `t_ctx` stays as planned and `t_os` gets a call that prepares stack memory; on Linux it does nothing.
 
-OpenBSD also wants a landing mark (`endbr64`, `bti c`) as the first instruction of a function called through a pointer, on processors that check it. The compiler writes the mark; our generated assembly has none, so only assembly is affected, and only when it is called through a pointer. The x86 test machine does not check. What was run instead: on an emulated ARM64 processor that checks, a call through a pointer to a function without the mark is stopped (SIGILL), and with the mark, or called directly, it works. The repair is one line in each generator. **Ruled (Andrew, 2026-12-23):** x86_64 gets the marks in v0.4.0, CP 9.14 step 7, with a check of the first instruction in `L4-asm-check`; aarch64 gets them with its first files (`asm:macho-variants`), whose tests run under `qemu-aarch64 -cpu max`, which enforces them. The linker's report is not proof: it believes a note in the file. A trial that traps under `qemu-<cpu>` leaves a crash record on the host whatever the core limit is, so the guest must catch the signal.
+OpenBSD also wants a landing mark (`endbr64`, `bti c`) as the first instruction of a function called through a pointer, on processors that check it. The compiler writes the mark; our generated assembly has none, so only assembly is affected, and only when it is called through a pointer. The x86 test machine does not check. What was run instead: on an emulated ARM64 processor that checks, a call through a pointer to a function without the mark is stopped (SIGILL), and with the mark, or called directly, it works. The repair is one line in each generator. **Ruled (Andrew, 2026-12-23):** x86_64 gets the marks in v0.4.0, CP 9.14 step 7, with a check of the first instruction in `L4-asm-check`; aarch64 gets them with its first files (`lane:L3-aarch64-user`; changed the same day, before that `asm:macho-variants`), whose tests run under `qemu-aarch64 -cpu max`, which enforces them. The linker's report is not proof: it believes a note in the file. A trial that traps under `qemu-<cpu>` leaves a crash record on the host whatever the core limit is, so the guest must catch the signal.
 
 **One backend for five systems (`os:t_os-libc`).** `core/t_os` has C-library versions of nine calls already (`t_os_sys_*_libc.c`). The rest follows the same pattern:
 - Every number comes from the system's headers: the clock ids, `O_TMPFILE`, `MSG_NOSIGNAL` and the signal and socket numbers are Linux values today.
@@ -149,7 +149,7 @@ Estimate: about 2 checkpoints for the backend, which the macOS row needs in any 
 
 **Legacy BIOS (`lane:bios-x86`).** The DOS lanes start through a BIOS today, but FreeDOS does it, not our code, and `lane:L2-x86-bare32` is loaded by QEMU itself. Tried in QEMU: a 512-byte boot sector of ours loads 6,116 bytes, enters 32-bit mode and calls C; on an emulated 486 with 16 MB, one million random atomic operations equal the C model and the SHA-256 is right. The boot sector is startup code, so the startup generator writes it. Estimate: less than 1 checkpoint after `lane:L2-x86-bare32`. The 64-bit start from a BIOS belongs to OlympOS.
 
-**macOS (`asm:macho-variants`).** The x86_64 instructions are the Linux ones; section lines and the leading underscore differ. The arm64 rows of `t_atomic` and `t_ctx` are new here, because CP 12.5, which planned them, moved to v0.6.x; that card then reuses them. They begin with `bti c`, avoid `x18`, and are tested first as Linux files under `qemu-aarch64 -cpu max` in the image. From memory, not checked here: macOS has no `pipe2`, `accept4` or `futex` by those names, and only a hint for binding a thread to a processor. The macOS card checks this against the SDK, and the C-library backend gets a second form for each.
+**macOS (`asm:macho-variants`).** The x86_64 instructions are the Linux ones; section lines and the leading underscore differ. The arm64 rows of `t_atomic` and `t_ctx` come from the ARM64 lane in m9 ("The ARM64 lane" below), where they are tested as Linux files under `qemu-aarch64 -cpu max` in the image. They begin with `bti c` and avoid `x18`. From memory, not checked here: macOS has no `pipe2`, `accept4` or `futex` by those names, and only a hint for binding a thread to a processor. The macOS card checks this against the SDK, and the C-library backend gets a second form for each.
 
 **Does this ever end?** (Andrew's question, 2026-12-23: Plan 9, Haiku and others.) A system differs from the others in four things: how arguments are passed, the file format of assembly, the numbers and calls of the system, and the sizes of the C types. The first three are tables and one backend; the fourth is a generated header. Two systems nobody aimed at were tried the same day:
 
@@ -166,6 +166,26 @@ Plan 9 needed the type header of the Windows lane (`long` has 32 bits, pointers 
 1. **A lane:** the system shows a class of bug that no other lane shows, or Andrew names it.
 2. **Expected to work, no lane:** it has a POSIX C library. DragonFly, Haiku and illumos belong here. The exported tests are run by hand when someone asks.
 3. **A port:** it has its own way in everything, as Plan 9. The port kit says what to supply: a type header, a row in each table and the calls of `t_os` (27 on Linux). The exported tests say when it is done.
+
+## The ARM64 lane (Andrew, 2026-12-23)
+
+Rev 8.3 Q2 moved the lane out of v0.4.0 (CP 12.5), and the five lanes that returned on 2026-12-17 (P3) were others. Andrew brought it back on 2026-12-23, by the lane rule: he named it. Its place in m9 is the agent's proposal, like the order of the other milestones. It shows no bug class of its own. Unsigned `char` has the DOS lanes and `L4-unsigned-char`, weak ordering has `lane:litmus`. It is here because this release writes the first ARM64 assembly anyway, and because phones, Macs and `tglibc` need ARM64.
+
+The specification is the card of CP 12.5 in `docs/v0.4.0/checkpoints/M12.md`. Since it was written, five things changed:
+
+1. **Assembly is generated.** The ARM64 bodies of `t_atomic` and `t_ctx` become rows of `arch/ops/atomics.json` and of CP 9.14's table, and the startup a row of the startup table (`card:arch-facts`). The two runtime functions of the card's step 9 are part of the system-call file that `internal/osgen` writes for each processor; it knows four today, and ARM64 becomes the fifth.
+2. **Landing marks.** Every entry begins with `bti c`, no file uses `x18`, and the tests run under `qemu-aarch64 -cpu max`. A test that traps catches its own signal, or the host keeps a crash record.
+3. **The gate has an account** (CP 9.13h, 9.13i): it shows which programs it built and ran.
+4. **The runner is new.** CP 12.19 makes `internal/gates/layer3_xarch.go` for ARMv6-M, which boots a whole machine and reads a serial port. This lane runs one program under `qemu-aarch64`, so it brings its own runner, which the Thumb-2 and RISC-V 64 lanes then reuse.
+5. **`L4-diff-exec` includes the lane when it lands,** since CP 12.22 is finished by then.
+
+What it does not show: the emulator runs on an x86 processor, which orders memory more strictly than ARM64 does, so a missing barrier can pass here; `lane:litmus` is the check for that.
+
+**Open, for the follow-up grill-me: a real ARM64 Linux kernel.** By Andrew's rule (CP 7.13 risk review, Q2) a processor family that ships our own system-call code also gets a row in `L3-kernel`. The card's lane is freestanding: it writes and exits, and runs no `t_os`. Two ways: this lane alone now, and `t_os` for ARM64 Linux with its kernel row later, at the latest before `tglibc` uses either; or both here.
+
+The Thumb-2, RISC-V 64 and WebAssembly user-mode lanes stay in v0.6.x. No bug class needs them.
+
+Estimate: 1 to 2 checkpoints for the lane, and about 1 more with `t_os` and the kernel row. The compiler and the emulator are in the image. The lane is full tier, so it never slows the edit loop.
 
 ## Prove the guards, simplify the rest (Andrew, 2026-12-19)
 

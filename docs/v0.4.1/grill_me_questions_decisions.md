@@ -125,3 +125,11 @@ Detail: `details.md`, "Firmware start, macOS and the BSDs".
 | macOS assembly | The macOS plan includes the atomics and `t_ctx`. | With | They were missing, as they were for Windows. |
 | Lane rule | A system gets a lane if it shows a class of bug no other lane shows, or if Andrew names it. With a POSIX C library it is expected to work without one. A system that differs in everything is a port. | With | Andrew was wary of "a whack-a-mole situation that we never see the end of". |
 | Float traps | The float tests run once more with floating-point traps on. | With | Found on Plan 9; Linux shows it too. |
+
+## Later ruling (Andrew, 2026-12-23, after CP 9.13h)
+
+Detail: `details.md`, "The ARM64 lane".
+
+| Q# | Decision | Option | Notes / conditions |
+| :- | :- | :- | :- |
+| ARM64 lane | The ARM64 user-mode lane (CP 12.5) returns to v0.4.1. Supersedes Rev 8.3 Q2 for this card. | With | m9 is the agent's proposal. Open: whether a real ARM64 Linux kernel comes with it. Thumb-2, RISC-V 64 and WebAssembly stay in v0.6.x. Andrew: "Let's move the ARM64 lane to 0.4.1 plan". |

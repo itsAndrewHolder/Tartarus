@@ -510,6 +510,12 @@
       "summary": "the macOS plan includes the atomics and t_ctx"
     },
     {
+      "id": "v041-aarch64",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| ARM64 lane | The ARM64 user-mode lane (CP 12.5) returns to v0.4.1",
+      "summary": "the ARM64 user-mode lane (CP 12.5) returns to v0.4.1; Thumb-2, RISC-V 64 and WebAssembly stay in v0.6.x"
+    },
+    {
       "id": "v041-bsd",
       "source": "docs/v0.4.1/grill_me_questions_decisions.md",
       "anchor": "| BSD lanes | OpenBSD, FreeBSD and NetBSD get lanes in v0.4.1",
@@ -1467,6 +1473,21 @@
       "note": "ppc64 big-endian: double-double long double, function descriptors"
     },
     {
+      "id": "lane:L3-aarch64-user",
+      "kind": "lane",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-aarch64",
+      "names": [
+        "L3-aarch64-user"
+      ],
+      "after": [
+        "card:arch-facts"
+      ],
+      "note": "CP 12.5: ARM64 programs under qemu-aarch64 -cpu max; generated t_atomic and t_ctx"
+    },
+    {
       "id": "lane:armv5",
       "kind": "lane",
       "release": "v0.4.1",
@@ -1533,7 +1554,8 @@
       "home": "docs/v0.4.1/draft.md",
       "decision": "v041-macos-asm",
       "after": [
-        "rt:macho"
+        "rt:macho",
+        "lane:L3-aarch64-user"
       ],
       "note": "t_atomic and t_ctx for macOS x86_64 and arm64, from the generator's tables"
     },
@@ -2041,6 +2063,10 @@
         {
           "item": "gate:L4-unsigned-char",
           "how": "-funsigned-char build and diff-exec on x86_64"
+        },
+        {
+          "item": "lane:L3-aarch64-user",
+          "how": "unsigned plain char, on a 64-bit machine"
         }
       ]
     },
@@ -2549,7 +2575,7 @@
           "how": "L4-asm-check reads the first instruction of every global x86_64 function"
         },
         {
-          "item": "asm:macho-variants",
+          "item": "lane:L3-aarch64-user",
           "how": "its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function"
         }
       ]
