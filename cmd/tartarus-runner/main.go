@@ -32,7 +32,7 @@ func (s *stringListFlag) Set(v string) error {
 
 func emitReport(rep diag.Report) int {
 	l5timing.FlushToStderr(l5timing.Path())
-	rep.Stamp()
+	diag.Stamp(&rep)
 	enc := json.NewEncoder(os.Stdout)
 	enc.SetIndent("", "  ")
 	if err := enc.Encode(rep); err != nil {
@@ -48,7 +48,7 @@ func emitReport(rep diag.Report) int {
 //tartarus:closure shared
 func emitVerifyCacheResponse(response gates.VerifyCacheResponse) int {
 	l5timing.FlushToStderr(l5timing.Path())
-	response.Report.Stamp()
+	response.Report.StampShape()
 	if err := json.NewEncoder(os.Stdout).Encode(response); err != nil {
 		fmt.Fprintf(os.Stderr, "encode cache response: %v\n", err)
 		return 2
@@ -168,6 +168,32 @@ func main() {
 		enc.SetIndent("", "  ")
 		if err := enc.Encode(prof); err != nil {
 			fmt.Fprintf(os.Stderr, "encode impl profile: %v\n", err)
+			os.Exit(1)
+		}
+		os.Exit(0)
+
+	case "image-files":
+		// CP 9.13e: the content of this image by part, as JSON; with --list
+		// one line per file (tests).
+		fs := flag.NewFlagSet("image-files", flag.ExitOnError)
+		listFiles := fs.Bool("list", false, "print every file with its part and digest (tests)")
+		_ = fs.Parse(os.Args[2:])
+		mounts, err := gates.MountPoints()
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "image-files: %v\n", err)
+			os.Exit(1)
+		}
+		enc := json.NewEncoder(os.Stdout)
+		var list func(gates.ImageFileEntry)
+		if *listFiles {
+			list = func(e gates.ImageFileEntry) { _ = enc.Encode(e) }
+		}
+		files, err := gates.WalkImage(ctx, "/", mounts, list)
+		if err == nil && !*listFiles {
+			err = enc.Encode(files)
+		}
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "image-files: %v\n", err)
 			os.Exit(1)
 		}
 		os.Exit(0)
@@ -293,13 +319,14 @@ func main() {
 		onlyGate := fs.String("gate", "", "verify-only: the one gate to rerun (CP 1.7)")
 		deleteSites := fs.String("delete-sites", "", "opencode: comma-separated t_hot_assert site ids to delete (CP 6.8 --release-hotpath)")
 		var cacheInput, noFormal bool
-		var laneProfile string
+		var laneProfile, invocation string
 		if sub == "verify" || sub == "verify-fast" {
 			// CP 8.21d: verify-fast replays and returns the layer1 invocation.
 			fs.BoolVar(&cacheInput, "cache-input", false, "read cached verify invocations from stdin")
 		}
 		if sub == "verify" {
 			fs.BoolVar(&noFormal, "no-formal", false, "defer L5-cbmc (check --no-formal, CP 7.12a)")
+			fs.StringVar(&invocation, "invocation", "", "run one invocation of the gate registry (tests only, CP 9.13e)")
 		}
 		if sub == "verify" || sub == "verify-only" {
 			fs.StringVar(&laneProfile, "lane-profile", "", "os_decl facts of a test-only lane profile (check --lane-profile, CP 7.13)")
@@ -324,6 +351,18 @@ func main() {
 		m, failed := loadGateSlice(sub, *sliceDir, *depsDir, depNames, spillDepNames)
 		if failed != nil {
 			os.Exit(emitReport(*failed))
+		}
+
+		if invocation != "" {
+			v, err := gates.RunInvocation(ctx, *sliceDir, m, invocation)
+			if err == nil {
+				err = json.NewEncoder(os.Stdout).Encode(v)
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(2)
+			}
+			return
 		}
 
 		if sub == "opencode" {
@@ -405,8 +444,9 @@ func main() {
 					fmt.Fprintln(os.Stderr, "verify-fast: --cache-input and --assert-fixes do not combine")
 					os.Exit(2)
 				}
-				os.Exit(emitVerifyCacheResponse(gates.RunVerifyFastWith(ctx, *sliceDir, m, input.Invocations)))
+				os.Exit(emitVerifyCacheResponse(gates.RunVerifyFastWith(ctx, *sliceDir, m, input.Invocations, input.LintTool)))
 			}
+			verifyOpts.LintTool = input.LintTool
 			// CP 7.17a: --no-formal never stores or reuses a proof (L5 is deferred).
 			if !noFormal {
 				verifyOpts.Proofs = gates.NewProofSessionAudit(input.Proofs, input.Audit)

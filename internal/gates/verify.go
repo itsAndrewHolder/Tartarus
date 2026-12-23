@@ -10,6 +10,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/linttool"
 )
 
 // RunVerify batches Layers 1, 2 (DOS), 3 (SPARC), 4 (Linux + Windows LLP64),
@@ -49,6 +50,10 @@ type VerifyOptions struct {
 	// Execs (CP 8.21e) is the host's program runs for this slice; nil runs
 	// every program.
 	Execs *ExecSession
+	// LintTool (CP 9.13e) is the content of the image's tartarus-lint, as the
+	// host read it. With it, each narrowed invocation runs confined to the
+	// files its key names; without it none is narrowed.
+	LintTool string
 	// part limits the run to what one gate needs (RunVerifyOnly); nil runs
 	// every invocation. Such a run is never cached or replayed.
 	part *verifyPart
@@ -68,6 +73,28 @@ func onlyGate(gate string) gateFilter {
 type verifyPart struct {
 	calls  []int
 	layer4 gateFilter
+}
+
+// RunInvocation runs one invocation of the gate registry and nothing around it
+// (runner verify --invocation, tests only: TestImageTrace traces the files each
+// one opens). The result never reaches the host's cache.
+func RunInvocation(ctx context.Context, sliceDir string, m *contract.Manifest, name string) (VerifyInvocation, error) {
+	i := slices.Index(verifyInvocationNames[:], name)
+	if i < 0 {
+		return VerifyInvocation{}, fmt.Errorf("unknown verify invocation %q (one of %s)", name, strings.Join(verifyInvocationNames[:], ", "))
+	}
+	args := invocationArgs{sliceDir: sliceDir, lockedDir: sliceDir, m: m, original: m, compliance: m.EffectiveCompliance()}
+	if _, narrowed := invocationReads[name]; !narrowed || usesNativeStaging(name) {
+		var done func()
+		var err error
+		ctx, args, done, err = prepareVerify(ctx, sliceDir, m, VerifyOptions{})
+		defer done()
+		if err != nil {
+			return VerifyInvocation{}, err
+		}
+	}
+	v, _, _ := runInvocation(ctx, name, verifyInvocationCalls[i], args, VerifyInvocation{}, false, false)
+	return v, nil
 }
 
 // verifyPartFor returns the part L4-size (every lane that measures its
@@ -109,6 +136,9 @@ type invocationArgs struct {
 	m, original         *contract.Manifest
 	compliance          string
 	opts                VerifyOptions
+	// nativeLint digests tartarus-lint's answers the staged slice was built
+	// from (CP 9.13e; "" when they were not recorded).
+	nativeLint string
 }
 
 type invocationCall func(context.Context, invocationArgs, *sizeRun) VerifyInvocation
@@ -121,6 +151,7 @@ type invocationCall func(context.Context, invocationArgs, *sizeRun) VerifyInvoca
 var verifyInvocationCalls = [...]invocationCall{
 	cacheCoreLock:      invokeCoreLock,
 	cacheExecOracle:    invokeExecOracle,
+	cacheLayer1Tools:   invokeLayer1Tools,
 	cacheLayer1:        invokeLayer1,
 	cacheLayer2:        invokeLayer2,
 	cacheLayer3:        invokeLayer3,
@@ -140,9 +171,12 @@ func invokeExecOracle(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyI
 	return optionalInvocation(out, ran)
 }
 
+func invokeLayer1Tools(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
+	return runLayer1Tools(ctx, a.lockedDir, a.original)
+}
+
 func invokeLayer1(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
-	gs, ds, lo, sr := runLayer1WithReports(ctx, a.lockedDir, a.original, false, nil)
-	return VerifyInvocation{Gates: gs, Diags: ds, LockOrder: lo, Stack: sr}
+	return runLayer1Lint(ctx, a.lockedDir, a.original, false)
 }
 
 func invokeLayer2(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
@@ -225,28 +259,57 @@ func prepareVerify(ctx context.Context, sliceDir string, m *contract.Manifest, o
 	lockedDir, original := sliceDir, m
 	ctx = withProofSession(ctx, opts.Proofs)
 	ctx = withExecSession(ctx, opts.Execs)
-	staged, sm, cleanup, err := stageAssertions(ctx, sliceDir, m)
+	var lint *linttool.Log
+	if opts.LintTool != "" {
+		// Without Landlock no invocation is narrowed (confineInvocation).
+		lint, _ = nativeLintLog()
+	}
+	staged, sm, cleanup, err := stageAssertions(linttool.With(ctx, lint, nativeTopic), sliceDir, m)
 	if err != nil {
 		return ctx, invocationArgs{}, restore, err
 	}
-	return ctx, invocationArgs{sliceDir: staged, lockedDir: lockedDir, m: sm, original: original, compliance: sm.EffectiveCompliance(), opts: opts},
+	return ctx, invocationArgs{sliceDir: staged, lockedDir: lockedDir, m: sm, original: original, compliance: sm.EffectiveCompliance(), opts: opts, nativeLint: lint.Answers()[nativeTopic]},
 		func() { cleanup(); restore() }, nil
 }
 
+// otherNativeAnswer reports that this run's native staging got another answer
+// than the stored result was built from. The same tartarus-lint on the same
+// files cannot do that; if it does, the stored result is not trusted.
+func otherNativeAnswer(name string, a invocationArgs, l LintUse) bool {
+	return usesNativeStaging(name) && a.nativeLint != "" && l.Answers[nativeTopic] != a.nativeLint
+}
+
 // runInvocation replays a cacheable input or runs the invocation, noting an
-// interrupted tool and the size probes it took (a shared root, CP 7.19e).
+// interrupted tool and the size probes it took (a shared root, CP 7.19e). An
+// input that used another tartarus-lint is replayed when the present one gives
+// the same answers (CP 9.13e); renewed says that its record changed, so the
+// host stores it again.
 //
 //tartarus:closure shared
-func runInvocation(ctx context.Context, call invocationCall, a invocationArgs, cached VerifyInvocation, haveCached, noFormalL5 bool) (VerifyInvocation, bool) {
+func runInvocation(ctx context.Context, name string, call invocationCall, a invocationArgs, cached VerifyInvocation, haveCached, noFormalL5 bool) (v VerifyInvocation, hit, renewed bool) {
 	if haveCached && cached.cacheable() && !noFormalL5 {
-		return cached, true
+		if cached.Lint == nil || cached.Lint.Tool == a.opts.LintTool && !otherNativeAnswer(name, a, *cached.Lint) {
+			return cached, true, false
+		}
+		if stillAnswered(ctx, name, a, *cached.Lint) {
+			cached.Lint = &LintUse{Tool: a.opts.LintTool, Answers: cached.Lint.Answers}
+			return cached, true, true
+		}
+	}
+	if _, narrowed := invocationReads[name]; narrowed && !usesNativeStaging(name) {
+		// These read the slice as it is. They are not given the staged tree,
+		// whose answers from tartarus-lint they do not record.
+		a.sliceDir, a.m = a.lockedDir, a.original
 	}
 	sizes := &sizeRun{budget: a.m.SizeBudget}
 	callCtx, interrupted := trackCacheInterruption(ctx)
-	v := call(callCtx, a, sizes)
+	callCtx, lint, confined := confineInvocation(callCtx, name, a)
+	v = call(callCtx, a, sizes)
 	v.Interrupted = interrupted.Load()
+	sizes.sort()
 	v.Sizes, v.SizeDiags = sizes.sizes, sizes.diags
-	return v, false
+	v.Confined, v.Lint = confined, lintUse(name, a, lint)
+	return v, false, false
 }
 
 // RunVerifyInvocationsWith is RunVerifyInvocations with options.
@@ -270,6 +333,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	compliance := args.compliance
 	results := make([]VerifyInvocation, len(verifyInvocationCalls))
 	hits := make([]bool, len(verifyInvocationCalls))
+	renewed := make([]bool, len(verifyInvocationCalls))
 	var wg sync.WaitGroup
 	for i, call := range verifyInvocationCalls {
 		if !opts.part.wants(i) {
@@ -278,8 +342,9 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			cached, ok := inputs[verifyInvocationNames[i]]
-			results[i], hits[i] = runInvocation(ctx, call, args, cached, ok, opts.NoFormal && i == cacheLayer5)
+			name := verifyInvocationNames[i]
+			cached, ok := inputs[name]
+			results[i], hits[i], renewed[i] = runInvocation(ctx, name, call, args, cached, ok, opts.NoFormal && i == cacheLayer5)
 		}()
 	}
 	wg.Wait()
@@ -340,6 +405,9 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		}
 		for _, gate := range result.Gates {
 			if hits[i] {
+				// The result may be stored again (renewed): its notes stay
+				// as they are.
+				gate.Notes = slices.Clone(gate.Notes)
 				markCached(&gate)
 			}
 			rep.Gates = append(rep.Gates, gate)
@@ -374,16 +442,21 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	if len(opts.LaneProfile) > 0 {
 		rep.LaneProfile = EncodeLaneProfile(opts.LaneProfile)
 	}
-	rep.SortAndDedupe()
+	diag.SortAndDedupe(&rep)
 	response := VerifyCacheResponse{Report: rep, Uncacheable: reportInterrupted.Load() || len(opts.LaneProfile) > 0}
 	if inputs != nil {
 		response.Invocations = make(VerifyInvocations)
 		for i, result := range results {
 			response.Uncacheable = response.Uncacheable || result.Interrupted || len(result.Gates) > 0 && !result.cacheable()
-			if !hits[i] && result.cacheable() {
+			if (!hits[i] || renewed[i]) && result.cacheable() {
 				response.Invocations[verifyInvocationNames[i]] = result
 			}
-
+			if !hits[i] && result.Lint != nil {
+				if response.LintUses == nil {
+					response.LintUses = map[string]LintUse{}
+				}
+				response.LintUses[verifyInvocationNames[i]] = *result.Lint
+			}
 		}
 	}
 	response.ProofRecords, response.ProofHits = opts.Proofs.Results()
@@ -437,7 +510,7 @@ func judge(rep *diag.Report, compliance string) {
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
 // before running the full 22-gate hardware/sanitizer/CBMC verification suite.
 func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) diag.Report {
-	return runVerifyFast(ctx, sliceDir, m, assertFixes, nil).Report
+	return runVerifyFast(ctx, sliceDir, m, assertFixes, nil, "").Report
 }
 
 // RunVerifyFastWith is RunVerifyFast over the gate cache (CP 8.21d). Its Layer
@@ -446,14 +519,16 @@ func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 // clean cached layer1 invocation is replayed, and a clean new one is returned
 // for the host to store under the same key. The report itself is never
 // stored (a preview).
-func RunVerifyFastWith(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations) VerifyCacheResponse {
-	return runVerifyFast(ctx, sliceDir, m, false, inputs)
+//
+// lintTool is VerifyOptions.LintTool: a stored result needs a confined run.
+func RunVerifyFastWith(ctx context.Context, sliceDir string, m *contract.Manifest, inputs VerifyInvocations, lintTool string) VerifyCacheResponse {
+	return runVerifyFast(ctx, sliceDir, m, false, inputs, lintTool)
 }
 
-func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool, inputs VerifyInvocations) VerifyCacheResponse {
+func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool, inputs VerifyInvocations, lintTool string) VerifyCacheResponse {
 	// Uncacheable is what keeps the fast report out of the cache: stored, it
-	// would replay L1 without running it. Only the clean layer1 invocation
-	// below is ever stored.
+	// would replay L1 without running it. Only the clean halves of Layer 1
+	// below are ever stored.
 	response := VerifyCacheResponse{Uncacheable: true}
 	rep := diag.Report{
 		Status:      diag.StatusPass,
@@ -464,32 +539,53 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 		Diagnostics: make([]diag.Diagnostic, 0),
 	}
 
-	var l1Gates []diag.GateResult
-	var l1Diags []diag.Diagnostic
-	var l1LockOrder *diag.LockOrderReport
-	var l1Stack *diag.StackReport
-	name := verifyInvocationNames[cacheLayer1]
-	if cached, ok := inputs[name]; ok && cached.cacheable() {
-		for _, g := range cached.Gates {
-			markCached(&g)
-			l1Gates = append(l1Gates, g)
+	var halves [2]VerifyInvocation
+	var ran [2]bool
+	var wg sync.WaitGroup
+	for i, id := range []int{cacheLayer1Tools, cacheLayer1} {
+		name := verifyInvocationNames[id]
+		if cached, ok := inputs[name]; ok && cached.cacheable() {
+			halves[i] = cached
+			halves[i].Gates = slices.Clone(cached.Gates)
+			for j := range halves[i].Gates {
+				markCached(&halves[i].Gates[j])
+			}
+			continue
 		}
-		l1Diags = append(l1Diags, cached.Diags...)
-		l1LockOrder = cached.LockOrder
-		l1Stack = cached.Stack
-	} else {
-		callCtx, interrupted := trackCacheInterruption(ctx)
-		l1Gates, l1Diags, l1LockOrder, l1Stack = runLayer1WithReports(callCtx, sliceDir, m, assertFixes, nil)
-		if inputs != nil {
-			v := VerifyInvocation{Gates: l1Gates, Diags: l1Diags, LockOrder: l1LockOrder, Stack: l1Stack, Interrupted: interrupted.Load()}
-			if v.cacheable() {
-				response.Invocations = VerifyInvocations{name: v}
+		ran[i] = true
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			callCtx, interrupted := trackCacheInterruption(ctx)
+			callCtx, _, confined := confineInvocation(callCtx, name, invocationArgs{opts: VerifyOptions{LintTool: lintTool}})
+			if id == cacheLayer1Tools {
+				halves[i] = runLayer1Tools(callCtx, sliceDir, m)
+			} else {
+				halves[i] = runLayer1Lint(callCtx, sliceDir, m, assertFixes)
+			}
+			halves[i].Interrupted, halves[i].Confined = interrupted.Load(), confined
+		}()
+	}
+	wg.Wait()
+	if inputs != nil {
+		response.Invocations = VerifyInvocations{}
+		for i, id := range []int{cacheLayer1Tools, cacheLayer1} {
+			if ran[i] && halves[i].cacheable() {
+				response.Invocations[verifyInvocationNames[id]] = halves[i]
 			}
 		}
 	}
-	rep.LockOrder = l1LockOrder
-	rep.Stack = l1Stack
-	rep.Gates = append(rep.Gates, l1Gates...)
+	var l1Diags []diag.Diagnostic
+	for _, half := range halves {
+		rep.Gates = append(rep.Gates, half.Gates...)
+		l1Diags = append(l1Diags, half.Diags...)
+		if half.LockOrder != nil {
+			rep.LockOrder = half.LockOrder
+		}
+		if half.Stack != nil {
+			rep.Stack = half.Stack
+		}
+	}
 	rep.Gates = append(rep.Gates, diag.GateResult{
 		Name:    "L0-fast-mode",
 		Status:  diag.StatusPass,
@@ -511,7 +607,7 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
 
-	rep.SortAndDedupe()
+	diag.SortAndDedupe(&rep)
 	response.Report = rep
 	return response
 }
@@ -587,7 +683,7 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 		}
 		gs, ds = full.Gates, full.Diagnostics
 	case strings.HasPrefix(gate, "L1-"):
-		gs, ds, lo, sr = runLayer1WithReports(ctx, sliceDir, m, false, onlyGate(gate))
+		gs, ds, lo, sr = runLayer1WithReports(ctx, sliceDir, m, onlyGate(gate))
 	case gate == "L2-dos":
 		out, _ := RunLayer2DOS(ctx, sliceDir, m)
 		gs, ds = []diag.GateResult{out.Gate}, out.Diags
@@ -660,7 +756,7 @@ func onlyReport(ctx context.Context, sliceDir string, m *contract.Manifest, gate
 	applyFloorAndClaim(&rep, m)
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))
-	rep.SortAndDedupe()
+	diag.SortAndDedupe(&rep)
 	return rep
 }
 

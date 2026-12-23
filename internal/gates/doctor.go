@@ -290,7 +290,7 @@ int main(void) {
 	// 9. Host MSVC SDK mount check
 	rep.Gates = append(rep.Gates, runDoctorMSVC(ctx, tmpDir, &rep))
 
-	rep.SortAndDedupe()
+	diag.SortAndDedupe(&rep)
 	return rep
 }
 

@@ -252,6 +252,7 @@ func AutoTidy(c GateCache, now time.Time) {
 		_ = os.Chtimes(stamp, now, now)
 	}
 	c.Sweep(GateCacheMaxAge, now)
+	ImageFilesStore{Dir: filepath.Join(filepath.Dir(c.Dir), "images")}.Sweep(GateCacheMaxAge, now)
 	DefaultProofStore().Sweep(ProofStoreMaxAge, ProofStoreMaxBytes, now)
 	ExecStore{Dir: filepath.Join(filepath.Dir(c.Dir), "exec")}.Sweep(ExecStoreMaxAge, now)
 	SweepRunCaches(RunCacheRoot(), RunCacheMaxIdle, now)

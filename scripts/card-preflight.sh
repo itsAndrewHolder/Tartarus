@@ -291,7 +291,7 @@ why.append(f"L1: slices with changed files (or dependencies): {' '.join(sorted(l
 if touches_image(milestone):
     l1 = all_slices
     why.append(f"L1: every slice: image inputs changed since the base ({len(image_hits(milestone))}, e.g. {image_hits(milestone)[0]})")
-elif code_changed(base, ["layer1"]):
+elif code_changed(base, ["layer1", "layer1-tools"]):
     l1 = all_slices
     why.append("L1: every slice: the layer1 code digest changed since the base")
 l3 = slices_in(uncommitted)

@@ -119,12 +119,12 @@ func CheckDialectTag(doc RuleDoc) error {
 	return nil
 }
 
-func init() {
-	for id, doc := range ruleRegistry {
+func filledRules(rules map[string]RuleDoc) map[string]RuleDoc {
+	for id, doc := range rules {
 		// CP 8.15: a misra-claim rule's guideline claim holds on its dialects.
 		if doc.Claim == ClaimMisra && len(doc.Guidelines) > 0 && len(doc.GuidelineDialects) == 0 {
 			doc.GuidelineDialects = slices.Clone(doc.Dialects)
-			ruleRegistry[id] = doc
+			rules[id] = doc
 		}
 		// Native M8 MISRA rules (T-M25-*) must declare Claim and Dialects
 		// explicitly in ruleRegistry so omissions fail TestEveryRuleHasDialectTag.
@@ -155,8 +155,9 @@ func init() {
 		if doc.Claim == ClaimMisra && len(doc.Guidelines) > 0 && len(doc.GuidelineDialects) == 0 {
 			doc.GuidelineDialects = slices.Clone(doc.Dialects)
 		}
-		ruleRegistry[id] = doc
+		rules[id] = doc
 	}
+	return rules
 }
 
 // Fix kinds (RuleDoc.FixKind). "machine" needs a working producer and a test
@@ -211,7 +212,12 @@ func CheckAgentNative(doc RuleDoc) error {
 	return nil
 }
 
-var ruleRegistry = map[string]RuleDoc{
+// CP 9.13e: the four fields below are text for people. They reach a report only
+// inside a diagnostic, and a result with a diagnostic is never stored, so no
+// verify invocation keys on them; every other field stays in every key.
+//
+//tartarus:closure prose Summary Rationale Hint Example
+var ruleRegistry = filledRules(map[string]RuleDoc{
 	// --- Layer 0: Contract, Manifest, Deps, Lock, Circuit Breaker ---
 	"T-L0-MANIFEST": {
 		ID:         "T-L0-MANIFEST",
@@ -3640,7 +3646,7 @@ var ruleRegistry = map[string]RuleDoc{
 		Dialects:          dialectsAllCAndCx,
 		Selftest:          true,
 	},
-}
+})
 
 // LookupRule resolves a Tartarus rule ID (exact or dynamic family like T-MISRA-10.3 / T-CPPCHECK-*)
 // to a complete RuleDoc with Summary, Rationale, Hint, and Example.
@@ -3652,7 +3658,10 @@ func LookupRule(ruleID string) (RuleDoc, bool) {
 	return withCWE(doc), true
 }
 
-// lookupRuleRaw is LookupRule without the CWE tags (CP 8.17).
+// lookupRuleRaw is LookupRule without the CWE tags (CP 8.17). It hands the prose
+// on: a gate-reachable caller that reads it needs the mark too.
+//
+//tartarus:closure prose-reader
 func lookupRuleRaw(ruleID string) (RuleDoc, bool) {
 	id := strings.TrimSpace(ruleID)
 	if id == "" {

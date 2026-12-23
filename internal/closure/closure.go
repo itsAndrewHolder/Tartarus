@@ -25,6 +25,14 @@
 //     only when linked into the same binary as the reading side, and never
 //     another E2E test function;
 //   - a variable's //go:embed files are file units hashed by content;
+//   - a variable marked "//tartarus:closure prose <Field>..." (CP 9.13e) is two
+//     units: its text without those fields of its struct literals, and the text
+//     of those fields ("<id>#prose"). The second is in no gate invocation's
+//     closure, only in the runner's, the binary's and the E2E tests'. A
+//     declaration that reads such a field and that an invocation reaches needs
+//     the mark "//tartarus:closure prose-reader", which says that the text only
+//     goes into a diagnostic (a result with a diagnostic is never stored);
+//     without it the walk fails;
 //   - go.mod is in every root.
 //
 // Roots come from the source, never from a list kept here: the gate
@@ -520,6 +528,8 @@ type node struct {
 	directives       []string // //tartarus:closure <word>
 	alwaysIn         bool     // an init function
 	dynamic          bool     // calls a reflect method lookup
+	prose            bool     // the prose of a "prose" variable
+	readsProse       bool     // reads a prose field
 	objs             []types.Object
 }
 
@@ -546,12 +556,18 @@ type graph struct {
 	// otherTest marks every E2E test function: one test's writes reach
 	// another only when both run, so a test is never another's writer.
 	otherTest map[int]bool
+	// proseFields are the fields the "prose" directives name, proseTypes the
+	// structs that have them.
+	proseFields map[types.Object]bool
+	proseTypes  map[types.Object]bool
+	prose       map[types.Type]bool // holdsProse's answers
 }
 
 func newGraph(l *loader) *graph {
 	return &graph{l: l, byID: map[string]int{}, byObj: map[types.Object]int{}, anchor: map[string]int{},
 		typeMeth: map[types.Object][]int{}, writers: map[*types.Var][]int{},
-		fileNode: map[string]int{}, registry: map[string]int{}, binMarker: map[int]bool{}, tests: map[string]int{}}
+		fileNode: map[string]int{}, registry: map[string]int{}, binMarker: map[int]bool{}, tests: map[string]int{},
+		proseFields: map[types.Object]bool{}, proseTypes: map[types.Object]bool{}, prose: map[types.Type]bool{}}
 }
 
 func (g *graph) add(n *node) int {
@@ -779,8 +795,19 @@ func (g *graph) build() error {
 								id = fmt.Sprintf("%s._#%s:%d", p.rel, base, blanks)
 							}
 							n := &node{id: id, file: name, digest: digestOf("var", g.text(vs)), pkg: p, decl: vs, objs: objs, directives: dirs}
+							text, prose, err := g.splitProse(p, vs, dirs)
+							if err != nil {
+								return fmt.Errorf("closure: %s: %w", id, err)
+							}
+							if prose != "" {
+								n.digest = digestOf("var", text)
+							}
 							i := g.add(n)
 							g.bind(i)
+							if prose != "" {
+								pi := g.add(&node{id: id + "#prose", file: name, digest: digestOf("prose", prose), prose: true})
+								g.nodes[i].edges[pi] = true
+							}
 							if len(embeds) > 0 {
 								files, err := g.embedFiles(p, embeds)
 								if err != nil {
@@ -821,7 +848,11 @@ func (g *graph) build() error {
 				g.runner = append(g.runner, i)
 			case "binary":
 				g.binMarker[i] = true
+			case "prose-reader":
 			default:
+				if strings.HasPrefix(w, proseWord) {
+					break // splitProse read it
+				}
 				return fmt.Errorf("closure: %s: unknown directive %q", n.id, directivePrefix+w)
 			}
 		}
@@ -1038,6 +1069,9 @@ func (g *graph) edges(i int) {
 		case *ast.SelectorExpr:
 			if s := p.info.Selections[x]; s != nil && s.Kind() == types.FieldVal {
 				markRead(x.X)
+				if v, ok := s.Obj().(*types.Var); ok && g.proseFields[v.Origin()] {
+					n.readsProse = true
+				}
 			}
 		case *ast.CallExpr:
 			fun := ast.Unparen(x.Fun)
@@ -1082,6 +1116,9 @@ func (g *graph) edges(i int) {
 		}
 		return true
 	})
+	if len(g.proseTypes) > 0 && !n.readsProse {
+		n.readsProse = g.leaksProse(p, n.decl)
+	}
 	// Writes, and every other use of a reference-typed variable (an alias,
 	// an argument a callee may change).
 	seen := map[*types.Var]bool{}
@@ -1100,6 +1137,312 @@ func (g *graph) edges(i int) {
 		}
 		return true
 	})
+}
+
+const proseWord = "prose "
+
+// splitProse splits a variable marked "prose <Field>..." into its text without
+// those fields and the text of the fields; prose is "" without the mark. Every
+// literal of the struct must be keyed, so that no text can hide by position.
+func (g *graph) splitProse(p *pkg, vs *ast.ValueSpec, dirs []string) (text, prose string, err error) {
+	var fields []string
+	for _, w := range dirs {
+		if rest, ok := strings.CutPrefix(w, proseWord); ok {
+			fields = append(fields, strings.Fields(rest)...)
+		}
+	}
+	if len(fields) == 0 {
+		return "", "", nil
+	}
+	type span struct{ from, to token.Pos }
+	var cuts []span
+	found := map[string]bool{}
+	for _, v := range vs.Values {
+		ast.Inspect(v, func(x ast.Node) bool {
+			cl, ok := x.(*ast.CompositeLit)
+			if !ok || err != nil {
+				return err == nil
+			}
+			t := p.info.Types[cl].Type
+			if ptr, ok := t.Underlying().(*types.Pointer); ok {
+				t = ptr.Elem()
+			}
+			st, ok := t.Underlying().(*types.Struct)
+			if !ok {
+				return true
+			}
+			named, _ := types.Unalias(t).(*types.Named)
+			has := map[string]*types.Var{}
+			for i := range st.NumFields() {
+				if f := st.Field(i); slices.Contains(fields, f.Name()) {
+					has[f.Name()] = f
+				}
+			}
+			if len(has) != len(fields) {
+				return true
+			}
+			if named != nil {
+				g.proseTypes[named.Origin().Obj()] = true
+			}
+			for name, f := range has {
+				found[name] = true
+				g.proseFields[f.Origin()] = true
+			}
+			for _, e := range cl.Elts {
+				kv, ok := e.(*ast.KeyValueExpr)
+				if !ok {
+					err = fmt.Errorf("a %s literal without field names", t)
+					return false
+				}
+				// Only a constant is text for people. Anything else runs code and
+				// stays in the digest, with what it refers to.
+				if k, ok := kv.Key.(*ast.Ident); ok && has[k.Name] != nil && p.info.Types[kv.Value].Value != nil {
+					cuts = append(cuts, span{kv.Pos(), kv.End()})
+				}
+			}
+			return true
+		})
+	}
+	if err != nil {
+		return "", "", err
+	}
+	if len(found) != len(fields) || len(cuts) == 0 {
+		return "", "", fmt.Errorf("no struct literal here has the fields %v", fields)
+	}
+	sort.Slice(cuts, func(i, j int) bool { return cuts[i].from < cuts[j].from })
+	tf := g.l.fset.File(vs.Pos())
+	src := string(g.srcOf(tf.Name()))
+	var rest, cut strings.Builder
+	at := tf.Offset(vs.Pos())
+	for _, c := range cuts {
+		from, to := tf.Offset(c.from), tf.Offset(c.to)
+		if from < at {
+			return "", "", fmt.Errorf("a literal inside a prose field")
+		}
+		rest.WriteString(src[at:from])
+		cut.WriteString(src[from:to] + "\n")
+		at = to
+	}
+	rest.WriteString(src[at:tf.Offset(vs.End())])
+	return rest.String(), cut.String(), nil
+}
+
+// holdsProse reports whether a value of type t can hold a struct with prose
+// fields: the struct, or a pointer, list, map, channel or struct with one in it.
+func (g *graph) holdsProse(t types.Type) bool {
+	if t == nil {
+		return false
+	}
+	if v, ok := g.prose[t]; ok {
+		return v
+	}
+	seen := map[types.Type]bool{}
+	var walk func(t types.Type) bool
+	walk = func(t types.Type) bool {
+		if seen[t] {
+			return false
+		}
+		seen[t] = true
+		if n, ok := types.Unalias(t).(*types.Named); ok && g.proseTypes[n.Origin().Obj()] {
+			return true
+		}
+		switch u := t.Underlying().(type) {
+		case *types.Pointer:
+			return walk(u.Elem())
+		case *types.Slice:
+			return walk(u.Elem())
+		case *types.Array:
+			return walk(u.Elem())
+		case *types.Chan:
+			return walk(u.Elem())
+		case *types.Map:
+			return walk(u.Key()) || walk(u.Elem())
+		case *types.Struct:
+			for f := range u.Fields() {
+				if walk(f.Type()) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	g.prose[t] = walk(t)
+	return g.prose[t]
+}
+
+// leaksProse reports whether decl does anything with a value that holds prose
+// besides selecting a field of it, looking it up, and handing it on under its
+// own type inside the module. A conversion to an interface (a printer, an
+// encoder, reflection), a comparison and a call into another module read every
+// field, and so may whatever this function does not know.
+func (g *graph) leaksProse(p *pkg, decl ast.Node) bool {
+	var stack []ast.Node
+	leak := false
+	keeps := func(t types.Type) bool { return t != nil && !types.IsInterface(t) }
+	typeOf := func(e ast.Expr) types.Type {
+		if id, ok := e.(*ast.Ident); ok {
+			if obj := p.info.ObjectOf(id); obj != nil {
+				return obj.Type()
+			}
+		}
+		return p.info.Types[e].Type
+	}
+	generic := func(t types.Type) bool {
+		if ptr, ok := types.Unalias(t).(*types.Pointer); ok {
+			t = ptr.Elem()
+		}
+		n, ok := types.Unalias(t).(*types.Named)
+		return ok && n.TypeArgs() != nil
+	}
+	blank := func(e ast.Expr) bool {
+		id, ok := e.(*ast.Ident)
+		return ok && id.Name == "_"
+	}
+	// fine reports whether parent, e's innermost ancestor that is not a
+	// parenthesis, only hands e on.
+	fine := func(e ast.Expr, parent ast.Node, outer []ast.Node) bool {
+		into := func(lhs, rhs []ast.Expr) bool {
+			for i, r := range rhs {
+				if len(lhs) == len(rhs) && ast.Unparen(r) == e {
+					return blank(lhs[i]) || keeps(typeOf(lhs[i]))
+				}
+			}
+			return !slices.ContainsFunc(lhs, func(l ast.Expr) bool { return !blank(l) && !keeps(typeOf(l)) })
+		}
+		switch x := parent.(type) {
+		case *ast.SelectorExpr:
+			// A generic type's method sees the struct as a type parameter.
+			s := p.info.Selections[x]
+			if s == nil || s.Kind() == types.FieldVal {
+				return true
+			}
+			sig, ok := s.Obj().Type().(*types.Signature)
+			return ok && sig.RecvTypeParams() == nil && !generic(s.Recv())
+		case *ast.StarExpr, *ast.RangeStmt, *ast.ExprStmt:
+			return true
+		case *ast.UnaryExpr:
+			return x.Op == token.AND || x.Op == token.ARROW
+		case *ast.IndexExpr:
+			return ast.Unparen(x.X) == e
+		case *ast.SliceExpr:
+			return ast.Unparen(x.X) == e
+		case *ast.AssignStmt:
+			return into(x.Lhs, x.Rhs)
+		case *ast.ValueSpec:
+			lhs := make([]ast.Expr, len(x.Names))
+			for i, id := range x.Names {
+				lhs[i] = id
+			}
+			return into(lhs, x.Values)
+		case *ast.ReturnStmt:
+			for i := len(outer) - 1; i >= 0; i-- {
+				var ft *ast.FuncType
+				switch f := outer[i].(type) {
+				case *ast.FuncLit:
+					ft = f.Type
+				case *ast.FuncDecl:
+					ft = f.Type
+				default:
+					continue
+				}
+				return ft.Results == nil || !slices.ContainsFunc(ft.Results.List, func(f *ast.Field) bool { return !keeps(p.info.Types[f.Type].Type) })
+			}
+			return false
+		case *ast.KeyValueExpr, *ast.CompositeLit:
+			lit, ok := parent.(*ast.CompositeLit)
+			if !ok {
+				lit, ok = outer[len(outer)-1].(*ast.CompositeLit)
+			}
+			if !ok {
+				return false
+			}
+			t := p.info.Types[lit].Type
+			if ptr, ok := t.Underlying().(*types.Pointer); ok {
+				t = ptr.Elem()
+			}
+			switch u := t.Underlying().(type) {
+			case *types.Slice:
+				return keeps(u.Elem())
+			case *types.Array:
+				return keeps(u.Elem())
+			case *types.Map:
+				return keeps(u.Key()) && keeps(u.Elem())
+			case *types.Struct:
+				kv, ok := parent.(*ast.KeyValueExpr)
+				if !ok {
+					return false
+				}
+				id, ok := kv.Key.(*ast.Ident)
+				return ok && keeps(typeOf(id))
+			}
+			return false
+		case *ast.CallExpr:
+			if tv := p.info.Types[x.Fun]; tv.IsType() {
+				return false // the new type's fields have no mark
+			} else if tv.IsBuiltin() {
+				id, ok := ast.Unparen(x.Fun).(*ast.Ident)
+				if !ok {
+					return false
+				}
+				switch id.Name {
+				case "len", "cap", "clear":
+					return true
+				case "append", "copy": // converts to the list's type
+					return g.holdsProse(p.info.Types[x.Args[0]].Type)
+				case "delete":
+					return ast.Unparen(x.Args[0]) == e
+				}
+				return false
+			}
+			var callee types.Object
+			switch f := ast.Unparen(x.Fun).(type) {
+			case *ast.Ident:
+				callee = p.info.Uses[f]
+			case *ast.SelectorExpr:
+				callee = p.info.Uses[f.Sel]
+			}
+			fn, ok := callee.(*types.Func)
+			if !ok || fn.Pkg() == nil || !g.l.inModule(fn.Pkg().Path()) {
+				return false
+			}
+			sig := fn.Type().(*types.Signature)
+			return sig.TypeParams() == nil && !slices.ContainsFunc(x.Args, func(a ast.Expr) bool {
+				if ast.Unparen(a) != e {
+					return false
+				}
+				i := slices.Index(x.Args, a)
+				if sig.Variadic() && i >= sig.Params().Len()-1 {
+					last := sig.Params().At(sig.Params().Len() - 1).Type()
+					return !keeps(last.(*types.Slice).Elem())
+				}
+				return i >= sig.Params().Len() || !keeps(sig.Params().At(i).Type())
+			})
+		}
+		return false
+	}
+	ast.Inspect(decl, func(x ast.Node) bool {
+		if x == nil {
+			stack = stack[:len(stack)-1]
+			return true
+		}
+		if e, ok := x.(ast.Expr); ok && !leak && len(stack) > 0 {
+			if _, paren := e.(*ast.ParenExpr); !paren {
+				if tv := p.info.Types[e]; tv.IsValue() && !tv.IsNil() && g.holdsProse(tv.Type) {
+					at := len(stack) - 1
+					for at > 0 {
+						if _, ok := stack[at].(*ast.ParenExpr); !ok {
+							break
+						}
+						at--
+					}
+					leak = !fine(e, stack[at], stack[:at])
+				}
+			}
+		}
+		stack = append(stack, x)
+		return true
+	})
+	return leak
 }
 
 func (g *graph) use(i int, p *pkg, id *ast.Ident, obj types.Object) {
@@ -1329,8 +1672,23 @@ func (g *graph) table() (*Table, error) {
 		}
 		return mk(GatePrefix+name, set)
 	}
+	var unmarked []string
 	for name, j := range g.registry {
-		t.Roots = append(t.Roots, gateRoot(name, j))
+		r := gateRoot(name, j)
+		// No invocation keys on prose: what reads it is marked, and says why
+		// that cannot reach a stored result.
+		r.Units = slices.DeleteFunc(r.Units, func(u int) bool {
+			n := g.nodes[order[u]]
+			if n.readsProse && !slices.Contains(n.directives, "prose-reader") {
+				unmarked = append(unmarked, n.id)
+			}
+			return n.prose
+		})
+		t.Roots = append(t.Roots, r)
+	}
+	if len(unmarked) > 0 {
+		sort.Strings(unmarked)
+		return nil, fmt.Errorf("closure: a gate reaches %s, which reads prose that is not in the gate's key: mark it %sprose-reader if the text only goes into a diagnostic", strings.Join(slices.Compact(unmarked), ", "), directivePrefix)
 	}
 	t.Roots = append(t.Roots, gateRoot("runner", g.runner...))
 	var mains []side

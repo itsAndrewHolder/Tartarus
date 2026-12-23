@@ -15,6 +15,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/scripttest"
 )
 
 // CP 8.21e: execution results keyed by what runs (execcache.go).
@@ -558,6 +559,70 @@ func TestCacheAudit(t *testing.T) {
 		plant(c3)
 		if report := run(c3, failGate); report.Status != diag.StatusPass {
 			t.Fatal("audit 0 must replay the entry")
+		}
+	})
+
+	t.Run("verify_run_reads_the_log", func(t *testing.T) {
+		// CP 9.13e: a fixture that must fail hides one more error in its
+		// report, so the last step of make verify-run reads the audit log.
+		in := CacheInput{Tree: "t", Image: "sha256:one"}
+		t.Setenv(envcfg.CacheAuditEnv, "100")
+		stage := scripttest.Stage(t, "../..", "scripts/cache-audit-check.sh")
+		check := func(t *testing.T, root, percent string) (string, bool) {
+			t.Helper()
+			out, err := exec.Command(filepath.Join(stage, "scripts", "cache-audit-check.sh"), root, percent).CombinedOutput()
+			return string(out), err == nil
+		}
+		for _, tc := range []struct {
+			name, fresh string
+			stack       *diag.StackReport
+			traces      []TraceResult
+			want        string
+			ok          bool
+		}{
+			{"wrong", diag.StatusFail, nil, nil, "1 of 1 compared results differ", false},
+			{"other_stack_report", diag.StatusPass, &diag.StackReport{BudgetBytes: 8192}, nil, "1 of 1 compared results differ", false},
+			{"other_trace", diag.StatusPass, nil, []TraceResult{{Gate: "L3-sparc-leon3", Ran: true, DiffLines: []string{"T_DIFF:x=8"}}}, "1 of 1 compared results differ", false},
+			{"right", diag.StatusPass, nil, nil, "1 reused results compared with a fresh run at 100%, 0 differ", true},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				root := t.TempDir()
+				c := GateCache{Dir: filepath.Join(root, "gates")}
+				c.write(Key(in, "layer3"), VerifyInvocation{Gates: []diag.GateResult{{Name: "L3-sparc-leon3", Status: diag.StatusPass}}})
+				report, err := RunVerifyCached(ctx, c, func() (CacheInput, error) { return in, nil }, "verify", func(VerifyInvocations) (VerifyCacheResponse, error) {
+					l3 := []diag.GateResult{{Name: "L3-sparc-leon3", Status: tc.fresh}}
+					return VerifyCacheResponse{
+						Report:      diag.Report{Phase: diag.PhaseVerify, Slice: "must_fail", Status: diag.StatusFail, Gates: append([]diag.GateResult{{Name: "L1-gcc", Status: diag.StatusFail}}, l3...)},
+						Invocations: VerifyInvocations{"layer3": {Gates: l3, Stack: tc.stack, Traces: tc.traces}},
+					}, nil
+				})
+				if err != nil || report.Status != diag.StatusFail {
+					t.Fatalf("the fixture must fail either way: %v, %s", err, report.Status)
+				}
+				if out, ok := check(t, root, "100"); ok != tc.ok || !strings.Contains(out, tc.want) {
+					t.Errorf("cache-audit-check: ok %v, %s", ok, out)
+				}
+			})
+		}
+		// A line that cannot be written is not forgotten.
+		lost := t.TempDir()
+		if err := os.MkdirAll(filepath.Join(lost, "gates", auditLogName), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := (GateCache{Dir: filepath.Join(lost, "gates")}).recordAudits("s", []CacheAudit{{Match: true}}); err != nil {
+			t.Errorf("the marker was written: %v", err)
+		}
+		if err := (GateCache{Dir: filepath.Join(lost, "gates", auditLogName, "x\x00")}).recordAudits("s", []CacheAudit{{Match: true}}); err == nil {
+			t.Error("neither the line nor the marker was written, and nothing says so")
+		}
+		if out, ok := check(t, lost, "5"); ok || !strings.Contains(out, "could not be written") {
+			t.Errorf("a lost line: ok %v, %s", ok, out)
+		}
+		if out, ok := check(t, t.TempDir(), "5"); ok || !strings.Contains(out, "no reused result was compared") {
+			t.Errorf("an audit that compared nothing: ok %v, %s", ok, out)
+		}
+		if out, ok := check(t, t.TempDir(), "0"); !ok {
+			t.Errorf("no audit asked for: %s", out)
 		}
 	})
 

@@ -44,10 +44,15 @@ func (r *sizeRun) record(lane string, size diag.LaneSize, err error) {
 	r.sizes = append(r.sizes, size)
 }
 
-func (r *sizeRun) result() gateOutput {
+// sort puts the sizes and findings in one order: the lanes end in any.
+func (r *sizeRun) sort() {
 	slices.SortFunc(r.sizes, func(a, b diag.LaneSize) int { return strings.Compare(a.Lane, b.Lane) })
-	out := gateOutput{Gate: diag.GateResult{Name: sizeGate, Status: diag.StatusPass, Sizes: r.sizes}}
 	slices.SortFunc(r.diags, func(a, b diag.Diagnostic) int { return strings.Compare(a.Message, b.Message) })
+}
+
+func (r *sizeRun) result() gateOutput {
+	r.sort()
+	out := gateOutput{Gate: diag.GateResult{Name: sizeGate, Status: diag.StatusPass, Sizes: r.sizes}}
 	out.Diags = append(out.Diags, r.diags...)
 	var summaries []string
 	for _, s := range r.sizes {

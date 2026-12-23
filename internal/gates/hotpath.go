@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"os"
@@ -12,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/confine"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -48,13 +50,15 @@ func syntaxWarnings(ctx context.Context, scratch, name string, body []byte, flag
 	args := append(append(slices.Clone(flags), hotpathWarnFlags...), "-o", filepath.Join(scratch, "trial.o"), path)
 	cmd := exec.CommandContext(cctx, "gcc", args...)
 	cmd.Env = append(os.Environ(), "LC_ALL=C", "LANG=C")
-	out, err := cmd.CombinedOutput()
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := confine.Run(ctx, cmd)
 	broken := err != nil
 	if cctx.Err() != nil {
 		return nil, false, fmt.Errorf("hot-path trial compile of %s timed out", name)
 	}
 	var lines []string
-	for _, l := range strings.Split(string(out), "\n") {
+	for _, l := range strings.Split(out.String(), "\n") {
 		if strings.Contains(l, "warning:") || strings.Contains(l, "error:") {
 			// Drop the column: a deletion may shift columns on its own line.
 			lines = append(lines, reDiagColumn.ReplaceAllString(strings.ReplaceAll(l, path, name), "$1: "))

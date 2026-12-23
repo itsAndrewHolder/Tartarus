@@ -242,7 +242,7 @@ func runContractBase(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 		rep.Diagnostics = append(rep.Diagnostics, compDiags...)
 		annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 		rep.Gates = append(rep.Gates, compGate)
-		rep.SortAndDedupe()
+		diag.SortAndDedupe(&rep)
 		return rep, built, false
 	}
 	rep.Gates = append(rep.Gates, compGate)
@@ -391,7 +391,7 @@ func RunContract(ctx context.Context, sliceDir string, m *contract.Manifest) dia
 	}
 
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
-	rep.SortAndDedupe()
+	diag.SortAndDedupe(&rep)
 	return rep
 }
 
@@ -484,7 +484,7 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 	}
 
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
-	rep.SortAndDedupe()
+	diag.SortAndDedupe(&rep)
 	return rep
 }
 

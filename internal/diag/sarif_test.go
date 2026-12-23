@@ -75,7 +75,7 @@ func TestSarifRulesDeclared(t *testing.T) {
 			File: "b.c", Line: 12, Message: "line exceeds 100 columns"},
 	}}
 
-	raw, err := rep.SARIF("9.9.9-test")
+	raw, err := SARIF(rep, "9.9.9-test")
 	if err != nil {
 		t.Fatalf("SARIF: %v", err)
 	}
@@ -162,7 +162,7 @@ func TestSarifRulesDeclared(t *testing.T) {
 	}
 
 	// An empty report must still emit [] for results and rules.
-	emptyRaw, err := (&Report{}).SARIF("")
+	emptyRaw, err := SARIF(&Report{}, "")
 	if err != nil {
 		t.Fatalf("SARIF(empty): %v", err)
 	}
@@ -195,7 +195,7 @@ func TestSarifFingerprints(t *testing.T) {
 	wantComputed := computeFingerprint(computed)
 
 	rep := &Report{Diagnostics: []Diagnostic{withFP, computed}}
-	raw, err := rep.SARIF("1.2.3")
+	raw, err := SARIF(rep, "1.2.3")
 	if err != nil {
 		t.Fatalf("SARIF: %v", err)
 	}
@@ -278,7 +278,7 @@ func TestJSONOutputUnchanged(t *testing.T) {
 	if err != nil {
 		t.Fatalf("marshal before: %v", err)
 	}
-	if _, err := rep.SARIF("1.2.3"); err != nil {
+	if _, err := SARIF(rep, "1.2.3"); err != nil {
 		t.Fatalf("SARIF: %v", err)
 	}
 	after, err := json.MarshalIndent(rep, "", "  ")
@@ -316,7 +316,7 @@ func TestSarifCWETags(t *testing.T) {
 		{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-LINE-LEN", Severity: "warning",
 			File: "a.c", Line: 7, Message: "line exceeds 100 columns"},
 	}}
-	raw, err := rep.SARIF("9.9.9-test")
+	raw, err := SARIF(rep, "9.9.9-test")
 	if err != nil {
 		t.Fatal(err)
 	}

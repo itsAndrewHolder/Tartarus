@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -33,12 +35,14 @@ import (
 // 5: CP 7.19d, the runner leaves the image; the key gains its file digest.
 // 6: CP 7.19e, the host binary and runner digests leave the key: each gate
 // keys on the digest of its own code closure and the Go toolchain.
-const gateCacheVersion = 6
+// 7: CP 9.13e, a narrowed invocation keys on the image files it can open.
+const gateCacheVersion = 7
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
-// Image is the immutable image ID, which pins the lane tools. The code a
-// gate runs is not here: Key adds the gate's own code digest
+// Image is the immutable image ID, which pins the lane tools; Key replaces it by
+// the content of the files the gate can open where Files is known (CP 9.13e). The
+// code a gate runs is not here: Key adds the gate's own code digest
 // (closure_gen.go, CP 7.19e, docs/gate-keys.md §3).
 type CacheInput struct {
 	Tree, Image, SDK, Compliance, Std, LintDialect string
@@ -56,6 +60,8 @@ type CacheInput struct {
 	L5AssertForm  string `json:",omitempty"`
 	L5OnlyProgram string `json:",omitempty"`
 	L5NoFallback  bool   `json:",omitempty"`
+	// Files is the content of the image by part, nil when it is not known.
+	Files *ImageFiles `json:"-"`
 }
 
 // gateCodeUsable reports whether the compiled gate code table describes the
@@ -141,8 +147,15 @@ func cacheLintDialect(m *contract.Manifest, std string) string {
 // Code is the gate's own code digest and Go the toolchain that built the
 // host and the runner (make build builds both with one go).
 //
+// A narrowed invocation (invocationReads) keys on the files it can open in the
+// image; every other name, and every name while the files are not known, keys on
+// the image's ID.
+//
 //tartarus:closure host
 func Key(slice CacheInput, gate string) string {
+	if files := slice.Files.forGate(gate); files != "" {
+		slice.Image = files
+	}
 	raw, _ := json.Marshal(struct {
 		Version int
 		Slice   CacheInput
@@ -361,11 +374,42 @@ func cacheableReport(r diag.Report) bool {
 	return true
 }
 
-// HasCleanLayer1 reports whether the cache holds a clean layer1 invocation
-// for the slice input (CP 8.21d: `tartarus amend` requires one, T-AMEND-L1-FIRST).
+// HasCleanLayer1 reports whether the cache holds both halves of a clean Layer 1
+// for the slice input (CP 8.21d: `tartarus amend` requires it, T-AMEND-L1-FIRST).
 func (c GateCache) HasCleanLayer1(slice CacheInput) bool {
-	var invocation VerifyInvocation
-	return c.read(Key(slice, verifyInvocationNames[cacheLayer1]), &invocation) && invocation.cacheable()
+	_, _, tools := c.invocation(slice, verifyInvocationNames[cacheLayer1Tools])
+	_, _, lint := c.invocation(slice, verifyInvocationNames[cacheLayer1])
+	return tools && lint
+}
+
+// invocationKey is the key an invocation is stored under. Only a run that was
+// confined to the files the narrowed key names may use that key; any other (a
+// kernel without Landlock, files not known) is stored under the image's ID.
+func invocationKey(in CacheInput, name string, v VerifyInvocation) string {
+	if !v.Confined {
+		in.Files = nil
+	}
+	return Key(in, name)
+}
+
+// invocation reads a clean stored invocation, under its narrowed key first and
+// then under the image's ID, and returns the key it was found under.
+func (c GateCache) invocation(in CacheInput, name string) (VerifyInvocation, string, bool) {
+	for _, confined := range []bool{true, false} {
+		if confined && in.Files.forGate(name) == "" {
+			continue
+		}
+		var v VerifyInvocation
+		key := invocationKey(in, name, VerifyInvocation{Confined: confined})
+		if !c.read(key, &v) || !v.cacheable() || v.Confined != confined {
+			continue
+		}
+		if confined && lintAnswered[name] && (v.Lint == nil || v.Lint.Tool == "" || len(v.Lint.Answers) == 0) {
+			continue // nothing says which answers it was built from
+		}
+		return v, key, true
+	}
+	return VerifyInvocation{}, "", false
 }
 
 func (c GateCache) read(key string, dest any) bool {
@@ -467,6 +511,11 @@ type VerifyInvocation struct {
 	SizeDiags []diag.Diagnostic
 	LockOrder *diag.LockOrderReport `json:"lock_order,omitempty"`
 	Stack     *diag.StackReport     `json:"stack,omitempty"`
+	// CP 9.13e: the run could open only the image files its narrowed key names.
+	Confined bool `json:"confined,omitempty"`
+	// Lint is what Layers 2 to 5 took from tartarus-lint, which is not in their
+	// narrowed key.
+	Lint *LintUse `json:"lint,omitempty"`
 }
 
 type VerifyInvocations map[string]VerifyInvocation
@@ -474,6 +523,7 @@ type VerifyInvocations map[string]VerifyInvocation
 const (
 	cacheCoreLock = iota
 	cacheExecOracle
+	cacheLayer1Tools
 	cacheLayer1
 	cacheLayer2
 	cacheLayer3
@@ -483,7 +533,7 @@ const (
 	cacheLayer5
 )
 
-var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer3Kernel: "layer3-kernel", cacheLayer3SPARC64: "layer3-sparc64", cacheLayer4: "layer4", cacheLayer5: "layer5"}
+var verifyInvocationNames = [...]string{cacheCoreLock: "core-lock", cacheExecOracle: "exec-oracle", cacheLayer1Tools: "layer1-tools", cacheLayer1: "layer1", cacheLayer2: "layer2", cacheLayer3: "layer3", cacheLayer3Kernel: "layer3-kernel", cacheLayer3SPARC64: "layer3-sparc64", cacheLayer4: "layer4", cacheLayer5: "layer5"}
 
 func (v VerifyInvocation) cacheable() bool {
 	if v.Interrupted || v.Deferred || len(v.Diags) != 0 || len(v.SizeDiags) != 0 || len(v.Gates) == 0 {
@@ -511,6 +561,9 @@ type VerifyCacheResponse struct {
 	ExecRecords []ExecRecord `json:"exec_records,omitempty"`
 	ExecHits    []string     `json:"exec_hits,omitempty"`
 	Audits      []CacheAudit `json:"cache_audits,omitempty"`
+	// CP 9.13e: what each invocation this run did not replay took from
+	// tartarus-lint, clean or not (auditGateCache).
+	LintUses map[string]LintUse `json:"lint_uses,omitempty"`
 }
 
 // RunVerifyCached reuses clean results and checks inputs again before
@@ -541,12 +594,11 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 		auditedReport = &report
 	}
 	inputs := make(VerifyInvocations)
-	audited := map[string]VerifyInvocation{}
+	audited := map[string]auditedInvocation{}
 	for _, name := range verifyInvocationNames {
-		var invocation VerifyInvocation
-		if c.read(Key(before, name), &invocation) && invocation.cacheable() {
+		if invocation, stored, ok := c.invocation(before, name); ok {
 			if auditSample(audit) {
-				audited[name] = invocation
+				audited[name] = auditedInvocation{invocation, stored}
 				continue
 			}
 			inputs[name] = invocation
@@ -554,13 +606,16 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 	}
 	response, err := run(inputs)
 	if err == nil && ctx.Err() == nil {
-		response.Audits = append(response.Audits, auditGateCache(before, key, auditedReport, audited, response)...)
+		response.Audits = append(response.Audits, auditGateCache(key, auditedReport, audited, response)...)
 		for _, a := range response.Audits {
 			if !a.Match && a.Kind == "gate" {
 				_ = os.Remove(filepath.Join(c.Dir, a.Key+".json"))
 			}
 		}
 		failOnAuditMismatch(&response)
+		if err := c.recordAudits(response.Report.Slice, response.Audits); err != nil {
+			return response.Report, err
+		}
 	}
 	storeReport := !response.Uncacheable && cacheableReport(response.Report)
 	proofs := commit != nil && (len(response.ProofRecords) > 0 || len(response.ProofHits) > 0 ||
@@ -572,7 +627,7 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 			}
 			for _, name := range verifyInvocationNames {
 				if invocation, ok := response.Invocations[name]; ok && invocation.cacheable() {
-					c.write(Key(before, name), invocation)
+					c.write(invocationKey(before, name, invocation), invocation)
 				}
 			}
 			if storeReport {
@@ -583,14 +638,22 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 	return response.Report, err
 }
 
+// auditedInvocation is a stored invocation the audit runs again, and its key.
+type auditedInvocation struct {
+	VerifyInvocation
+	key string
+}
+
 // auditGateCache compares the audited gate-cache entries with the fresh run:
 // a reused report by its gate statuses, an invocation by the statuses of its
 // gates in the fresh run's cacheable invocation (a fresh run that is no
 // longer clean is a mismatch). An audited invocation whose layer the fresh
 // run did not run at all (no invocation and none of its gates in the report,
 // as when check --fast stops after L1) has nothing to compare with: it is
-// neither compared nor deleted (CP 8.21h, Andrew 2026-12-16).
-func auditGateCache(in CacheInput, reportKey string, report *diag.Report, audited map[string]VerifyInvocation, response VerifyCacheResponse) []CacheAudit {
+// neither compared nor deleted (CP 8.21h, Andrew 2026-12-16). The same holds for
+// one built from other answers of tartarus-lint than the fresh run: it would
+// not have been reused (CP 9.13e, stillAnswered).
+func auditGateCache(reportKey string, report *diag.Report, audited map[string]auditedInvocation, response VerifyCacheResponse) []CacheAudit {
 	statuses := func(gs []diag.GateResult) string {
 		var parts []string
 		for _, g := range gs {
@@ -615,18 +678,45 @@ func auditGateCache(in CacheInput, reportKey string, report *diag.Report, audite
 		reported[g.Name] = true
 	}
 	for _, name := range names {
-		was := statuses(audited[name].Gates)
+		was := statuses(audited[name].Gates) + published(audited[name].VerifyInvocation)
+		if used := audited[name].Lint; used != nil {
+			if now, ran := response.LintUses[name]; ran && !maps.Equal(used.Answers, now.Answers) {
+				if used.Tool == now.Tool {
+					// The same program and the same key: reuse asks nothing, so
+					// something outside the key changed the answers.
+					out = append(out, CacheAudit{Kind: "gate", Key: audited[name].key, Gate: name,
+						Detail: "the same tartarus-lint gave other answers"})
+				}
+				continue
+			}
+		}
 		fresh, ok := response.Invocations[name]
 		if !ok && !slices.ContainsFunc(audited[name].Gates, func(g diag.GateResult) bool { return reported[g.Name] }) {
 			continue // the fresh run never ran this layer
 		}
 		now := "(not clean)"
 		if ok && fresh.cacheable() {
-			now = statuses(fresh.Gates)
+			now = statuses(fresh.Gates) + published(fresh)
 		}
-		out = append(out, CacheAudit{Kind: "gate", Key: Key(in, name), Gate: name, Match: was == now, Detail: auditDetail(was, now)})
+		out = append(out, CacheAudit{Kind: "gate", Key: audited[name].key, Gate: name, Match: was == now, Detail: auditDetail(was, now)})
 	}
 	return out
+}
+
+// published is what the rest of a check takes from a stored invocation besides
+// its gates: the traces that the lanes are compared by, the sizes a budget is
+// held against, the lock order and the stack use. The audit compares it too
+// (CP 9.13e).
+func published(v VerifyInvocation) string {
+	if v.LockOrder == nil && v.Stack == nil && len(v.Traces) == 0 && len(v.Sizes) == 0 {
+		return ""
+	}
+	raw, err := json.Marshal([]any{v.LockOrder, v.Stack, v.Traces, v.Sizes})
+	if err != nil {
+		return " reports: " + err.Error()
+	}
+	sum := sha256.Sum256(raw)
+	return " reports=" + hex.EncodeToString(sum[:8])
 }
 
 // failOnAuditMismatch fails the report on any audit mismatch, naming the
@@ -643,6 +733,56 @@ func failOnAuditMismatch(response *VerifyCacheResponse) {
 			Message: fmt.Sprintf("cache audit: reused %s result %s (%s) differs from a fresh run: %s; the entry was deleted", a.Kind, a.Key, a.Gate, a.Detail),
 		})
 	}
+}
+
+// auditLogName is the file beside the entries that lists every audited result,
+// one JSON line each.
+const auditLogName = "audit.jsonl"
+
+// auditLostName says that a line of it could not be written.
+const auditLostName = "audit.lost"
+
+// recordAudits appends the audits of one check to the cache's audit log. A
+// fixture that must fail is a passing test although its report holds one more
+// error, so make verify-run reads this log (scripts/cache-audit-check.sh) and
+// not only the reports (CP 9.13e). A line that could not be written leaves
+// auditLostName behind, which fails there too; without even that the check
+// itself is an error.
+func (c GateCache) recordAudits(slice string, audits []CacheAudit) error {
+	if c.Dir == "" || len(audits) == 0 {
+		return nil
+	}
+	err := c.appendAudits(slice, audits)
+	if err == nil {
+		return nil
+	}
+	if lost := os.WriteFile(filepath.Join(c.Dir, auditLostName), nil, 0o600); lost != nil {
+		return fmt.Errorf("cache audit: %w", errors.Join(err, lost))
+	}
+	return nil
+}
+
+func (c GateCache) appendAudits(slice string, audits []CacheAudit) error {
+	if err := os.MkdirAll(c.Dir, 0o700); err != nil {
+		return err
+	}
+	var lines []byte
+	for _, a := range audits {
+		raw, err := json.Marshal(struct {
+			Slice string `json:"slice"`
+			CacheAudit
+		}{slice, a})
+		if err != nil {
+			return err
+		}
+		lines = append(append(lines, raw...), '\n')
+	}
+	f, err := os.OpenFile(filepath.Join(c.Dir, auditLogName), os.O_WRONLY|os.O_APPEND|os.O_CREATE, 0o600)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(lines)
+	return errors.Join(err, f.Close())
 }
 
 // cacheInterruption records tool deadline/cancellation independently of the

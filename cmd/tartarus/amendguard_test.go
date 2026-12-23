@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -65,8 +66,12 @@ func TestAmendGuards(t *testing.T) {
 
 	const imageID = "sha256:cp821d-amend-guard"
 	sandboxCalls := 0
-	origEnsure, origInspect, origSandbox := ensureImage, inspectVerifyImageFn, amendSandboxFn
-	t.Cleanup(func() { ensureImage, inspectVerifyImageFn, amendSandboxFn = origEnsure, origInspect, origSandbox })
+	origEnsure, origInspect, origSandbox, origFiles := ensureImage, inspectVerifyImageFn, amendSandboxFn, imageFiles
+	t.Cleanup(func() {
+		ensureImage, inspectVerifyImageFn, amendSandboxFn, imageFiles = origEnsure, origInspect, origSandbox, origFiles
+	})
+	files := testImageFiles(t)
+	imageFiles = func(context.Context, string, int) *gates.ImageFiles { return files }
 	ensureImage = func(context.Context, string, io.Writer) error { return nil }
 	inspectVerifyImageFn = func(context.Context, string) (string, int, error) { return imageID, 2, nil }
 	amendSandboxFn = func(_ context.Context, _ string, _ string, _ []docker.DepMount, args ...string) (diag.Report, error) {
@@ -77,10 +82,17 @@ func TestAmendGuards(t *testing.T) {
 		return diag.Report{Status: diag.StatusPass, Phase: diag.PhaseContract, Slice: m.Name}, nil
 	}
 
-	// storeLayer1 stores a clean layer1 invocation for the current bytes
-	// through a verify-fast run, as check --fast does.
-	storeLayer1 := func() {
+	// storeLayer1 stores clean halves of Layer 1 (both unless named) for the
+	// current bytes through a verify-fast run, as check --fast does.
+	storeLayer1 := func(halves ...string) {
 		t.Helper()
+		if halves == nil {
+			halves = []string{"layer1-tools", "layer1"}
+		}
+		stored := gates.VerifyInvocations{}
+		for _, half := range halves {
+			stored[half] = gates.VerifyInvocation{Confined: true, Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}}}
+		}
 		deps, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 		if len(depDiags) > 0 {
 			t.Fatalf("deps: %+v", depDiags)
@@ -94,7 +106,7 @@ func TestAmendGuards(t *testing.T) {
 				}
 				dependencies[dep.Name] = tree
 			}
-			return checkCacheInput(dir, m, imageID, append([]string{"verify-fast"}, depFlags...), dependencies)
+			return checkCacheInput(dir, m, imageID, files, append([]string{"verify-fast"}, depFlags...), dependencies)
 		}
 		if _, err := input(); err != nil {
 			t.Fatalf("cache input (is the gate code table fresh? make build): %v", err)
@@ -103,7 +115,7 @@ func TestAmendGuards(t *testing.T) {
 			func(gates.VerifyInvocations) (gates.VerifyCacheResponse, error) {
 				return gates.VerifyCacheResponse{
 					Report:      diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Slice: m.Name},
-					Invocations: gates.VerifyInvocations{"layer1": {Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}}}},
+					Invocations: stored,
 					Uncacheable: true,
 				}, nil
 			})
@@ -124,10 +136,17 @@ func TestAmendGuards(t *testing.T) {
 		f.Close()
 	}
 
-	// (a) No Layer 1 pass yet on these bytes.
-	if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-L1-FIRST") {
-		t.Fatalf("(a) want T-AMEND-L1-FIRST, got exit %d: %+v", code, rep.Diagnostics)
+	// (a) No Layer 1 pass yet on these bytes, or a pass of one half only.
+	for _, halves := range [][]string{nil, {"layer1"}, {"layer1-tools"}} {
+		t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
+		if halves != nil {
+			storeLayer1(halves...)
+		}
+		if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-L1-FIRST") {
+			t.Fatalf("(a) with %v stored: want T-AMEND-L1-FIRST, got exit %d: %+v", halves, code, rep.Diagnostics)
+		}
 	}
+	t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
 
 	// (b) A source edit leaves the review stale; it is named first even
 	// once Layer 1 has passed on the new bytes.
@@ -211,16 +230,24 @@ func TestFastSharesLayer1Key(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fast, err := checkCacheInput(dir, m, "sha256:x", []string{"verify-fast", "--dep=t_u64"}, map[string]string{"t_u64": "d"})
+	files := testImageFiles(t)
+	fast, err := checkCacheInput(dir, m, "sha256:x", files, []string{"verify-fast", "--dep=t_u64"}, map[string]string{"t_u64": "d"})
 	if err != nil {
 		t.Fatalf("cache input (make build first?): %v", err)
 	}
-	full, err := checkCacheInput(dir, m, "sha256:x", []string{"verify", "--dep=t_u64"}, map[string]string{"t_u64": "d"})
+	full, err := checkCacheInput(dir, m, "sha256:x", files, []string{"verify", "--dep=t_u64"}, map[string]string{"t_u64": "d"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gates.Key(fast, "layer1") != gates.Key(full, "layer1") {
-		t.Fatal("verify-fast and verify must share the layer1 key")
+	for _, half := range []string{"layer1-tools", "layer1"} {
+		if gates.Key(fast, half) != gates.Key(full, half) {
+			t.Fatalf("verify-fast and verify must share the %s key", half)
+		}
+		byImage := full
+		byImage.Files = nil
+		if gates.Key(fast, half) == gates.Key(byImage, half) {
+			t.Errorf("the content of the image's files is not in the %s key", half)
+		}
 	}
 	if gates.Key(fast, "verify-fast") == gates.Key(full, "verify") {
 		t.Fatal("the verify-fast report must keep its own key")
@@ -278,4 +305,19 @@ func mustRead(t *testing.T, path string) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// testImageFiles is what a check knows of an image: the content of its files
+// by part, as image-files prints it.
+func testImageFiles(t *testing.T) *gates.ImageFiles {
+	t.Helper()
+	files, err := gates.WalkImage(context.Background(), t.TempDir(), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	files.Config = strings.Repeat("c", 64)
+	if !files.Valid() {
+		t.Fatalf("not a usable record: %+v", files)
+	}
+	return files
 }

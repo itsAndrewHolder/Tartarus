@@ -53,7 +53,7 @@ func budgetReport(repeat, distinct int) Report {
 // full pre-budget count in summary.
 func TestBudgetGroups200(t *testing.T) {
 	rep := budgetReport(200, 0)
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	if len(rep.Diagnostics) != 200 {
 		t.Fatalf("pre-budget diagnostics = %d, want 200", len(rep.Diagnostics))
 	}
@@ -118,7 +118,7 @@ func TestBudgetGroups200(t *testing.T) {
 // findings were withheld.
 func TestBudgetTruncates(t *testing.T) {
 	rep := budgetReport(0, 60)
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	rep.ApplyBudget(DefaultMaxDiagnostics)
 
 	if len(rep.Diagnostics) != DefaultMaxDiagnostics {
@@ -152,7 +152,7 @@ func TestBudgetTruncates(t *testing.T) {
 // TestBudgetUnlimited (D3): --max-diagnostics 0 means unlimited.
 func TestBudgetUnlimited(t *testing.T) {
 	rep := budgetReport(0, 60)
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	rep.ApplyBudget(0)
 
 	if len(rep.Diagnostics) != 60 {
@@ -177,7 +177,7 @@ func TestBudgetUnlimited(t *testing.T) {
 // rather than double-counting the group.
 func TestBudgetIdempotent(t *testing.T) {
 	rep := budgetReport(200, 0)
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	rep.ApplyBudget(DefaultMaxDiagnostics)
 	rep.ApplyBudget(DefaultMaxDiagnostics)
 
@@ -201,7 +201,7 @@ func TestBudgetNeverChangesStatus(t *testing.T) {
 	for _, status := range []string{StatusPass, StatusFail, StatusSkipped, StatusAbortAndEscalate} {
 		rep := budgetReport(3, 12)
 		rep.Status = status
-		rep.SortAndDedupe()
+		SortAndDedupe(&rep)
 		rep.ApplyBudget(2)
 		if rep.Status != status {
 			t.Fatalf("ApplyBudget changed status %q to %q", status, rep.Status)
@@ -219,7 +219,7 @@ func TestBudgetNeverChangesStatus(t *testing.T) {
 // report to still satisfy schemas/report.v2.json with the CP 1.1 validator.
 func TestBudgetReportValidatesSchema(t *testing.T) {
 	rep := budgetReport(40, 12)
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	rep.ApplyBudget(5)
 
 	if rep.Summary == nil {
@@ -261,7 +261,7 @@ func TestBudgetOrdering(t *testing.T) {
 			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-WARN-A", Severity: "warning", File: "a.c", Line: 1, Message: "alpha finding"},
 		},
 	}
-	rep.Stamp()
+	Stamp(&rep)
 	rep.ApplyBudget(0)
 
 	var order []string

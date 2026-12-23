@@ -117,7 +117,7 @@ func TestReportEnrichHintsNeverBlank(t *testing.T) {
 			{Gate: "custom", Tool: "custom", RuleID: "T-FUTURE-GATE", Severity: "error", Message: "future"},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	for _, d := range rep.Diagnostics {
 		if strings.TrimSpace(d.Hint) == "" {
 			t.Fatalf("expected non-blank hint after EnrichHints for %+v", d)
@@ -344,7 +344,7 @@ func TestParseTartarusLintJSONFixes(t *testing.T) {
 		Gates:       []GateResult{{Name: "L1-tartarus-lint", Status: StatusFail}},
 		Diagnostics: ds,
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	schemaPath := filepath.Join("..", "..", "schemas", "report.v2.json")
 	schema, err := LoadSchemaFile(schemaPath)
 	if err != nil {
@@ -401,7 +401,7 @@ func TestSortAndDedupeDropsCppcheckWhenNativeCovers(t *testing.T) {
 			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-10.3", Severity: "error", File: "a.c", Line: 10, Column: 1, Message: "cppcheck other guideline"},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	if len(rep.Diagnostics) != 3 {
 		t.Fatalf("got %d diagnostics, want 3 (same-line 8.18 and Dir 4.9 cppcheck dropped): %+v", len(rep.Diagnostics), rep.Diagnostics)
 	}
@@ -476,7 +476,7 @@ func TestTentativeDefRuleGuidelinesAndDedupe(t *testing.T) {
 			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-8.19", Severity: "error", File: "b.c", Line: 7, Column: 1, Message: "cppcheck 8.19"},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	if len(rep.Diagnostics) != 2 {
 		t.Fatalf("got %d diagnostics, want 2 (duplicate Cppcheck 8.18 and 8.19 dropped): %+v", len(rep.Diagnostics), rep.Diagnostics)
 	}
@@ -530,7 +530,7 @@ func TestR177RuleMetadataAndDedupe(t *testing.T) {
 			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-DIR-4.7", Severity: "error", File: "a.c", Line: 8, Column: 5, Message: "Unchecked error return."},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	if len(rep.Diagnostics) != 1 || rep.Diagnostics[0].RuleID != "T-M25-R17-7" {
 		t.Fatalf("expected only T-M25-R17-7 after dedupe, got %+v", rep.Diagnostics)
 	}
@@ -578,7 +578,7 @@ func TestR193RuleMetadataAndDedupe(t *testing.T) {
 			{Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-MISRA-19.3", Severity: "error", File: "a.c", Line: 12, Column: 12, Message: "Union member read without prior write."},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	if len(rep.Diagnostics) != 1 || rep.Diagnostics[0].RuleID != "T-M25-R19-3" {
 		t.Fatalf("expected only T-M25-R19-3 after dedupe, got %+v", rep.Diagnostics)
 	}

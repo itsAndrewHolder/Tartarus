@@ -150,6 +150,20 @@ func TestEnsureImageLocalNeverPulls(t *testing.T) {
 	}
 }
 
+// TestImageConfig (CP 9.13e): labels are left out, and an image with a volume
+// has no configuration a narrowed key could stand on.
+func TestImageConfig(t *testing.T) {
+	got, err := imageConfig([]byte(`{"User":"runner","Labels":{"a":"b"},"Volumes":null}`))
+	if err != nil || string(got) != `{"User":"runner","Volumes":null}` {
+		t.Errorf("imageConfig: %s, %v", got, err)
+	}
+	for _, raw := range []string{`{"User":"runner","Volumes":{"/usr/include":{}}}`, `{}`, `x`} {
+		if got, err := imageConfig([]byte(raw)); err == nil {
+			t.Errorf("imageConfig(%s) = %s", raw, got)
+		}
+	}
+}
+
 func TestIsLocalImageRef(t *testing.T) {
 	for in, want := range map[string]bool{
 		"tartarus:dev": true, "tartarus": true, testPinnedImage: false,

@@ -459,13 +459,21 @@ func (c *ComplianceReport) BannerLines() []string {
 }
 
 // EnrichHints populates any empty diagnostic Hint from the centralized rule registry
-// so every emitted L0-L5 diagnostic is self-teaching.
-func (r *Report) EnrichHints() {
+// so every emitted L0-L5 diagnostic is self-teaching. It writes hints of
+// diagnostics only.
+//
+// This and the other functions of a whole report that read the rules are no
+// methods (CP 9.13e): the walk of internal/closure brings a type's methods to
+// every gate that uses the type, and a new rule would then change the key of
+// gates that read no rule.
+//
+//tartarus:closure prose-reader
+func EnrichHints(r *Report) {
 	for i := range r.Diagnostics {
 		if strings.TrimSpace(r.Diagnostics[i].Hint) != "" {
 			continue
 		}
-		if doc, ok := LookupRule(r.Diagnostics[i].RuleID); ok && strings.TrimSpace(doc.Hint) != "" {
+		if doc, ok := lookupRuleRaw(r.Diagnostics[i].RuleID); ok && strings.TrimSpace(doc.Hint) != "" {
 			r.Diagnostics[i].Hint = doc.Hint
 			continue
 		}
@@ -583,7 +591,16 @@ func computeFingerprint(d Diagnostic) string {
 // report_schema, turns nil gate/diagnostic lists into empty ones, fingerprints
 // every diagnostic and gives every ungrouped finding occurrences: 1.
 // Every --json emit path calls it.
-func (r *Report) Stamp() {
+func Stamp(r *Report) {
+	r.StampShape()
+	// CP 3.6: every report path stamps, so every diagnostic gets a class.
+	FillFaultClasses(r.Diagnostics)
+}
+
+// StampShape is Stamp without the fault classes, which come from the rules. The
+// runner's cache response uses it: its reports are stamped where they are
+// built (SortAndDedupe), and the host stamps what it prints.
+func (r *Report) StampShape() {
 	// Always the current version: a report decoded from an older runner may
 	// carry 0 or a stale value, but its diagnostics are re-fingerprinted here.
 	r.ReportSchema = ReportSchemaVersion
@@ -596,8 +613,6 @@ func (r *Report) Stamp() {
 	}
 	// FingerprintAll also sets occurrences: 1 where it is still 0.
 	FingerprintAll(r.Diagnostics)
-	// CP 3.6: every report path stamps, so every diagnostic gets a class.
-	r.FillFaultClasses()
 }
 
 // FingerprintAll sets Fingerprint on every diagnostic, for payloads that carry
@@ -668,9 +683,9 @@ func RuleIDs(ds []Diagnostic) map[string]string {
 // schema version and fingerprints, and removes identical findings.
 // Budgeting and fingerprint grouping are a separate step (ApplyBudget), so a
 // caller that never budgets still sees the complete list.
-func (r *Report) SortAndDedupe() {
-	r.EnrichHints()
-	r.Stamp()
+func SortAndDedupe(r *Report) {
+	EnrichHints(r)
+	Stamp(r)
 	sort.Slice(r.Gates, func(i, j int) bool {
 		return r.Gates[i].Name < r.Gates[j].Name
 	})
@@ -710,7 +725,7 @@ func (r *Report) SortAndDedupe() {
 		if strings.HasPrefix(strings.ToUpper(d.RuleID), "T-MISRA-") {
 			continue
 		}
-		doc, ok := LookupRule(d.RuleID)
+		doc, ok := lookupRuleRaw(d.RuleID)
 		if !ok || len(doc.Guidelines) == 0 {
 			continue
 		}
@@ -784,7 +799,7 @@ func MisraCategoryForCompliance(ruleID, compliance string) (string, bool) {
 	var guidelines []string
 	if g, ok := cppcheckMisraGuideline(ruleID); ok {
 		guidelines = []string{g}
-	} else if doc, ok := LookupRule(ruleID); ok && len(doc.Guidelines) > 0 {
+	} else if doc, ok := lookupRuleRaw(ruleID); ok && len(doc.Guidelines) > 0 {
 		guidelines = doc.Guidelines
 	}
 	if len(guidelines) == 0 {
@@ -840,7 +855,7 @@ func ApplyComplianceSeverity(diags []Diagnostic, compliance string) {
 		// Rules replacing a Disapplied MISRA guideline (e.g. T-L1-TAGGED-UNION
 		// replacing Rule 19.2) enforce Tartarus's own error policy and are
 		// never downgraded via the replaced guideline's Disapplied/Advisory category.
-		if doc, ok := LookupRule(diags[i].RuleID); ok && (doc.ReplacesDisapplied || doc.OwnSeverity) {
+		if doc, ok := lookupRuleRaw(diags[i].RuleID); ok && (doc.ReplacesDisapplied || doc.OwnSeverity) {
 			continue
 		}
 		cat, ok := MisraCategoryForCompliance(diags[i].RuleID, compliance)
@@ -1573,18 +1588,16 @@ func identifierAt(text string, col int) string {
 // FillFaultClasses (CP 3.6, D18) gives every diagnostic a fault class: a gate
 // site's class from the run result stays; otherwise the rule's registry
 // default applies. A rule outside the registry is a harness gap, classed
-// infrastructure (TestFaultClassDefaults keeps the registry complete).
-func (r *Report) FillFaultClasses() { FillFaultClasses(r.Diagnostics) }
-
-// FillFaultClasses fills the class of every diagnostic in ds, for payloads
-// that carry diagnostics without a Report (image report, fix).
+// infrastructure (TestFaultClassDefaults keeps the registry complete). Stamp
+// calls it; so do payloads that carry diagnostics without a Report (image
+// report, fix).
 func FillFaultClasses(ds []Diagnostic) {
 	for i := range ds {
 		d := &ds[i]
 		if d.FaultClass != "" {
 			continue
 		}
-		if doc, ok := LookupRule(d.RuleID); ok && doc.FaultClass != "" {
+		if doc, ok := lookupRuleRaw(d.RuleID); ok && doc.FaultClass != "" {
 			d.FaultClass = doc.FaultClass
 		} else {
 			d.FaultClass = FaultInfrastructure

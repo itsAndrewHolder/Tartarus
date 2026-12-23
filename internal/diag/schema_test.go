@@ -103,7 +103,7 @@ func TestSchemaEveryRule(t *testing.T) {
 		rep.Diagnostics = append(rep.Diagnostics, d)
 	}
 
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 
 	if rep.ReportSchema != ReportSchemaVersion {
 		t.Fatalf("report_schema = %d, want %d", rep.ReportSchema, ReportSchemaVersion)
@@ -182,8 +182,8 @@ func TestFingerprintStable(t *testing.T) {
 	}
 
 	first, second := build(), build()
-	first.SortAndDedupe()
-	second.SortAndDedupe()
+	SortAndDedupe(&first)
+	SortAndDedupe(&second)
 
 	a, b := first.Diagnostics[0].Fingerprint, second.Diagnostics[0].Fingerprint
 	if a != b {
@@ -196,7 +196,7 @@ func TestFingerprintStable(t *testing.T) {
 		t.Fatalf("fingerprint %q is not hexadecimal: %v", a, err)
 	}
 
-	first.SortAndDedupe()
+	SortAndDedupe(&first)
 	if again := first.Diagnostics[0].Fingerprint; again != a {
 		t.Fatalf("fingerprint changed on re-normalization: %q != %q", again, a)
 	}
@@ -213,7 +213,7 @@ func TestFingerprintIgnoresLine(t *testing.T) {
 			Gates:       []GateResult{{Name: "L1-tartarus-lint", Status: StatusFail}},
 			Diagnostics: []Diagnostic{d},
 		}
-		rep.SortAndDedupe()
+		SortAndDedupe(&rep)
 		if len(rep.Diagnostics) != 1 {
 			t.Fatalf("expected 1 diagnostic, got %d", len(rep.Diagnostics))
 		}
@@ -273,7 +273,7 @@ func TestSchemaRejectsBadReports(t *testing.T) {
 		Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-NO-RECURSION",
 		Severity: "error", Message: "Recursion detected",
 	}}}
-	good.SortAndDedupe()
+	SortAndDedupe(&good)
 	raw, err := json.Marshal(good)
 	if err != nil {
 		t.Fatal(err)
@@ -332,7 +332,7 @@ func TestSchemaLockOrder(t *testing.T) {
 			Notes: []string{"edge unresolved:a.c:12:m -> m2 passes through an unresolved mutex identity"},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	validateReportAgainstSchema(t, rep)
 
 	root, err := LoadSchemaFile(filepath.Join("..", "..", "schemas", "report.v2.json"))
@@ -381,7 +381,7 @@ func TestSchemaStack(t *testing.T) {
 			}},
 		},
 	}
-	rep.SortAndDedupe()
+	SortAndDedupe(&rep)
 	validateReportAgainstSchema(t, rep)
 
 	root, err := LoadSchemaFile(filepath.Join("..", "..", "schemas", "report.v2.json"))

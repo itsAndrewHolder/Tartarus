@@ -356,12 +356,13 @@ func TestAdoptedFixturesE2E(t *testing.T) {
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(root, "testdata", name))); err != nil {
 			t.Fatal(err)
 		}
-		code, raw := runTartarus(t, bin, append([]string{"adopt", dir, "--image", image, "--json"}, args...)...)
+		// Stdout alone: a check that has to wait for a sandbox says so on stderr.
+		raw, code := runTartarusOut(t, bin, append([]string{"adopt", dir, "--image", image, "--json"}, args...)...)
 		var rep adoptReport
-		if err := json.Unmarshal([]byte(raw), &rep); err != nil {
+		if err := json.Unmarshal(raw, &rep); err != nil {
 			t.Fatalf("adopt %s: %v\n%s", name, err, raw)
 		}
-		return code, rep, raw
+		return code, rep, string(raw)
 	}
 	is := func(p *int, want int) bool { return p != nil && *p == want }
 	t.Run("adopted_kv", func(t *testing.T) {

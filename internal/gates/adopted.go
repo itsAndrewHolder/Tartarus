@@ -1661,8 +1661,8 @@ func finalizeAdoptReport(rep AdoptReport) AdoptReport {
 		Gates:       rep.Gates,
 		Diagnostics: rep.Diagnostics,
 	}
-	tmp.EnrichHints()
-	tmp.Stamp()
+	diag.EnrichHints(&tmp)
+	diag.Stamp(&tmp)
 	tmp.ApplyBudget(0)
 	rep.Diagnostics = tmp.Diagnostics
 	rep.Summary = tmp.Summary

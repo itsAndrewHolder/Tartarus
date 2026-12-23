@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/confine"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
@@ -140,7 +141,7 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 	cmd.Stdout = &outBuf
 	cmd.Stderr = &errBuf
 
-	err := cmd.Run()
+	err := confine.Run(ctx, cmd)
 	res := cmdResult{
 		Stdout:   outBuf.String(),
 		Stderr:   errBuf.String(),

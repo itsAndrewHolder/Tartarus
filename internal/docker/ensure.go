@@ -3,6 +3,7 @@ package docker
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -87,6 +88,35 @@ func clipDetail(s string, n int) string {
 		return s
 	}
 	return s[len(s)-n:]
+}
+
+// ImageConfig returns the image's configuration as canonical JSON, without the
+// labels: a container sees its environment, user and working directory, and
+// nothing of the labels. An image with a volume is an error: Docker fills the
+// volume from the image, and it is a mount, which the walk over the image's
+// files leaves out (CP 9.13e).
+func ImageConfig(ctx context.Context, id string) ([]byte, error) {
+	raw, err := dockerExec(ctx, dockerBin, "image", "inspect", "--format", "{{json .Config}}", id).Output()
+	if err != nil {
+		return nil, err
+	}
+	config, err := imageConfig(raw)
+	if err != nil {
+		return nil, fmt.Errorf("docker image inspect %s: %w", id, err)
+	}
+	return config, nil
+}
+
+func imageConfig(raw []byte) ([]byte, error) {
+	var config map[string]any
+	if err := json.Unmarshal(raw, &config); err != nil || len(config) == 0 {
+		return nil, fmt.Errorf("no configuration (%v)", err)
+	}
+	if v, ok := config["Volumes"].(map[string]any); ok && len(v) != 0 {
+		return nil, fmt.Errorf("the image declares %d volume(s), whose files the walk cannot see", len(v))
+	}
+	delete(config, "Labels")
+	return json.Marshal(config)
 }
 
 // InspectVerifyImage pins the image by immutable ID and detects the optional

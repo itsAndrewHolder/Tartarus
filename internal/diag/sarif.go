@@ -131,8 +131,11 @@ type sarifResultProperties struct {
 // SARIF renders the report as an indented (2 spaces) SARIF 2.1.0 log for
 // `--format sarif` (GitHub code scanning, editors). It is read-only: the report
 // is never mutated (no Stamp call), normalization happens on a copy of the
-// diagnostics. An empty report still marshals results and rules as [].
-func (r *Report) SARIF(toolVersion string) ([]byte, error) {
+// diagnostics. An empty report still marshals results and rules as []. It is no
+// method: the walk of internal/closure brings a type's methods to every gate
+// that uses the type, and this one reads the MISRA coverage table, which no
+// gate's verdict does (CP 9.13e).
+func SARIF(r *Report, toolVersion string) ([]byte, error) {
 	log := sarifLog{
 		Schema:  sarifSchemaURI,
 		Version: sarifVersion,

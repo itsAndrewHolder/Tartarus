@@ -90,6 +90,9 @@ func flockCtx(ctx context.Context, f *os.File, how int) error {
 	}
 }
 
+// LockFile is lockFile for other packages.
+func LockFile(ctx context.Context, path string) (func(), error) { return lockFile(ctx, path) }
+
 // lockFile takes an exclusive flock on path (created if missing) and
 // returns its release (CP 8.21e: the sandbox token ledger's lock).
 func lockFile(ctx context.Context, path string) (func(), error) {

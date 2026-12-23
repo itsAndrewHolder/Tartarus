@@ -5,9 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"regexp"
 	"slices"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/linttool"
 )
 
 // Per-lane literal substitution (CP 5.12a, GM obj-constants Q2/Q5). Tier 0
@@ -70,15 +71,9 @@ func MayContainConstObjects(source []byte) bool {
 // ScanConstFiles runs tartarus-lint --opencode-consts once over paths with
 // the given clang flags; each def and use names its main file.
 func ScanConstFiles(ctx context.Context, paths []string, flags []string) (*ConstReport, error) {
-	args := append([]string{"--opencode-consts"}, paths...)
-	args = append(args, "--")
-	args = append(args, flags...)
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "tartarus-lint", args...)
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, stderr, err := linttool.Output(ctx, []string{"--opencode-consts"}, paths, flags)
 	if err != nil {
-		return nil, lintError(fmt.Sprintf("scan typed constants in %v", paths), err, stderr.String())
+		return nil, lintError(fmt.Sprintf("scan typed constants in %v", paths), err, stderr)
 	}
 	var report ConstReport
 	if err := json.Unmarshal(out, &report); err != nil {

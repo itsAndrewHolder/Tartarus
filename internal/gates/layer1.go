@@ -31,7 +31,7 @@ type gateOutput struct {
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
 // or mechanically verifies foreign_quarantine thin shells.
 func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
-	gs, ds, _, _ := runLayer1WithReports(ctx, sliceDir, m, false, nil)
+	gs, ds, _, _ := runLayer1WithReports(ctx, sliceDir, m, nil)
 	return gs, ds
 }
 
@@ -58,32 +58,51 @@ func runLayer1Checks(checks []layer1Check, want gateFilter) []gateOutput {
 	return outputs
 }
 
-func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
+// layer1Input is what both halves of Layer 1 read. Its gates run in two
+// invocations (CP 9.13e): "layer1-tools" holds the compilers and analyzers of
+// others, "layer1" what reads tartarus-lint, a rule or the slice's own text. A
+// change to our own lint then leaves the first half's results reused.
+type layer1Input struct {
+	sliceDir            string
+	m                   *contract.Manifest
+	srcs, allC, incArgs []string
+	resDir              string
+}
+
+func newLayer1Input(ctx context.Context, sliceDir string, m *contract.Manifest) layer1Input {
+	in := layer1Input{sliceDir: sliceDir, m: m, resDir: clangResourceDir(ctx)}
+	in.srcs = sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
+	in.allC = append(append([]string{}, in.srcs...), sliceTestPaths(sliceDir, m)...)
 	if m.Triage == "foreign_quarantine" {
-		gs, ds := runLayer1Quarantine(ctx, sliceDir, m, want)
-		return gs, ds, nil, nil
+		in.incArgs = cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
+		return in
 	}
-	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
-	tests := sliceTestPaths(sliceDir, m)
-	allC := append(append([]string{}, srcs...), tests...)
 	// CP 7.19: the L4-spill files are checked as test code, with the
 	// include path of the spill program (its spill deps included).
 	for _, f := range m.SpillLintFiles() {
-		allC = append(allC, filepath.Join(sliceDir, filepath.Clean(f)))
+		in.allC = append(in.allC, filepath.Join(sliceDir, filepath.Clean(f)))
 	}
 	// CP 9.5: formal_models are Tier 0 C89 sequential reference models for
 	// isolated assembly slices; lint them alongside the slice's C files.
 	for _, f := range m.FormalModels {
-		allC = append(allC, filepath.Join(sliceDir, filepath.Clean(f)))
+		in.allC = append(in.allC, filepath.Join(sliceDir, filepath.Clean(f)))
 	}
-	incArgs := cIncludeRuntimeArgsForLane(sliceDir, contract.SpillManifest(m), "analysis")
-	resDir := clangResourceDir(ctx)
+	in.incArgs = cIncludeRuntimeArgsForLane(sliceDir, contract.SpillManifest(m), "analysis")
+	return in
+}
 
+// layer1ToolChecks are the gates of the "layer1-tools" invocation. None of them
+// may run tartarus-lint: its domain has no such file.
+func layer1ToolChecks(ctx context.Context, in layer1Input) []layer1Check {
+	sliceDir, m, srcs, allC, incArgs := in.sliceDir, in.m, in.srcs, in.allC, in.incArgs
+	if m.Triage == "foreign_quarantine" {
+		return quarantineToolChecks(ctx, in)
+	}
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
-	checks := []layer1Check{
+	return []layer1Check{
 		{"L1-gcc", func() gateOutput { return runL1GCC(ctx, sliceDir, m, incArgs, allC) }},
 		{"L1-clang", func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) }},
-		{"L1-clang-tidy", func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, resDir, srcs) }},
+		{"L1-clang-tidy", func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, in.resDir, srcs) }},
 		{"L1-cppcheck-misra", func() gateOutput {
 			if isCxx || Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Mode == ModeSkip {
 				return gateOutput{Gate: diag.GateResult{
@@ -94,8 +113,6 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 			}
 			return runL1Cppcheck(ctx, sliceDir, m, srcs)
 		}},
-		{"L1-tartarus-lint", func() gateOutput { return runL1TartarusLint(ctx, sliceDir, m, incArgs, resDir, allC, assertFixes) }},
-		{"L1-no-suppress", func() gateOutput { return runL1NoSuppress(sliceDir, m) }},
 		{"L1-c23-forward", func() gateOutput {
 			if isCxx {
 				return gateOutput{Gate: diag.GateResult{
@@ -106,6 +123,20 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 			}
 			return runL1C23Forward(ctx, sliceDir, incArgs, allC)
 		}},
+	}
+}
+
+// layer1LintChecks are the gates of the "layer1" invocation.
+func layer1LintChecks(ctx context.Context, in layer1Input, assertFixes bool) []layer1Check {
+	sliceDir, m, allC := in.sliceDir, in.m, in.allC
+	if m.Triage == "foreign_quarantine" {
+		return quarantineLintChecks(ctx, in)
+	}
+	return []layer1Check{
+		{"L1-tartarus-lint", func() gateOutput {
+			return runL1TartarusLint(ctx, sliceDir, m, in.incArgs, in.resDir, allC, assertFixes)
+		}},
+		{"L1-no-suppress", func() gateOutput { return runL1NoSuppress(sliceDir, m) }},
 		{asmGate, func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) }},
 		{StampJustifiedGate, func() gateOutput {
 			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
@@ -120,23 +151,37 @@ func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Mani
 			return runL1StampJustified(ctx, sliceDir, m, stamped)
 		}},
 	}
-	outputs := runLayer1Checks(checks, want)
+}
 
-	gates := make([]diag.GateResult, 0, len(outputs))
-	var diags []diag.Diagnostic
-	var lockOrder *diag.LockOrderReport
-	var stackRep *diag.StackReport
+// runLayer1Tools and runLayer1Lint each run one half of Layer 1, as its own
+// invocation; runLayer1WithReports runs both.
+func runLayer1Tools(ctx context.Context, sliceDir string, m *contract.Manifest) VerifyInvocation {
+	return layer1Outcome(runLayer1Checks(layer1ToolChecks(ctx, newLayer1Input(ctx, sliceDir, m)), nil))
+}
+
+func runLayer1Lint(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) VerifyInvocation {
+	return layer1Outcome(runLayer1Checks(layer1LintChecks(ctx, newLayer1Input(ctx, sliceDir, m), assertFixes), nil))
+}
+
+func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Manifest, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
+	in := newLayer1Input(ctx, sliceDir, m)
+	v := layer1Outcome(runLayer1Checks(append(layer1ToolChecks(ctx, in), layer1LintChecks(ctx, in, false)...), want))
+	return v.Gates, v.Diags, v.LockOrder, v.Stack
+}
+
+func layer1Outcome(outputs []gateOutput) VerifyInvocation {
+	v := VerifyInvocation{Gates: make([]diag.GateResult, 0, len(outputs))}
 	for _, o := range outputs {
-		gates = append(gates, o.Gate)
-		diags = append(diags, o.Diags...)
+		v.Gates = append(v.Gates, o.Gate)
+		v.Diags = append(v.Diags, o.Diags...)
 		if o.LockOrder != nil {
-			lockOrder = o.LockOrder
+			v.LockOrder = o.LockOrder
 		}
 		if o.Stack != nil {
-			stackRep = o.Stack
+			v.Stack = o.Stack
 		}
 	}
-	return gates, diags, lockOrder, stackRep
+	return v
 }
 
 func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
@@ -742,27 +787,13 @@ func isNonBlockingThreadInfo(d diag.Diagnostic) bool {
 	return d.Severity == "info" && d.RuleID == threadCreateRule && d.Gate == "L1-quarantine-shell"
 }
 
-func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manifest, want gateFilter) ([]diag.GateResult, []diag.Diagnostic) {
-	srcs := sliceSourcePaths(sliceDir, m, "") // -fsyntax-only and parse-only tools see every backend
-	tests := sliceTestPaths(sliceDir, m)
-	incArgs := cIncludeRuntimeArgsForLane(sliceDir, m, "analysis")
-	resDir := clangResourceDir(ctx)
-	dialect := m.EffectiveForeignDialect()
-	caps := m.EffectiveQuarantineCaps()
-
-	gccBin := "gcc"
-	clangBin := "clang-20"
-	lintTargets := append(append([]string{}, srcs...), tests...)
-	if dialect == "c++17" || m.HasCppSources() {
-		gccBin = "g++"
-		clangBin = "clang++-20"
-		lintTargets = srcs
+func quarantineToolChecks(ctx context.Context, in layer1Input) []layer1Check {
+	sliceDir, srcs, incArgs, dialect := in.sliceDir, in.srcs, in.incArgs, in.m.EffectiveForeignDialect()
+	gccBin, clangBin := "gcc", "clang-20"
+	if dialect == "c++17" || in.m.HasCppSources() {
+		gccBin, clangBin = "g++", "clang++-20"
 	}
-
-	checks := []layer1Check{
-		{"L1-quarantine-shell", func() gateOutput {
-			return runL1QuarantineShell(ctx, sliceDir, m, dialect, caps, incArgs, resDir, lintTargets)
-		}},
+	return []layer1Check{
 		{"L1-gcc", func() gateOutput {
 			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
 			args = append(args, incArgs...)
@@ -802,15 +833,16 @@ func runLayer1Quarantine(ctx context.Context, sliceDir string, m *contract.Manif
 			return gateOutput{Gate: g, Diags: ds}
 		}},
 	}
-	outputs := runLayer1Checks(checks, want)
+}
 
-	gates := make([]diag.GateResult, 0, len(outputs))
-	var diags []diag.Diagnostic
-	for _, o := range outputs {
-		gates = append(gates, o.Gate)
-		diags = append(diags, o.Diags...)
+func quarantineLintChecks(ctx context.Context, in layer1Input) []layer1Check {
+	dialect, lintTargets := in.m.EffectiveForeignDialect(), in.allC
+	if dialect == "c++17" || in.m.HasCppSources() {
+		lintTargets = in.srcs
 	}
-	return gates, diags
+	return []layer1Check{{"L1-quarantine-shell", func() gateOutput {
+		return runL1QuarantineShell(ctx, in.sliceDir, in.m, dialect, in.m.EffectiveQuarantineCaps(), in.incArgs, in.resDir, lintTargets)
+	}}}
 }
 
 func runL1QuarantineShell(

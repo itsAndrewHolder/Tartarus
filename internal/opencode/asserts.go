@@ -5,10 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"os/exec"
 	"slices"
 	"strings"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/linttool"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
 
@@ -101,18 +101,13 @@ func FormalAssertFileWithForm(ctx context.Context, path, rel string, source []by
 }
 
 func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool, form FormalAssertForm, del map[uint32]bool) ([]byte, []sites.Site, error) {
-	args := []string{"--opencode-asserts"}
+	mode := []string{"--opencode-asserts"}
 	if formal {
-		args = append(args, "--formal-asserts")
+		mode = append(mode, "--formal-asserts")
 	}
-	args = append(args, path, "--")
-	args = append(args, flags...)
-	var stderr bytes.Buffer
-	cmd := exec.CommandContext(ctx, "tartarus-lint", args...)
-	cmd.Stderr = &stderr
-	report, err := cmd.Output()
+	report, stderr, err := linttool.Output(ctx, mode, []string{path}, flags)
 	if err != nil {
-		return nil, nil, lintError("open-code "+rel, err, stderr.String())
+		return nil, nil, lintError("open-code "+rel, err, stderr)
 	}
 	var ranges []assertRange
 	if err := json.Unmarshal(report, &ranges); err != nil {

@@ -257,7 +257,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13e | Reuse results across checkpoints when only one tool changed | E1 | `v0.4.1.speed` | a change to one tool re-runs only the gates that read it |
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | E6 | `c89-libraries.headers` | an own C library gives C89 headers and no others |
 | 9.13g | Record the size of every core on every lane | E2 | `v0.4.1.baseline` | a later change or port of a core is judged against its recorded size |
 | 9.14 | Build `t_ctx` context switch and coroutines | E2 | `olympos-poc.switch` | a kernel changes threads with it |

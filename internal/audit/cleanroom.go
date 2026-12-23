@@ -42,7 +42,7 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 			File:     "tartarus.json",
 			Message:  err.Error(),
 		})
-		rep.Stamp()
+		diag.Stamp(rep)
 		return rep
 	}
 	rep.Slice = m.Name
@@ -221,7 +221,7 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 			break
 		}
 	}
-	rep.Stamp()
+	diag.Stamp(rep)
 	return rep
 }
 

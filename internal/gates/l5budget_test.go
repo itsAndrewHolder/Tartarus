@@ -96,7 +96,7 @@ echo "VERIFICATION SUCCESSFUL"
 			t.Fatalf("replayed note %q, want it marked once as cached", replay.Notes[0])
 		}
 		// The schema allows the field and check's text output lists it.
-		rep.Stamp()
+		diag.Stamp(&rep)
 		raw, err := json.Marshal(rep)
 		if err != nil {
 			t.Fatal(err)

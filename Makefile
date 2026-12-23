@@ -247,7 +247,8 @@ verify-run: build
 		export TARTARUS_CACHE_AUDIT="$${TARTARUS_CACHE_AUDIT:-5}"; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory dogfood || exit 1; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1; \
-		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-image || exit 1
+		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-image || exit 1; \
+		scripts/cache-audit-check.sh "$$RUN" "$$TARTARUS_CACHE_AUDIT" || exit 1
 
 check-all: lint-go lint-docs test-unit doctor verify-run lint-runtimes
 

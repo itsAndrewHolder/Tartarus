@@ -7,6 +7,9 @@ import (
 	"go/token"
 	"os"
 	"path/filepath"
+	"reflect"
+	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -14,6 +17,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/closure"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
 const closureRepo = "../.."
@@ -203,6 +207,124 @@ func TestGateClosureKey(t *testing.T) {
 		}
 		if !some || before["verify"] == after["verify"] {
 			t.Errorf("no gate keys on %s (layer1 lints with it)", table)
+		}
+	})
+
+	// CP 9.13e: a new rule, or another field of one, runs Layer 1 again, which
+	// lints with the rules, and no other layer. The text for people and the
+	// MISRA coverage table are in no invocation's key.
+	t.Run("rules_reach_layer1", func(t *testing.T) {
+		base := baseClosure(t)
+		const rules, coverage = "internal/diag/rules.go", "docs/misra/coverage.json"
+		read := func(name string) []byte {
+			raw, err := os.ReadFile(filepath.Join(closureRepo, name))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return raw
+		}
+		edit := func(field string) []byte {
+			raw := read(rules)
+			_, body, ok := bytes.Cut(raw, []byte("var ruleRegistry = filledRules(map[string]RuleDoc{"))
+			re := regexp.MustCompile(`\n\t\t` + field + `:\s+"`)
+			at := re.FindIndex(body)
+			if !ok || at == nil {
+				t.Fatalf("no %s in ruleRegistry", field)
+			}
+			cut := len(raw) - len(body) + at[1]
+			return append(append(append([]byte(nil), raw[:cut]...), "changed "...), raw[cut:]...)
+		}
+		check := func(what string, overlay map[string][]byte, rerun ...string) {
+			t.Helper()
+			head := overlayClosure(t, overlay)
+			before, after := keysWith(t, base, all...), keysWith(t, head, all...)
+			for _, g := range verifyInvocationNames {
+				if changed := before[g] != after[g]; changed != slices.Contains(rerun, g) {
+					t.Errorf("%s: %s: key changed %v, want %v", g, what, changed, !changed)
+				}
+			}
+			if before["verify"] == after["verify"] {
+				t.Errorf("the whole report's key does not change with %s", what)
+			}
+			for _, root := range []string{closure.RootRunner, closure.RootBinary} {
+				was, _ := base.Root(root)
+				now, _ := head.Root(root)
+				if was.SHA256 == "" || was.SHA256 == now.SHA256 {
+					t.Errorf("root %s does not change with %s", root, what)
+				}
+			}
+		}
+		for _, field := range []string{"Summary", "Rationale", "Hint", "Example"} {
+			check("another "+field, map[string][]byte{rules: edit(field)})
+		}
+		for _, field := range []string{"ID", "Layer"} {
+			check("another "+field, map[string][]byte{rules: edit(field)}, "layer1")
+		}
+		// Code in a text's place runs, so it stays in the digest.
+		code := edit("Hint")
+		at := bytes.Index(code, []byte(`"changed `))
+		code = append(append(append([]byte(nil), code[:at]...), `func() string { return "x" }() + `...), code[at:]...)
+		check("code in a rule's text", map[string][]byte{rules: code}, "layer1")
+		head := []byte("var ruleRegistry = filledRules(map[string]RuleDoc{\n")
+		check("a new rule", map[string][]byte{rules: bytes.Replace(read(rules), head,
+			append(slices.Clone(head), "\t\"T-L1-NEW\": {ID: \"T-L1-NEW\", Layer: \"L1\"},\n"...), 1)}, "layer1")
+		check(coverage, map[string][]byte{coverage: append(read(coverage), ' ')})
+
+		// A gate that starts to read the text must say why it may.
+		const file = "internal/gates/layer2.go"
+		leaks := map[string]string{
+			"proseOf":      "(d diag.RuleDoc) string { return d.Hint }",
+			"proseAny":     "(d diag.RuleDoc) any { return d }",
+			"proseVar":     "(d diag.RuleDoc) { var v any = d; _ = v }",
+			"proseSet":     "(d diag.RuleDoc) { var v any; v = &d; _ = v }",
+			"proseArg":     "(d diag.RuleDoc) { func(v any) {}(d) }",
+			"proseWrapped": "(d struct{ In []diag.RuleDoc }) string { return fmt.Sprint(d) }",
+			"proseInAny":   "(d diag.RuleDoc) []any { return []any{d} }",
+			"proseField":   "(d diag.RuleDoc) { _ = struct{ V any }{V: d} }",
+			"proseSame":    "(d, e *diag.RuleDoc) bool { return reflect.DeepEqual(d, e) }",
+			"proseKey":     "(d *diag.RuleDoc, m map[string]any) { m[\"\"] = *d }",
+			"proseAppend":  "(l []any, d diag.RuleDoc) []any { return append(l, d) }",
+			"proseCopy":    "(d diag.RuleDoc) string { type c diag.RuleDoc; return c(d).Hint }",
+			"proseMethod":  "(d diag.RuleDoc) any { return proseBox[diag.RuleDoc]{V: d}.leak() }",
+		}
+		const box = "\ntype proseBox[T any] struct{ V T }\n\nfunc (b proseBox[T]) leak() any { return b.V }\n"
+		passes := box + "\nfunc proseKept(d []diag.RuleDoc) (string, []diag.RuleDoc) { e, _ := d[0], d[1:]; f := map[string]*diag.RuleDoc{\"\": &e}; for _, g := range d { e = g }; return f[\"\"].ID, append(d, e) }\n"
+		reader := append(bytes.Replace(read(file), []byte("import (\n"), []byte("import (\n\t\"reflect\"\n"), 1), passes...)
+		calls := "\t_ = proseKept\n"
+		for name, body := range leaks {
+			reader = append(reader, "\nfunc "+name+body+"\n"...)
+			calls += "\t_ = " + name + "\n"
+		}
+		at = bytes.Index(reader, []byte("func runLayer2DOSBoth("))
+		body := bytes.Index(reader[at:], []byte("{\n"))
+		reader = append(append(append([]byte(nil), reader[:at+body+2]...), calls...), reader[at+body+2:]...)
+		_, err := closure.Generate(closureRepo, closure.Options{Overlay: map[string][]byte{file: reader}})
+		if err == nil || !strings.Contains(err.Error(), "reads prose") {
+			t.Fatalf("unmarked readers of the text pass the walk: %.500v", err)
+		}
+		for name := range leaks {
+			if !strings.Contains(err.Error(), "internal/gates."+name+",") {
+				t.Errorf("%s%s passes the walk: %v", name, leaks[name], err)
+			}
+		}
+		if strings.Contains(err.Error(), "proseKept") {
+			t.Errorf("handing a rule on under its own type counts as reading the text: %v", err)
+		}
+		// Text cannot hide in a literal without field names.
+		var values []string
+		for doc, i := reflect.TypeOf(diag.RuleDoc{}), 0; i < doc.NumField(); i++ {
+			switch doc.Field(i).Type.Kind() {
+			case reflect.String:
+				values = append(values, `""`)
+			case reflect.Bool:
+				values = append(values, "false")
+			default:
+				values = append(values, "nil")
+			}
+		}
+		bare := bytes.Replace(read(rules), head, append(slices.Clone(head), "\t\"T-X\": {"+strings.Join(values, ", ")+"},\n"...), 1)
+		if _, err := closure.Generate(closureRepo, closure.Options{Overlay: map[string][]byte{rules: bare}}); err == nil || !strings.Contains(err.Error(), "without field names") {
+			t.Errorf("a rule without field names passes the walk: %.300v", err)
 		}
 	})
 

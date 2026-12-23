@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/itsAndrewHolder/Tartarus/internal/confine"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -78,6 +79,8 @@ type VerifyCacheInput struct {
 	// CP 8.21e: the slice's stored program runs and the audit share.
 	Execs *ExecCacheInput `json:"execs,omitempty"`
 	Audit int             `json:"audit,omitempty"`
+	// CP 9.13e: the content of the image's tartarus-lint (VerifyOptions.LintTool).
+	LintTool string `json:"lint_tool,omitempty"`
 }
 
 // DecodeVerifyCacheInput reads either protocol's stdin.
@@ -233,7 +236,7 @@ func proverVersion(ctx context.Context, bin string) string {
 	}
 	vctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(vctx, bin, "--version").Output()
+	out, err := confine.Output(vctx, exec.CommandContext(vctx, bin, "--version"))
 	v := strings.TrimSpace(string(out))
 	if err != nil {
 		v = "" // remembered: a missing prover is not asked again per program

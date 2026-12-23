@@ -20,6 +20,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/linttool"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
 )
@@ -228,6 +229,7 @@ func (c *l5StageCache) get(ctx context.Context, form opencode.FormalAssertForm) 
 }
 
 func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAssertForm) (*l5Stage, error) {
+	ctx = linttool.Topic(ctx, formalTopic(form))
 	sliceDir, m, stageCleanup, err := stageAssertionForm(ctx, c.origDir, c.origM, form)
 	if err != nil {
 		return nil, err

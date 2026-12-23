@@ -16,6 +16,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
+	"github.com/itsAndrewHolder/Tartarus/internal/linttool"
 )
 
 const asmCheckGate = "L4-asm-check"
@@ -26,8 +27,25 @@ type hotSymbol struct {
 	Line   int
 }
 
+// hotSymbolsTopic names the answers of askHotSymbols in the invocation's log.
+const hotSymbolsTopic = "hot-symbols"
+
+// hotMarker is in every source that has a function askHotSymbols finds.
+var hotMarker = []byte("@tartarus-hot")
+
+// askHotSymbols asks tartarus-lint for the @tartarus-hot functions of src.
+func askHotSymbols(ctx context.Context, sliceDir, src string, m *contract.Manifest) cmdResult {
+	mode, files := []string{"--hot-symbols"}, []string{src}
+	flags := append(cStdArgs(m), asmLanguageArgs(src, m)...)
+	flags = append(flags, cIncludeRuntimeArgsForLane(sliceDir, m, lanes.LaneX8664GCC)...)
+	res := runCmd(linttool.Confined(ctx), CompileTimeout, nil, sliceDir, linttool.Bin, linttool.Args(mode, files, flags)...)
+	linttool.Note(ctx, mode, files, []byte(res.Stdout), res.Err)
+	return res
+}
+
 func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
 	start := time.Now()
+	ctx = linttool.Topic(ctx, hotSymbolsTopic)
 	out := gateOutput{Gate: diag.GateResult{Name: asmCheckGate, Status: diag.StatusPass}}
 	checked := make(map[string]int)
 	attempted := make(map[string]string)
@@ -51,12 +69,8 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 			continue
 		}
 		var hot []hotSymbol
-		if bytes.Contains(data, []byte("@tartarus-hot")) {
-			args := []string{"--hot-symbols", src, "--"}
-			args = append(args, cStdArgs(m)...)
-			args = append(args, asmLanguageArgs(src, m)...)
-			args = append(args, cIncludeRuntimeArgsForLane(sliceDir, m, lanes.LaneX8664GCC)...)
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "tartarus-lint", args...)
+		if bytes.Contains(data, hotMarker) {
+			res := askHotSymbols(ctx, sliceDir, src, m)
 			if res.ExitCode != 0 {
 				add(file, "tartarus-lint", "T-L4-ASM-INSPECT", 0, asmToolError(res))
 				continue

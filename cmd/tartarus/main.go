@@ -141,7 +141,7 @@ func resolveFormat(asJSON bool) (string, error) {
 
 // printSARIF writes rep as SARIF 2.1.0 to stdout.
 func printSARIF(rep *diag.Report) {
-	out, err := rep.SARIF(version.Tag)
+	out, err := diag.SARIF(rep, version.Tag)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "sarif: %v\n", err)
 		return
@@ -200,8 +200,8 @@ func breakerMessage(st *contract.State, maxRetries int) string {
 
 func outputReport(rep diag.Report, asJSON bool) int {
 	gates.StampHostProvenance(rep.Gates, Version) // CP 3.3: host-added gates
-	rep.EnrichHints()
-	rep.Stamp()
+	diag.EnrichHints(&rep)
+	diag.Stamp(&rep)
 	// Status and the exit code follow the full set; the budget only trims
 	// what is printed.
 	if allRelated {
@@ -1406,7 +1406,7 @@ func cmdCheck(args []string) int {
 
 	// The fix planner needs every source range before diagnostic grouping.
 	if *fast && *assertFixes {
-		rep.Stamp()
+		diag.Stamp(&rep)
 		if err := newJSONOut().Encode(rep); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return 2
@@ -1478,7 +1478,7 @@ func cmdCheck(args []string) int {
 				combined = append(combined, eval.KeptDiags...)
 				rep.Diagnostics = combined
 			}
-			rep.SortAndDedupe()
+			diag.SortAndDedupe(&rep)
 		}
 	}
 
@@ -1513,7 +1513,7 @@ func cmdCheck(args []string) int {
 		} else {
 			// CP 1.3: mark findings that survived unchanged from the previous
 			// failed attempt and remember this attempt's set for the breaker.
-			rep.Stamp()
+			diag.Stamp(&rep)
 			fps, repeated := diag.MarkRepeats(rep.Diagnostics, st.LastFingerprints, st.LastFailedAttempt)
 			if repeated > 0 {
 				st.RepeatStreak++
@@ -1606,6 +1606,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 	if cacheProtocol == 0 {
 		return run()
 	}
+	files := imageFiles(ctx, id, cacheProtocol)
 	input := func() (gates.CacheInput, error) {
 		dependencies := make(map[string]string, len(deps))
 		for _, dep := range deps {
@@ -1615,7 +1616,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			dependencies[dep.Name] = tree
 		}
-		return checkCacheInput(dir, m, id, args, dependencies)
+		return checkCacheInput(dir, m, id, files, args, dependencies)
 	}
 	gates.AutoTidy(gates.DefaultGateCache(), time.Now())
 	// CP 7.17a: protocol 2 images also take the slice's L5 proofs for this
@@ -1662,18 +1663,18 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			var payload []byte
 			var err error
 			if cacheProtocol >= 2 {
-				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Execs: execs, Audit: audit})
+				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Execs: execs, Audit: audit, LintTool: files.LintTool()})
 				// The runner reads at most 32 MiB: over 30, send no program
 				// runs, then no proofs, rather than lose the whole cache input.
 				if err == nil && len(payload) > 30<<20 && execs != nil {
 					fmt.Fprintf(os.Stderr, "exec cache: %s: input too large, program runs not sent\n", m.Name)
 					execs = nil
-					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Audit: audit})
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Audit: audit, LintTool: files.LintTool()})
 				}
 				if err == nil && len(payload) > 30<<20 && proofs != nil {
 					fmt.Fprintf(os.Stderr, "proof cache: %s: input too large, proofs not sent\n", m.Name)
 					proofs = nil
-					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Audit: audit})
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Audit: audit, LintTool: files.LintTool()})
 				}
 			} else {
 				payload, err = json.Marshal(invocations)
@@ -1701,7 +1702,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 // its own gate name ("verify-fast") and so its own entry.
 //
 //tartarus:closure host
-func checkCacheInput(dir string, m *contract.Manifest, imageID string, args []string, dependencies map[string]string) (gates.CacheInput, error) {
+func checkCacheInput(dir string, m *contract.Manifest, imageID string, files *gates.ImageFiles, args []string, dependencies map[string]string) (gates.CacheInput, error) {
 	keyArgs := append([]string(nil), args...)
 	if len(keyArgs) > 0 && keyArgs[0] == "verify-fast" {
 		keyArgs[0] = "verify"
@@ -1722,7 +1723,25 @@ func checkCacheInput(dir string, m *contract.Manifest, imageID string, args []st
 			}
 		}
 	}
+	keyInput.Files = files
 	return keyInput, nil
+}
+
+// imageFiles returns the content of the image by part, which the narrowed keys
+// hold instead of its ID (CP 9.13e), or nil: then every key holds the ID, as
+// for an image or a runner that cannot list it.
+var imageFiles = func(ctx context.Context, id string, protocol int) *gates.ImageFiles {
+	if protocol < 2 {
+		return nil
+	}
+	files, err := gates.DefaultImageFilesStore().Load(ctx, id,
+		func(ctx context.Context) ([]byte, error) { return docker.RunInSandboxRaw(ctx, id, "", "image-files") },
+		func(ctx context.Context) ([]byte, error) { return docker.ImageConfig(ctx, id) })
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "gate cache: the image's files are not known, so every result is kept for this image only: %v\n", err)
+		return nil
+	}
+	return files
 }
 
 // inspectVerifyImageFn, amendSandboxFn (CP 8.21d) and contractSandboxFn
@@ -1776,7 +1795,7 @@ func amendLayer1Guard(ctx context.Context, image, dir string, m *contract.Manife
 		}
 		dependencies[dep.Name] = tree
 	}
-	input, err := checkCacheInput(dir, m, id, append([]string{"verify"}, depFlags...), dependencies)
+	input, err := checkCacheInput(dir, m, id, imageFiles(ctx, id, protocol), append([]string{"verify"}, depFlags...), dependencies)
 	if err != nil {
 		return refuse("T-AMEND-L1-FIRST", err.Error())
 	}
@@ -2327,8 +2346,8 @@ func cmdAdopt(args []string) int {
 		}
 		if len(ar.Diagnostics) > 0 {
 			tmp := diag.Report{Status: ar.Status, Phase: ar.Phase, Gates: ar.Gates, Diagnostics: ar.Diagnostics}
-			tmp.EnrichHints()
-			tmp.Stamp()
+			diag.EnrichHints(&tmp)
+			diag.Stamp(&tmp)
 			tmp.ApplyBudget(maxDiagnostics)
 			ar.Diagnostics = tmp.Diagnostics
 			ar.Summary = tmp.Summary
@@ -2790,7 +2809,7 @@ func ratchetAdoptedInit(slice, dir, image string, st *contract.State, asJSON boo
 				Hint:    "Fix build, oracle, ASan/UBSan, and passenger failures before initializing an adopted ratchet.",
 			})
 		}
-		rep.SortAndDedupe()
+		diag.SortAndDedupe(&rep)
 		return outputReport(rep, asJSON)
 	}
 
@@ -3022,7 +3041,7 @@ func cmdRatchet(args []string) int {
 			rep.Status = diag.StatusFail
 			rep.Phase = diag.PhaseRatchet
 			rep.Diagnostics = append(rep.Diagnostics, unsafeDiags...)
-			rep.SortAndDedupe()
+			diag.SortAndDedupe(&rep)
 			return outputReport(rep, *asJSON)
 		}
 		if st.RatchetFloor != nil && rf.TotalDebt > *st.RatchetFloor {
@@ -3130,6 +3149,7 @@ func cmdCleanup(args []string) int {
 	cache := gates.DefaultGateCache().Sweep(gates.GateCacheMaxAge, now)
 	proofs := gates.DefaultProofStore().Sweep(gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes, now)
 	gates.DefaultExecStore().Sweep(gates.ExecStoreMaxAge, now)
+	gates.DefaultImageFilesStore().Sweep(gates.GateCacheMaxAge, now)
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
@@ -3824,7 +3844,7 @@ func emitMigrateReport(rep gates.MigrateReport, asJSON bool) {
 		rep.Diagnostics = []diag.Diagnostic{}
 	}
 	tmpRep := diag.Report{Diagnostics: rep.Diagnostics}
-	tmpRep.EnrichHints()
+	diag.EnrichHints(&tmpRep)
 	rep.Diagnostics = tmpRep.Diagnostics
 	diag.FingerprintAll(rep.Diagnostics)
 	diag.FillFaultClasses(rep.Diagnostics)
@@ -4070,7 +4090,7 @@ func emitBuildReport(rep gates.BuildReport, asJSON bool) {
 		rep.Diagnostics = []diag.Diagnostic{}
 	}
 	tmpRep := diag.Report{Diagnostics: rep.Diagnostics}
-	tmpRep.EnrichHints()
+	diag.EnrichHints(&tmpRep)
 	rep.Diagnostics = tmpRep.Diagnostics
 	diag.FingerprintAll(rep.Diagnostics)
 	diag.FillFaultClasses(rep.Diagnostics)

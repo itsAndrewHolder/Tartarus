@@ -11,13 +11,13 @@ lane profiles (`TestImplProfile` refuses any other file there), so the note live
 `<cache>/gates/<key>.json`, where `<cache>` is `TARTARUS_CACHE_DIR` or
 `$HOME/.cache/tartarus`. `Key(in, gate)` is the sha256 of the JSON of
 `{Version: gateCacheVersion, Slice: CacheInput, Gate: name, Code, Go}`, where `Code` is the
-gate's own code digest (§3; cache version 6) and `Go` the toolchain (`runtime.Version()`;
+gate's own code digest (§3; cache version 7) and `Go` the toolchain (`runtime.Version()`;
 `make build` builds the host and the runner with one `go`). `CacheInput` holds:
 
 | Field | Source | Covers |
 | :- | :- | :- |
 | `Tree` | `CacheTreeDigest(slice)`: every file and mode, `.tartarus-state.json` and `assert_sites.json` skipped | the slice inputs (including `tartarus.json`) |
-| `Image` | `docker.InspectVerifyImage`: the immutable image ID | the pinned lane toolchains |
+| `Image` | `docker.InspectVerifyImage`: the immutable image ID; for a narrowed invocation the content of the image files it can open (§6) | the pinned lane toolchains |
 | `SDK` | `CacheSDKDigest(~/.cache/tartarus/msvc-sdk)` when present | the opt-in Windows SDK lane |
 | `Dependencies` | `CacheTreeDigest` of each `/deps/<name>` mount | dependency slices |
 | `Compliance`, `Std`, `LintDialect`, `GCCDriver`, `ClangDriver`, `Pedantic`, `Flags` | the manifest and the verify argv (plus formal timeout and the L5 skip mode) | the gate's configuration |
@@ -92,7 +92,7 @@ would have been one closure for every gate (measured at CP 7.19d: `internal/gate
 
 **What is keyed.** The cached units are the runner's verify invocations, one per entry of
 the gate registry `verifyInvocationCalls` (`internal/gates/verify.go`, keyed like
-`verifyInvocationNames`: `core-lock`, `exec-oracle`, `layer1` … `layer5`), and the whole
+`verifyInvocationNames`: `core-lock`, `exec-oracle`, `layer1-tools`, `layer1` … `layer5`), and the whole
 report under the subcommand name (`verify`, `verify-fast`, `verify-only`). An invocation
 keys on its own closure; every other name keys on `runner`, the whole runner's closure. A
 whole-report miss with invocation hits still replays the unaffected layers.
@@ -120,6 +120,16 @@ generator is `go run ./internal/gates/closuregen`, run first by `make build`):
    but only writers linked into the same binary (the runner side and the host side are
    walked separately; a host-only writer cannot change what the runner reads); a variable's
    `//go:embed` files; `go.mod` in every root.
+   A variable marked `//tartarus:closure prose <Field>...` is two units (CP 9.13e): its text
+   without those fields of its struct literals, and the text of the fields. The second is in
+   the closure of the runner, the binary and the E2E tests, never in an invocation's. A
+   declaration an invocation reaches may read such a field, or do anything with the struct
+   besides selecting a field and handing it on under its own type (a conversion to an
+   interface, a comparison, a call into another module), only with the mark
+   `//tartarus:closure prose-reader`, which says that the text goes into a diagnostic (a
+   result with a diagnostic is never stored); without it the walk fails, as it does for a
+   literal without field names. `ruleRegistry` is the one marked variable (`Summary`,
+   `Rationale`, `Hint`, `Example`).
 4. Roots come from the source, never from a list in the generator: the registry entries;
    declarations marked `//tartarus:closure shared` (runner side: `prepareVerify`,
    `runInvocation`, `loadGateSlice`, `emitVerifyCacheResponse`, `DecodeVerifyCacheInput`,
@@ -131,7 +141,7 @@ generator is `go run ./internal/gates/closuregen`, run first by `make build`):
    sha256 over the sorted id/digest lines, unit indexes, includes), `dynamic` (reflect method
    lookups a root reaches; must stay empty). `internal/gates/closure_gen.go` holds the gate
    digests, the source digest and the `//go:embed` patterns (the walk type-checks a fixed
-   stub of that file, so a stale or missing one never breaks the regeneration). The v0.6.0 C port and Horkos's
+   stub of that file, so a stale or missing one never breaks the regeneration). A later host (Ambrosia's) and Horkos's
    per-function verdict cache can read the same format.
 
 **Which table a run trusts.** `gateCodeUsable`: a `make build` binary (runner pinned) was
@@ -145,7 +155,12 @@ committed table.
 **Measured shape (CP 7.19e, this tree).** 2934 units; each registry gate reaches 738 to 947
 of them, 733 shared by all nine (cache machinery, assertion staging, size probes, the tier
 matrix, manifest loading); a gate's own share is 5 (`core-lock`) to 214 (`layer4`). The
-MISRA tables reach `layer1` only.
+MISRA tables reach `layer1` only. Since CP 9.13e the rules do too: `ruleRegistry` is complete
+when it is initialized (no `init` function writes it, which had put it into every gate's
+closure), and what a whole report takes from it (`diag.Stamp`, `EnrichHints`,
+`SortAndDedupe`, `SARIF`) is a function, not a method of `Report`. So a new rule runs Layer 1
+again and no other layer, and `docs/misra/coverage.json` is in no invocation's closure
+(`TestGateClosureKey/rules_reach_layer1`).
 
 **What the walk cannot see**, and the guards: a call made only through `reflect` (the
 `dynamic` list, `TestGateClosureTable/no_dynamic`); an `init` function whose only effect is
@@ -261,12 +276,13 @@ Changing harnesses during a run needs nothing: the run is detached, and the next
 reads the same stamp directory. A sandbox must mount that directory itself (a bind mount);
 locks do not cross a copy.
 
-**`check --fast` shares Layer 1 with the full verify.** The full verify's `layer1`
-invocation is `RunLayer1(lockedDir, original)`, the same `runLayer1` on the same unstaged
-tree and manifest that `verify-fast` runs (assertion fixes off). So a `verify-fast` run
-is keyed with the verify mode (`checkCacheInput`, `cmd/tartarus`): its `layer1` entry is
-the full verify's, replayed when clean (`gates.RunVerifyFastWith`) and stored when a new
-run is clean; its report keeps its own gate name (`verify-fast`) and so its own entry,
+**`check --fast` shares Layer 1 with the full verify.** Layer 1 is two invocations (CP
+9.13e): `layer1-tools` runs the compilers, clang-tidy and cppcheck, `layer1` runs
+`tartarus-lint` and the checks of our own (`internal/gates/layer1.go`). Both read the
+unstaged tree and manifest, in the full verify as in `verify-fast` (assertion fixes off). So
+a `verify-fast` run is keyed with the verify mode (`checkCacheInput`, `cmd/tartarus`): its two
+entries are the full verify's, each replayed when clean (`gates.RunVerifyFastWith`) and
+stored when a new run is clean; its report keeps its own gate name (`verify-fast`) and so its own entry,
 and is never stored. `--fast --assert-fixes` and `--no-cache` bypass the cache. On a
 drifted contract `--fast` still runs and caches Layer 1 and fails with the lock finding.
 
@@ -280,8 +296,8 @@ island's use.
 
 **Amend after Layer 1.** `tartarus amend` refuses with `T-AMEND-REVIEW-STALE` while a
 review attestation is stale against the manifest or sources, then with
-`T-AMEND-L1-FIRST` while the gate cache holds no clean `layer1` entry for the slice's
-current bytes (the full verify's key, which `check --fast` also stores). The review is
+`T-AMEND-L1-FIRST` while the gate cache lacks a clean entry of either half of Layer 1 for
+the slice's current bytes (the full verify's key, which `check --fast` also stores). The review is
 checked first because re-recording it changes the bytes Layer 1 is keyed on. Order: cap,
 review, `check --fast`, amend. No flag skips either guard.
 
@@ -290,7 +306,7 @@ freshness (`closuregen -check`, the osgen outputs, `make build`, `go vet`); drif
 strictness-check, asm-inventory with the card's caps, `make lint-go`, `make lint-docs`;
 `go test` of the packages the diff touches (Go files, embedded files, `testdata/`) and
 their importers; Layer 1 through the cache for every slice whose key inputs the diff
-touches (its files or a dependency's, any image input, or the `layer1` code digest), then
+touches (its files or a dependency's, any image input, or the code digest of a half of Layer 1), then
 the L3 lanes for every slice the uncommitted change touches (L3 has no cache, and every
 committed checkpoint ran them all); and `git grep` for every deleted path: any mention
 outside Markdown; in Markdown, link targets `](path)` resolved against the file's folder
@@ -452,3 +468,88 @@ build with (the C standard flag, the float policy flags) are copied there and ke
 equal by `TestSliceTestCopiesMatch` in `internal/gates`. A new test that calls gate
 code goes in `internal/gates`; one that only builds or reads slices goes in
 `internal/slicetest` (sweep and rule: `docs/v0.4.0/research/cp8.21i-slice-tests.md`).
+
+## 6. What a gate can read in the image (CP 9.13e)
+
+The image's ID in a key means that any change to the image runs everything again, and 13 of
+the 16 checkpoints before this one changed the image. A narrowed invocation keys on the
+content of the image files it can open instead (`internal/gates/imagefiles.go`).
+
+**The list is kept the other way round.** `imageParts` names ten tools that only some gates
+use: `lint`, `core`, `style`, `watcom`, `dos`, `qemu-i386`, `leon`, `kernels`, `windows`,
+`prover`. Every other file of the image, known or not, is in the part `base`, which is in
+every key: the host compilers, the C libraries, the SPARC cross compilers, the lane headers
+under `/opt/tartarus/include`, the shell. A file nobody thought of is therefore never left
+out. `invocationReads` gives each invocation its parts:
+
+| Invocation | Parts besides `base` |
+| :- | :- |
+| `core-lock` | `core` |
+| `layer1-tools` | `style` |
+| `layer1` | `lint`, `core`, `watcom`, `windows` |
+| `layer2` | `watcom`, `dos`, `qemu-i386` |
+| `layer3` | `leon` |
+| `layer3-kernel` | `kernels`, `qemu-i386` |
+| `layer3-sparc64` | none |
+| `layer4` | `watcom`, `windows` |
+| `layer5` | `prover` |
+| `exec-oracle`, whole reports | the image's ID, as before |
+
+`exec-oracle` runs the slice's own shell commands, so no list for it can be complete. The path,
+type, mode, owner and link target of every file, left-out ones included, are in every narrowed
+key, and so is the image's configuration without its labels.
+
+**Where the content comes from.** `tartarus-runner image-files` reads every file of the image
+as the user the gates run as, in a normal sandbox of that image (4 to 7 s). The host keeps the
+result per image ID and part table in `<cache>/images/`, beside `gates/`, so a verification
+with a fresh cache reads the image itself. If that fails, or the record is damaged, every key
+holds the image's ID. It fails on purpose when something could be used without being known: a
+file that can be run but not read, a directory that can be searched but not listed, or an image
+that declares a volume (Docker fills it from the image, and the walk leaves mounts out).
+
+**What stays outside.** The kernel refuses to open or run a file, not to ask for its size and
+dates. A program that did so for a file outside its list could change its answer without a new
+key. No gate and no slice does that, the traces cannot see it, and the audit is what would find
+it.
+
+**What a gate leaves out, it cannot open.** Its tools run in a Landlock domain that denies the
+parts outside its list (`internal/confine`): the kernel refuses to open or run such a file,
+for the tool, everything it starts and the slice's own test programs. Landlock needs no
+privilege. On a kernel without it the run is not confined, and its result is stored under the
+image's ID (`VerifyInvocation.Confined`, `invocationKey`). A missing entry in a list is thus a
+failed gate, not a wrong reuse.
+
+**`tartarus-lint` answers questions for Layers 2 to 5.** It finds the assertions and
+constants they build from (`internal/opencode`) and the hot functions of `L4-asm-check`. The
+tool is not in their keys. A stored result holds a digest of the answers it was built from,
+by topic (`LintUse`: `native`, `hot-symbols`, `formal:<form>`), and the content of the tool that
+gave them. Under another `tartarus-lint` the runner asks the same questions again, about 1 s
+per slice, and reuses the result only if every answer is the same (`stillAnswered`). Every
+such run goes through `internal/linttool`; for any other command of those layers the tool is
+a denied file, so a question nobody recorded fails the gate.
+
+**The audit.** Every audited result is one line of `<cache>/gates/audit.jsonl`, and the last
+step of `make verify-run` fails if one of them differs, or if none was compared (unless the caller set the rate to 0)
+(`scripts/cache-audit-check.sh`). Before CP 9.13e only the report said so, and a fixture that
+must fail passes its test with one more error in it. Compared are each gate's status and what
+the rest of the check takes from a stored result: traces, sizes, lock order and stack use. An
+audited result that another `tartarus-lint` built from other answers than the fresh run's is
+neither compared nor deleted: it would not have been reused. When the same `tartarus-lint`
+gives other answers, the audit fails, whatever the verdict, and a replay is refused.
+
+**Proof.** `TestNarrowedKey`: a change in a part changes the keys of the invocations that list
+it, and no other. `TestImageTrace`: each narrowed invocation runs without its domain while the
+kernel reports every file any process opens (`internal/imagetrace`, fanotify); no file is
+outside the list, and every part of a list is opened. `TestNarrowedReuse`: on images where one
+file has one byte more, by key for a compiler, a C library, a runtime header and five lane
+files, and by a real check for `tartarus-lint` with the same answers (`layer1-tools` and
+Layers 2 to 5 reused), with other answers (only `layer1-tools` reused) and for the DOS compiler
+(`layer1-tools`, Layers 3 and 5 reused).
+`TestInvocationPrograms`: a gate whose code names a program of a part lists that part, and
+every process a narrowed gate starts goes through `internal/confine`. Measurement:
+`docs/v0.4.0/research/cp9.13e-narrowed-keys.md`.
+
+**A new tool in the image** needs nothing: it is in `base`, and every gate runs again when it
+changes. To take one out of `base`, add it to `imageParts`, list it for the invocations that
+use it, add its programs to `partPrograms` in the tests, and add a slice that opens it to
+`tracedRuns`.
