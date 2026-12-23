@@ -21,7 +21,7 @@
 | Q16 | Throughput ≥ 1.00× upstream oracle everywhere (amended Rev 8.2 Q6 from 0.95× for cores / 1.00× for forks) | A (amended Rev 8.2) | See `rev82_cleanroom_grill_me_questions_decisions.md` Q6 |
 | Q17 | Saturating `t_q15`/`t_q31` in v0.4.0 with CBMC proofs | A | CP6.8. |
 | Q18 | `/* @tartarus-isr */` + ISR rules + ISR stack in the budget | A | CP9.14–9.15, CP13.2. |
-| Q19 | `t_pool` handle = packed `t_u32` (20-bit slot, 12-bit gen, 0 = null) | A | CP7.4. |
+| Q19 | `t_pool` handle = packed `t_u32` (20-bit slot, 12-bit gen, 0 = null) | A | CP7.4. Amended 2026-12-22: a slot retires at its last generation (CP 9.13j), and a 64-bit handle can be chosen (CP 9.13k). |
 | Q20 | `t_arena`: single caller-supplied buffer + explicit `t_arena_add_chunk` | A | No hidden malloc. |
 | Q21 | `t_vec` + `t_map` + arena-growable `t_sb`, all Tier 0 with CBMC | A | CP7.5, 7.6, 7.8. |
 | Q22 | Recursion banned in Tiers 0–3; allowed only in adopted code | A | Andrew asked for clarification: MISRA 17.2 *bans* recursion (Required); Q5 promoted the **ban** to Mandatory in Tier 0 (no deviation ever). Replacement: explicit worklist on `t_vec`. **Makes Q39 option B (`DP-RECURSION-BOUNDED`) moot**, so it is removed before Q39 is asked. |

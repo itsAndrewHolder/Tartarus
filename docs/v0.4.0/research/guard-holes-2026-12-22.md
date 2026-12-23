@@ -69,9 +69,9 @@ runtime anyway. The condition codes are two instructions and need a failing exam
    evidence, as the failure that was wanted.
 3. **The check itself says too little** (rows 3, 8, 9, 11, 12, 13, 15): each needs its own fix.
 
-## Proposed card (Andrew decides; not in the index)
+## The cards: CP 9.13h and 9.13i
 
-**CP 9.13h: A check that saw nothing does not pass.** After 9.13g, before 9.14.
+Andrew chose two cards before 9.14 (2026-12-22): 9.13h closes the rows above and moves Layer 1, 9.13i moves every other gate, lane, proof and script. The proposal they came from:
 
 - Every row of both tables gets its failing example first, then the fix.
 - A gate result says how many inputs were eligible, how many ran and, for a comparison, how many

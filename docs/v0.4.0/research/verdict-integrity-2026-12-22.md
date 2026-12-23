@@ -29,6 +29,9 @@ fails at once and names the line.
 
 ## Proposal
 
+Andrew agreed (2026-12-22): item 1 and 3 are CP 9.13l, item 2 is CP 9.13m, item 4 is CP 9.13h, item 5 and the
+small rows are CP 9.13i.
+
 1. **Harnesses made by the tool.** `internal/hotproof` already writes one: `L5-cbmc` calls every
    exported function that takes only numbers with any value, but only for a slice that uses
    `t_hot_assert`. Run it for every slice. The slice above then fails without its author doing
@@ -42,8 +45,8 @@ fails at once and names the line.
 4. **Markers:** whole lines only, the last one counts, and a random token as on the kernel lanes.
 5. **A required gate that was skipped** is listed at the top of the report, with its reason.
 
-Items 3 to 5 and the small rows belong to the kind of CP 9.13h. Item 1 is a card of its own; every
-core needs a look first, because a precondition that only a comment states will fail.
+Every core needs a look before item 1 is switched on, because a precondition that only a comment
+states will fail.
 
 ## What generated harnesses find in today's cores
 

@@ -2,7 +2,7 @@
 
 Fifteen milestones, M0–M14 (Q2). Each ends with a pre-release tag `v0.4.0-m<n>`, a short walkthrough, and an EverOS milestone note. The milestone close is not a checkpoint: it runs after the last checkpoint of the milestone. Git writes need Andrew's go-ahead, once per milestone for its checkpoint commits (D1); tags and pushes are confirmed separately. Ids and dependencies: `checkpoints/index.md`.
 
-**Total: 299 checkpoint rows (293 active, 6 superseded)** (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; plus the cards added after the Rev 8.2 sign-off: Rev 8.3's `6.10a`–`6.10c` and Andrew's `6.12a` (2026-12-09), `7.12a`, `7.13a` and `7.13b` (2026-12-10), `7.13c`–`7.13e` (2026-12-11, CP 7.13 risk review); `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
+**Total: 353 checkpoint rows (320 active, 13 superseded, 20 moved)**, as counted in `checkpoints/index.md`. After the Rev 8.2 sign-off there were 299 (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; plus the cards added after the Rev 8.2 sign-off: Rev 8.3's `6.10a`–`6.10c` and Andrew's `6.12a` (2026-12-09), `7.12a`, `7.13a` and `7.13b` (2026-12-10), `7.13c`–`7.13e` (2026-12-11, CP 7.13 risk review); `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
 
 Every exit condition also includes these: all of the milestone's checkpoints are `done` in `STATE.md`; `go test ./...` and CI are green; `tartarus cleanup --json` reports 0 orphaned containers; the image is within the cap enforced by 0.5; the foreign-dependency ledger (0.9) has not grown without a recorded entry.
 
@@ -76,35 +76,35 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Deliver Tier 0 concurrency with zero deviations (`t_atomic_u32`, `t_spinlock`, thread-safe paging containers, the `t_threads` start-up pool, `t_ctx`) plus the lock, C11 thread and atomic checkers (Q41 = B). Close the remaining bug classes: stack depth, resource and padding leaks, Trojan Source, ISR rules.
 **Entry condition.** `v0.4.0-m8` tagged; the M8 rule harness (8.1), the `L4-spill` lane (7.19) and `t_os` clocks and wait/notify (7.14) exist.
 **Exit condition.** ABBA and indirect self-deadlock fixtures fail; C11 checkers pass their fixtures on `c11_strict`; paging containers shared under `t_spinlock` pass cross-thread spill and invalidation tests under TSan and CBMC; `t_threads` passes CBMC slot bookkeeping and a TSan run, and returns `T_THREADS_FULL` instead of queuing; the 6 × 1.8 KB stack chain fails; every bug-class and ISR fixture fails as expected; `audit` prints the weak-memory limitation.
-**Checkpoints.** 9.1 … 9.23, plus 9.13a–9.13g (30; 9.13a added by Andrew 2026-12-21 after CP 9.13, 9.13b–9.13e the same day after CP 9.13a, 9.13f and 9.13g on 2026-12-22 during CP 9.13c)
+**Checkpoints.** 9.1 … 9.23, plus 9.13a–9.13m (36; 9.13a added by Andrew 2026-12-21 after CP 9.13, 9.13b–9.13e the same day after CP 9.13a, 9.13f and 9.13g on 2026-12-22 during CP 9.13c, 9.13h–9.13m the same day after CP 9.13e)
 
 ## M10: Design rules and test rigor
 
 **Purpose.** Enforce the API conventions (status enums, pointer + length, const, prefixes, invariants, header hygiene, cohesion caps) and raise test rigor with coverage floors, fuzzing and mutation. The rulebook moves to `rulebook_rev: 4` in 10.1, and fuzz and mutation run incrementally on every verify and in full at audit (Q28).
 **Entry condition.** `v0.4.0-m9` tagged; the gate-result cache (5.6) and `upgrade` (3.12) exist.
 **Exit condition.** `rulebook_rev: 4` is current and its migration fixtures pass through `upgrade`; the M10 rules pass their fixtures; a low-branch fixture fails the 100/90/80 floors; a seeded parser crash is found in under 2 s; a weak-assert fixture fails the mutation floor; per-slice verify time is recorded as a shrink-only KPI.
-**Checkpoints.** 10.1 … 10.13 (13)
+**Checkpoints.** 10.1 … 10.13 (13 rows; 12 active; 10.11 closes with 10.10)
 
 ## M11: Workspaces and packaging
 
 **Purpose.** Verify many slices as one workspace with DAG, layer, fan-out, orphan and lock-sync rules, a bounded scheduler and workspace-wide aggregation. Export executables and kernel images that build with a plain `cc`.
 **Entry condition.** `v0.4.0-m10` tagged; the gate-result cache (5.6) and stack call graph (9.10) exist.
 **Exit condition.** Every W0 rule fixture fails as expected; a 10-slice workspace never exceeds the job limit; workspace stack, lock-order and `portable_ratio` reports are produced; an exported CLI builds with plain `cc`.
-**Checkpoints.** 11.1 … 11.9 (9)
+**Checkpoints.** 11.1 … 11.9 (9 rows; 5 active; 11.2–11.5 close with 11.1)
 
 ## M12: Platforms, domains and Windows
 
 **Purpose.** Add the lanes v0.4.0 keeps (Wine with the Win32 backend, Cortex-M0, RISC-V bare metal), the HAL with linker-placed registers, call gates and call-plan FFI. Rev 8.3 Q2 (2026-12-12) moved wasm32, the ARM and RISC-V user-mode lanes, HPC acceleration, the GPU map lane and MPI (12.1–12.3, 12.5–12.7, 12.23–12.32) to wave 2 after v0.6.0, as lane-table rows written once in C. Finish the user-facing platform story: forge CI templates with a cost guard, remote Windows, Docker Desktop, plain-folder onboarding and `tartarus cc`.
 **Entry condition.** `v0.4.0-m11` tagged; `export` (11.9), `t_os` (7.12), `t_host` (7.20) and the sync hook contract (9.8) exist.
 **Exit condition.** Each lane-adding checkpoint has recorded its live `doctor` probe, Dir 1.1 profile, ledger entry and measured image delta; the Win32 `t_host` fixture passes under `L4-win-exec`; the final all-lane diff-exec (12.22, re-cut by Rev 8.3 Q2 to the lanes v0.4.0 keeps) passes after Wine noise-guard classification; MMIO fixtures pass on LEON3 and RISC-V with no integer→pointer conversion; nothing billable runs without `--allow-paid-runners`; `CC="tartarus cc" make` builds the reference project with 0 orphans.
-**Checkpoints.** 12.1 … 12.37, plus 12.13a (38 rows; 22 active, 16 moved to wave 2 by Rev 8.3 Q2; 12.13a added by Andrew 2026-12-22 during CP 9.13d)
+**Checkpoints.** 12.1 … 12.37, plus 12.13a (38 rows; 21 active, 16 moved to wave 2 by Rev 8.3 Q2; 12.11 closes with 12.10; 12.13a added by Andrew 2026-12-22 during CP 9.13d)
 
 ## M13: Reference domains and self-audit
 
 **Purpose.** Prove the building blocks compose with one reference build per domain v0.4.0 keeps (embedded, OS, hosted workspace with Windows; Rev 8.3 Q2 moved the HPC and GPU examples to wave 2). Then bring every Tartarus-owned C core, runtime and tool to v0.4.0 Tier 0 with Tartarus itself, and gate the Go and C++ code too.
 **Entry condition.** `v0.4.0-m12` tagged; every lane the examples use is live.
 **Exit condition.** The three remaining `examples/*` (13.2–13.4) pass their gates in CI, with `workspace_pipeline` also run under `L4-win-exec` (E3 as amended by Rev 8.3 Q2: the HPC, GPU and WASM builds moved to wave 2); `make self-audit` produces a residue report; every core, every runtime and `tartarus-core` is Tier 0 with zero deviations; the root workspace reports `portable_ratio` = 100% (E6); `make check-all`, with full fuzz (10 s/slice) and full mutation (≥ 80% kill), is green in nightly CI; the Go and C++ hygiene gates are green.
-**Checkpoints.** 13.1 … 13.24, plus 13.6a–13.6e (29 rows; 21 active; 13.6a–13.6e added by Andrew 2026-12-22 during CP 9.13d: 13.9–13.11 superseded by 4.0c, 13.13–13.15 superseded by 4.0b, 13.1 and 13.5 moved to wave 2 by Rev 8.3 Q2)
+**Checkpoints.** 13.1 … 13.24, plus 13.6a–13.6e (29 rows; 20 active; 13.6e closes with 13.6d; 13.6a–13.6e added by Andrew 2026-12-22 during CP 9.13d: 13.9–13.11 superseded by 4.0c, 13.13–13.15 superseded by 4.0b, 13.1 and 13.5 moved to wave 2 by Rev 8.3 Q2)
 
 ## M14: Forks, reference-verifier readiness and release
 

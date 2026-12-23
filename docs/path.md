@@ -17,7 +17,7 @@ Source: [`docs/v0.4.1/draft.md`](v0.4.1/draft.md)
 | Need | What | Given by |
 | :- | :- | :- |
 | `release` | v0.4.0 is released and one command checks the whole tree | `card:13.22`; `card:14.9`; `card:14.10`; `card:14.11` |
-| `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d` |
+| `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d`; `card:9.13h`; `card:9.13i`; `card:9.13l`; `card:9.13m` |
 | `classes` | Every known bug class has a catcher (docs/bug-classes.json) | `item:gate:poison-fill`; `item:gate:hostile-os-seam`; `item:lane:kampe`; `card:9.15`; `card:9.16`; `card:9.17`; `card:9.19`; `card:9.20`; `card:9.21`; `card:12.19` |
 | `lanes` | A new machine is a row in the lane table, with its own linker script and runtime | `item:card:arch-facts`; `card:12.22` |
 | `baseline` | Proof time, size and agent results have a recorded baseline | `docs/v0.4.1/draft.md`: Per-harness unwind, then the frozen L5 baseline; `docs/v0.4.1/draft.md`: TartarusBench v1 and the write-loop benchmark; `card:9.13g`; `card:14.5` |
@@ -34,7 +34,7 @@ Source: [`docs/v0.5.0/draft.md`](v0.5.0/draft.md)
 | `contracts` | Functions state what they promise in a form a tool can read | `docs/v0.4.1/draft.md`: One abstract is carried as a header comment (A16); `card:10.5` |
 | `semantics` | Tier 0's integer, pointer and object rules are written down | `item:doc:semantics` |
 | `upgrade` | Every slice can be moved to the next release's rules by a tool | `docs/v0.5.0/draft.md`: **Upgrade path first:** |
-| `windows` | The Windows C runtime pilot has lanes that run on Windows | `card:12.8`; `card:12.9`; `card:12.10`; `card:12.11`; `card:12.12`; `card:12.13`; `card:12.13a` |
+| `windows` | The Windows C runtime pilot has lanes that run on Windows | `card:12.8`; `card:12.9`; `card:12.10`; `card:12.12`; `card:12.13`; `card:12.13a` |
 
 ### `v0.5.1`: The core APIs are frozen and the verify loop is fast
 
@@ -44,7 +44,7 @@ Source: [`docs/v0.5.1/draft.md`](v0.5.1/draft.md)
 | :- | :- | :- |
 | `engine` | Horkos proves the cores, function by function | `step:v0.5.0`; `item:horkos:z2-canonical`; `item:cache:per-function` |
 | `apis` | The core APIs are worth freezing: one convention for results, lengths, names and headers | `docs/v0.4.1/draft.md`: Names and the public map; `card:10.1`; `card:10.2`; `card:10.3`; `card:10.4`; `card:10.6`; `card:10.7` |
-| `cores` | Every core meets the current rules | `docs/v0.4.1/draft.md`: Runtime split (A9); `card:13.6`; `card:13.7`; `card:13.8`; `card:13.12`; `card:13.16`; `card:13.17`; `card:13.18`; `card:13.19` |
+| `cores` | Every core meets the current rules | `docs/v0.4.1/draft.md`: Runtime split (A9); `card:9.13j`; `card:13.6`; `card:13.7`; `card:13.8`; `card:13.12`; `card:13.16`; `card:13.17`; `card:13.18`; `card:13.19` |
 | `replay` | The pilot's failures are fixed and replayed | `item:pilot:msvcrt` |
 
 ### `v0.6.0`: Tempering: the stress test's lessons, and our front end replaces libclang
@@ -55,7 +55,7 @@ Source: [`docs/v0.6.0/draft.md`](v0.6.0/draft.md)
 | :- | :- | :- |
 | `freeze` | The core APIs are frozen and changes to them are refinements | `step:v0.5.1`; `item:check:refinement` |
 | `front-end` | The front end is ready to take over the lint | `item:fe:stage1` |
-| `lint` | Today's lint can be trusted as the reference: every rule has a fixture, and its own code is checked | `docs/v0.4.1/draft.md`: Guard-fire tests; `card:13.6a`; `card:13.6b`; `card:13.6c`; `card:13.6d`; `card:13.6e`; `card:13.24` |
+| `lint` | Today's lint can be trusted as the reference: every rule has a fixture, and its own code is checked | `docs/v0.4.1/draft.md`: Guard-fire tests; `card:13.6a`; `card:13.6b`; `card:13.6c`; `card:13.6d`; `card:13.24` |
 
 ### `v0.6.x`: Breadth and hardening: more lanes and domains, fault sweeps, an automatic scoreboard
 
@@ -66,7 +66,7 @@ Source: [`docs/v0.6.1/draft.md`](v0.6.1/draft.md)
 | `base` | The front end is ours | `step:v0.6.0` |
 | `lanes` | Lanes, tools and examples exist for the wave 2 work to extend | `item:card:arch-facts` |
 | `faults` | The cores can be driven through every failure of the system under them | `item:gate:hostile-os-seam` |
-| `workspace` | Many slices and programs are checked as one tree | `card:11.1`; `card:11.2`; `card:11.3`; `card:11.4`; `card:11.5`; `card:11.6`; `card:13.4` |
+| `workspace` | Many slices and programs are checked as one tree | `card:11.1`; `card:11.6`; `card:13.4` |
 
 ### `olympos-poc`: The microkernel proof of concept, built in C89 from the v0.4.0 blocks on riscv64-virt (in v0.6.x)
 
@@ -78,7 +78,7 @@ Source: [`docs/research/go-until-ambrosia_decisions.md`](research/go-until-ambro
 | `model` | The kernel objects and revocation have an abstract specification | `docs/v0.6.1/draft.md`: The abstract specification of the kernel objects |
 | `switch` | One thread can hand the processor to another | `card:9.14` |
 | `threads` | Threads, locks and queues are ready to use | `card:9.12`; `card:9.5`; `card:11.7` |
-| `memory` | Pages and pools are ready to use without a C library | `card:7.5`; `card:12.4`; `card:13.3` |
+| `memory` | Pages and pools are ready to use without a C library | `card:7.5`; `card:9.13k`; `card:12.4`; `card:13.3` |
 | `interrupts` | Interrupt handlers are checked for what they share, call and use on the stack | `card:9.18`; `card:9.22`; `card:9.23`; `card:12.16`; `card:13.2` |
 | `devices` | Drivers reach device registers without casts from numbers | `card:12.14`; `card:12.15`; `card:12.17`; `card:12.18`; `card:12.21` |
 | `machine` | A 64-bit machine boots our code with nothing under it | `item:card:arch-facts`; `card:12.20` |
@@ -112,7 +112,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | :- | :- | :- |
 | `base` | Crucible has landed | `step:v0.7.0` |
 | `tests` | A test that cannot fail is found | `docs/roadmap.md`: `T-L4-TAUTOLOGY`; `card:10.9`; `card:10.12`; `card:10.13` |
-| `inputs` | Inputs no author thought of are tried on every change | `docs/roadmap.md`: independent-spec-oracle requirement; `card:10.10`; `card:10.11` |
+| `inputs` | Inputs no author thought of are tried on every change | `docs/roadmap.md`: independent-spec-oracle requirement; `card:10.10` |
 
 ### `v1.0`: The attested release checklist and our own C89 through the full pipeline
 
@@ -259,6 +259,12 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | :- | :- | :- | :- | :- |
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | E6 | `c89-libraries.headers` | an own C library gives C89 headers and no others |
 | 9.13g | Record the size of every core on every lane | E2 | `v0.4.1.baseline` | a later change or port of a core is judged against its recorded size |
+| 9.13h | Fix the known checks that pass when they saw nothing | E1 | `v0.4.1.guards` | a check whose tool failed, read nothing or compared nothing does not pass |
+| 9.13i | Make every gate, lane, proof and script show what it looked at | E1 | `v0.4.1.guards` | no gate is left that can pass without showing what it looked at |
+| 9.13j | Repair the 13 cores whose code and header disagree | E2 | `v0.5.1.cores` | a core does what each sentence of its header says |
+| 9.13k | Add 64-bit handles to `t_pool` and `t_list` | E2 | `olympos-poc.memory` | a pool runs for years, and no handle is ever used twice |
+| 9.13l | Prove by itself every function a harness can be generated for | E1 | `v0.4.1.guards` | a slice whose author wrote no proof is still asked about every input |
+| 9.13m | Fail an exported function that no proof reaches | E1 | `v0.4.1.guards` | a proof that proves nothing, or a function outside every proof, is not a pass |
 | 9.14 | Build `t_ctx` context switch and coroutines | E2 | `olympos-poc.switch` | a kernel changes threads with it |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | E2 | `v0.4.1.classes` | it catches code that reads differently from what the compiler sees |
 | 9.16 | Find every resource that is not given back, with one check | E2 | `v0.4.1.classes` | a resource not given back on some path is caught before the msvcrt.dll stress test |
@@ -278,15 +284,10 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | 10.7 | Add module cohesion caps with the advisory KPI | E2 | `v0.5.1.apis` | a module that is too large is split before the freeze |
 | 10.8 | Add branch coverage and the coverage floors | E2 | `v0.7.0.coverage` | MC/DC starts from measured branch coverage |
 | 10.9 | Add `T-L4-DIFF-NONEMPTY` | E2 | `v0.8.0.tests` | a test that prints nothing to compare is found |
-| 10.10 | Add `L4-fuzz` and the full `audit --fuzz` | E1 | `v0.8.0.inputs` | every core has a harness that tries inputs no author wrote |
-| 10.11 | Replay the corpus and fuzz changed slices on every verify | E1 | `v0.8.0.inputs` | each change is tried on the saved inputs and on new ones |
+| 10.10 | Add `L4-fuzz`, the full `audit --fuzz`, and a corpus replay and short fuzz pass on every verify | E1 | `v0.8.0.inputs` | every core has a harness that tries inputs no author wrote, on every change |
 | 10.12 | Add the full `audit --mutate` | E1 | `v0.8.0.tests` | a test that no broken body can fail is found |
 | 10.13 | Mutate changed functions on every verify and track verify time | E1 | `v0.8.0.tests` | each change shows that its own tests can fail |
-| 11.1 | Add `tartarus.workspace.json` with `W0-dag-acyclic` | E6 | `v0.6.x.workspace` | one file lists the slices and their order |
-| 11.2 | Add `W0-layer-boundary` | E6 | `v0.6.x.workspace` | a lower layer cannot use a higher one |
-| 11.3 | Add `W0-fanout-cap` | E6 | `v0.6.x.workspace` | no slice depends on too many others |
-| 11.4 | Add `W0-no-orphan-files` | E6 | `v0.6.x.workspace` | every C file in the tree belongs to a slice |
-| 11.5 | Add `W0-lock-sync` | E6 | `v0.6.x.workspace` | every slice's lock is current |
+| 11.1 | Add `tartarus.workspace.json` with the five workspace rules | E6 | `v0.6.x.workspace` | one file lists the slices, their order and layers, and every C file and lock in the tree is accounted for |
 | 11.6 | Schedule workspace slices with a 2-job default | E9 | `v0.6.x.workspace` | many slices are checked at once within the computer's limits |
 | 11.7 | Aggregate stack and lock order across the workspace | E2 | `olympos-poc.threads` | stack use and lock order are checked across slices, as a kernel needs |
 | 11.8 | Report the workspace `portable_ratio` | E6 | `c-mastery-gate.seed` | it measures how much of the tree is Tier 0 |
@@ -294,8 +295,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | 12.4 | Share freestanding `memcpy`/`memset`/`memmove` across runtimes | E6 | `olympos-poc.memory` | a kernel copies memory without a C library |
 | 12.8 | Add the `L4-win-exec` Wine lane (lane record) | E3 | `v0.5.0.windows` | it runs Windows programs under Wine with msvcrt.dll |
 | 12.9 | Accept the Win32 `t_os`/`t_host` backend under `L4-win-exec` | E3 | `v0.5.0.windows` | our system layer works on Windows |
-| 12.10 | Add the `--allow-paid-runners` cost guard | E3 | `v0.5.0.windows` | the Windows job of 12.11 is refused where it would cost money |
-| 12.11 | Generate forge CI with `tartarus ci init --forge` | E3 | `v0.5.0.windows` | it writes the Windows job that 12.13 runs |
+| 12.10 | Add the `--allow-paid-runners` cost guard and `tartarus ci init --forge` | E3 | `v0.5.0.windows` | it writes the Windows job that 12.13 runs, refused where it would cost money |
 | 12.12 | Classify Wine-only failures and confirm them with `tartarus remote windows --ssh` | E3 | `v0.5.0.windows` | it tells a fault of Wine from a fault of ours |
 | 12.13 | Run Tartarus's own CI on the free real-Windows runner | E3 | `v0.5.0.windows` | the program that ran under Wine also runs on a real Windows, with msvcrt.dll only |
 | 12.13a | Compare one build on six real Windows versions | E3 | `v0.5.0.windows` | the pilot starts on six guests that already run our programs |
@@ -320,8 +320,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | 13.6a | Prove the 56 MISRA rules that only the Cppcheck addon reports | E8 | `v0.6.0.lint` | 56 rules gain a failing example, so today's lint can judge our own front end |
 | 13.6b | Prove the 27 MISRA rules that a compiler or one of our own checks reports | E8 | `v0.6.0.lint` | 27 rules gain a failing example, so today's lint can judge our own front end |
 | 13.6c | Name the evidence for the 20 MISRA guidelines no single check decides | E8 | `v0.6.0.lint` | what a check cannot decide names the run, proof or review that covers it |
-| 13.6d | Cover the 17 MISRA rules for C99 code that have no coverage row | E8 | `v0.6.0.lint` | the C99 rules have a check and an example, so today's lint can judge our own front end |
-| 13.6e | Cover the 18 MISRA guidelines for C11 code that have no coverage row | E8 | `v0.6.0.lint` | every one of the 223 guidelines has a check or named evidence, and an example |
+| 13.6d | Cover the 35 MISRA guidelines for C99 and C11 code that have no coverage row | E8 | `v0.6.0.lint` | every one of the 223 guidelines has a check or named evidence, and an example, so today's lint can judge our own front end |
 | 13.7 | Bring `t_rtmath` to v0.4.0 | E6 | `v0.5.1.cores` | t_rtmath meets the current rules |
 | 13.8 | Wire `core/t_json` into `L4-bench` (>= 1.00x the reference tokenizer) and v0.4.0 rulebook/coverage | E6 | `v0.5.1.cores` | t_json meets the current rules at full speed |
 | 13.12 | Wire `core/t_sha256` into `L4-bench` (>= 1.00x the reference SHA-256) and v0.4.0 rulebook/coverage | E6 | `v0.5.1.cores` | t_sha256 meets the current rules at full speed |

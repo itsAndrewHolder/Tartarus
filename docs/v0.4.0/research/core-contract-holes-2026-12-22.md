@@ -75,18 +75,11 @@ never calls a function is that case:
   that can alias must say in its contract whether they may overlap, and one test must do it: the
   right result when allowed, the stated status or a trap when not.
 
-**The repairs wait for each core's own card,** so that every lock moves once: `t_json` 13.8,
-`t_sha256` 13.12, `t_cscan` 13.16, `t_diff` 13.17, `t_pcheck` 13.18. `t_pool`, `t_list`,
-`t_vec`, `t_os`, `t_sb`, `t_page`, `t_page_policy` and `t_host` have no such card.
+**All repairs are in CP 9.13j** (Andrew, 2026-12-22), before CP 9.14. The locks of `t_json`,
+`t_sha256`, `t_cscan`, `t_diff` and `t_pcheck` move again with their M13 cards.
 
-**Question for Andrew: what does a slot do at its last generation?**
-
-- *Retire it* (recommended for `t_pool` and `t_list`): a slot that reached 4,095 is never used
-  again, and the pool answers FULL when all are retired. The sentence becomes true for ever. The
-  price is a pool of 4,096 slots that ends after 16 million allocations, so a program that runs for
-  years needs the wider handle.
-- *Say it:* the header names the limit, as `t_threads` does. No code changes. A stale handle can
-  then reach a live record after 4,095 reuses, which is what the generation is there to stop.
-
-It matters early: `t_pool_gen_next` is the proposed first slice of v0.5.0, and the first memory
-plan of OlympOS stands on such handles.
+**What a slot does at its last generation** (Andrew, 2026-12-22): it retires. A slot of `t_pool`
+or `t_list` that reached 4,095 is never used again, and the container answers FULL when all are
+retired. A pool of 4,096 slots then ends after 16.7 million allocations, so CP 9.13k adds a handle
+with a 32-bit generation for programs that run for years. `t_pool_gen_next`, the proposed first
+slice of v0.5.0, changes with it.

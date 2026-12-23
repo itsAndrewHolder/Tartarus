@@ -238,7 +238,7 @@ Each simulator also carries programs that must fail, so we can tell when it stop
 
 An adversarial review asked how this release could pass and still miss a class of bug.
 
-**Work that v0.4.0 does already.** m0 "Exported code is linted" is CP 9.13f; the size of every core in m4 starts from CP 9.13g's table (unused runtime bytes and 32-bit DOS stay here); m0 "9.4 and 18.8 apply on Tiers 1 to 3" is CP 13.6d. When those cards are closed, the rows here use their evidence and nothing is built twice.
+**Work that v0.4.0 does already.** m0 "Exported code is linted" is CP 9.13f; the size of every core in m4 starts from CP 9.13g's table (unused runtime bytes and 32-bit DOS stay here); m0 "9.4 and 18.8 apply on Tiers 1 to 3" is CP 13.6d. When those cards are closed, the rows here use their evidence and nothing is built twice. CP 9.13m (added the same day) does the first half of the vacuity gate: a function that no proof reaches and a harness that reaches nothing fail. `gate:vacuity` still asks it of every assertion.
 
 **"Has a catcher that has run" is weaker than it reads.**
 

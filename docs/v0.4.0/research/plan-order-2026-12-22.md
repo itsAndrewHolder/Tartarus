@@ -29,7 +29,10 @@ Two chains of seven cards end at the release, so they decide how early it can be
 13.22, 14.11 (the MISRA rows). With the added dependencies the first grows by 12.16. When two
 cards are free to start, the one on a chain goes first.
 
-## Proposal: cards that could close together
+## Cards that could close together
+
+**Ruled by Andrew, 2026-12-22:** 10.10 + 10.11, 12.10 + 12.11, 13.6d + 13.6e, and 11.1 to 11.5 as an exception to "one
+rule per checkpoint". That is 7 closes. The other four pairs stay apart. The table is what he was shown.
 
 Every check, fixture and Verify command stays; only the number of closes falls. The rule "one
 rule per checkpoint" stands against the first three, so they need a ruling.
