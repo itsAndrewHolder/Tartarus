@@ -414,7 +414,7 @@ says whether it was run or only read. No card was added, moved or dropped.
 - **Our own lint** (`research/lint-misses-2026-12-22.md`): 13 of 15 short programs that break a rule pass that rule.
 - **Guards that pass when they saw nothing** (`research/guard-holes-2026-12-22.md`): 17 gates and 7 scripts or tests, and the runtimes under the verdicts.
 - **Order of the plan** (`research/plan-order-2026-12-22.md`): missing dependencies added to eight cards; every one points backwards.
-- **Open for Andrew:** a card CP 9.13h for the guard holes, generated harnesses for functions that take numbers, what a pool slot does at its last generation, whether cards of one file may close together, and a home for the repairs in `t_pool`, `t_list`, `t_vec`, `t_os`, `t_sb`, `t_page`, `t_page_policy` and `t_host`.
+- **Open for Andrew:** a card CP 9.13h for the guard holes, running the harness that `internal/hotproof` already generates for every slice (tried on 51 functions: 42 proved, 6 stop at a stated duty of the caller, 1 at an unstated one, 2 without an answer), what a pool slot does at its last generation, whether cards of one file may close together, and a home for the repairs in `t_pool`, `t_list`, `t_vec`, `t_os`, `t_sb`, `t_page`, `t_page_policy` and `t_host`.
 
 ### Found during CP 9.13d (2026-12-22)
 

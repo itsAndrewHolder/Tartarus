@@ -29,13 +29,11 @@ fails at once and names the line.
 
 ## Proposal
 
-1. **Harnesses made by the tool.** For every exported function whose parameters are numbers,
-   `L5-cbmc` makes its own harness: any value for each. The slice above fails without its author
-   doing anything, and the fix is the bounds check that it lacks. Pointer parameters need a written
-   harness first, or a stated size, which the contracts of v0.5.0 bring. This is the cheapest
-   large step to "mediocre agents write good C": the tool asks the question the author forgot. A
-   function that needs a promise from its caller says so with an assertion or a written
-   harness.
+1. **Harnesses made by the tool.** `internal/hotproof` already writes one: `L5-cbmc` calls every
+   exported function that takes only numbers with any value, but only for a slice that uses
+   `t_hot_assert`. Run it for every slice. The slice above then fails without its author doing
+   anything, and the fix is the bounds check that it lacks. This is the cheapest large step to
+   "mediocre agents write good C": the tool asks the question the author forgot.
 2. **Reach** (also in [core-contract-holes](core-contract-holes-2026-12-22.md)): an exported
    function that no harness calls, and a harness that ends before its last line for every input, are
    not a pass. v0.4.1 plans this as the vacuity gate; the simple half fits CP 9.13h.
@@ -46,3 +44,23 @@ fails at once and names the line.
 
 Items 3 to 5 and the small rows belong to the kind of CP 9.13h. Item 1 is a card of its own; every
 core needs a look first, because a precondition that only a comment states will fail.
+
+## What generated harnesses find in today's cores
+
+Tried on the 51 exported functions in 11 cores that take only values (numbers, or a small struct
+passed whole); the calls into the operating system were left out. One proof each, with
+the flags of `L5-cbmc`:
+
+| Result | Functions |
+| :- | -: |
+| proved for every input | 42 |
+| stop at an assertion that states the caller's duty (a shift of 64 bits, a division by zero) | 6 |
+| a duty that nothing states: `t_threads_next` adds 1 to a number that may be the largest | 1 |
+| no answer: 60 s (`t_f64_div_ref`), or a loop longer than the 40 steps tried (`t_f64_mul_ref`) | 2 |
+
+So the check would cost little here, and a report must tell the second row from a bug: an
+assertion at the start of a function about its own parameters is a promise asked of the caller, and is listed, not
+failed. **The limit is pointers.** Of the 397 exported functions 64 take only values and 10 take
+nothing. A pointer to one number that the function fills (28 functions take no other pointer) is as easy: any object, or NULL. The other
+295 need more: a buffer with its length, or an object that its own `init` has
+made. Those stay with hand-written harnesses and the reach check until contracts arrive in v0.5.0.
