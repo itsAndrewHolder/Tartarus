@@ -21,6 +21,23 @@ sanitizers; the others were read in the code. Nothing is fixed here.
 | `t_vec_shared_*` | A NULL vector is `ERR_ARG` in the plain call and a fault in the shared one | read |
 | `t_host_getenv` | One unrelated variable longer than 32,767 bytes hides every variable after it | read |
 
+### Sentences in headers that are not true, or leave a status out
+
+Found while contracts were written for twelve functions, and checked in the code by hand. The code is
+right in each case and the header is wrong, so the repair is one sentence and no byte of a program
+changes. A contract copied from these sentences would be refuted by its own function.
+(Two reviews also said this of `t_map` and a call repeated after `PAGE_FAULT`. That one is wrong: the
+repeated call finishes the compaction first and then finds the room, so the header is right.)
+
+| Header | Says | The code |
+| :- | :- | :- |
+| `t_list_insert_after` | a stale handle is refused "touching nothing" | a stale handle of a used slot first replays a pending undo and may answer `PAGE_FAULT`; the text at the top of the same file says so |
+| `t_json_escape_str` | "nothing is written unless `T_JSON_OK`" | `*out_len` is written on `ERR_CAPACITY` too, as the sentence before it says. `ERR_INVAL` and `ERR_ARG` are not named |
+| `t_pool` | "a failed call changes nothing" | a stale handle pins and unpins its page, which moves the counters of the space |
+| `t_os_read` | a short count means "near the end of the file" | also when more than 2^30 bytes are asked for |
+| `t_arena_alloc` | `ERR_ARG` for a NULL buffer | an empty chain has none and answers `NOMEM`, as its own `init` says |
+| `t_sha256_update`, `t_sort_records` | "refuses past ...", "invalid arguments" | the conditions for `ERR_ARG` and `T_FALSE` are not listed |
+
 ## Functions no proof reaches
 
 The headers of `core/` declare 397 functions. Following the calls from the `formal_*.c` files
