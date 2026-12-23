@@ -1,0 +1,416 @@
+{
+ "schema": 1,
+ "doc": "CP 9.13g: the own .text, .rodata, .data and .bss bytes of every core on every lane L4-size measures, without its test, its dependencies and the runtime. `code` is the digest of the core's own code (internal/coresize), `reason` says why its sizes are what they are, `compilers` made them. Checked by make core-sizes (TestCoreSizesE2E); written only by make core-sizes-record CORES=\"t_x ...\" REASON=\"...\". A size that grows while the code stays is a loosening (scripts/strictness-check.sh, kind l).",
+ "gate": "L4-size",
+ "compilers": {
+  "dos16": "wcc: Open Watcom C x86 16-bit Optimizing Compiler, Version 2.0 beta Nov  1 2026 06:46:01 (64-bit)",
+  "leon3-bare": "sparc64-linux-gnu-gcc: sparc64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0",
+  "win-llp64-clang-cl": "clang-cl-20: Debian clang version 20.1.8 (++20250809043815+87f0227cb601-1~exp1~20250809163919.3)",
+  "win-llp64-mingw": "x86_64-w64-mingw32-gcc: x86_64-w64-mingw32-gcc (GCC) 14-win32",
+  "x86_64-clang": "clang-20: Debian clang version 20.1.8 (++20250809043815+87f0227cb601-1~exp1~20250809163919.3)",
+  "x86_64-gcc": "gcc: gcc (Debian 14.2.0-19) 14.2.0",
+  "x86_64-musl": "musl-gcc: x86_64-linux-gnu-gcc (Debian 14.2.0-19) 14.2.0"
+ },
+ "cores": {
+  "t_arena": {
+   "code": "c2d6940090824b16012e5af9a4da82869631964f9eae0ef73c5d70cf3e86bda1",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 2702, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 2080, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 3286, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 2880, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 2347, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1804, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1804, "rodata": 16, "data": 0, "bss": 0}
+   }
+  },
+  "t_atomic": {
+   "code": "9f68767651b562d71dd6d4626b2262073cbe8a1aba4945301f9c4a1ef5df16b6",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 829, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 724, "rodata": 0, "data": 0, "bss": 8},
+    "x86_64-clang": {"text": 294, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 294, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 294, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_cscan": {
+   "code": "40c83ba2cc48500c8d508593d9a7edfa4e655c0a439c450b35baa1727dd167e5",
+   "reason": "CP 9.13f: knows six more header names and compares them four at a time",
+   "lanes": {
+    "dos16": {"text": 5648, "rodata": 1191, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 6756, "rodata": 1609, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 10047, "rodata": 1239, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 8560, "rodata": 1360, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 16515, "rodata": 1179, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 6680, "rodata": 1151, "data": 104, "bss": 0},
+    "x86_64-musl": {"text": 6680, "rodata": 1151, "data": 104, "bss": 0}
+   }
+  },
+  "t_diff": {
+   "code": "66528403d7c9dba8b96d6fa1be1fe560d8c3bc0a5126ff3e628df184fca09239",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 2008, "rodata": 7, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1348, "rodata": 7, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2497, "rodata": 7, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1968, "rodata": 48, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1478, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1408, "rodata": 15, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1408, "rodata": 15, "data": 0, "bss": 0}
+   }
+  },
+  "t_f64": {
+   "code": "06e3ab1b632bb9d4d9ea35cd93450910aeebe91a3f6961fdb469c91fedb5c509",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 5085, "rodata": 16, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 5620, "rodata": 32, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 5429, "rodata": 16, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 4224, "rodata": 80, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 3125, "rodata": 40, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 4513, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 4513, "rodata": 16, "data": 0, "bss": 0}
+   }
+  },
+  "t_fixed": {
+   "code": "81c495fe8ab63a8de2d5287ddbbc07d9db42ac4c5ddc9fb5f5138f835c583df4",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 2224, "rodata": 12, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1480, "rodata": 12, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 3029, "rodata": 12, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 2160, "rodata": 48, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1022, "rodata": 12, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1202, "rodata": 12, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1202, "rodata": 12, "data": 0, "bss": 0}
+   }
+  },
+  "t_fmt": {
+   "code": "8bf49cbf39e26203339c8c7835dedb3920f4302034eb233391a296e1e04c7263",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 1789, "rodata": 180, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 2140, "rodata": 176, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2225, "rodata": 224, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1792, "rodata": 320, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 2552, "rodata": 200, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 2050, "rodata": 256, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 2050, "rodata": 256, "data": 0, "bss": 0}
+   }
+  },
+  "t_host": {
+   "code": "89a9402e20f60835691526839e4a1f9d32a86f21825841609e2aa82f13e89ab4",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 2214, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1912, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 3744, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 2800, "rodata": 64, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1772, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 2092, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 2092, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_json": {
+   "code": "a8cbf196bf93006b267f38785a0e5f91b262ca18ac569fa0bba918664cb14370",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 7361, "rodata": 2132, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 5052, "rodata": 2156, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 9067, "rodata": 2224, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 7760, "rodata": 2336, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4483, "rodata": 2236, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5536, "rodata": 2280, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5536, "rodata": 2280, "data": 0, "bss": 0}
+   }
+  },
+  "t_list": {
+   "code": "37045b591d538cc406832723c5e449e9b5438495c3aa04a5ee7211393e2c4d52",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 8308, "rodata": 8, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 10952, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 11539, "rodata": 4, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 10384, "rodata": 48, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 9952, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 10338, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 10338, "rodata": 16, "data": 0, "bss": 0}
+   }
+  },
+  "t_lock": {
+   "code": "e20244adf9f34bc7f6a9f5823b9757c5328008bc5d84ed78ee0a170abc98866b",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 5079, "rodata": 211, "data": 24, "bss": 0},
+    "leon3-bare": {"text": 3784, "rodata": 292, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 6841, "rodata": 246, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 6144, "rodata": 288, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 6830, "rodata": 361, "data": 24, "bss": 0},
+    "x86_64-gcc": {"text": 3814, "rodata": 246, "data": 24, "bss": 0},
+    "x86_64-musl": {"text": 3814, "rodata": 246, "data": 24, "bss": 0}
+   }
+  },
+  "t_map": {
+   "code": "0de4c7d39085c9d06f6cfa9797180db7863e76b7b696187e5fd5604ff0c6a549",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 14095, "rodata": 276, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 11540, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 20111, "rodata": 256, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 16064, "rodata": 384, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 11161, "rodata": 112, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 11697, "rodata": 112, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 11697, "rodata": 112, "data": 0, "bss": 0}
+   }
+  },
+  "t_opt": {
+   "code": "de2ee8b41c152cb181a3f65f5d284939a1c06bf1478d84b2d1c92d2ed3c197e6",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 1621, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1800, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2339, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1872, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1387, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1662, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1662, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_os": {
+   "code": "5b7cb8cf44dc2086b5a5de9173b201d2957be4899f1b9c6288f2e9964a650c92",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 12837, "rodata": 108, "data": 309, "bss": 0},
+    "leon3-bare": {"text": 11384, "rodata": 116, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 18555, "rodata": 160, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 14544, "rodata": 272, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 21164, "rodata": 403, "data": 8, "bss": 0},
+    "x86_64-gcc": {"text": 16148, "rodata": 150, "data": 8, "bss": 0},
+    "x86_64-musl": {"text": 16212, "rodata": 150, "data": 8, "bss": 0}
+   }
+  },
+  "t_page": {
+   "code": "b2a78f8fbc3a2180fd518e316cad98b9e1d09d3ad60c2dc4268fc14b7d6a5945",
+   "reason": "CP 9.13f: a space's backend is recognised by its content, not by its address, so two exported slices can share a space",
+   "lanes": {
+    "dos16": {"text": 3194, "rodata": 172, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 2396, "rodata": 200, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 4133, "rodata": 208, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 3536, "rodata": 320, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 2875, "rodata": 208, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 2285, "rodata": 208, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 2285, "rodata": 208, "data": 0, "bss": 0}
+   }
+  },
+  "t_page_policy": {
+   "code": "a8c696b9376a2d70f9a741afe811abdf5e68c9e6c50af3787b79cc3eb99899ee",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 805, "rodata": 100, "data": 2, "bss": 4},
+    "leon3-bare": {"text": 1000, "rodata": 105, "data": 0, "bss": 12},
+    "win-llp64-clang-cl": {"text": 1202, "rodata": 119, "data": 0, "bss": 12},
+    "win-llp64-mingw": {"text": 1056, "rodata": 192, "data": 0, "bss": 16},
+    "x86_64-clang": {"text": 760, "rodata": 144, "data": 0, "bss": 44},
+    "x86_64-gcc": {"text": 1015, "rodata": 111, "data": 0, "bss": 72},
+    "x86_64-musl": {"text": 1015, "rodata": 111, "data": 0, "bss": 72}
+   }
+  },
+  "t_page_shared": {
+   "code": "4302c5f754069037acfe85d7319cf51c1f21a208abfa6dcf0a1e9f2d7c0938fd",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 282, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 252, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 391, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 201, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 201, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_pcheck": {
+   "code": "cc2bdf552c764fd077f8b72319dd4866f3ff7c099a94d9adbbc84e252ed65d8b",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 5558, "rodata": 385, "data": 42, "bss": 0},
+    "leon3-bare": {"text": 4468, "rodata": 387, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 7461, "rodata": 451, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 6048, "rodata": 608, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 5059, "rodata": 252, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 4537, "rodata": 423, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 4537, "rodata": 423, "data": 0, "bss": 0}
+   }
+  },
+  "t_pool": {
+   "code": "d9a64c61016f21379827f9a3b68376264bba9b50dd7f838cbe2a6e61a0139f33",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 4427, "rodata": 8, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 5092, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4756, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5111, "rodata": 8, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5111, "rodata": 8, "data": 0, "bss": 0}
+   }
+  },
+  "t_prng": {
+   "code": "cc849ce6d83840250a1faf69cc8632091a50c6d625ef3cd95cf7c0a5d527e780",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 1658, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 2224, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 1696, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1232, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 945, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1087, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1087, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_ring": {
+   "code": "484ec41da56b32e7b212ff509206c8ed9daaf7a59a128b1d5b4f2b7be37a595f",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 2299, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 2928, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 2400, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 2435, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 2435, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_rtmath": {
+   "code": "1828164b71b447d31a4cb3ad7c8d238292c440bca52690e6f61e7e07b67c9bf3",
+   "reason": "CP 9.13f: every function has one return",
+   "lanes": {
+    "dos16": {"text": 2362, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1708, "rodata": 8, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2991, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 2480, "rodata": 80, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1453, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1358, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1358, "rodata": 16, "data": 0, "bss": 0}
+   }
+  },
+  "t_sb": {
+   "code": "092a7db53f41b93f038e03231318351823afafa98f6d1db909d3902a9a577d36",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 3399, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 3980, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 4762, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 3744, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 3844, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 3514, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 3514, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_sha256": {
+   "code": "6ebb06edac74a946e5166bfd1077c1c1f68f95ed1bd8b9ca05f44d72d2b0c154",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 8110, "rodata": 306, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 7124, "rodata": 276, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 9836, "rodata": 321, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 8864, "rodata": 384, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 5307, "rodata": 305, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5443, "rodata": 320, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5443, "rodata": 320, "data": 0, "bss": 0}
+   }
+  },
+  "t_sort": {
+   "code": "f9d90b541dd7d547789b5c25e4412d729a2b8efdb98c3f8b7db53dfee81c4b7d",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 3804, "rodata": 0, "data": 72, "bss": 0},
+    "leon3-bare": {"text": 3032, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 5199, "rodata": 48, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 3936, "rodata": 80, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 5082, "rodata": 240, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 3132, "rodata": 48, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 3132, "rodata": 48, "data": 0, "bss": 0}
+   }
+  },
+  "t_spill": {
+   "code": "ba2a539e51073a417642bcf5afb44e295bfd983574656113e170193658f52b59",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 1564, "rodata": 128, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1172, "rodata": 128, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2087, "rodata": 128, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1632, "rodata": 192, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1117, "rodata": 128, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1210, "rodata": 128, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1210, "rodata": 128, "data": 0, "bss": 0}
+   }
+  },
+  "t_spinlock": {
+   "code": "6b590f4ece224ace26ab2116f0a2d1912e84e882d0b05d72e69604cf7dddeaf4",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 290, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 316, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 403, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 341, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 341, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_str": {
+   "code": "fdc3cc36f818aa221498e4a25879545b40a743df13f0f390a2e729ac705f4fbf",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 6518, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 6208, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 10135, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 7760, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4883, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5034, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5034, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_threads": {
+   "code": "2056b7fa3d6f0891530abe58c20a62b531f43b06b51c46370558c6931a305617",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 3868, "rodata": 10, "data": 4, "bss": 4},
+    "leon3-bare": {"text": 3668, "rodata": 4, "data": 0, "bss": 12},
+    "x86_64-clang": {"text": 3885, "rodata": 0, "data": 0, "bss": 48},
+    "x86_64-gcc": {"text": 3638, "rodata": 0, "data": 8, "bss": 72},
+    "x86_64-musl": {"text": 3638, "rodata": 0, "data": 8, "bss": 72}
+   }
+  },
+  "t_topo": {
+   "code": "49588699688642a8adb8265044a8475244d7ebaacfb9c3641f755dd5753d2262",
+   "reason": "CP 9.13f: seeding the ready queue is a function of its own",
+   "lanes": {
+    "dos16": {"text": 4653, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 3532, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 3286, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 3405, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 3405, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_u64": {
+   "code": "6a265e2f9d4f80054638bba863d4c32cda8751da98ccbd868fedd1a67faae2dc",
+   "reason": "CP 9.13f: the range asserts stand below the fallback result",
+   "lanes": {
+    "dos16": {"text": 2239, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1448, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2203, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1680, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 312, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 359, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 359, "rodata": 0, "data": 0, "bss": 0}
+   }
+  },
+  "t_vec": {
+   "code": "ea46066541287f4514d24c3266af1c2a1b9c51a6681d6786970f98d064d3d093",
+   "reason": "first recorded, CP 9.13g",
+   "lanes": {
+    "dos16": {"text": 3493, "rodata": 4, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 4112, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 3876, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 4135, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 4135, "rodata": 0, "data": 0, "bss": 0}
+   }
+  }
+ }
+}

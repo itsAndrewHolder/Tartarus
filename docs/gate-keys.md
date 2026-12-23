@@ -337,7 +337,8 @@ one at a time, less the lanes a slice does not have (`TestPreflightSlices`,
 alone. `L4-size` and `L4-diff-exec` are built from other gates' binaries and traces, so they
 run the lanes that give one: L2, the SPARC lanes and four native L4 builds for the size; L2,
 the SPARC and kernel lanes and the two `-O2` builds for the traces (`verifyPartFor`,
-`internal/gates/verify.go`). They run no Layer 1, no proof and no sanitizer. Before, a Layer 1
+`internal/gates/verify.go`). They run no Layer 1, no proof and no sanitizer. For the size
+each lane links its first test program and measures it, but does not run it (CP 9.13g). Before, a Layer 1
 or Layer 4 gate ran its whole layer and these two the whole verify, and the rest was dropped.
 `TestOnlyIsTheFullVerdictE2E` holds each to what the full verify says of the gate. An
 `--only` run still reads and writes no cache.

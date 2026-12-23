@@ -258,7 +258,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13g | Record the size of every core on every lane | E2 | `v0.4.1.baseline` | a later change or port of a core is judged against its recorded size |
 | 9.13h | Fix the known checks that pass when they saw nothing | E1 | `v0.4.1.guards` | a check whose tool failed, read nothing or compared nothing does not pass |
 | 9.13i | Make every gate, lane, proof and script show what it looked at | E1 | `v0.4.1.guards` | no gate is left that can pass without showing what it looked at |
 | 9.13j | Repair the 13 cores whose code and header disagree | E2 | `v0.5.1.cores` | a core does what each sentence of its header says |

@@ -22,7 +22,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-image test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-image test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run core-sizes core-sizes-record check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -225,6 +225,16 @@ dogfood: build
 			DIRS="$$DIRS $$TMPD/core/$$s"; \
 		done; \
 		./bin/tartarus check $$DIRS --phase verify --image $(IMAGE) || exit 1
+
+# CP 9.13g: every core's own size on every lane, against docs/core-size.json
+# (TestCoreSizesE2E does the same in make test-e2e). core-sizes-record writes
+# the rows of the cores that changed; REASON says why they grew.
+core-sizes: build
+	go run ./internal/coresize/measure -image $(IMAGE)
+
+core-sizes-record: build
+	@[ -n "$(CORES)" ] || { echo 'usage: make core-sizes-record CORES="t_x ..." REASON="why they grew" (CORES=all: every core)' >&2; exit 2; }
+	go run ./internal/coresize/measure -image $(IMAGE) -record "$(CORES)" -reason "$(REASON)"
 
 # CP 7.17a (Q3): one verification = make dogfood then make test-e2e (and, since
 # CP 9.13c, make test-image) sharing

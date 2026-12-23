@@ -54,7 +54,7 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 	if m.Env == "freestanding" {
 		run = runSPARCLeon3
 	}
-	progs := testPrograms(sliceDir, m, sparcLane)
+	progs := sizes.programs(testPrograms(sliceDir, m, sparcLane))
 	outs := make([]gateOutput, len(progs))
 	var traces []TraceResult
 	for i, p := range progs {
@@ -73,8 +73,8 @@ func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, 
 // files, or `.sparc64.S` on the 64-bit lane) with the SPARC driver and the
 // lane's machine flags into objects under tmpDir. A failure is reported as
 // T-L3-SPARC-ASM.
-func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, lane, cpu string, machine []string, m *contract.Manifest) ([]string, *gateOutput, TraceResult) {
-	var objs []string
+func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, lane, cpu string, machine []string, m *contract.Manifest) (objs, own []string, fail *gateOutput, tr TraceResult) {
+	ownSrcs := ownSourcePaths(sliceDir, m, lane)
 	// CP 8.21b: a Linux SPARC lane assembles its own CPU's file here, with
 	// -fno-pie like every SPARC tree source, never as a C-driver input of
 	// the (position-independent) link: the 32-bit file addresses its flag
@@ -89,7 +89,7 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, la
 		args := append(slices.Clone(machine), "-fno-pie", "-c", src, "-o", obj)
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 		if res.ExitCode != 0 {
-			return nil, &gateOutput{
+			return nil, nil, &gateOutput{
 				Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: res.Duration.Milliseconds(), Summary: "assembly failed"},
 				Diags: []diag.Diagnostic{{
 					Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
@@ -98,8 +98,11 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, la
 			}, TraceResult{Gate: gateName, Arch: archName}
 		}
 		objs = append(objs, obj)
+		if slices.Contains(ownSrcs, src) {
+			own = append(own, obj)
+		}
 	}
-	return objs, nil, TraceResult{}
+	return objs, own, nil, TraceResult{}
 }
 
 func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
@@ -166,16 +169,20 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	args = append(args, prog.tests...)
 	args = append(args, depSourcePaths(m, lanes.LaneLeon3Bare)...)
 	args = append(args, rtMathSourcePath(m)...)
-	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneLeon3Bare, "", []string{"-m32", "-mcpu=v8"}, m)
+	asmObjs, ownAsm, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, lanes.LaneLeon3Bare, "", []string{"-m32", "-mcpu=v8"}, m)
 	if asmFail != nil {
 		return *asmFail, asmTr
 	}
 	args = append(args, asmObjs...)
 	args = append(args, "-lgcc", "-o", elfPath)
-	var mapPath string
-	if sizes != nil && sizes.budget != nil && len(sizes.budget.Regions) != 0 {
-		mapPath = filepath.Join(tmpDir, "leon3.map")
-		args = append(args, "-Wl,-Map,"+mapPath)
+	var regionMap string
+	own := newOwnLink(elfPath+".map", ownSourcePaths(sliceDir, m, lanes.LaneLeon3Bare), args)
+	own.objects = ownAsm
+	if sizes != nil {
+		args = append(args, own.flag())
+		if sizes.budget != nil && len(sizes.budget.Regions) != 0 {
+			regionMap = own.mapPath
+		}
 	}
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
@@ -193,7 +200,10 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	sizes.elf(lanes.LaneLeon3Bare, elfPath, mapPath)
+	sizes.elf(lanes.LaneLeon3Bare, elfPath, regionMap, own)
+	if sizes.measureOnly() {
+		return measuredOnly(gateName, compRes.Duration.Milliseconds()), TraceResult{Gate: gateName, Arch: archName}
+	}
 
 	qRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
 		gate: gateName, step: "l3-leon3", timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-sparc",
@@ -356,7 +366,7 @@ func RunLayer3SPARC64(ctx context.Context, sliceDir string, m *contract.Manifest
 		o, tr := asmSkip(t.gate, t.asmArch, t.skipArch)
 		return o, []TraceResult{tr}
 	}
-	progs := testPrograms(sliceDir, m, t.lane)
+	progs := sizes.programs(testPrograms(sliceDir, m, t.lane))
 	outs := make([]gateOutput, len(progs))
 	var traces []TraceResult
 	for i, p := range progs {
@@ -405,7 +415,7 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 	args = append(args, prog.tests...)
 	args = append(args, depSourcePaths(m, t.lane)...)
 	args = append(args, rtMathSourcePath(m)...)
-	asmObjs, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, t.lane, t.asmArch, t.machine, m)
+	asmObjs, ownAsm, asmFail, asmTr := assembleSPARC(ctx, sliceDir, tmpDir, gateName, archName, t.lane, t.asmArch, t.machine, m)
 	if asmFail != nil {
 		return *asmFail, asmTr
 	}
@@ -413,6 +423,11 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 	args = append(args, withoutPath(hostedRuntimeInputs(m, t.asmArch), runtimeAsmPath("linux", t.asmArch))...)
 	args = append(args, f64RuntimeFor(sliceSourcePaths(sliceDir, m, t.lane), prog.tests, depSourcePaths(m, t.lane))...)
 	args = append(args, gcSections, "-o", binPath)
+	own := newOwnLink(binPath+".map", ownSourcePaths(sliceDir, m, t.lane), args)
+	own.objects = ownAsm
+	if sizes != nil {
+		args = append(args, own.flag())
+	}
 
 	compRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "sparc64-linux-gnu-gcc", args...)
 	if compRes.ExitCode != 0 {
@@ -429,7 +444,10 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	sizes.elf(t.lane, binPath, "")
+	sizes.elf(t.lane, binPath, "", own)
+	if sizes.measureOnly() {
+		return measuredOnly(gateName, compRes.Duration.Milliseconds()), TraceResult{Gate: gateName, Arch: archName}
+	}
 
 	rRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
 		gate: gateName, step: "l3-user", timeout: ArchTimeout, dir: tmpDir, bin: t.emulator,

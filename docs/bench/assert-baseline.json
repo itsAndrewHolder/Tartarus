@@ -101,7 +101,7 @@
     }
   },
   "schema": "assert-baseline/3",
-  "text_size_form": "CP 8.21c (Andrew 2026-12-17): slice code only. Each row is the core's linked .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly) on the same lane. Converted from the CP 5.7 whole-binary sizes by subtracting runtime_text_at_conversion, measured at bd01253c42f7 on the image of that commit, so every verdict at that commit is unchanged. t_rtmath/dos16 (4976 - 5356) held at 0: its CP 5.7 binary was smaller than that runtime, so the row (all-cores subtest only) fails as it did. The runtime's own size is held by docs/runtime-size-budget.json.",
+  "text_size_form": "CP 8.21c (Andrew 2026-12-17): slice code only. Each row is the core's linked .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly) on the same lane. Converted from the CP 5.7 whole-binary sizes by subtracting runtime_text_at_conversion, measured at bd01253c42f7 on the image of that commit, so every verdict at that commit is unchanged. t_rtmath/dos16 (4976 - 5356) held at 0: its CP 5.7 binary was smaller than that runtime, so the row (all-cores subtest only) fails as it did. The runtime's own size is held by docs/runtime-size-budget.json. CP 9.13g: the runtime had grown between CP 5.7 and that commit (dos16 +1078 bytes, leon3-bare +376), so each row is too low by as much; a live core above its row by less has not grown. The rows stay: raising them would be a loosening, and the frozen copies pass. The size of every live core is in docs/core-size.json.",
   "runtime_text_at_conversion": {
     "dos16": 5356,
     "leon3-bare": 12976,

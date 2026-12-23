@@ -8,14 +8,41 @@
 # are covered too, and the CP 8.13 free re-pin listing; CP 8.21h adds names
 # held in Go constants (kind g) and sign-loosening's key discovery without
 # --key (temp HOME); CP 8.21c adds kind l (docs/bug-classes.json and
-# docs/asm-budget.json); CP 9.13a adds the locks' spent amendments (kind e).
-# Ends with
-# "test-strictness-check: all tests passed".
+# docs/asm-budget.json); CP 9.13a adds the locks' spent amendments (kind e);
+# CP 9.13g adds docs/core-size.json (kind l) and the entry of a new compiler.
+#
+# Usage: scripts/test-strictness-check.sh [rest|sizes]
+#   Without an argument both parts run, side by side: they share nothing.
+#   sizes is the part of docs/core-size.json, rest everything else.
+# Ends with "test-strictness-check: all tests passed" when both parts passed.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 CHECK="$SCRIPT_DIR/strictness-check.sh"
 SIGN="$SCRIPT_DIR/sign-loosening.sh"
+
+case ${1:-} in
+rest | sizes) PART=$1 ;;
+"")
+    LOGS=$(mktemp -d "${TMPDIR:-/tmp}/strictness-check-logs.XXXXXX")
+    trap 'rm -rf "$LOGS"' EXIT HUP INT TERM
+    sh "$0" sizes >"$LOGS/sizes" 2>&1 &
+    sizes_pid=$!
+    rc=0
+    sh "$0" rest >"$LOGS/rest" 2>&1 || rc=1
+    wait "$sizes_pid" || rc=1
+    cat "$LOGS/rest" "$LOGS/sizes"
+    grep -q '^test-strictness-check: rest passed$' "$LOGS/rest" || rc=1
+    grep -q '^test-strictness-check: sizes passed$' "$LOGS/sizes" || rc=1
+    [ "$rc" -eq 0 ] || { echo "test-strictness-check: FAILED" >&2; exit 1; }
+    echo "test-strictness-check: all tests passed"
+    exit 0
+    ;;
+*)
+    echo "usage: test-strictness-check.sh [rest|sizes]" >&2
+    exit 2
+    ;;
+esac
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/strictness-check-test.XXXXXX")
 trap 'rm -rf "$WORK"' EXIT HUP INT TERM
@@ -378,6 +405,7 @@ fresh() {
     T="$WORK/t"
 }
 
+if [ "$PART" = rest ]; then
 # --- 1. Clean tree: the signed base entry covers the base inventory ---
 fresh
 expect_pass "clean tree" "OK: no unsigned loosening"
@@ -1064,4 +1092,288 @@ assert "UNSIGNED L-100" in r["problems"], r["problems"]
 assert r["signers"]["source"] == "base", r["signers"]
 ' "$WORK/out" || fail "json shape"
 
-echo "test-strictness-check: all tests passed"
+else
+# --- 7. Kind l: docs/core-size.json, the size of every core (CP 9.13g) ---
+# The repository of this section: two cores with a table on main, and the
+# branch work, whose commits the check walks.
+SZ="$WORK/sizes"
+cp -a "$B" "$SZ" || fail "copy for core sizes"
+mkdir -p "$SZ/core/t_b" || fail "mkdir t_b"
+subst "$SZ/core/t_a/tartarus.json" '"memory": "no_alloc",' '"memory": "no_alloc", "header": "t_a.h", "sources": ["t_a.c"], "tests": ["test_t_a.c"],'
+sed 's/t_a/t_b/g' "$SZ/core/t_a/tartarus.json" >"$SZ/core/t_b/tartarus.json" || fail "t_b manifest"
+for c in t_a t_b; do
+    printf '#ifndef H\n#define H\nint %s(void);\n#endif\n' "$c" >"$SZ/core/$c/$c.h" || fail "$c.h"
+    printf '#include "%s.h"\n/* why */\nint %s(void)\n{\n    return 1;\n}\n' "$c" "$c" >"$SZ/core/$c/$c.c" || fail "$c.c"
+    printf 'int main(void) { return 0; }\n' >"$SZ/core/$c/test_$c.c" || fail "test_$c.c"
+done
+python3 -I -c '
+import json, sys
+row = {"text": 1000, "rodata": 100, "data": 20, "bss": 0}
+core = lambda: {"code": "", "reason": "first", "lanes": {"dos16": dict(row), "leon3-bare": dict(row)}}
+json.dump({"schema": 1, "doc": "d", "gate": "L4-size", "compilers": {"dos16": "wcc: V1", "leon3-bare": "gcc: 14"},
+           "cores": {"t_a": core(), "t_b": core()}}, open(sys.argv[1], "w"), indent=1)
+' "$SZ/docs/core-size.json" || fail "write core-size.json"
+
+# table <path>=<json value> ...: set (or with no value delete) fields of the
+# table; a row is given as text/rodata/data/bss.
+table() {
+    python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/core-size.json"
+t = json.load(open(p))
+for arg in sys.argv[2:]:
+    path, _, value = arg.partition("=")
+    keys = path.split(".")
+    at = t
+    for k in keys[:-1]:
+        at = at.setdefault(k, {})
+    if value == "":
+        del at[keys[-1]]
+    elif value.count("/") == 3:
+        at[keys[-1]] = dict(zip(("text", "rodata", "data", "bss"), map(int, value.split("/"))))
+    else:
+        at[keys[-1]] = json.loads(value)
+json.dump(t, open(p, "w"), indent=1)
+' "$T" "$@" || fail "table $*"
+}
+# recode <core> ...: write the digest of the core as it is now into the table.
+recode() {
+    "$CHECK" --root "$T" >"$WORK/recode" 2>&1 || true
+    for recode_core in "$@"; do
+        recode_new=$(sed -n "s/^BAD TABLE docs\/core-size.json: $recode_core: .*, its files give \([0-9a-f]\{64\}\)$/\1/p" "$WORK/recode")
+        [ -n "$recode_new" ] || fail "recode $recode_core"
+        table "cores.$recode_core.code=\"$recode_new\""
+    done
+}
+grown() { # <core> <return value>: change the core's code
+    subst "$T/core/$1/$1.c" 'return 1;' "return $2;"
+}
+fresh_sizes() {
+    rm -rf "$WORK/t"
+    cp -R "$SZ" "$WORK/t" || fail "copy sizes fixture"
+    T="$WORK/t"
+}
+keep() { # commit what is there
+    gitc "$T" add -A && gitc "$T" commit -qm "$1" || fail "commit $1"
+}
+# entry <id> <causes json> [<detail to leave out>]: sign one kind l entry over
+# every open finding.
+entry() {
+    stage "$1" l
+    python3 -I -c '
+import json, sys
+p, rid, causes, drop = sys.argv[1] + "/docs/loosening-ledger.json", sys.argv[2], json.loads(sys.argv[3]), sys.argv[4]
+d = json.load(open(p))
+for e in d["entries"]:
+    if e["id"] == rid:
+        if causes is not None:
+            e["causes"] = causes
+        if drop:
+            n = len(e["paths"])
+            e["paths"] = [x for x in e["paths"] if drop not in x]
+            assert len(e["paths"]) == n - 1, (n, e["paths"])
+json.dump(d, open(p, "w"), indent=2)
+' "$T" "$1" "$2" "${3:-}" || fail "entry $1"
+    sign_all
+}
+T="$SZ"
+recode t_a t_b
+expect_pass "core sizes: a first table" "TIGHTENED l docs/core-size.json:0 core-size.json new, 2 cores, 4 rows"
+gitc "$T" add -A && gitc "$T" commit -qm sizes || fail "commit sizes"
+gitc "$T" checkout -q -B work || fail "branch work"
+fresh_sizes; expect_pass "core sizes unchanged" "(1 covered by 1 signed"
+
+# Growth without new code asks for a signature, section by section.
+fresh_sizes; table cores.t_a.lanes.dos16=1001/101/21/1 'cores.t_a.reason="another"'
+expect_fail "core size grew, same code" "LOOSENING l docs/core-size.json:[0-9]* core size t_a dos16 text 1000 -> 1001, code [0-9a-f]* unchanged"
+for x in "rodata 100 -> 101" "data 20 -> 21" "bss 0 -> 1"; do
+    grep -q "LOOSENING l .* core size t_a dos16 $x, code" "$WORK/out" || fail "core size $x"
+done
+entry L-100 null; expect_pass "core size growth signed" "(5 covered by 2 signed"
+fresh_sizes; subst "$T/core/t_a/t_a.c" '/* why */' '/* because */
+'; subst "$T/core/t_a/test_t_a.c" 'return 0' 'return 1'
+table cores.t_a.lanes.dos16=1001/100/20/0 'cores.t_a.reason="a comment"'
+expect_fail "core size: a comment is no new code" "LOOSENING l .* core size t_a dos16 text 1000 -> 1001"
+fresh_sizes; table cores.t_a.lanes.dos16=990/101/20/0
+expect_fail "core size: a smaller sum hides nothing" "LOOSENING l .* core size t_a dos16 rodata 100 -> 101"
+fresh_sizes; table cores.t_a.lanes.dos16=990/100/20/0
+expect_pass "core size shrank" "TIGHTENED l .* core size t_a dos16 1000/100/20/0 -> 990/100/20/0"
+
+# New code and a reason of its own: no signature.
+fresh_sizes; grown t_a 2; table cores.t_a.lanes.dos16=1100/100/20/0 'cores.t_a.reason="returns two"'
+expect_fail "core size: old digest" "BAD TABLE docs/core-size.json: t_a: code [0-9a-f]* is recorded, its files give"
+recode t_a; expect_pass "core size: new code with a reason" "(1 covered by 1 signed"
+table 'cores.t_a.reason="first"'
+expect_fail "core size: the old reason" "BAD TABLE docs/core-size.json: t_a: grew with new code and gives no reason of its own"
+keep "the old reason"
+expect_fail "core size: the old reason, committed" "BAD TABLE docs/core-size.json: t_a: grew with new code and gives no reason of its own"
+table 'cores.t_a.reason="  "'
+expect_fail "core size: no reason" "BAD TABLE docs/core-size.json: t_a: no reason"
+fresh_sizes; table cores.t_a.lanes.dos16=1100/100/20/0 'cores.t_a.reason="invented"' 'cores.t_a.code="'"$(printf '%064d' 7)"'"'
+expect_fail "core size: a digest nobody computed" "BAD TABLE docs/core-size.json: t_a: code 0*7 is recorded, its files give"
+
+# The commits of the branch count: neither a detour nor many steps hide growth.
+fresh_sizes; grown t_a 2; table cores.t_a.lanes.dos16=1100/100/20/0 'cores.t_a.reason="two"'; recode t_a; keep there
+subst "$T/core/t_a/t_a.c" 'return 2;' 'return 1;'; table 'cores.t_a.reason="and back"'; recode t_a
+expect_fail "core size: new code and back" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
+fresh_sizes; table cores.t_a.lanes.dos16=1020/100/20/0; keep one; table cores.t_a.lanes.dos16=1040/100/20/0; keep two
+expect_fail "core size: in steps" "LOOSENING l .* core size t_a dos16 text 1000 -> 1040"
+fresh_sizes; table cores.t_a.lanes.dos16=
+expect_fail "core size: row removed" "LOOSENING l docs/core-size.json:0 core size t_a dos16 removed"
+keep gone; table cores.t_a.lanes.dos16=1100/100/20/0
+expect_fail "core size: back and larger" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
+table cores.t_a.lanes.dos16=1000/100/20/0; expect_pass "core size: back as it was" "(1 covered by 1 signed"
+fresh_sizes; table cores.t_a=
+expect_fail "core size: core left out" "BAD TABLE docs/core-size.json: t_a: no entry for the core"
+grep -q "LOOSENING l docs/core-size.json:0 core size t_a leon3-bare removed" "$WORK/out" || fail "core size: rows of the core left out"
+fresh_sizes; table cores.t_a=; rm -r "$T/core/t_a" || fail "rm t_a"
+stage L-100 e; sign_all; expect_pass "core size: a core that is gone" "OK: no unsigned loosening"
+
+# A step of the branch owes what it owes, whatever comes after it.
+fresh_sizes; table cores.t_a.lanes.dos16=1020/100/20/0; keep "unsigned growth"
+grown t_a 2; table cores.t_a.lanes.dos16=1021/100/20/0 'cores.t_a.reason="two"'; recode t_a
+expect_fail "core size: growth before new code" "LOOSENING l .* core size t_a dos16 text 1000 -> 1020"
+fresh_sizes; table cores.t_a.lanes.dos16=1090/100/20/0 'cores.t_a.code="'"$(printf '%064d' 7)"'"'; keep "an invented digest"
+table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1100/100/20/0; recode t_a
+expect_fail "core size: an invented digest in a commit" "LOOSENING l .* core size t_a dos16 text 1000 -> 1090"
+fresh_sizes; cp "$T/docs/core-size.json" "$WORK/table"; echo broken >"$T/docs/core-size.json"; keep "a broken table"
+cp "$WORK/table" "$T/docs/core-size.json"; table cores.t_a.lanes.dos16=1100/100/20/0
+expect_fail "core size: growth behind a broken table" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
+table cores.t_a.lanes.dos16=1000/100/20/0; expect_pass "core size: a broken table put right" "(1 covered by 1 signed"
+fresh_sizes; grown t_a 2; table cores.t_a.lanes.dos16=1100/100/20/0 'cores.t_a.reason="two"'; recode t_a
+subst "$T/core/t_a/t_a.c" 'return 2;' 'return 1;'; keep "the table first"; subst "$T/core/t_a/t_a.c" 'return 1;' 'return 2;'
+expect_pass "core size: the table committed before its code" "(1 covered by 1 signed"
+fresh_sizes; grown t_a 2; table cores.t_a.lanes.dos16=1300/100/20/0; recode t_a; keep "the old reason"
+subst "$T/core/t_a/t_a.c" 'return 2;' 'return 3;'; recode t_a
+expect_fail "core size: the old reason, two codes ago" "BAD TABLE docs/core-size.json: t_a: grew with new code and gives no reason of its own"
+fresh_sizes; table 'cores.t_a.reason="\u200b"'
+expect_fail "core size: a reason nobody can see" "BAD TABLE docs/core-size.json: t_a: no reason"
+fresh_sizes; echo docs/core-size.json >"$T/.gitignore"; gitc "$T" rm -q --cached docs/core-size.json || fail "rm --cached"
+expect_fail "core size: a table git does not see" "BAD TABLE docs/core-size.json: git ignores it"
+# What is again as it was at the base owes nothing.
+fresh_sizes; table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1100/100/20/0 cores.t_a.lanes.leon3-bare=1100/100/20/0; keep mistake
+gitc "$T" revert --no-edit HEAD >/dev/null || fail "revert"
+expect_pass "core size: a mistake taken back" "(1 covered by 1 signed"
+grown t_b 2; table cores.t_b.lanes.dos16=1100/100/20/0 'cores.t_b.reason="two"'; recode t_b
+expect_pass "core size: ordinary work after it" "(1 covered by 1 signed"
+fresh_sizes; mv "$T/docs/core-size.json" "$T/docs/rows.json" && ln -s rows.json "$T/docs/core-size.json" || fail "link"
+expect_fail "core size: a link for a table" "BAD TABLE docs/core-size.json: a symbolic link"
+# The one DOS row: new code may need 32 bits, the same code may not.
+fresh_sizes; table compilers.dos32='"wcc386: V1"' cores.t_a.lanes.dos16= cores.t_a.lanes.dos32=1500/100/20/0
+expect_fail "core size: dos32 for dos16, same code" "LOOSENING l docs/core-size.json:0 core size t_a dos16 removed"
+grown t_a 2; table 'cores.t_a.reason="needs 32 bits"'; recode t_a
+expect_pass "core size: new code needs dos32" "(1 covered by 1 signed"
+keep "dos32"; subst "$T/core/t_a/t_a.c" 'return 2;' 'return 1;'; table 'cores.t_a.reason="and back"'; recode t_a
+expect_fail "core size: the old code stays in dos32" "LOOSENING l docs/core-size.json:0 core size t_a dos16 removed"
+
+# Forms that say nothing or two things at once.
+fresh_sizes; rm "$T/docs/core-size.json"
+expect_fail "core size table removed" "LOOSENING l docs/core-size.json:0 core-size.json removed"
+for x in '"text": 1000|"text": -1' '"text": 1000|"text": 1000.0' '"text": 1000|"text": true' '"text": 1000|"text": 1, "text": 1000' \
+    '"text": 1000,|' '"schema": 1|"schema": 2' '"gate": "L4-size"|"gate": "L4-other"' '"wcc: V1"|""' '"compilers"|"compiler"' '"cores": {|"cores": ['; do
+    fresh_sizes
+    python3 -I -c '
+import sys
+p, x = sys.argv[1] + "/docs/core-size.json", sys.argv[2]
+old, new = x.split("|")
+s = open(p).read()
+assert old in s, old
+open(p, "w").write(s.replace(old, new, 1))
+' "$T" "$x" || fail "core size edit $x"
+    expect_fail "core size table with $x" "BAD TABLE docs/core-size.json: "
+done
+
+# A new compiler: one entry for its line and every changed row, with a cause
+# for each row that grew by more than 5%.
+v2() {
+    fresh_sizes
+    table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1060/100/19/0 cores.t_b.lanes.dos16=990/100/20/0
+}
+v2; expect_fail "new compiler" "LOOSENING l docs/core-size.json:[0-9]* core size compiler dos16 wcc: V1 -> wcc: V2"
+grep -q "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1060/100/19/0" "$WORK/out" || fail "new compiler: t_a listed"
+grep -q "LOOSENING l .* core size t_b dos16 1000/100/20/0 -> 990/100/20/0" "$WORK/out" || fail "new compiler: t_b listed"
+[ "$(grep -c '^LOOSENING' "$WORK/out")" -eq 3 ] || fail "new compiler: exactly three findings"
+entry L-100 null; expect_fail "new compiler: no cause" "REFUSED L-100: no cause for t_a dos16, which grew by more than 5%"
+v2; entry L-100 '{"t_b dos16": "smaller loops"}'; expect_fail "new compiler: cause of another row" "REFUSED L-100: no cause for t_a dos16"
+v2; entry L-100 '{"t_a dos16": "unrolls the copy loop"}'; expect_pass "new compiler signed once" "(4 covered by 2 signed"
+subst "$T/docs/loosening-ledger.json" 'unrolls the copy loop' 'nobody knows'
+expect_fail "new compiler: the cause is signed" "BAD SIGNATURE L-100"
+v2; entry L-100 '{"t_a dos16": "c"}' "t_b dos16"; expect_fail "new compiler: a row left out" "REFUSED L-100: leaves out core size t_b dos16 1000/100/20/0 -> 990/100/20/0"
+grep -q "LOOSENING l .* core size t_a dos16" "$WORK/out" || fail "new compiler: a part covers nothing"
+entry L-101 '{"t_a dos16": "c"}' "t_a dos16"; expect_fail "new compiler: two entries" "REFUSED L-101: leaves out core size t_a dos16"
+v2; stage L-100 l
+python3 -I -c '
+import json, sys
+p = sys.argv[1] + "/docs/loosening-ledger.json"
+d = json.load(open(p))
+d["entries"][-1]["causes"] = {"t_a dos16": " "}
+json.dump(d, open(p, "w"), indent=2)
+' "$T" || fail "blank cause"
+"$SIGN" --all --root "$T" --key "$WORK/key" >"$WORK/out" 2>&1 && fail "a blank cause was signed"
+grep -q "causes" "$WORK/out" || fail "blank cause: the signer says why"
+expect_fail "new compiler: a blank cause" "BAD LEDGER L-100: causes"
+for x in "1050/100/20/0|" "1051/100/20/0|t_a dos16" "1000/100/20/1|t_a dos16" "900/106/20/0|t_a dos16"; do
+    fresh_sizes; table 'compilers.dos16="wcc: V2"' "cores.t_a.lanes.dos16=${x%%|*}"; entry L-100 null
+    if [ -z "${x#*|}" ]; then
+        expect_pass "new compiler: 5% needs no cause" "OK: no unsigned loosening"
+    else
+        expect_fail "new compiler: ${x%%|*} needs a cause" "REFUSED L-100: no cause for ${x#*|}"
+    fi
+done
+# Once signed it stays signed, and ordinary work goes on without a signature.
+v2; entry L-100 '{"t_a dos16": "c"}'; keep "new compiler"
+expect_pass "new compiler committed" "(4 covered by 2 signed"
+grown t_a 2; table cores.t_a.lanes.dos16=1200/100/19/0 'cores.t_a.reason="two"'; recode t_a
+expect_pass "growth of a changed core after a new compiler" "(4 covered by 2 signed"
+# Growth from before the new compiler does not go under in its entry.
+fresh_sizes; table cores.t_b.lanes.dos16=1010/100/20/0; keep "unsigned growth"
+table 'compilers.dos16="wcc: V2"'; entry L-100 null "t_b dos16 text"
+expect_fail "growth before a new compiler" "LOOSENING l .* core size t_b dos16 text 1000 -> 1010"
+# Nor does a row, or a whole lane, that was left out while the compiler changed.
+fresh_sizes; table cores.t_a.lanes.dos16=; keep "row left out"; table 'compilers.dos16="wcc: V2"'; keep "new compiler"
+table cores.t_a.lanes.dos16=1010/100/20/0
+expect_fail "a row back after a new compiler" "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1010/100/20/0"
+fresh_sizes; table cores.t_a.lanes.dos16= cores.t_b.lanes.dos16= compilers.dos16=; keep "lane left out"
+table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1010/100/20/0 cores.t_b.lanes.dos16=1000/100/20/0
+expect_fail "a lane back with a new compiler" "LOOSENING l .* core size compiler dos16 wcc: V1 -> wcc: V2"
+grep -q "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1010/100/20/0" "$WORK/out" || fail "a lane back: t_a"
+# A side branch that still has the old compiler makes no second change of it.
+fresh_sizes; grown t_b 2; table 'cores.t_b.reason="two"'; recode t_b; gitc "$T" checkout -q -b side; keep side
+gitc "$T" checkout -q work; table 'compilers.dos16="wcc: V2"'; entry L-100 null; keep "new compiler"
+gitc "$T" merge -q -m merged side || fail "merge side"
+expect_pass "new compiler and a side branch" "(2 covered by 2 signed"
+# Nor does it when the new compiler comes to the branch that changed the core.
+fresh_sizes; gitc "$T" checkout -q -b tools; table 'compilers.dos16="wcc: V2"' cores.t_b.lanes.dos16=1010/100/20/0; entry L-100 null; keep "new compiler"
+gitc "$T" checkout -q work; grown t_a 2; table cores.t_a.lanes.leon3-bare=1100/100/20/0 'cores.t_a.reason="two"'; recode t_a; keep "changed core"
+gitc "$T" merge -q -m merged tools || fail "merge tools"
+expect_pass "a side branch with the new compiler" "(3 covered by 2 signed"
+table cores.t_b.lanes.dos16=1011/100/20/0
+expect_fail "growth after the merge" "LOOSENING l .* core size t_b dos16 text 1010 -> 1011"
+# A new compiler that comes by a line of history without the base's rows.
+fresh_sizes; table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1300/100/20/0; cp "$T/docs/core-size.json" "$WORK/table"
+gitc "$T" checkout -q -f work; gitc "$T" checkout -q -b old main~1; cp "$WORK/table" "$T/docs/core-size.json"
+cp -R "$SZ/core" "$T/" || fail "copy core"; keep "a table of its own"
+gitc "$T" checkout -q work; gitc "$T" merge -q -s ours --no-commit old >/dev/null || fail "merge old"
+cp "$WORK/table" "$T/docs/core-size.json"; keep merged
+expect_fail "new compiler from an old branch" "LOOSENING l .* core size compiler dos16 wcc: V1 -> wcc: V2"
+grep -q "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1300/100/20/0" "$WORK/out" || fail "new compiler from an old branch: t_a"
+# Nor do the base's own code by way of other code, and growth a commit later.
+fresh_sizes; grown t_a 2; table 'compilers.dos16="wcc: V2"' 'cores.t_a.reason="two"'; recode t_a; keep "new code and compiler"
+subst "$T/core/t_a/t_a.c" 'return 2;' 'return 1;'; table 'cores.t_a.reason="and back"' cores.t_a.lanes.dos16=1300/100/20/0; recode t_a
+expect_fail "new compiler and back to the old code" "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1300/100/20/0"
+fresh_sizes; table 'compilers.dos16="wcc: V2"'; entry L-100 null; keep "only the version"
+table cores.t_a.lanes.dos16=1300/100/20/0; entry L-101 null
+expect_fail "growth a commit after the new compiler" "REFUSED L-101: no cause for t_a dos16"
+# Where main has no table yet, the branch's first one is what the rest is held to.
+fresh_sizes; cp "$T/docs/core-size.json" "$WORK/table"; gitc "$T" checkout -q -B main main~1; gitc "$T" checkout -q -B work
+cp "$WORK/table" "$T/docs/core-size.json"; cp -R "$SZ/core" "$T/" || fail "copy core"; keep "first table"
+grown t_a 2; table 'compilers.dos16="wcc: V2"' 'cores.t_a.reason="two"'; recode t_a; keep "new code and compiler"
+subst "$T/core/t_a/t_a.c" 'return 2;' 'return 1;'; table 'cores.t_a.reason="and back"' cores.t_a.lanes.dos16=1300/100/20/0; recode t_a
+expect_fail "no table on main: new compiler and back to the old code" "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1300/100/20/0"
+# Two compilers are two entries, also in one commit.
+fresh_sizes; table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1010/100/20/0; entry L-100 null
+table 'compilers.leon3-bare="gcc: 15"' cores.t_a.lanes.leon3-bare=1010/100/20/0; entry L-101 null
+expect_pass "two new compilers, two entries" "(5 covered by 3 signed"
+
+fi
+echo "test-strictness-check: $PART passed"

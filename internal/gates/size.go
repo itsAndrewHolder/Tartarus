@@ -24,9 +24,12 @@ const sizeGate = "L4-size"
 // temporary artifacts. Workers never rebuild a binary for an executable lane.
 type sizeRun struct {
 	budget *contract.SizeBudget
-	mu     sync.Mutex
-	sizes  []diag.LaneSize
-	diags  []diag.Diagnostic
+	// alone (CP 9.13g): L4-size is the only gate asked for, so a lane links
+	// its first program, measures it and does not run it.
+	alone bool
+	mu    sync.Mutex
+	sizes []diag.LaneSize
+	diags []diag.Diagnostic
 }
 
 func sizeDiagnostic(rule, message string) diag.Diagnostic {
@@ -252,18 +255,43 @@ func chargeSection(totals map[string]uint64, regions []linkRegion, s *elf.Sectio
 	}
 }
 
-func (r *sizeRun) elf(lane, path, mapPath string) {
+// measureOnly says that the caller wants the size of a program and no run.
+func (r *sizeRun) measureOnly() bool { return r != nil && r.alone }
+
+// programs are the test programs a lane builds: the first one alone when only
+// sizes are wanted, since it is the one that is measured.
+func (r *sizeRun) programs(progs []testProgram) []testProgram {
+	if r.measureOnly() && len(progs) > 1 {
+		return progs[:1]
+	}
+	return progs
+}
+
+// measuredOnly is the result of a lane that measureOnly stopped before its run.
+// Only L4-size is reported then. The lane reads as failed, so that it could
+// never pass for a run if it did get into a report.
+func measuredOnly(gate string, ms int64) gateOutput {
+	return gateOutput{Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: ms, Summary: "linked and measured, not run (only L4-size was asked for)"}}
+}
+
+func (r *sizeRun) elf(lane, path, regionMap string, own *ownLink) {
 	if r != nil {
-		size, err := readELFSize(path, mapPath)
+		size, err := readELFSize(path, regionMap)
+		if err == nil {
+			size.Own = own.size()
+		}
 		r.record(lane, size, err)
 	}
 }
 
-func (r *sizeRun) dos(lane, path string) {
+func (r *sizeRun) dos(lane, path string, own []string) {
 	if r == nil {
 		return
 	}
 	size, err := readDOSSize(path)
+	if err == nil {
+		size.Own = sumObjects(own, readOMFSize)
+	}
 	r.record(lane, size, err)
 }
 
@@ -293,20 +321,7 @@ func readDOSSize(path string) (diag.LaneSize, error) {
 		if err != nil {
 			return size, fmt.Errorf("invalid Watcom segment size in %q", line)
 		}
-		if f[0] == "CONST" || f[0] == "CONST2" {
-			size.ROData += n
-			continue
-		}
-		switch strings.ToUpper(f[1]) {
-		case "CODE":
-			size.Text += n
-		case "CONST":
-			size.ROData += n
-		case "DATA", "BEGDATA", "FAR_DATA":
-			size.Data += n
-		case "BSS":
-			size.BSS += n
-		}
+		addDOSSegment(&size, f[0], f[1], n)
 	}
 	if size.Text == 0 {
 		return size, fmt.Errorf("Watcom map contains no code segments")
@@ -314,7 +329,31 @@ func readDOSSize(path string) (diag.LaneSize, error) {
 	return size, nil
 }
 
-func (r *sizeRun) coff(ctx context.Context, lane, dir string, objects []string) {
+// addDOSSegment charges a segment to its section; false when its class is none
+// of a program's.
+func addDOSSegment(size *diag.LaneSize, name, class string, n uint64) bool {
+	if name == "CONST" || name == "CONST2" {
+		size.ROData += n
+		return true
+	}
+	switch strings.ToUpper(class) {
+	case "CODE":
+		size.Text += n
+	case "CONST":
+		size.ROData += n
+	case "DATA", "BEGDATA", "FAR_DATA":
+		size.Data += n
+	case "BSS":
+		size.BSS += n
+	default:
+		return false
+	}
+	return true
+}
+
+// coff measures the objects of a compile-only lane; the first own of them are
+// the slice's.
+func (r *sizeRun) coff(ctx context.Context, lane, dir string, objects []string, own int) {
 	if r == nil || len(objects) == 0 {
 		return
 	}
@@ -327,17 +366,24 @@ func (r *sizeRun) coff(ctx context.Context, lane, dir string, objects []string) 
 		r.record(lane, diag.LaneSize{}, fmt.Errorf("relocatable link failed: %s", strings.TrimSpace(res.Stderr)))
 		return
 	}
+	size, err := readCOFFSize(path)
+	if err == nil {
+		size.Own = sumObjects(objects[:own], readCOFFSize)
+	}
+	r.record(lane, size, err)
+}
+
+func readCOFFSize(path string) (diag.LaneSize, error) {
+	var size diag.LaneSize
 	f, err := pe.Open(path)
 	if err != nil {
-		r.record(lane, diag.LaneSize{}, err)
-		return
+		return size, err
 	}
 	defer f.Close()
-	var size diag.LaneSize
 	for _, s := range f.Sections {
 		addSection(&size, s.Name, uint64(s.Size))
 	}
-	r.record(lane, size, nil)
+	return size, nil
 }
 
 // nativeSizeLanes are the native L4 profiles L4-size measures, by gate.
@@ -347,8 +393,8 @@ var nativeSizeLanes = map[string]string{
 	"L4-musl":     lanes.LaneX8664Musl,
 }
 
-func measureNative(r *sizeRun, gate, path string) {
+func measureNative(r *sizeRun, gate, path string, own *ownLink) {
 	if lane, ok := nativeSizeLanes[gate]; ok {
-		r.elf(lane, path, "")
+		r.elf(lane, path, "", own)
 	}
 }

@@ -110,7 +110,7 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | Rule guidance and gate health | Every rule has a fix or an example; pass and flake history is kept nightly | RSI |
 | Bench-verdict tool (C6) | One tool decides every timing comparison | SCOPE 6 |
 | Pipeline model (`gate:pipeline-model`) | Short-routine verdicts come from instruction counts and a static model | RULINGS |
-| Size and cost rows | Unused runtime bytes, the 32-bit DOS binary and verification time per slice are reported, and cores added since the old baselines get their own. An author may declare an instruction count, which then blocks | SPLIT, NEW, EARLY |
+| Size and cost rows | Unused runtime bytes, the 32-bit DOS binary and verification time per slice are reported, and cores added since the old baselines get their own. Each lane of a core gets a digest of its own in `docs/core-size.json`. An author may declare an instruction count, which then blocks | SPLIT, NEW, EARLY |
 | Extra scoreboard rows | The self-hosting row and the archived open-weights row are recorded. The open-weights row may slip | REV9 |
 
 ## m5: proof cost and behaviour checks

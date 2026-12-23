@@ -196,6 +196,14 @@ type AssertProperty struct {
 	Instances int    `json:"instances"`
 }
 
+// SectionBytes counts the bytes of one part of a link by section family.
+type SectionBytes struct {
+	Text   uint64 `json:"text"`
+	ROData uint64 `json:"rodata"`
+	Data   uint64 `json:"data"`
+	BSS    uint64 `json:"bss"`
+}
+
 // LaneSize records section and linker-region byte counts for one artifact.
 type LaneSize struct {
 	Lane    string            `json:"lane"`
@@ -204,6 +212,11 @@ type LaneSize struct {
 	Data    uint64            `json:"data"`
 	BSS     uint64            `json:"bss"`
 	Regions map[string]uint64 `json:"regions,omitempty"`
+	// Own (CP 9.13g) is the slice's own share of the same link: the sections
+	// of the objects built from its sources, before the linker merges strings
+	// or drops what nothing calls. Tests, dependencies, the runtime and the
+	// libraries are the rest. Absent when the link does not show it.
+	Own *SectionBytes `json:"own,omitempty"`
 }
 
 // Negative probe outcomes (CP 3.7).

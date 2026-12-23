@@ -7,8 +7,8 @@
 | holds | 539 | a test or gate that runs today proves it, and did so before this checkpoint |
 | fixed | 160 | nothing that runs proved it, or it was false; the check named in the row was added or repaired in CP 9.13c (6.8#6: in CP 9.13f) |
 | record | 62 | a measurement or decision made once; the row names where it is written down |
-| changed | 27 | a later card or ruling replaced it on purpose; the note names which |
-| card | 3 | open; the note names the card that fixes it |
+| changed | 30 | a later card or ruling replaced it on purpose; the note names which |
+| card | 0 | open; the note names the card that fixes it (the last three were settled in CP 9.13g) |
 
 ## How it was done
 
@@ -378,7 +378,7 @@ One seeded fault was not noticed and is harmless: counting a dropped Windows dia
 | 5.10#1 | Zero T_ASSERT uses remain; every assert is t_assert(...)/t_hot_assert(...) with no id in source. | fixed | internal/cards TestNowhereInTheRepo |  |
 | 5.10#2 | T_ASSERT, its __CPROVER__ branch and the 3-argument t_assert_fail are gone; the trap is t_assert_fail(t_u32 ... | fixed | internal/cards TestNowhereInTheRepo |  |
 | 5.10#3 | No function-like macro is defined in Tartarus-owned C; the allow-list is empty; owned roots outside the ... | fixed | internal/cards TestNowhereInTheRepo; scripts/image-tests.sh: TestNoFnMacroRoots |  |
-| 5.10#4 | The zero-penalty gate passes on every core. | card | 9.13g | ruled 2026-12-22: the comparison with the tree of 2026-12-08 failed for t_rtmath, t_cscan and t_diff and is gone; CP 9.13g records a size for every core. Three frozen copies stay compared: internal/gates TestSiteAssertGate/prototype_cores |
+| 5.10#4 | The zero-penalty gate passes on every core. | changed | internal/e2e TestCoreSizesE2E and internal/coresize TestCoreSizeTable (make core-sizes), scripts/strictness-check.sh kind l; no call: L4-asm-check (make dogfood) | Andrew 2026-12-22, CP 9.13g: every core is held to its own recorded size on every lane, not to the tree of 2026-12-08. Three frozen copies stay compared with the macro form: internal/gates TestSiteAssertGate/prototype_cores (make test-timing) |
 | 5.10#5 | All existing E2E and negative fixtures pass, including TestGuestAssertLocatedE2E with decoded file/line. | holds | internal/e2e/e2e_test.go TestGuestAssertLocatedE2E |  |
 | 5.10#6 | make test-e2e passes: plain go test ./... skips the E2E suite (it needs TARTARUS_E2E), and this card changes ... | holds | Makefile make test-e2e |  |
 | 5.10#7 | (see the card) | record | docs/v0.4.0/STATE.md |  |
@@ -387,13 +387,13 @@ One seeded fault was not noticed and is harmless: counting a dropped Windows dia
 | 5.11#3 | tartarus export always writes <slice>.hpp; --std c99 writes static inline definitions for @tartarus-inline ... | fixed | scripts/image-tests.sh: TestHppConsumer, TestInlineParity; internal/cards TestNowhereInTheRepo |  |
 | 5.11#4 | L0-polyglot-header compiles the generated .hpp as C++ and rejects extern "C" in a Tier 0 header with the new ... | fixed | internal/e2e TestNegativeFixturesE2E/94_header_is_no_cxx, 94_extern_c_in_tier0_header |  |
 | 5.11#5 | Fixture 94 fails as expected; a C++17 consumer compiles and links through the .hpp. | fixed | scripts/image-tests.sh: TestHppConsumer/cpp17_builds |  |
-| 5.11#6 | The C99 export variant is ≥ 1.00× the recorded inline baseline and adds no call; ... | card | 9.13g | the inline half is fixed and runs in make test-timing (TestInlineParity/c99_matches_baseline); the every-core half is 5.10#4 |
+| 5.11#6 | The C99 export variant is ≥ 1.00× the recorded inline baseline and adds no call; ... | changed | internal/export TestInlineParity/c99_matches_baseline (make test-timing), internal/export TestInlineParity/no_extra_calls (make test-image), internal/e2e TestCoreSizesE2E | the inline half was fixed in CP 9.13c; Andrew 2026-12-22, CP 9.13g: the every-core half is replaced as in 5.10#4 |
 | 5.12#1 | No __CPROVER__, TARTARUS_SYNC_PTHREADS or _POSIX_C_SOURCE remains in Tier 0 source; the verification header ... | fixed | internal/cards TestNowhereInTheRepo |  |
 | 5.12#2 | include/tartarus_types.h is generator output with plain typedefs and no #error/*_MAX chain; gen check ... | holds | internal/gen/gen_test.go TestGenCheck/lanetypes_regenerate_identical |  |
 | 5.12#3 | tartarus_sync.h has no conditional directive; one backend source per lane is registry-selected. | fixed | scripts/image-tests.sh: TestSyncBackend, TestExportLane |  |
 | 5.12#4 | T-L1-PP-ALLOWLIST fails fixtures 72 and 73 and is clean on all Tartarus-owned C. | holds | internal/slicetest/ppallowlist_test.go TestPPAllowlist/repo_clean |  |
 | 5.12#5 | tartarus explain T-L1-PP-ALLOWLIST and the guide section exist; the stale "Only 2 function-like macros" line ... | fixed | internal/cards TestNowhereInTheRepo; internal/cards TestPromisedText |  |
-| 5.12#6 | The zero-penalty gate passes on every core, L5-cbmc included. | card | 9.13g | as 5.10#4; the L5-cbmc half holds (make dogfood) |
+| 5.12#6 | The zero-penalty gate passes on every core, L5-cbmc included. | changed | internal/e2e TestCoreSizesE2E, scripts/strictness-check.sh kind l, L4-asm-check and L5-cbmc (make dogfood) | Andrew 2026-12-22, CP 9.13g: replaced as in 5.10#4; the L5-cbmc half holds |
 | 5.12a#1 | No object-like macro other than _POSIX_C_SOURCE, APBUART0_BASE, APBUART_DATA, APBUART_STATUS, APBUART_CTRL ... | holds | tools/tartarus-lint/src/checks_pp.cpp L1-tartarus-lint gate via make dogfood (Makefile:219) |  |
 | 5.12a#2 | T-L1-OBJ-MACRO-ENUM is registered at error, has explain/hint/guide text on all eight topics, passes ... | fixed | scripts/image-tests.sh: TestObjMacroEnumRule |  |
 | 5.12a#3 | Every converted constant is an enum where it fits the lane's int and a typed static const otherwise; no ... | fixed | internal/cards TestNowhereInTheRepo |  |

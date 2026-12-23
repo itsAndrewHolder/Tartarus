@@ -59,7 +59,7 @@ SIGNERS_REL = "docs/allowed_signers"
 PRINCIPAL = "andrew"
 KINDS = "abcdefghijkl"
 FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
-          "expires_after", "expires_date", "signature"}
+          "expires_after", "expires_date", "signature", "causes"}
 ITEM_RE = re.compile(r"^(\S+?):(\d+) (.+)$")
 
 
@@ -173,6 +173,10 @@ def problems(e):
         bad.append("paths")
     if "expires_after" in e and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e.get("expires_date", ""))):
         bad.append("expires_after needs expires_date")
+    # CP 9.13g: why each row grew that a new compiler made more than 5% larger.
+    if "causes" in e and (e.get("kind") != "l" or not isinstance(e["causes"], dict) or not all(
+            isinstance(v, str) and v.strip() for v in e["causes"].values())):
+        bad.append("causes")
     return bad
 
 

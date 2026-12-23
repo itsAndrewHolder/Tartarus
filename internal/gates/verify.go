@@ -73,6 +73,8 @@ func onlyGate(gate string) gateFilter {
 type verifyPart struct {
 	calls  []int
 	layer4 gateFilter
+	// sizeAlone: only L4-size is wanted, so no lane runs what it measured.
+	sizeAlone bool
 }
 
 // RunInvocation runs one invocation of the gate registry and nothing around it
@@ -108,6 +110,7 @@ func verifyPartFor(gate string, m *contract.Manifest) *verifyPart {
 				_, native := nativeSizeLanes[g]
 				return native || g == lanes.GateWinLLP64
 			},
+			sizeAlone: true,
 		}
 	}
 	traced := map[string]bool{}
@@ -301,7 +304,7 @@ func runInvocation(ctx context.Context, name string, call invocationCall, a invo
 		// whose answers from tartarus-lint they do not record.
 		a.sliceDir, a.m = a.lockedDir, a.original
 	}
-	sizes := &sizeRun{budget: a.m.SizeBudget}
+	sizes := &sizeRun{budget: a.m.SizeBudget, alone: a.opts.part != nil && a.opts.part.sizeAlone}
 	callCtx, interrupted := trackCacheInterruption(ctx)
 	callCtx, lint, confined := confineInvocation(callCtx, name, a)
 	v = call(callCtx, a, sizes)

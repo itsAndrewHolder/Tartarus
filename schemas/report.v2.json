@@ -311,7 +311,19 @@
               "rodata": {"type": "integer", "minimum": 0},
               "data": {"type": "integer", "minimum": 0},
               "bss": {"type": "integer", "minimum": 0},
-              "regions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}}
+              "regions": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+              "own": {
+                "description": "CP 9.13g: the slice's own share of the same link: the sections of the objects built from its sources, before the linker merges strings or drops unused code. Absent when the link does not show it.",
+                "type": "object",
+                "required": ["text", "rodata", "data", "bss"],
+                "additionalProperties": false,
+                "properties": {
+                  "text": {"type": "integer", "minimum": 0},
+                  "rodata": {"type": "integer", "minimum": 0},
+                  "data": {"type": "integer", "minimum": 0},
+                  "bss": {"type": "integer", "minimum": 0}
+                }
+              }
             }
           }
         },

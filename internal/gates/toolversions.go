@@ -23,7 +23,25 @@ var versionCache sync.Map // tool name -> string
 // probeVersion is the injectable version probe: tests stub it to count calls.
 var probeVersion = toolVersion
 
-// toolVersion returns the first non-empty line of `<tool> --version`, cached for
+// watcomTool says that a tool prints its version on its banner's second line.
+func watcomTool(tool string) bool {
+	base := filepath.Base(tool)
+	return base == "wcc" || base == "wcc386"
+}
+
+// versionLine takes a tool's version from what it printed: the first line, and
+// for Open Watcom the second one too, whose first line names no version (CP
+// 9.13g: without it a new Open Watcom looked like the old one).
+func versionLine(tool, out string) string {
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	first := strings.TrimSpace(lines[0])
+	if watcomTool(tool) && len(lines) > 1 {
+		return first + ", " + strings.TrimSpace(lines[1])
+	}
+	return first
+}
+
+// toolVersion returns the version line of `<tool> --version`, cached for
 // the process. It runs inside the sandbox (RunVerify executes there, see
 // cmd/tartarus-runner), i.e. where the tools actually live. `wcc` (Open Watcom)
 // has no --version flag, so it is invoked with no arguments and its banner is
@@ -40,7 +58,7 @@ func toolVersion(ctx context.Context, tool string) string {
 	}
 
 	args := []string{"--version"}
-	if base := filepath.Base(tool); base == "wcc" || base == "wcc386" {
+	if watcomTool(tool) {
 		args = nil // wcc/wcc386 print their banner and exit; no --version flag exists
 	}
 	res := runCmd(ctx, probeTimeout, nil, "", tool, args...)
@@ -48,10 +66,7 @@ func toolVersion(ctx context.Context, tool string) string {
 	if out == "" {
 		out = strings.TrimSpace(res.Stderr)
 	}
-	line := ""
-	if out != "" {
-		line = strings.TrimSpace(strings.SplitN(out, "\n", 2)[0])
-	}
+	line := versionLine(tool, out)
 	versionCache.Store(tool, line)
 	return line
 }

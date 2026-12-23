@@ -34,6 +34,8 @@ type buildProfile struct {
 	// Compiler -c into per-gate objects and linked with the C inputs.
 	AsmInputs []string
 	Sizes     *sizeRun
+	// OwnSources (CP 9.13g) are the slice's own sources among the inputs.
+	OwnSources []string
 	// Program (CP 7.13b) is the test program this build runs and judges
 	// (the zero value: a program that must exit 0); BinSuffix names its
 	// build products ("" for the first program).
@@ -80,7 +82,7 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	// Every layer4Profiles lane (gcc, clang, musl) is x86_64 LP64 and selects
 	// the same sources (and test programs) as x86_64-gcc
 	// (TestL4ProfilesShareSources). CP 7.13b: one link per test program.
-	progs := testPrograms(sliceDir, m, lanes.LaneX8664GCC)
+	progs := sizes.programs(testPrograms(sliceDir, m, lanes.LaneX8664GCC))
 	l4Srcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)
 	l4Deps := depSourcePaths(m, lanes.LaneX8664GCC)
 	inputsFor := func(p testProgram) []string {
@@ -142,6 +144,7 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
 		profiles[i].Sizes = sizes
+		profiles[i].OwnSources = ownSourcePaths(sliceDir, m, lanes.LaneX8664GCC)
 	}
 
 	if m.Concurrency == "concurrent" {
@@ -288,7 +291,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	// CP 3.4: assemble each x86_64 `.S` with the lane compiler, then link it.
 	// CP 3.5: the runtime's own `.S` (t_rt_write, t_rt_trap) comes first.
 	var asmMs int64
-	var asmObjs []string
+	var asmObjs, ownAsm []string
 	asmCompiler := p.Compiler
 	if isCxxCompiler(asmCompiler) {
 		asmCompiler = cCompanionCompiler(asmCompiler)
@@ -318,6 +321,9 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, obj)
+		if slices.Contains(p.OwnSources, src) {
+			ownAsm = append(ownAsm, obj)
+		}
 		if aw, isAtomic := atomicSanWrap(src); isAtomic && p.Sanitizer != "" {
 			if thunkHookSanitizers[p.Sanitizer] {
 				wobj, wres, failed := wrapAtomicObject(ctx, sliceDir, obj, aw, p.Sanitizer, asmCompiler, p.CompileArgs, incArgs)
@@ -370,6 +376,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	}
 
 	var compRes cmdResult
+	var own *ownLink
 	if isCxxCompiler(p.Compiler) {
 		cBin := cCompanionCompiler(p.Compiler)
 		nonStd := stripStdFlags(p.CompileArgs)
@@ -414,7 +421,13 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		args = append(args, incArgs...)
 		args = append(args, cInputs...)
 		args = append(args, asmObjs...)
-		args = append(args, gcSections, "-o", binPath)
+		args = append(args, gcSections)
+		if p.Sizes != nil {
+			own = newOwnLink(binPath+".map", p.OwnSources, args)
+			own.objects = ownAsm
+			args = append(args, own.flag())
+		}
+		args = append(args, "-o", binPath)
 		compRes = runCmd(ctx, CompileTimeout, nil, sliceDir, p.Compiler, args...)
 	}
 	if compRes.ExitCode != 0 {
@@ -431,7 +444,10 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 	}
 
-	measureNative(p.Sizes, p.Gate, binPath)
+	measureNative(p.Sizes, p.Gate, binPath, own)
+	if p.Sizes.measureOnly() {
+		return measuredOnly(p.Gate, asmMs+compRes.Duration.Milliseconds()), TraceResult{Gate: p.Gate, Arch: p.Arch}
+	}
 
 	runEnv := p.RunEnv
 	if p.Sanitizer != "" {
@@ -729,7 +745,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		}
 	}
 	if len(mingwObjs) == len(mingwFiles) {
-		sizes.coff(ctx, lanes.LaneWinLLP64MinGW, winTmp, mingwObjs)
+		sizes.coff(ctx, lanes.LaneWinLLP64MinGW, winTmp, mingwObjs, len(sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)))
 	}
 
 	// 2. If host user configured MSVC SDK via `tartarus setup-msvc --accept-ms-eula`,
@@ -791,7 +807,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			}
 		}
 		if len(msvcObjs) == len(msvcFiles) {
-			sizes.coff(ctx, lanes.LaneWinLLP64ClangCL, winTmp, msvcObjs)
+			sizes.coff(ctx, lanes.LaneWinLLP64ClangCL, winTmp, msvcObjs, len(msvcObjs))
 		}
 	} else {
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
@@ -1105,7 +1121,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 				return
 			}
 
-			measureNative(sizes, p.Gate, binPath)
+			measureNative(sizes, p.Gate, binPath, nil)
 
 			runEnv := p.RunEnv
 			if p.Sanitizer != "" {

@@ -67,9 +67,19 @@
         "core/*/.tartarus-lock.json"
       ],
       "tests": [
+        "TestCoreSizesE2E",
         "TestObjConstZeroCostE2E"
       ],
-      "why": "TestObjConstZeroCostE2E copies the whole core tree and checks every core in its baseline"
+      "why": "TestObjConstZeroCostE2E copies the whole core tree and checks every core in its baseline; TestCoreSizesE2E measures every core"
+    },
+    {
+      "paths": [
+        "docs/core-size.json"
+      ],
+      "tests": [
+        "TestCoreSizesE2E"
+      ],
+      "why": "CP 9.13g: the recorded size of every core"
     },
     {
       "paths": [
@@ -87,6 +97,7 @@
       "tests": [
         "TestAssertSitesArtifactsE2E",
         "TestCardCommandsE2E",
+        "TestCoreSizesE2E",
         "TestCoverageContinuous",
         "TestDogfoodSelfVerifyE2E",
         "TestF64BitsDiffExecE2E",

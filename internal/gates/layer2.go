@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -44,7 +45,7 @@ func dosSkippedForConcurrentHosted(m *contract.Manifest) bool {
 
 func runLayer2DOSBoth(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
 	// CP 7.13b: each test program the DOS lanes select runs in both modes.
-	progs := testPrograms(sliceDir, m, lanes.LaneDOS16)
+	progs := sizes.programs(testPrograms(sliceDir, m, lanes.LaneDOS16))
 	outs := make([]gateOutput, len(progs))
 	var traces []TraceResult
 	for i, p := range progs {
@@ -186,7 +187,14 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		archTag = "dos32"
 	}
 
-	sizes.dos(archTag, dosMapPath(tmpDir))
+	var own []string
+	for i := range ownSourcePaths(sliceDir, m, archTag) {
+		own = append(own, filepath.Join(tmpDir, dosOwnObject(i)))
+	}
+	sizes.dos(archTag, dosMapPath(tmpDir), own)
+	if sizes.measureOnly() {
+		return measuredOnly("L2-dos", 0), TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
 
 	// Prepare writable FreeDOS boot floppy copy in /tmp
 	imgPath := filepath.Join(tmpDir, "fd.img")
@@ -418,7 +426,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	}
 
 	for i, s := range sliceSourcePaths(sliceDir, m, dosLane) {
-		if err := compileOne(s, fmt.Sprintf("s%d.obj", i), nil, baseFlags); err != nil {
+		if err := compileOne(s, dosOwnObject(i), nil, baseFlags); err != nil {
 			return err
 		}
 	}
@@ -511,8 +519,12 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		asmFlags = []string{"-zq", "-we", "-bt=dos"}
 	}
 	asmSrcs := append(cycleAsm, laneAsmPaths(sliceDir, m, dosLane)...)
+	ownSrcs := ownSourcePaths(sliceDir, m, dosLane)
 	for i, src := range asmSrcs {
 		objPath := filepath.Join(tmpDir, fmt.Sprintf("asm%d.obj", i))
+		if k := slices.Index(ownSrcs, src); k >= 0 {
+			objPath = filepath.Join(tmpDir, dosOwnObject(k))
+		}
 		args := append([]string{}, asmFlags...)
 		args = append(args, "-fo="+objPath, src)
 		res := runCmd(ctx, CompileTimeout, nil, tmpDir, "wasm", args...)
@@ -634,6 +646,9 @@ func extractLineContaining(text, substr string) string {
 	}
 	return substr
 }
+
+// dosOwnObject names the object of source i of ownSourcePaths.
+func dosOwnObject(i int) string { return fmt.Sprintf("s%d.obj", i) }
 
 // dosMapPath is where compileAndLinkDOS asks wlink for the map (CP 2.4).
 func dosMapPath(tmpDir string) string {

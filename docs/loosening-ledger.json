@@ -1143,6 +1143,20 @@
       ],
       "reason": "Andrew 2026-12-21: yes, as a small checkpoint before 9.14 (card CP 9.13a, step 4), after a deleted state file reset 94 amendment budgets",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHRa8/UcQTyH/r4mBTrcHZm35JKZ/gN9N7vud5ljnz4XYt\nTrjriEKNQrAGKQJgnaxJiMS3N0i0WRNYmm45TDngw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-087",
+      "date": "2026-12-23",
+      "checkpoint": "9.13g",
+      "kind": "k",
+      "what": "The strictness guard learns docs/core-size.json, the size of every core on every lane (kind l): a core that grows without new code, a removed row and a new compiler ask for a signature; one entry holds a new compiler and every changed row, and gives a cause for each row that grew by more than 5%; a table that is not true of the tree is refused and cannot be signed. The signer accepts the field causes; the guard suite covers each and runs in two parts. No existing rule changes",
+      "paths": [
+        "scripts/sign-loosening.sh:0 sha256=30e8e3547274b7e1730aece860c54544d470a69cc90cca9b14fb485c2824a162",
+        "scripts/strictness-check.sh:0 sha256=baf560d02fdd5125e496f0204d0728000d735355bff05af09196f3dbda1bce47",
+        "scripts/test-strictness-check.sh:0 sha256=545782f3687caba662b2b70528a028ee413df0a7ca2dc3c10d0d195e0a28346e"
+      ],
+      "reason": "Andrew 2026-12-22: rulings after CP 9.13c and after CP 9.13e, row 6 (card CP 9.13g, step 3): growth without a change of the core's own code needs his signature; one signature for each new compiler, with every changed row listed",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMXlw08M3mXs5dKQDcsB2RfNIXeUg5M9ID2abpsIoZehIp\nWFolu8l7GLs6tR78LaPaGMjDKLD15UWfjBNegEGg0=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

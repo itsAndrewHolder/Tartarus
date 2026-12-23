@@ -22,6 +22,7 @@
 #   LOOSENING <kind> <path>:<line> <detail>   not covered by a valid entry
 #   TIGHTENED <kind> <path>:<line> <detail>   needs nothing
 #   UNSIGNED <id> | BAD SIGNATURE <id> | EXPIRED <id> | BAD LEDGER <detail>
+#   REFUSED <id>: <detail> | BAD TABLE <file>: <detail>   (core sizes, below)
 # and a last line starting "OK: no loosening", "OK: no unsigned loosening"
 # or "FAIL:".
 #
@@ -36,7 +37,7 @@
 # new or changed exception, a new marker word, a stale phrase removed; in
 # docs/asm-budget.json a count raised; in docs/runtime-size-budget.json a
 # lane's size raised or a lane removed; in docs/bench/assert-baseline.json a
-# text_size row raised or removed.
+# text_size row raised or removed; docs/core-size.json: see Core sizes below.
 #
 # Free dependency re-pins (CP 8.13): every new dep_refresh record, and every
 # slice lock whose dependency pins moved while everything the slice owns
@@ -53,6 +54,16 @@
 # A ledger entry covers a finding when its kind matches and one of its
 # "paths" items equals "<path>:<line> <detail>" with the line number ignored
 # (each item covers one site). No allowlist, wildcard or bypass exists.
+#
+# Core sizes (CP 9.13g, kind l): in docs/core-size.json a core may grow with new
+# code and a reason of its own. A section that grew while the core's code and
+# the compiler stayed, and a removed row, are LOOSENINGS; every table since the
+# base counts. A new compiler version and every row that changed with it are one
+# group: one entry must list them all, and its "causes" ({"<core> <lane>":
+# "<why>"}) must explain each row of which a section grew by more than 5%, else
+# "REFUSED <id>: ...". "BAD TABLE ..." is a table that is not true of the tree
+# (a digest, a reason, a core or a section is missing or wrong): it is put right
+# with make core-sizes-record, not signed.
 #
 # Exit: 0 no uncovered loosening and every entry valid; 1 otherwise; 2 usage.
 set -eu
@@ -71,9 +82,11 @@ import ast
 import base64
 import collections
 import datetime
+import glob
 import hashlib
 import json
 import os
+import posixpath
 import re
 import subprocess
 import sys
@@ -101,7 +114,7 @@ CONST_DIRS = ("internal/gates", "internal/contract")
 # Where kind g looks up the Go packages an inventory file imports (CP 8.21h).
 GO_PACKAGE_DIRS = ("internal", "cmd", "tools")
 ENTRY_FIELDS = {"id", "date", "checkpoint", "what", "kind", "paths", "reason",
-                "expires_after", "expires_date", "signature"}
+                "expires_after", "expires_date", "signature", "causes"}
 
 
 class Usage(Exception):
@@ -119,6 +132,7 @@ class Repo:
         out = self.git("ls-tree", "-r", "-z", "--name-only", base)
         self.base_files = set(p for p in out.decode("utf-8", "replace").split("\0") if p)
         self._base_cache = {}
+        self._batch = None
 
     def git(self, *args, check=True):
         proc = subprocess.run(["git", "-C", self.root, "-c", "core.quotepath=off"] + list(args),
@@ -141,6 +155,21 @@ class Repo:
             return None
         with open(path, "rb") as fh:
             return fh.read()
+
+    def bytes_at(self, commit, rel):
+        # The file as of a commit, or None. One git process answers them all.
+        if "\n" in rel:
+            return None
+        if self._batch is None:
+            self._batch = subprocess.Popen(["git", "-C", self.root, "cat-file", "--batch"],
+                                           stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+        self._batch.stdin.write(("%s:%s\n" % (commit, rel)).encode("utf-8", "surrogateescape"))
+        self._batch.stdin.flush()
+        head = self._batch.stdout.readline().split()
+        if len(head) != 3 or not head[2].isdigit():
+            return None
+        data = self._batch.stdout.read(int(head[2]) + 1)[:-1]
+        return data if head[1] == b"blob" else None
 
     def base_text(self, rel):
         data = self.base_bytes(rel)
@@ -171,13 +200,21 @@ class Repo:
 class Findings:
     def __init__(self):
         self.items = []
+        self.problems = []  # no signature settles these; each is put right in its file
 
     def add(self, status, kind, path, line, detail):
         self.items.append({"status": status, "kind": kind, "path": path,
                            "line": int(line), "detail": norm(detail)})
 
-    def loose(self, kind, path, line, detail):
+    def problem(self, text):
+        self.problems.append(norm(text))
+
+    def loose(self, kind, path, line, detail, group=None, cause=None):
+        # Findings of one group are signed together, by one entry (CP 9.13g);
+        # cause is the key that entry's "causes" must explain.
         self.add("loosening", kind, path, line, detail)
+        if group is not None:
+            self.items[-1].update({"group": group, "cause": cause})
 
     def tight(self, kind, path, line, detail):
         self.add("tightened", kind, path, line, detail)
@@ -1344,6 +1381,373 @@ def check_obj_const_baseline(repo, f):
     check_assert_baseline(repo, f, OBJ_CONST_BASELINE_REL)
 
 
+# (l) docs/core-size.json: every core's own size (CP 9.13g). A row grows freely
+# with new code of the core and a reason; the same code, compiled by the same
+# compiler, may not grow without a signature. Every table since the base counts,
+# so many small steps, a row left out for one commit or a detour over other code
+# hide nothing. A new compiler is one group of findings that one entry signs.
+CORE_SIZE_REL = "docs/core-size.json"
+CORE_SECTIONS = ("text", "rodata", "data", "bss")
+CORE_CAUSE_PERCENT = 5
+DOS_LANES = ("dos16", "dos32")
+
+
+class BadTable(Exception):
+    pass
+
+
+def core_table(text):
+    # {"compilers": {lane: version}, "cores": {core: {"code", "reason", "lanes": {lane: 4 sizes}}}}
+    def unique(pairs):
+        out = {}
+        for k, v in pairs:
+            if k in out:
+                raise BadTable("the key %r is there twice" % k)
+            out[k] = v
+        return out
+    try:
+        doc = json.loads(text, object_pairs_hook=unique)
+    except (ValueError, RecursionError) as exc:
+        raise BadTable("not JSON: %s" % exc)
+    if not isinstance(doc, dict) or doc.get("schema") != 1 or doc.get("gate") != "L4-size":
+        raise BadTable("need schema 1 of the gate L4-size")
+    compilers, cores = doc.get("compilers"), doc.get("cores")
+    if not isinstance(compilers, dict) or not isinstance(cores, dict):
+        raise BadTable("need the objects compilers and cores")
+    out = {}
+    for name, core in cores.items():
+        if not isinstance(core, dict) or not isinstance(core.get("lanes"), dict) \
+                or not all(isinstance(core.get(k), str) for k in ("code", "reason")):
+            raise BadTable("%s: need code, reason and lanes" % name)
+        rows = {}
+        for lane, row in core["lanes"].items():
+            if not isinstance(row, dict) or set(row) != set(CORE_SECTIONS) \
+                    or not all(whole(v) and v >= 0 for v in row.values()):
+                raise BadTable("%s %s: need %s as whole numbers" % (name, lane, ", ".join(CORE_SECTIONS)))
+            if not isinstance(compilers.get(lane), str) or not compilers[lane].strip():
+                raise BadTable("%s: no compiler version" % lane)
+            rows[lane] = tuple(row[k] for k in CORE_SECTIONS)
+        out[name] = {"code": core["code"], "reason": norm(core["reason"]), "lanes": rows}
+    return {"compilers": compilers, "cores": out}
+
+
+class CoreSizes:
+    # What the tables up to a commit say. table: the table as read, or None.
+    # codes: {core: digest}. rows: {(core, lane): (compiler, code, sizes)}; a row
+    # that is left out stays known. least: {(core, lane, compiler, code): the
+    # smallest sizes that code ever had there}. listed: {((core, lane), compiler,
+    # code)}: the base's rows and what a listed change of the compiler made of them.
+    def __init__(self, table=None):
+        self.table, self.codes, self.rows, self.least, self.listed = table, {}, {}, {}, set()
+        if table:
+            self.take(dict((name, core["code"]) for name, core in table["cores"].items()))
+
+    def take(self, codes, parents=()):
+        self.codes = codes
+        for name, core in self.table["cores"].items():
+            for lane, sizes in core["lanes"].items():
+                row = (self.table["compilers"][lane], codes[name], sizes)
+                self.rows[(name, lane)] = row
+                if any(p.rows.get((name, lane)) == row for p in parents):
+                    continue  # carried along, not measured here
+                key = (name, lane) + row[:2]
+                self.least[key] = tuple(map(min, self.least.get(key, sizes), sizes))
+
+
+def core_size_step(parents, table, read, today, said):
+    # The sizes after a commit (or in the working tree) with these parents. said
+    # collects what the step owes: growth of unchanged code, and the rows a new
+    # compiler moved. today: the digests of the working tree.
+    new = CoreSizes()
+    for p in reversed(parents):
+        new.rows.update(p.rows)
+        for key, sizes in p.least.items():
+            new.least[key] = tuple(map(min, new.least.get(key, sizes), sizes))
+        new.listed |= p.listed
+    new.table = table
+    if table is None:
+        return new
+    codes = {}
+    for name, core in table["cores"].items():
+        # A digest that no parent had, and today's code has not, is computed
+        # from the commit's own files, not believed.
+        same = [p for p in parents if p.table and p.table["cores"].get(name, {}).get("code") == core["code"]]
+        codes[name] = same[0].codes[name] if same else core["code"] if core["code"] == today.get(name) \
+            else core_code(read, name) or core["code"]
+    for name, core in sorted(table["cores"].items()):
+        for lane, sizes in sorted(core["lanes"].items()):
+            key, version = (name, lane), table["compilers"][lane]
+            olds = [p.rows[key] for p in parents if key in p.rows]
+            if olds and all(old[0] != version for old in olds):
+                said["compilers"].setdefault((lane, olds[0][0], version), set()).add((key, olds[0][2], sizes))
+                if (key,) + olds[0][:2] in new.listed and olds[0][1] == codes[name]:
+                    new.listed.add((key, version, codes[name]))
+            was = new.least.get(key + (version, codes[name]), sizes)
+            for section, w, n in zip(CORE_SECTIONS, was, sizes):
+                if n > w:
+                    said["growth"]["core size %s %s %s %d -> %d, code %s unchanged"
+                                   % (name, lane, section, w, n, codes[name][:12])] = (key, much_larger((w,), (n,)))
+    new.take(codes, parents)
+    return new
+
+
+def core_size_history(repo, f, today):
+    # (every table since the base, oldest first; the sizes at the base and at
+    # HEAD; what the commits owe). A merge is compared with all its parents. A
+    # table that cannot be read says nothing: the rows before it stay known.
+    log = repo.git("rev-list", "--reverse", "--topo-order", "--parents", "%s..HEAD" % repo.base).decode()
+    commits = [line.split() for line in log.splitlines()]
+    head = repo.git("rev-parse", "HEAD").decode().strip()
+    known = set(line[0] for line in commits)
+    starts = sorted((set(c for line in commits for c in line[1:]) | set([repo.base, head])) - known)
+    names = starts + [line[0] for line in commits]
+    ask = "".join("%s:%s\n" % (c, CORE_SIZE_REL) for c in names).encode()
+    proc = subprocess.run(["git", "-C", repo.root, "cat-file", "--batch-check"], input=ask,
+                          stdout=subprocess.PIPE, check=True)
+    blob = dict((c, None if line.endswith(" missing") else line.split()[0])
+                for c, line in zip(names, proc.stdout.decode().splitlines()))
+    read = {None: None}
+    for c in names:
+        if blob[c] not in read:
+            try:
+                read[blob[c]] = core_table((repo.bytes_at(c, CORE_SIZE_REL) or b"").decode("utf-8", "replace"))
+            except BadTable:
+                read[blob[c]] = None
+    if blob[repo.base] and not read[blob[repo.base]]:
+        f.loose("l", CORE_SIZE_REL, 0, "core-size.json of the base %s cannot be read" % repo.base[:12])
+    said = {"compilers": {}, "growth": {}}
+    at = dict((c, CoreSizes(read[blob[c]])) for c in starts)
+    def listed(sizes):
+        sizes.listed = set((key,) + row[:2] for key, row in sizes.rows.items())
+        return sizes
+    base = listed(at[repo.base])
+    for c in starts:
+        if c != repo.base:
+            at[c].least = {}  # older than the base: the base has judged it
+    tables = [at[c].table for c in starts if at[c].table]
+    for c, *parents in commits:
+        if len(parents) == 1 and blob[parents[0]] == blob[c]:
+            at[c] = at[parents[0]]
+            continue
+        at[c] = core_size_step([at[p] for p in parents], read[blob[c]],
+                               lambda rel, c=c: repo.bytes_at(c, rel), today, said)
+        if at[c].table:
+            tables.append(at[c].table)
+            if not base.table:
+                base = listed(at[c])  # the first table stands for the base's
+    return tables, base, at[head], said
+
+
+def assembler_comment(rel):
+    # The sign that starts a comment in an assembly file; None for C.
+    if rel.endswith(".asm"):
+        return ";"
+    if rel.endswith(".S"):
+        return "!" if "sparc" in posixpath.basename(rel) else "#"
+    return None
+
+
+def canonical_code(text, comment=None):
+    # The Go twin is internal/coresize Canonical; TestGuardComputesTheSameDigest
+    # holds the two together.
+    words = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_$.\"'"
+    operators = "+-*/%<>=!&|^#:?@"
+    asm = comment is not None
+    text = text.replace("\r\n", "\n").replace("\\\n", "")
+    out, last = [], "\n"
+    space = newline = directive = False
+    line_start, i, n = True, 0, len(text)
+    while i < n:
+        c = text[i]
+        if text.startswith("/*", i):
+            end = text.find("*/", i + 2)
+            i, space = (n if end < 0 else end + 2), True
+            continue
+        if text.startswith("//", i) or (c == comment and not directive and not (c == "#" and line_start)):
+            end = text.find("\n", i)
+            i, space = (n if end < 0 else end), True
+            continue
+        if c == "\n":
+            newline = newline or directive or asm
+            space, line_start, directive = True, True, False
+            i += 1
+            continue
+        if c in " \t\r\v\f":
+            space = True
+            i += 1
+            continue
+        starts_directive = c == "#" and line_start
+        j = i + 1
+        if c in "\"'":
+            while j < n and text[j] != c and text[j] != "\n":
+                j += 2 if text[j] == "\\" and j + 1 < n and text[j + 1] != "\n" else 1
+            if j < n and text[j] == c:
+                j += 1
+        if (newline or starts_directive) and last != "\n":
+            out.append("\n")
+        elif space and last != "\n" and (directive or asm or (last in words and c in words)
+                                         or (last in operators and c in operators)):
+            out.append(" ")
+        out.append(text[i:j])
+        last, i = text[j - 1], j
+        space = newline = line_start = False
+        directive = directive or starts_directive
+    return "".join(out)
+
+
+def core_code(read, name):
+    # The digest of a core's own code (internal/coresize Digest); read gives the
+    # bytes of a file of the tree, or None.
+    top = "core/%s/" % name
+    raw = read(top + "tartarus.json")
+    m = load_json(None if raw is None else raw.decode("utf-8", "replace"))
+    if not isinstance(m, dict):
+        return None
+    clean = posixpath.normpath
+    try:
+        json.dumps(m, ensure_ascii=False).encode()  # half a character is no name
+        sources = [clean(s) for s in m.get("sources") or []]
+        for g in m.get("generated") or []:
+            sources += [clean(o) for o in g.get("outputs") or [] if not o.endswith((".h", ".hpp", ".hh", ".hxx"))]
+        when = dict((clean(k), dict(v)) for k, v in (m.get("source_when") or {}).items())
+        files, queue = {}, [clean(m.get("header") or ".")] + sources
+    except (AttributeError, TypeError, ValueError):
+        return None  # no manifest
+    while queue:
+        rel = queue.pop(0)
+        if rel in files or rel == ".":
+            continue
+        raw = read(top + rel)
+        if raw is None:
+            return None
+        text = canonical_code(raw.decode("latin-1"), assembler_comment(rel))
+        files[rel] = text
+        for inc in re.findall(r'(?m)^# ?include ?[<"]([^">\n]+)[">]', text):
+            inc = inc.encode("latin-1").decode("utf-8", "surrogateescape")
+            for at in (clean("./%s/%s" % (posixpath.dirname(rel), inc)), clean(inc)):
+                if not at.startswith("../") and read(top + at) is not None:
+                    queue.append(at)
+                    break
+    raw = lambda s: str(s).encode("utf-8", "surrogateescape")
+    h = hashlib.sha256()
+    for rel in sorted(files, key=raw):
+        body = files[rel].encode("latin-1")
+        h.update(b"%s\0%d\0" % (raw(rel), len(body)))
+        h.update(body)
+    for rel in sorted(set(sources) & set(when), key=raw):
+        for key in sorted(when[rel], key=raw):
+            h.update(b"%s\0%s\0%s\0" % (raw(rel), raw(key), raw(when[rel][key])))
+    return h.hexdigest()
+
+
+def much_larger(was, now):
+    return any(n > w and 100 * (n - w) > CORE_CAUSE_PERCENT * w for w, n in zip(was, now))
+
+
+def check_core_size(repo, f):
+    rel = CORE_SIZE_REL
+    ctext, cur = repo.cur_text(rel), None
+    if ctext is not None:
+        try:
+            cur = core_table(ctext)
+        except BadTable as exc:
+            f.problem("BAD TABLE %s: %s" % (rel, exc))
+            return
+        if os.path.realpath(os.path.join(repo.root, rel)) != os.path.join(os.path.realpath(repo.root), rel):
+            f.problem("BAD TABLE %s: a symbolic link; git keeps the link, not the table" % rel)
+            return
+        if repo.git("check-ignore", rel, check=False):
+            f.problem("BAD TABLE %s: git ignores it" % rel)
+            return
+    cores = sorted(os.path.basename(os.path.dirname(p))
+                   for p in glob.glob(os.path.join(glob.escape(repo.root), "core", "*", "tartarus.json")))
+    today = dict((name, core_code(repo.cur_bytes, name)) for name in cores) if cur else {}
+    before, base, head, said = core_size_history(repo, f, today)
+    if cur is None:
+        if before:
+            f.loose("l", rel, 0, "core-size.json removed")
+        return
+    now = core_size_step([head], cur, repo.cur_bytes, today, said)
+    rows = dict((key, now.rows[key]) for key in CoreSizes(cur).rows)
+    show = lambda sizes: "/".join(map(str, sizes))
+    line = lambda name: line_of(ctext, '"%s": {' % name)
+
+    # The table must be true of the tree.
+    for name in cores:
+        core = cur["cores"].get(name, {"lanes": {}})
+        for _, lane in sorted(key for key in now.rows if key[0] == name and key[1] not in core["lanes"]):
+            # A core has one DOS row, dos16 or dos32: code that never had a row
+            # on the one may have it on the other.
+            if not (lane in DOS_LANES and any(x in core["lanes"] for x in DOS_LANES)
+                    and not any(k[:2] == (name, lane) and k[3] == now.codes[name] for k in now.least)):
+                f.loose("l", rel, 0, "core size %s %s removed" % (name, lane))
+        if name not in cur["cores"]:
+            f.problem("BAD TABLE %s: %s: no entry for the core" % (rel, name))
+            continue
+        if core["code"] != today[name]:
+            f.problem("BAD TABLE %s: %s: code %s is recorded, its files give %s" % (rel, name, core["code"], today[name]))
+        if not any(c.isalnum() for c in core["reason"]):
+            f.problem("BAD TABLE %s: %s: no reason" % (rel, name))
+
+    # What came by a line of history that did not know the base's rows: another
+    # compiler, and what it made of the base's own code.
+    for lane, version in cur["compilers"].items():
+        was = base.table["compilers"].get(lane, version) if base.table else version
+        if was == version:
+            continue
+        moved = set((key, base.rows[key][2], row[2]) for key, row in rows.items() if key[1] == lane
+                    and key in base.rows and base.rows[key][1] == row[1] and base.rows[key][2] != row[2]
+                    and (key,) + row[:2] not in now.listed)
+        if moved or not any(k[0] == lane and k[2] == version for k in said["compilers"]):
+            said["compilers"].setdefault((lane, was, version), set()).update(moved)
+
+    # What this table and every one since the base owe a signature for. A row
+    # that is again what it was at the base, and a lane with the base's compiler,
+    # owe nothing.
+    for detail, (key, much) in said["growth"].items():
+        if key in base.rows and rows.get(key) == base.rows[key]:
+            continue
+        # Growth in a commit after the new compiler's needs its cause as well.
+        other = key in rows and key in base.rows and rows[key][0] != base.rows[key][0]
+        f.loose("l", rel, line(key[0]), detail, **({"group": detail, "cause": "%s %s" % key} if other and much else {}))
+    for (lane, was, version), moved in sorted(said["compilers"].items()):
+        if base.table and base.table["compilers"].get(lane) == cur["compilers"].get(lane):
+            continue
+        group = "%s %s -> %s" % (lane, was, version)
+        f.loose("l", rel, line_of(ctext, '"%s":' % lane), "core size compiler " + group, group=group)
+        for key, old, new in sorted(moved):
+            if old != new:
+                f.loose("l", rel, line(key[0]), "core size %s %s %s -> %s" % (key + (show(old), show(new))),
+                        group=group, cause="%s %s" % key if much_larger(old, new) else None)
+
+    # New code that grew says why, in words no code before it used.
+    for name, core in sorted(cur["cores"].items()):
+        mine = dict((key, row) for key, row in rows.items() if key[0] == name)
+        if all(base.rows.get(key) == row for key, row in mine.items()):
+            continue
+        for t in before:
+            old = t["cores"].get(name)
+            if not old or old["code"] == core["code"] or old["reason"] != core["reason"]:
+                continue
+            was = CoreSizes(t).rows
+            if any(key in was and was[key][0] == row[0] and any(n > w for w, n in zip(was[key][2], row[2]))
+                   for key, row in mine.items()):
+                f.problem("BAD TABLE %s: %s: grew with new code and gives no reason of its own" % (rel, name))
+                break
+
+    if not before:
+        f.tight("l", rel, 0, "core-size.json new, %d cores, %d rows" % (len(cur["cores"]), len(rows)))
+        return
+    first = CoreSizes(before[0]).rows
+    for key in sorted(rows):
+        if key not in first:
+            f.tight("l", rel, line(key[0]), "core size %s %s new row %s" % (key + (show(rows[key][2]),)))
+        elif rows[key][0] == first[key][0] and rows[key][2] != first[key][2] \
+                and all(n <= w for w, n in zip(first[key][2], rows[key][2])):
+            f.tight("l", rel, line(key[0]), "core size %s %s %s -> %s"
+                    % (key + (show(first[key][2]), show(rows[key][2]))))
+
+
 def check_asm_budget(repo, f):
     rel = ASM_BUDGET_REL
     got = plan_doc(repo, f, rel)
@@ -1414,7 +1818,28 @@ def verify_signature(signers_path, entry, tmpdir):
     return proc.returncode == 0
 
 
-def check_ledger(repo, ledger_path, signers_text, signers_source, problems, today, done):
+def cover_group(items, pool, causes, problems):
+    # One entry must hold the whole group (CP 9.13g): Andrew signs a new
+    # compiler once, with every changed row in front of him.
+    want = collections.Counter((x["kind"], x["path"], x["detail"]) for x in items)
+    refused = []
+    for eid in sorted(set(k[3] for k in pool if pool[k] > 0 and k[:3] in want)):
+        out = sorted(k[2] for k in want if pool[k + (eid,)] < want[k])
+        blind = sorted(x["cause"] for x in items if x["cause"] and x["cause"] not in causes[eid])
+        if out:
+            refused.append("REFUSED %s: leaves out %s" % (eid, "; ".join(out)))
+        elif blind:
+            refused.append("REFUSED %s: no cause for %s, which grew by more than %d%%"
+                           % (eid, ", ".join(blind), CORE_CAUSE_PERCENT))
+        else:
+            for x in items:
+                pool[(x["kind"], x["path"], x["detail"], eid)] -= 1
+                x["covered_by"] = eid
+            return
+    problems.extend(refused)
+
+
+def check_ledger(repo, ledger_path, signers_text, signers_source, problems, today, done, causes):
     pool = collections.Counter()
     valid = []
     entries = []
@@ -1473,6 +1898,9 @@ def check_ledger(repo, ledger_path, signers_text, signers_source, problems, toda
                     bad.append("expires_after needs expires_date YYYY-MM-DD")
             elif "expires_date" in e and not re.fullmatch(r"\d{4}-\d{2}-\d{2}", str(e["expires_date"])):
                 bad.append("expires_date format")
+            if "causes" in e and (e.get("kind") != "l" or not isinstance(e["causes"], dict) or not all(
+                    isinstance(v, str) and v.strip() for v in e["causes"].values())):
+                bad.append("causes")
             if bad:
                 problems.append("BAD LEDGER %s: %s" % (eid, "; ".join(bad)))
                 continue
@@ -1492,6 +1920,7 @@ def check_ledger(repo, ledger_path, signers_text, signers_source, problems, toda
                 problems.append("EXPIRED %s" % eid)
                 continue
             valid.append(eid)
+            causes[eid] = set(e.get("causes") or {})
             for path, snippet in items:
                 pool[(e["kind"], path, snippet, eid)] += 1
     return pool, valid, entries
@@ -1540,7 +1969,8 @@ def main():
     for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
                   check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
                   check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
-                  check_assert_baseline, check_obj_const_baseline, check_spent_amendments):
+                  check_assert_baseline, check_obj_const_baseline, check_spent_amendments,
+                  check_core_size):
         check(repo, f)
     repins = []
     check_repins(repo, f, repins)
@@ -1556,16 +1986,22 @@ def main():
         signers_text, signers_source = repo.base_text(SIGNERS_REL), "base"
     else:
         signers_text, signers_source = repo.cur_text(SIGNERS_REL), "tree"
-    problems = []
+    problems, causes = f.problems, {}
     today = datetime.date.today().isoformat()
     done = all_done_ids(repo)
     pool, valid, entries = check_ledger(repo, ledger_path, signers_text, signers_source,
-                                        problems, today, done)
+                                        problems, today, done, causes)
 
     covered_by = collections.Counter()
+    groups = {}
     for item in f.items:
         item["covered_by"] = None
-        if item["status"] != "loosening":
+        if "group" in item:
+            groups.setdefault(item["group"], []).append(item)
+    for _, items in sorted(groups.items()):
+        cover_group(items, pool, causes, problems)
+    for item in f.items:
+        if item["status"] != "loosening" or "group" in item:
             continue
         for key in sorted(k for k in pool if k[:3] == (item["kind"], item["path"], item["detail"])):
             if pool[key] > 0:
