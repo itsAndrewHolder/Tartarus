@@ -446,6 +446,11 @@ Before CP 9.13j starts: 12 of its 13 cores have spent every amendment, so it ope
 | 1 | **Atomics on Windows:** the Windows version of `t_atomic_u32` and `t_ctx` is generated in the card that adds the Wine lane, so it runs there from the first day. Until then `L4-win-llp64` compiles the plain C of the eight cores it skips today. | CP 12.8 step 9, 9.13h step 8 |
 | 2 | **Newer C standards:** `export` checks each slice in its own standard. | CP 9.13h step 7; 11.9 step 6 builds on it |
 | 3 | **No limit without a way out:** a report that calls something impossible names what would lift it: the card, or a proposed new one, and its cost. | agent-brain `docs/PROCEDURES.md` §5.3 |
+| 4 | **Portable starts and systems in v0.4.1:** UEFI, legacy BIOS, lanes for OpenBSD, FreeBSD and NetBSD, the macOS atomics and `t_ctx`. | `docs/v0.4.1/draft.md`, m9 and m11 |
+| 5 | **When a system gets a lane:** it shows a class of bug no other lane shows, or Andrew names it. A system with a POSIX C library is expected to work without one; one that differs in everything is a port. | `docs/v0.4.1/details.md`, "Firmware start, macOS and the BSDs" |
+| 6 | **Float tests with traps on:** one more run of the float tests on Linux. Tried: of 41 test programs only `test_t_f64` stops. | v0.4.1, `gate:L4-fp-modes` |
+| 7 | **Landing marks** (`endbr64`, `bti c`) at every entry of our x86_64 and aarch64 assembly, checked by the first instruction. | CP 9.14 step 7; aarch64 in v0.4.1, `asm:macho-variants` |
+| 8 | **Subagents:** native until he says otherwise. For CP 9.13g only, GPT 6.3 Astra may take jobs, to use up the week's Codex quota. | the goal for CP 9.13g |
 
 **Other systems than Windows** (measured 2026-12-23 with clang's targets). On x86-64 today's file gives the same machine code on Linux, FreeBSD, OpenBSD, NetBSD, illumos and Haiku. macOS needs the same instructions in another object file. The Windows version also fits UEFI firmware, whose specification asks for the same registers. On ARM64 the five systems tried pass arguments alike. So three tables (instruction, convention, object format) cover them all, and CP 12.8 makes them. What stays different for each system is `t_os`: files, clocks and threads.
 

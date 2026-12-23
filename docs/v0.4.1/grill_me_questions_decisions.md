@@ -123,3 +123,5 @@ Detail: `details.md`, "Firmware start, macOS and the BSDs".
 | BIOS | A PC with a legacy BIOS can start our program; lands in v0.4.1. | Own | Andrew: "Legacy BIOS stuff is also necessary to support too, if it isn't already." |
 | BSD lanes | OpenBSD, FreeBSD and NetBSD get lanes in v0.4.1, with a `t_os` that calls the C library. | With | DragonFly by hand at a release. |
 | macOS assembly | The macOS plan includes the atomics and `t_ctx`. | With | They were missing, as they were for Windows. |
+| Lane rule | A system gets a lane if it shows a class of bug no other lane shows, or if Andrew names it. With a POSIX C library it is expected to work without one. A system that differs in everything is a port. | With | Andrew was wary of "a whack-a-mole situation that we never see the end of". |
+| Float traps | The float tests run once more with floating-point traps on. | With | Found on Plan 9; Linux shows it too. |

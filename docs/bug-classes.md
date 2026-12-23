@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 98 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 99 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -108,6 +108,7 @@ Counts: 98 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled except
 | `FLT-FTZ` | subnormals assumed present | `lane:c3x` (v0.4.1): a float format with no subnormals (B14) |  |  |  |
 | `FLT-FMA` | results depend on whether a*b+c is contracted | `flag:fp-contract-off` (v0.4.0): contraction off on every lane, recorded in the profile |  |  |  |
 | `FLT-ROUND` | round-to-nearest assumed | `gate:L4-fp-modes` (v0.4.1): all four rounding modes |  |  |  |
+| `FLT-TRAP` | floating-point traps assumed off | `gate:L4-fp-modes` (v0.4.1): one run with the traps for invalid, divide-by-zero and overflow on |  |  |  |
 | `FLT-LDBL-DD` | long double assumed IEEE (IBM double-double) | `rule:no-long-double` (v0.4.1): Tier 0 uses no long double; `lane:ppc64be` (v0.4.1): double-double executed |  |  |  |
 | `FLT-TOINT` | a float converted to an integer type out of range | `gate:L4-asan-ubsan` (v0.4.0): float-cast-overflow on executed paths; `lib:total-numeric` (v0.4.1): checked float-to-integer conversion |  |  |  |
 
@@ -119,7 +120,7 @@ Counts: 98 classes, 142 items, 63 decisions, 4 risks; 3 classes are ruled except
 | `ABI-SYMNAME` | assembly symbols assume one name decoration | `lane:dos16` (v0.4.0): Watcom trailing underscore; `lane:win-llp64-mingw` (v0.4.0): PE/COFF names; `check:macho-static` (v0.4.1): Mach-O leading underscore |  |  |  |
 | `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows; `card:9.14` (v0.4.0): SPARC window-flush row in the ABI table, clobber test on SPARC |  |  |  |
 | `ABI-RESERVEDREG` | hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64) | `check:macho-static` (v0.4.1): no x18 in arm64 assembly |  |  |  |
-| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `lane:bsd-exec` (v0.4.1): the linker names every object without the mark; no special processor needed |  |  |  |
+| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `card:9.14` (v0.4.0): L4-asm-check reads the first instruction of every global x86_64 function; `asm:macho-variants` (v0.4.1): its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function |  |  |  |
 | `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
 | `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
 | `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |

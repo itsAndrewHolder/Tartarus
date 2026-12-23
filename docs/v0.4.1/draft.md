@@ -147,7 +147,7 @@ The resource, work, state and call-order checks come after the vacuity gate, so 
 | Hostile OS seam (`gate:hostile-os-seam`) | Every OS call fails once, reads come back short and the clock misbehaves | CONTORT |
 | Poison fill (`gate:poison-fill`) | Outputs match whatever unset memory holds | CONTORT |
 | Reproducibility (`gate:repro-contortion`) | Verdicts match across locales, time zones, paths and CPU counts | CONTORT |
-| Unsigned `char`, zero-fill and rounding modes (`gate:L4-unsigned-char`, `rule:T-L1-MEMSET-NONZERO-REP`, `gate:L4-fp-modes`) | Each gate runs and has a failing example | `docs/roadmap.md`, "Bug-class closure gates" |
+| Unsigned `char`, zero-fill, rounding modes and floating-point traps (`gate:L4-unsigned-char`, `rule:T-L1-MEMSET-NONZERO-REP`, `gate:L4-fp-modes`) | Each gate runs and has a failing example; `t_f64` passes with the traps on, or its contract says that the caller switches them off | `docs/roadmap.md`, "Bug-class closure gates" |
 | Constant time (`gate:constant-time`, B15) | A branch or index that depends on a marked secret fails | NEW |
 | Memory ordering (`lane:litmus`) | The concurrency primitives pass on the x86, ARMv8, RISC-V and POWER models | CONTORT |
 | Other compilers (`lane:tinycc`, `gate:mixed-link`) | TinyCC output matches, and mixed-compiler programs link and agree | RULINGS |
@@ -196,9 +196,9 @@ Each simulator also carries programs that must fail, so we can tell when it stop
 | :- | :- | :- |
 | CHERIoT and Morello (`lane:cheriot`, `lane:morello`) | Forged, byte-copied and out-of-bounds pointers trap at both pointer shapes | CHERI |
 | `t_os` through the C library (`os:t_os-libc`) | One backend calls the system's own C library and takes every number from its headers. The BSDs and macOS use it, so it comes first | FIRMWARE |
-| BSD lanes (`lane:bsd-exec`) | All cores and their tests run on OpenBSD, FreeBSD and NetBSD in QEMU, once with two processors and once with one. The linker names every assembly file without a landing mark | FIRMWARE |
+| BSD lanes (`lane:bsd-exec`) | All cores and their tests run on OpenBSD, FreeBSD and NetBSD in QEMU, once with two processors and once with one. | FIRMWARE |
 | macOS backend and runtime (`os:t_os-macos`, `rt:macho`) | `t_os` works through libSystem on x86_64 and arm64, with its numbers taken from the system's headers and a thread handle that may be a pointer | RULINGS, FIRMWARE |
-| Atomics and `t_ctx` for macOS (`asm:macho-variants`) | Both cores pass on x86_64 and arm64, generated from the tables of CP 9.14 and 12.8, so every core exports for macOS | FIRMWARE |
+| Atomics and `t_ctx` for macOS (`asm:macho-variants`) | Both cores pass on x86_64 and arm64, generated from the tables of CP 9.14 and 12.8, so every core exports for macOS. The arm64 files are the first ones, carry landing marks, and pass under an emulated processor that enforces the marks | FIRMWARE |
 | Darling lane (rest of `probe:darling`, `lane:darling`) | macOS programs run in the extended image, with its size measured | RULINGS |
 | Mach-O checks and remote Mac (`check:macho-static`, `remote:macos-ssh`) | Static checks pass; running on the user's own Mac is off by default | RULINGS |
 

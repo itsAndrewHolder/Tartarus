@@ -2427,6 +2427,17 @@
       ]
     },
     {
+      "id": "FLT-TRAP",
+      "axis": "float",
+      "definition": "floating-point traps assumed off",
+      "catchers": [
+        {
+          "item": "gate:L4-fp-modes",
+          "how": "one run with the traps for invalid, divide-by-zero and overflow on"
+        }
+      ]
+    },
+    {
       "id": "FLT-LDBL-DD",
       "axis": "float",
       "definition": "long double assumed IEEE (IBM double-double)",
@@ -2534,8 +2545,12 @@
       "definition": "an assembly function reached through a pointer has no landing mark (endbr64, bti c)",
       "catchers": [
         {
-          "item": "lane:bsd-exec",
-          "how": "the linker names every object without the mark; no special processor needed"
+          "item": "card:9.14",
+          "how": "L4-asm-check reads the first instruction of every global x86_64 function"
+        },
+        {
+          "item": "asm:macho-variants",
+          "how": "its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function"
         }
       ]
     },
