@@ -36,7 +36,7 @@ func TestStaticChecksProbe(t *testing.T) {
 		m := load(t, dir)
 		m.Targets = []string{gcc.Name}
 		m.StaticChecks = append([]contract.StaticCheck{{Expr: "1", Why: "control"}}, m.StaticChecks...)
-		ds, _ := runStaticChecks(context.Background(), dir, m)
+		ds, _ := runStaticChecks(context.Background(), newAccount("", dir, gatePlan{}), m)
 		if len(ds) != 1 || ds[0].RuleID != staticCheckRule {
 			t.Fatalf("expected one static check failure, got %+v", ds)
 		}
@@ -61,7 +61,7 @@ func TestStaticChecksProbe(t *testing.T) {
 		m := load(t, dir)
 		m.Targets = []string{gcc.Name}
 		t.Setenv("TMPDIR", t.TempDir())
-		if ds, _ := runStaticChecks(context.Background(), dir, m); len(ds) != 0 {
+		if ds, _ := runStaticChecks(context.Background(), newAccount("", dir, gatePlan{}), m); len(ds) != 0 {
 			t.Fatalf("positive probe failed: %+v", ds)
 		}
 		if len(m.AllSources()) != 1 || m.AllSources()[0] != "probe.c" {
@@ -132,7 +132,7 @@ func TestStaticChecksProbe(t *testing.T) {
 		if len(selected) != 1 || selected[0].Name != gcc.Name {
 			t.Fatalf("unexpected selected lanes: %+v", selected)
 		}
-		ds, _ := runStaticChecks(context.Background(), fixture, m)
+		ds, _ := runStaticChecks(context.Background(), newAccount("", fixture, gatePlan{}), m)
 		if len(ds) != 1 || !strings.Contains(ds[0].Message, "static_checks[2]") {
 			t.Fatalf("expected only the matching failure, got %+v", ds)
 		}

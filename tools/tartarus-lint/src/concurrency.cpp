@@ -199,9 +199,13 @@ void LockSummary::exitWith(const HeldLocksList &held) {
 }
 
 // Use the same control-flow walk in both passes. Read only the previous
-// round so declaration order cannot change the eight-round depth bound.
+// round so declaration order cannot change the depth bound: a function that
+// calls no deeper than n is exact after n rounds, so without recursion the
+// rounds agree before the bound (CP 9.13h). When they do not, a lock may be
+// missing from a summary, and the lint says so.
 void TartarusASTVisitor::buildSummaries() {
-    for (unsigned round = 0; round < 8; ++round) {
+    const size_t bound = SliceFuncs_.size() + 2;
+    for (size_t round = 0; round < bound; ++round) {
         decltype(Summaries_) next;
         for (auto *fn : SliceFuncs_) {
             Building_ = &next[fn->getCanonicalDecl()];
@@ -209,9 +213,15 @@ void TartarusASTVisitor::buildSummaries() {
         }
         Building_ = nullptr;
         if (next == Summaries_) {
-            break;
+            return;
         }
         Summaries_ = std::move(next);
+    }
+    if (!SliceFuncs_.empty()) {
+        addDiag("T-LINT-ERROR", SliceFuncs_.front()->getLocation(),
+                "The locks that the functions of this file take and leave held did not settle, "
+                "so the lock rules did not judge all of it.",
+                "Remove the recursion among the functions that lock: their locks then follow from the call graph.");
     }
 }
 
@@ -252,6 +262,7 @@ void TartarusASTVisitor::applyLockCalls(const clang::FunctionDecl *fn,
         for (const auto &prev : held) {
             edges[prev].insert(id);
             if (!Building_) {
+                LockEdgeAt_.try_emplace({prev, id}, call->getBeginLoc());
                 recordLockOrderEdge(prev, id, fn, call->getBeginLoc());
             }
         }
@@ -305,6 +316,9 @@ void TartarusASTVisitor::applyLockCalls(const clang::FunctionDecl *fn,
                 deadlock(second, callee->getNameAsString());
             } else {
                 edges[first].insert(second);
+                if (!Building_) {
+                    LockEdgeAt_.try_emplace({first, second}, call->getBeginLoc());
+                }
                 if (!Building_ && (llvm::isa_and_nonnull<clang::ParmVarDecl>(from.root) ||
                                    llvm::isa_and_nonnull<clang::ParmVarDecl>(to.root))) {
                     recordLockOrderEdge(first, second, fn, call->getBeginLoc());

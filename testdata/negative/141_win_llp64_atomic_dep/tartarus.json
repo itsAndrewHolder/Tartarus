@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "asmdep",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 141_win_llp64_atomic_dep (CP 9.13h): the slice depends on core/t_atomic, whose operations are assembly with no Windows version yet, and cuts a pointer down to an unsigned long, so L4-win-llp64 must compile its C and report the cast.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "asmdep.h",
+  "sources": [
+    "asmdep.c"
+  ],
+  "tests": [
+    "test_asmdep.c"
+  ],
+  "deps": [
+    "../../../core/t_atomic"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

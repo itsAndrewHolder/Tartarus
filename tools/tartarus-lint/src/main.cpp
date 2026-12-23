@@ -22,6 +22,8 @@ extern "C" {
 #include "clang/Tooling/CommonOptionsParser.h"
 #include "clang/Tooling/Tooling.h"
 #include "llvm/Support/CommandLine.h"
+#include "llvm/Support/FileSystem.h"
+#include "llvm/Support/raw_ostream.h"
 
 #include <algorithm>
 #include <fstream>
@@ -196,9 +198,12 @@ public:
                         std::vector<tartarus::LintDiagnostic> &Diags,
                         tartarus::CrossTUState &CrossTU,
                         tartarus::AtomicsCrossTU &AtomicsCross,
-                        std::shared_ptr<tartarus::Misra25PPState> M25PPState)
+                        std::shared_ptr<tartarus::Misra25PPState> M25PPState,
+                        std::string File, std::vector<std::string> &Judged)
         : Cfg_(Cfg),
           Diags_(Diags),
+          File_(std::move(File)),
+          Judged_(Judged),
           Visitor_(Ctx, Cfg, Diags, CrossTU),
           ThreadsVisitor_(Ctx, Cfg, Diags, Visitor_.lockSummaries()),
           AtomicsVisitor_(Ctx, Cfg, Diags, AtomicsCross, M25PPState->atomicVoidLocations),
@@ -218,6 +223,9 @@ public:
         AtomicsVisitor_.run();
         M25Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         M25Visitor_.runRules();
+        if (!Ctx.getDiagnostics().hasUncompilableErrorOccurred()) {
+            Judged_.push_back(File_);
+        }
     }
 
 private:
@@ -236,6 +244,8 @@ private:
 
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
+    const std::string File_;
+    std::vector<std::string> &Judged_;
     tartarus::TartarusASTVisitor Visitor_;
     tartarus::ThreadsVisitor ThreadsVisitor_;
     tartarus::AtomicsVisitor AtomicsVisitor_;
@@ -248,13 +258,13 @@ public:
                        std::vector<tartarus::LintDiagnostic> &Diags,
                        tartarus::CrossTUState &CrossTU,
                        tartarus::AtomicsCrossTU &AtomicsCross,
-                       tartarus::Misra25Diagnostics &Diagnostics)
+                       tartarus::Misra25Diagnostics &Diagnostics,
+                       std::vector<std::string> &Judged)
         : Cfg_(Cfg), Diags_(Diags), CrossTU_(CrossTU), AtomicsCross_(AtomicsCross),
-          Diagnostics_(Diagnostics) {}
+          Diagnostics_(Diagnostics), Judged_(Judged) {}
 
     std::unique_ptr<clang::ASTConsumer> CreateASTConsumer(
         clang::CompilerInstance &CI, llvm::StringRef InFile) override {
-        (void)InFile;
         auto m25PPState = std::make_shared<tartarus::Misra25PPState>();
         Diagnostics_.state = m25PPState;
         tartarus::pinJudgedDiagnostics(CI.getDiagnostics(), clang::SourceLocation());
@@ -265,7 +275,8 @@ public:
             std::make_unique<tartarus::Misra25PPCallbacks>(
                 CI.getPreprocessor(), Cfg_, Diags_, m25PPState));
         return std::make_unique<TartarusASTConsumer>(
-            CI.getASTContext(), Cfg_, Diags_, CrossTU_, AtomicsCross_, std::move(m25PPState));
+            CI.getASTContext(), Cfg_, Diags_, CrossTU_, AtomicsCross_, std::move(m25PPState),
+            InFile.str(), Judged_);
     }
 
 private:
@@ -274,6 +285,7 @@ private:
     tartarus::CrossTUState &CrossTU_;
     tartarus::AtomicsCrossTU &AtomicsCross_;
     tartarus::Misra25Diagnostics &Diagnostics_;
+    std::vector<std::string> &Judged_;
 };
 
 class TartarusActionFactory : public clang::tooling::FrontendActionFactory {
@@ -286,9 +298,11 @@ public:
     tartarus::Misra25Diagnostics diagnostics;
     // CP 9.6: relaxed stores and acquiring readers of every translation unit.
     tartarus::AtomicsCrossTU atomics;
+    // CP 9.13h: the files every rule has judged to the end.
+    std::vector<std::string> judged;
 
     std::unique_ptr<clang::FrontendAction> create() override {
-        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_, atomics, diagnostics);
+        return std::make_unique<TartarusLintAction>(Cfg_, Diags_, CrossTU_, atomics, diagnostics, judged);
     }
 
 private:
@@ -940,7 +954,18 @@ int main(int argc, const char **argv) {
                                    OptionsParser.getSourcePathList());
     Tool.setDiagnosticConsumer(&Factory.diagnostics);
     Factory.diagnostics.compileErrors.clear();
+    Factory.judged.clear();
     const int ToolResult = Tool.run(&Factory);
+    if (!cfg.outdir.empty()) {
+        // Silence is no answer: the gate compares this list with the files it
+        // asked for. A list that cannot be written is one that names none.
+        std::error_code ec;
+        llvm::raw_fd_ostream out(cfg.outdir + "/judged.json", ec, llvm::sys::fs::OF_Text);
+        if (!ec) {
+            out << llvm::json::Value(llvm::json::Object{
+                {"judged", llvm::json::Array(Factory.judged)}}) << '\n';
+        }
+    }
     for (const auto &err : Factory.diagnostics.compileErrors) {
         tartarus::LintDiagnostic d;
         d.rule_id = "T-LINT-COMPILE";

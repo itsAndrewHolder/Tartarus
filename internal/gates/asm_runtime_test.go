@@ -63,7 +63,7 @@ func TestRuntimeAsmIsolation(t *testing.T) {
 			t.Errorf("%s: not named <name>.<arch>.S or <name>.asm", rel)
 			return nil
 		}
-		for _, d := range checkAsmFile(root, rel, header) {
+		for _, d := range checkAsmFile(readAsm(t, root, rel), rel, header) {
 			t.Errorf("%s:%d %s: %s", d.File, d.Line, d.RuleID, d.Message)
 		}
 		return nil

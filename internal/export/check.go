@@ -534,7 +534,7 @@ func (opts Options) stage(dir, ver string, own *carriedSlice, deps []*carriedSli
 	cxx := contract.IsCxxTier(own.m.EffectiveCompliance())
 	// The C99 consumer header is no Tier 0 artifact (CP 5.11, Rule 8.14), and
 	// adopted code is judged by its ratchet, not by Layer 1.
-	if opts.Std == "c89" && own.m.Mode != contract.ModeAdopted {
+	if !opts.inlineC99 && own.m.Mode != contract.ModeAdopted {
 		var back []*carriedSlice
 		var err error
 		if opts.Modular {
@@ -843,8 +843,8 @@ func (opts Options) stagePrograms(dir, ver string, own *carriedSlice, deps []*ca
 		return nil, err
 	}
 	args := []string{}
-	if opts.Std == "c99" {
-		args = append(args, "-std=c99")
+	if opts.Std != "c89" { // C89 text is built as a plain cc reads it
+		args = append(args, "-std="+opts.Std)
 	}
 	if contract.UsesSync(own.m, opts.resolved) {
 		args = append(args, "-pthread")
@@ -995,7 +995,7 @@ func (opts Options) stageAmalgamSupport(dir, ver string, own *carriedSlice, deps
 			}
 		}
 		o := opts
-		o.SliceDir, o.OutDir, o.Restrict, o.Std = d.dir, filepath.Join(dir, "deps"), false, "c89"
+		o.SliceDir, o.OutDir, o.Restrict, o.inlineC99 = d.dir, filepath.Join(dir, "deps"), false, false
 		_, build, err := exportAmalgamated(o, ver, d, sub, nil)
 		if err != nil {
 			return out, err

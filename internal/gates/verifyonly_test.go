@@ -47,7 +47,7 @@ func TestVerifyPart(t *testing.T) {
 	if got := pick(size); !slices.Equal(got, []string{"L4-clang-O2", "L4-gcc-O2", "L4-musl", "L4-win-llp64"}) {
 		t.Errorf("L4-size runs %v", got)
 	}
-	if got := pick(diff); !slices.Equal(got, []string{"L4-clang-O2", "L4-gcc-O2"}) {
+	if got := pick(diff); !slices.Equal(got, []string{"L4-clang-O0", "L4-clang-O2", "L4-gcc-O0", "L4-gcc-O2"}) {
 		t.Errorf("L4-diff-exec runs %v", got)
 	}
 	// A probe is a faulty program: the size budget never measures it (CP 9.13c).

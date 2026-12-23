@@ -305,7 +305,7 @@ func exportAmalgamated(opts Options, ver string, own *carriedSlice, deps []*carr
 	typesText := tb.String()
 
 	protoSection := api.protos
-	if opts.Std == "c99" {
+	if opts.inlineC99 {
 		protoSection = removeProtoBlocks(protoSection, inlineNames)
 	}
 
@@ -318,17 +318,17 @@ func exportAmalgamated(opts Options, ver string, own *carriedSlice, deps []*carr
 		hb.WriteString(protoSection)
 		hb.WriteString("\n\n")
 	}
-	if opts.Std == "c99" {
+	if opts.inlineC99 {
 		hb.WriteString(inlineDefinitions(mine))
 	} else {
 		hb.WriteString(inlinePrototypes(undeclared))
 	}
 	fmt.Fprintf(&hb, "#endif /* %s */\n", guard)
 
-	// The .hpp carries the static inline definitions itself when the C89
+	// The .hpp carries the static inline definitions itself when the C
 	// header has only prototypes, so C++ consumers keep the inlined code.
 	hppPrelude := ""
-	if opts.Std == "c89" && len(mine) > 0 {
+	if !opts.inlineC99 && len(mine) > 0 {
 		hppPrelude = typesText + inlineDefinitions(mine)
 	}
 	hpp := CppConsumerHeader(banner, m.Name, m.Name+".h", guard, []string{"stddef.h", "limits.h"}, hppPrelude)
@@ -382,7 +382,7 @@ func exportAmalgamated(opts Options, ver string, own *carriedSlice, deps []*carr
 		ob.WriteString(fileMark(f.name) + joinedText(f.text, false, joined) + "\n\n")
 	}
 	ownCode := ob.String()
-	if opts.Std == "c99" {
+	if opts.inlineC99 {
 		// The C99 header defines them static inline: no TU may also see an
 		// external definition of the same name.
 		if ownCode, err = removeInlineDefinitions(ownCode, mine); err != nil {

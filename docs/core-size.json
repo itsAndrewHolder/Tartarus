@@ -31,6 +31,8 @@
    "lanes": {
     "dos16": {"text": 829, "rodata": 0, "data": 0, "bss": 0},
     "leon3-bare": {"text": 724, "rodata": 0, "data": 0, "bss": 8},
+    "win-llp64-clang-cl": {"text": 524, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 448, "rodata": 64, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 294, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 294, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 294, "rodata": 0, "data": 0, "bss": 0}
@@ -224,6 +226,8 @@
    "lanes": {
     "dos16": {"text": 282, "rodata": 0, "data": 0, "bss": 0},
     "leon3-bare": {"text": 252, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 360, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 320, "rodata": 32, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 391, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 201, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 201, "rodata": 0, "data": 0, "bss": 0}
@@ -248,6 +252,8 @@
    "lanes": {
     "dos16": {"text": 4427, "rodata": 8, "data": 0, "bss": 0},
     "leon3-bare": {"text": 5092, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 6347, "rodata": 4, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 5536, "rodata": 48, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 4756, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 5111, "rodata": 8, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 5111, "rodata": 8, "data": 0, "bss": 0}
@@ -272,6 +278,8 @@
    "lanes": {
     "dos16": {"text": 2299, "rodata": 0, "data": 0, "bss": 0},
     "leon3-bare": {"text": 2928, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 3342, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 2416, "rodata": 32, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 2400, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 2435, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 2435, "rodata": 0, "data": 0, "bss": 0}
@@ -348,6 +356,8 @@
    "lanes": {
     "dos16": {"text": 290, "rodata": 0, "data": 0, "bss": 0},
     "leon3-bare": {"text": 316, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 420, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 368, "rodata": 32, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 403, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 341, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 341, "rodata": 0, "data": 0, "bss": 0}
@@ -372,6 +382,8 @@
    "lanes": {
     "dos16": {"text": 3868, "rodata": 10, "data": 4, "bss": 4},
     "leon3-bare": {"text": 3668, "rodata": 4, "data": 0, "bss": 12},
+    "win-llp64-clang-cl": {"text": 5223, "rodata": 16, "data": 0, "bss": 16},
+    "win-llp64-mingw": {"text": 4464, "rodata": 48, "data": 0, "bss": 16},
     "x86_64-clang": {"text": 3885, "rodata": 0, "data": 0, "bss": 48},
     "x86_64-gcc": {"text": 3638, "rodata": 0, "data": 8, "bss": 72},
     "x86_64-musl": {"text": 3638, "rodata": 0, "data": 8, "bss": 72}
@@ -383,6 +395,8 @@
    "lanes": {
     "dos16": {"text": 4653, "rodata": 0, "data": 0, "bss": 0},
     "leon3-bare": {"text": 3532, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 5513, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 4688, "rodata": 32, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 3286, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 3405, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 3405, "rodata": 0, "data": 0, "bss": 0}
@@ -407,6 +421,8 @@
    "lanes": {
     "dos16": {"text": 3493, "rodata": 4, "data": 0, "bss": 0},
     "leon3-bare": {"text": 4112, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 5131, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 4176, "rodata": 48, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 3876, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 4135, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 4135, "rodata": 0, "data": 0, "bss": 0}

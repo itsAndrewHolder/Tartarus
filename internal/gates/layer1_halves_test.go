@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"testing"
 
@@ -46,22 +47,41 @@ func TestLayer1Halves(t *testing.T) {
 // TestFastReusesHalf (CP 9.13e): check --fast replays the half it was given and
 // stores nothing for it.
 func TestFastReusesHalf(t *testing.T) {
-	stored := map[string]VerifyInvocation{
-		"layer1-tools": {Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}, {Name: "L1-c23-forward", Status: diag.StatusPass}}},
-		"layer1":       {Gates: []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusPass}}, Stack: &diag.StackReport{}},
+	m := &contract.Manifest{SchemaVersion: 2, Compliance: contract.CompliancePortable, Triage: "tartarus_core", Env: "hosted"}
+	dir := accountSlice(t, m)
+	stored := map[string]VerifyInvocation{"layer1-tools": {}, "layer1": {Stack: &diag.StackReport{}}}
+	want := []string{"L0-fast-mode"}
+	for gate, plan := range layer1Plans(dir, m, sdkPresent(), false) {
+		half := "layer1"
+		if layer1ToolGates[gate] {
+			half = "layer1-tools"
+		}
+		v := stored[half]
+		result := newAccount(gate, dir, plan)
+		result.saw(plan.items...)
+		v.Gates = append(v.Gates, result.result(func(*account) verdict { return verdict{} }).Gate)
+		stored[half] = v
+		want = append(want, gate)
 	}
-	response := RunVerifyFastWith(context.Background(), t.TempDir(), &contract.Manifest{Name: "s"}, stored, "")
+	before := map[string][]diag.GateResult{}
+	for half, v := range stored {
+		before[half] = slices.Clone(v.Gates)
+	}
+	response := RunVerifyFastWith(context.Background(), dir, m, stored, "")
 	var names []string
 	for _, g := range response.Report.Gates {
 		names = append(names, g.Name)
 	}
-	if want := []string{"L0-fast-mode", "L1-c23-forward", "L1-gcc", "L1-tartarus-lint"}; !slices.Equal(names, want) {
+	slices.Sort(names)
+	if slices.Sort(want); !slices.Equal(names, want) {
 		t.Errorf("gates %v, want %v", names, want)
 	}
 	if len(response.Invocations) != 0 || response.Report.Stack == nil || response.Report.Status != diag.StatusPass || !response.Uncacheable {
 		t.Errorf("replayed halves: %+v", response)
 	}
-	if stored["layer1"].Gates[0].Summary != "" {
-		t.Error("the replay marked the stored entry")
+	for half, v := range stored {
+		if !reflect.DeepEqual(v.Gates, before[half]) {
+			t.Errorf("the replay changed the stored half %s: %+v", half, v.Gates)
+		}
 	}
 }

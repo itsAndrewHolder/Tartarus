@@ -18,7 +18,7 @@ import (
 
 const staticCheckRule = "T-L1-STATIC-CHECK"
 
-func staticCheckLanes(m *contract.Manifest) []lanes.Lane {
+func staticCheckLanesWith(m *contract.Manifest, sdk bool) []lanes.Lane {
 	compliance := m.EffectiveCompliance()
 	crossLanes := asmCheckLanes(m)
 	var selected []lanes.Lane
@@ -40,7 +40,7 @@ func staticCheckLanes(m *contract.Manifest) []lanes.Lane {
 			}
 		case lanes.LaneWinLLP64MinGW, lanes.LaneWinLLP64ClangCL:
 			if Classify("L4-win-llp64", compliance).Mode == ModeSkip ||
-				(lane.Name == lanes.LaneWinLLP64ClangCL && !sdkPresent()) {
+				(lane.Name == lanes.LaneWinLLP64ClangCL && !sdk) {
 				continue
 			}
 		}
@@ -189,12 +189,14 @@ func staticCheckDiagnostic(m *contract.Manifest, lane, compiler string, index in
 	}
 }
 
-func runStaticChecks(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.Diagnostic, time.Duration) {
+// runStaticChecks compiles the manifest's static_checks on every lane the slice
+// has and enters each lane whose compiler accepted them without a word.
+func runStaticChecks(ctx context.Context, a *account, m *contract.Manifest) ([]diag.Diagnostic, time.Duration) {
 	if len(m.StaticChecks) == 0 {
 		return nil, 0
 	}
 	start := time.Now()
-	absoluteDir, err := filepath.Abs(sliceDir)
+	absoluteDir, err := filepath.Abs(a.sliceDir)
 	if err != nil {
 		return []diag.Diagnostic{staticCheckDiagnostic(m, "selection", "tartarus", -1, err.Error())}, time.Since(start)
 	}
@@ -206,6 +208,8 @@ func runStaticChecks(ctx context.Context, sliceDir string, m *contract.Manifest)
 		}
 		if finding := compileStaticCheckProbe(ctx, absoluteDir, m, lane, probe, indices); finding != nil {
 			findings = append(findings, *finding)
+		} else {
+			a.saw("static_checks:" + lane.Name)
 		}
 	}
 	return findings, time.Since(start)
@@ -228,10 +232,17 @@ func compileStaticCheckProbe(ctx context.Context, sliceDir string, m *contract.M
 	}
 	cc, args := staticCheckCommand(sliceDir, filepath.Base(src), lane, m)
 	res := runCmd(ctx, CompileTimeout, nil, dir, cc, args...)
-	if res.ExitCode == 0 {
+	said := strings.TrimSpace(res.Stdout + res.Stderr)
+	if res.ExitCode == 0 && !res.broken() && said == "" {
 		return nil
 	}
 	index, detail := staticCheckFailure(res, indices)
+	switch {
+	case res.broken():
+		detail = cc + " " + res.how()
+	case res.ExitCode == 0:
+		detail = cc + " ended without an error but said: " + firstLine(said)
+	}
 	finding := staticCheckDiagnostic(m, lane.Name, cc, index, detail)
 	return &finding
 }

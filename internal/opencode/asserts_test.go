@@ -41,3 +41,19 @@ func TestWriteFormalAssertion(t *testing.T) {
 		t.Error("bare form must not emit __CPROVER_assume")
 	}
 }
+
+// TestNativeAssertionKeepsLines (CP 9.13h): only an export wraps a long
+// statement. In a gate's build it stays on its line, since a sanitizer names
+// the lines of that build; fixture 65 was reported 16 lines too low.
+func TestNativeAssertionKeepsLines(t *testing.T) {
+	cond := "t_diff_compare_traces(&tr_reference, &tr_candidate, &result) == (t_i32)T_DIFF_ERR_COUNT"
+	source := []byte("    t_assert(" + cond + ");\n")
+	span := assertRange{Begin: 4, End: len(source) - 1}
+	for wrap, want := range map[bool]int{false: 0, true: 2} {
+		var b bytes.Buffer
+		writeNativeAssertion(&b, span, sites.Site{CondText: cond, ID: 0x5f28fbc3}, source, wrap)
+		if got := strings.Count(b.String(), "\n"); got != want {
+			t.Errorf("wrap %v: %d line ends inside the statement, want %d:\n%s", wrap, got, want, b.String())
+		}
+	}
+}

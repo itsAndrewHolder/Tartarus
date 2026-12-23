@@ -2,7 +2,6 @@ package gates
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -57,14 +56,14 @@ const gnuInventoryGate = "L1-gnu-inventory"
 
 // runL1GNUInventory counts GNU extension uses in a Tier 3 (gnu*) slice and
 // emits informational findings plus a structured inventory (CP 4.5, U7).
-func runL1GNUInventory(sliceDir string, m *contract.Manifest) (gateOutput, []diag.GNUInventoryEntry) {
+func runL1GNUInventory(a *account, m *contract.Manifest) (verdict, []diag.GNUInventoryEntry) {
 	start := time.Now()
-	g := diag.GateResult{Name: gnuInventoryGate, Status: diag.StatusPass}
+	var v verdict
 
 	byKind := make(map[string][]string)
 	var ds []diag.Diagnostic
 
-	files := append(append([]string{m.Header}, m.AllSources()...), m.GeneratedHeaders()...)
+	files := withIncluded(a.sliceDir, m, append(append([]string{m.Header}, m.AllSources()...), m.GeneratedHeaders()...))
 	seen := make(map[string]bool)
 	for _, rel := range files {
 		if rel == "" {
@@ -75,11 +74,11 @@ func runL1GNUInventory(sliceDir string, m *contract.Manifest) (gateOutput, []dia
 			continue
 		}
 		seen[clean] = true
-		b, err := os.ReadFile(filepath.Join(sliceDir, clean))
-		if err != nil {
+		text, ok := a.readText(filepath.ToSlash(clean), filepath.Join(a.sliceDir, clean))
+		if !ok {
 			continue
 		}
-		for kind, lines := range scanGNUExtensions(string(b)) {
+		for kind, lines := range scanGNUExtensions(text) {
 			for _, ln := range lines {
 				loc := fmt.Sprintf("%s:%d", filepath.ToSlash(clean), ln)
 				byKind[kind] = append(byKind[kind], loc)
@@ -115,10 +114,10 @@ func runL1GNUInventory(sliceDir string, m *contract.Manifest) (gateOutput, []dia
 		})
 	}
 	if total == 0 {
-		g.Summary = "0 GNU extensions (MISRA C:2025 claim intact)"
+		v.summary = "0 GNU extensions (MISRA C:2025 claim intact)"
 	} else {
-		g.Summary = fmt.Sprintf("%d GNU extension use(s): %s", total, strings.Join(kinds, ", "))
+		v.summary = fmt.Sprintf("%d GNU extension use(s): %s", total, strings.Join(kinds, ", "))
 	}
-	g.DurationMs = time.Since(start).Milliseconds()
-	return gateOutput{Gate: g, Diags: ds}, inv
+	v.ms, v.records = time.Since(start).Milliseconds(), ds
+	return v, inv
 }

@@ -535,6 +535,9 @@ func validateRelPath(sliceDir, rel string) error {
 	if filepath.IsAbs(rel) {
 		return fmt.Errorf("path %q must be relative to slice directory", rel)
 	}
+	if strings.Contains(rel, ":") {
+		return fmt.Errorf("path %q holds a colon, which no file name on Windows can", rel)
+	}
 	clean := filepath.Clean(rel)
 	if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return fmt.Errorf("path %q escapes slice directory", rel)
@@ -706,6 +709,9 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 	// not portable, and validate the v2-only contract fields.
 	if m.Triage == "foreign_quarantine" && m.Compliance != "" {
 		return fmt.Errorf("compliance %q is forbidden when triage is 'foreign_quarantine': quarantining a slice forfeits its compliance tier", m.Compliance)
+	}
+	if m.Triage == "foreign_quarantine" && len(m.StaticChecks) > 0 {
+		return fmt.Errorf("static_checks are not compiled when triage is 'foreign_quarantine': put them into the slice that calls it")
 	}
 	compliance := m.EffectiveCompliance()
 	if !ValidCompliance(compliance) {

@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "initdeep",
+  "purpose": "Negative test fixture 142_c11_init_depth (CP 9.13h): a mutex is locked ten calls below the function that forgot to initialize it, so L1-tartarus-lint must report Rule 22.14 however deep the use sits.",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 mutex negative fixture (CP 9.13h)",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "initdeep.h",
+  "sources": [
+    "initdeep.c"
+  ],
+  "tests": [
+    "test_initdeep.c"
+  ],
+  "formal_harnesses": []
+}

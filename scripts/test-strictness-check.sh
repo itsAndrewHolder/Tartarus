@@ -399,6 +399,14 @@ sign_all
 gitc "$B" add -A || fail "git add ledger"
 gitc "$B" commit -qm ledger || fail "git commit ledger"
 
+# release: what T has committed is the base of what follows, as after a release
+# (CP 9.13h: on main the base is the last v* tag before HEAD).
+release() {
+    gitc "$T" tag -f v0.0.1 >/dev/null || fail "git tag"
+    gitc "$T" commit -q --allow-empty -m next || fail "git commit next"
+}
+release
+
 fresh() {
     rm -rf "$WORK/t"
     cp -R "$B" "$WORK/t"
@@ -421,6 +429,34 @@ mkdir -p "$WORK/nogit"
 "$CHECK" --root "$T" --bypass >"$WORK/out" 2>&1; rc=$?
 [ "$rc" -eq 2 ] || fail "unknown option exit 2 (got $rc)"
 set -e
+
+# --- 2b. On main itself the last release is a base beside HEAD (CP 9.13h) ---
+fresh; gitc "$T" tag -d v0.0.1 || fail "tag -d"
+subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+gitc "$T" commit -qam "loosen on main" || fail "commit on main"
+expect_fail "committed loosening on main" "LOOSENING a "
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+gitc "$T" commit -qam "loosen on main" || fail "commit on main"
+gitc "$T" commit -q --allow-empty -m "one more" || fail "commit on main"
+expect_fail "older loosening on main" "LOOSENING a "
+gitc "$T" tag v0.0.2 || fail "tag"
+expect_fail "loosening under a new tag" "LOOSENING a "
+git clone -q --depth 1 "file://$T" "$WORK/shallow" 2>/dev/null || fail "shallow clone"
+set +e
+"$CHECK" --root "$WORK/shallow" >"$WORK/out" 2>&1; rc=$?
+set -e
+[ "$rc" -eq 2 ] || fail "main without its history exits 2 (got $rc)"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "partial"' '"status": "enforced"'
+gitc "$T" commit -qam "tighten on main" || fail "commit on main"
+expect_pass "tightening on main" "TIGHTENED a "
+gitc "$T" checkout -q HEAD^ -- docs/misra/coverage.json || fail "checkout the old table"
+expect_fail "gain since the release taken back on main" "LOOSENING a .* enforced -> partial"
+fresh; gitc "$T" rm -q docs/allowed_signers || fail "rm the signers"
+gitc "$T" commit -qm unsigned || fail "commit no signers"; release
+cp "$B/docs/allowed_signers" "$T/docs/allowed_signers"
+gitc "$T" add -A && gitc "$T" commit -qm signers || fail "commit the signers"
+printf 'andrew %s\n' "$(cut -d' ' -f1,2 "$WORK/other.pub")" >"$T/docs/allowed_signers"
+expect_fail "signer key of main" "signer $(ssh-keygen -lf "$WORK/key.pub" | cut -d' ' -f2) from base"
 
 # --- 3. Kinds a-i: loosening detected, tightening passes, signed entry passes ---
 # (a) coverage.json
@@ -460,6 +496,7 @@ expect_pass "kind c tightening" "TIGHTENED c"
 fresh; printf 'package gates\n\nvar t = []string{"-Wshadow"}\n' >"$T/internal/gates/flags_test.go"
 gitc "$T" add internal/gates/flags_test.go
 gitc "$T" commit -qm "test file"
+release
 rm "$T/internal/gates/flags_test.go"
 expect_pass "kind c ignores test files"
 
@@ -509,6 +546,7 @@ repin_base() {
     printf '{"slice": "t_b", "header_hash": "h", "dep_locks": {"t_a": "a1"}, "lock_digest": "b1"}\n' >"$T/core/t_b/.tartarus-lock.json"
     gitc "$T" add -A || fail "git add locks"
     gitc "$T" commit -qm locks || fail "git commit locks"
+    release
 }
 repin_base
 printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.json"
@@ -560,7 +598,7 @@ spent_base() { # the count is in the base itself
     mkdir -p "$T/testdata/fx"
     printf '{"name": "fx"}\n' >"$T/testdata/fx/tartarus.json"
     spent_lock testdata/fx 0
-    spent_commit
+    spent_commit; release
     gitc "$T" checkout -qb work || fail "git checkout spent"
 }
 spent_base; expect_pass "spent count unchanged"
@@ -580,7 +618,7 @@ spent_base; spent_lock testdata/fx ''
 expect_fail "kind e spent count of a fixture" "LOOSENING e testdata/fx/.tartarus-lock.json:0 amendments_spent 0 -> removed"
 rm -r "$T/testdata/fx"; expect_pass "a retired fixture takes its lock along"
 # Recorded on the branch only: the base has no count yet.
-fresh; spent_lock core/t_a ''; spent_commit; gitc "$T" checkout -qb work || fail "git checkout spent 2"
+fresh; spent_lock core/t_a ''; spent_commit; release; gitc "$T" checkout -qb work || fail "git checkout spent 2"
 spent_lock core/t_a 5; expect_pass "first count recorded"
 spent_commit; spent_lock core/t_a 1; spent_commit
 expect_fail "kind e count of this branch lowered" "LOOSENING e core/t_a/.tartarus-lock.json:3 amendments_spent 5 -> 1"
@@ -662,6 +700,7 @@ in_base() { # <id>
     sign_all
     gitc "$T" add -A || fail "git add in_base"
     gitc "$T" commit -qm "in base" || fail "git commit in_base"
+    release
 }
 # A const-held slice name compared with ==.
 fresh; printf 'package gates\n\nconst heldSlice = "t_a"\n\nfunc h(s string) bool { return s == heldSlice }\n' \
@@ -742,6 +781,77 @@ fresh; subst "$T/docs/misra/own-findings.json" ',
    "note": "runtime"
   }' ''
 expect_pass "kind h tightening" "TIGHTENED h"
+# The gates without an account (CP 9.13h): the base has no list yet, so every
+# version since then counts, and no later commit can add a gate to it.
+fresh; gitc "$T" checkout -qb work || fail "checkout work"
+list() {
+    printf '{"entries": [' >"$T/docs/gates-without-account.json"
+    sep=
+    for gate; do printf '%s{"file": "c.go", "note": "%s"}' "$sep" "$gate"; sep=', '; done >>"$T/docs/gates-without-account.json"
+    printf ']}\n' >>"$T/docs/gates-without-account.json"
+    printf '//go:embed gates-without-account.json\nvar GatesWithoutAccount []byte\n' >"$T/docs/embed.go"
+}
+commit_list() {
+    list "$@"; gitc "$T" add -A && gitc "$T" commit -qm "list $*" || fail "commit the list $*"
+}
+list L2-a L2-b; expect_pass "kind h first version of the gate list"
+gitc "$T" add -A && gitc "$T" commit -qm list || fail "commit the list"
+expect_pass "kind h committed gate list"
+list L2-a; expect_pass "kind h shorter gate list" "TIGHTENED h .*L2-b"
+list L2-a L2-b L2-c
+expect_fail "kind h gate added to the list" "LOOSENING h docs/gates-without-account.json:.*L2-c"
+gitc "$T" commit -qam longer || fail "commit the longer list"
+expect_fail "kind h committed longer gate list" "LOOSENING h docs/gates-without-account.json:.*L2-c"
+gitc "$T" rm -q docs/gates-without-account.json && gitc "$T" commit -qm gone || fail "commit no list"
+list L2-a L2-b L2-c; gitc "$T" add -A && gitc "$T" commit -qm again || fail "commit the list again"
+expect_fail "kind h gate list committed anew" "LOOSENING h docs/gates-without-account.json:.*L2-c"
+list L2-a L2-b; printf '%s\n' '}' >>"$T/docs/gates-without-account.json"
+expect_fail "kind h broken gate list" "LOOSENING h docs/gates-without-account.json:.*unparseable"
+list L2-a L2-b; subst "$T/docs/gates-without-account.json" ']}' '], "Entries": [{"file": "c.go", "note": "L2-c"}]}'
+expect_fail "kind h second gate list" 'LOOSENING h docs/gates-without-account.json:.*key "Entries"'
+list L2-a L2-b; subst "$T/docs/gates-without-account.json" '"note": "L2-b"' '"note": "L2-b", "Note": "L2-c"'
+expect_fail "kind h second gate in one entry" 'LOOSENING h docs/gates-without-account.json:.*key "Note"'
+list L2-a L2-b; subst "$T/docs/gates-without-account.json" '"note": "L2-b"' '"note": "L2-c", "note": "L2-b"'
+expect_fail "kind h one key twice" 'LOOSENING h docs/gates-without-account.json:.*key "note"'
+rm "$T/docs/gates-without-account.json"
+expect_fail "kind h gate list under another name" "LOOSENING h docs/gates-without-account.json:0 gone"
+list L2-a L2-b; subst "$T/docs/embed.go" gates-without gates-without-an
+expect_fail "kind h Go reads another list" "LOOSENING h docs/embed.go:0 does not embed"
+list L2-a L2-b
+{ echo '/*'; cat "$T/docs/embed.go"; printf '*/\n//go:embed other.json\nvar GatesWithoutAccount []byte\n'; } >"$WORK/embed.go"
+cp "$WORK/embed.go" "$T/docs/embed.go"
+expect_fail "kind h the right list in a comment" "LOOSENING h docs/embed.go:0 does not embed"
+sed 's/^var GatesWithoutAccount/var other/' "$T/docs/embed.go" | sed '/other.json/d' >"$WORK/embed.go"
+cp "$WORK/embed.go" "$T/docs/embed.go"
+expect_fail "kind h the right list for another name" "LOOSENING h docs/embed.go:0 does not embed"
+fresh; gitc "$T" checkout -qb work || fail "checkout work"
+commit_list L2-a L2-b; commit_list L2-a; list L2-a L2-b
+expect_fail "kind h gate back on the list" "LOOSENING h docs/gates-without-account.json:.*L2-b"
+gitc "$T" rm -qf docs/gates-without-account.json && gitc "$T" commit -qm gone || fail "commit no list"
+commit_list L2-a
+expect_fail "kind h list back after a commit without it" "LOOSENING h docs/gates-without-account.json:.*L2-a"
+fresh; gitc "$T" checkout -qb work || fail "checkout work"
+commit_list L2-a L2-b; gitc "$T" checkout -qb side || fail "checkout side"
+commit_list L2-a L2-b L2-c; gitc "$T" checkout -q work || fail "checkout work again"
+gitc "$T" merge -q --no-ff -m merge side || fail "merge side"
+expect_fail "kind h longer list from a side branch" "LOOSENING h docs/gates-without-account.json:.*L2-c"
+fresh; gitc "$T" checkout -qb work || fail "checkout work"
+commit_list L2-a L2-b; gitc "$T" branch side || fail "branch side"
+commit_list L2-a; gitc "$T" checkout -q side || fail "checkout side"
+gitc "$T" merge -q --no-ff -s ours -m merge work || fail "merge that keeps the older list"
+expect_fail "kind h older list kept by a merge" "LOOSENING h docs/gates-without-account.json:.*L2-b"
+fresh; gitc "$T" checkout -qb side || fail "checkout side"
+gitc "$T" commit -q --allow-empty -m side && gitc "$T" checkout -qb work HEAD^ || fail "two branches"
+gitc "$T" merge -q --no-ff --no-commit side || fail "merge without a commit"
+commit_list L2-a; expect_pass "kind h gate list born in a merge"
+list L2-a L2-b
+expect_fail "kind h gate added to a list born in a merge" "LOOSENING h docs/gates-without-account.json:.*L2-b"
+fresh; commit_list L2-a; release; gitc "$T" checkout -qb work || fail "checkout work"
+expect_pass "kind h gate list of the base"
+list L2-a L2-b
+expect_fail "kind h gate added to the list of the base" "LOOSENING h docs/gates-without-account.json:.*L2-b"
+rm "$T/docs/gates-without-account.json"
+expect_fail "kind h gate list of the base gone" "LOOSENING h docs/gates-without-account.json:0 gone"
 
 # (i) verdict constants
 fresh; subst "$T/internal/gates/limits.go" '5 * time.Minute' '10 * time.Minute'
@@ -855,12 +965,12 @@ fresh; rm "$T/core/t_a/tartarus.json"
 expect_fail "kind e manifest removed" "LOOSENING e core/t_a/tartarus.json:0 manifest removed"
 fresh; subst "$T/core/t_a/tartarus.json" '"memory": "no_alloc",' '"memory": "no_alloc",
   "quarantine_caps": {"max_shell_loc": 10},'
-gitc "$T" commit -qam caps
+gitc "$T" commit -qam caps; release
 subst "$T/core/t_a/tartarus.json" '"max_shell_loc": 10' '"max_shell_loc": 20'
 expect_fail "kind e quarantine_caps raised" "LOOSENING e .*quarantine_caps.max_shell_loc 10 -> 20"
 fresh; subst "$T/internal/gates/limits.go" 'CompileTimeout = 5 * time.Minute' 'CompileTimeout = 5 *
 		time.Minute'
-gitc "$T" commit -qam multiline
+gitc "$T" commit -qam multiline; release
 subst "$T/internal/gates/limits.go" '		time.Minute' '		time.Hour'
 expect_fail "kind i multi-line constant" "LOOSENING i .*CompileTimeout 5 \\* time.Minute -> 5 \\* time.Hour"
 fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "unenforced"'

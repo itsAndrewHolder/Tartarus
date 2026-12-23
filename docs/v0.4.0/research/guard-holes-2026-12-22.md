@@ -1,51 +1,70 @@
 # Holes in guards we trust (2026-12-22)
 
 Two reviews looked for checks that pass although their tool failed, found nothing to read, or
-compared nothing; a third checked their rows. **Nothing here is fixed yet.** No core is known to be wrong because of it: the
-cores also pass the other gates. "Run" means the hole was shown by running our code on a small
-input; "read" means the lines were read and say so.
+compared nothing; a third checked their rows. **CP 9.13h closed the 17 rows, the 7 script rows and
+the first two runtime rows** (row 1 was already closed in CP 9.13f); the last column names the test
+that fails without the repair. No core changed its verdict. "Run" means the hole was shown by
+running our code on a small input; "read" means the lines were read and say so.
 
-## Open holes
+## The gates
 
-| # | Where | What passes unnoticed | Shown by | Who else would see it |
-| :- | :- | :- | :- | :- |
-| 1 | `tools/tartarus-lint/src/main.cpp`: the result of `Tool.run` is dropped | A file that does not compile gives an empty list of findings and exit 0 (findings made before the error are kept) | run | The compilers, for that file; nobody for the lint's own rules |
-| 2 | `ParseCppcheckXMLForSlice` (`internal/diag/diag.go`) with `L1-cppcheck-misra` | Exit 0 without the XML result, as when an addon dies: no finding, no error | run (parser), read (gate) | Partly the lint and clang-tidy |
-| 3 | `testFileLooksNonVacuous` (`internal/gates/layer0.go`) | On a greenfield slice, an amended test that is only `int result = 0; return result;` counts as a test | run | Nobody, if the test still calls every function |
-| 4 | `RunDiffExec` (`internal/gates/diff.go`) | One trace "compared with nothing" is a pass, and two empty traces agree; the `-O0` builds record no trace at all | read | A lane that fails by itself |
-| 5 | `BuildRatchetBaseline` (`internal/contract/ratchet.go`) | On brownfield code a timeout of the lint, cppcheck or clang-tidy is stored as old debt, and later runs turn that gate to pass | read | Nobody |
-| 6 | Brownfield baseline (`internal/gates/layer0.go`, `verify.go`) | A legacy program that emits no event is accepted, and the comparison with it is left out | read | An oracle, if one is configured |
-| 7 | `adopt-gcc-analyzer` (`internal/gates/adopted.go`) | The analyzer is killed or times out: the gate passes with the findings it had, perhaps none | read | Sanitizers, on the paths that run |
-| 8 | `runL4GCCAnalyzer` (`internal/gates/layer4.go`) | On GNU tiers, every analyzer warning except four kinds, when GCC exits 0 | read | MSan and others, on the paths that run |
-| 9 | `ParseLSanLeakCount` (`internal/gates/adopted.go`) | Two leak reports, of 1 and of 100 blocks, count as 1, so a stored debt of 1 hides the 100 | run | Nobody |
-| 10 | `audit.Build` (`internal/audit/gcs.go`) | A gate that failed because its tool failed, and said so in a finding, is evidence if the rule's name does not end in one of five words (`T-CLANG-TIDY` for a timeout) | read | The check itself still fails |
-| 11 | `audit --gcs --report` | A saved report that was cut at `--max-diagnostics` is accepted, although it says that it was cut | read | A live audit |
-| 12 | `LoadReview` (`internal/contract/review.go`) | A review attestation with empty evidence | read | Nobody; writing one is refused, reading is not |
-| 13 | `buildSummaries` (`tools/tartarus-lint/src/concurrency.cpp`) | A lock taken more than eight calls deep; the lint stops without saying so | read | TSan, on the paths that run |
-| 14 | `runLockOrderMerge` (`internal/gates/lockorder.go`) | No lock-order file at all is an empty, clean result | run | TSan, on the paths that run |
-| 15 | `scanKernelFloat` (`internal/gates/kernel_float.go`) | `1e3`, `.5`, `2.` and `0x1p4` are not seen as floating point; `1.5` is | run | The compiler flag, unless the value is folded away |
-| 16 | `redPhaseProgram` (`internal/gates/layer0.go`) | A stub test that never started counts as a failing test | read | Layer 4, when the program still does not start |
-| 17 | `buildFaultClass` (`internal/gates/faultclass.go`) | A negative probe that must not compile is "caught" when the compiler is missing | read | The normal build, when the compiler is always missing |
+| # | Where | What passed unnoticed | Shown by | Who else would see it | Fails without the repair |
+| :- | :- | :- | :- | :- | :- |
+| 1 | `tools/tartarus-lint/src/main.cpp`: the result of `Tool.run` is dropped | A file that does not compile gives an empty list of findings and exit 0 (findings made before the error are kept) | run | The compilers, for that file; nobody for the lint's own rules | `TestLintFaultIsAFinding` (CP 9.13f), `TestLayer1ToolsMustAnswer` |
+| 2 | `ParseCppcheckXMLForSlice` (`internal/diag/diag.go`) with `L1-cppcheck-misra` | Exit 0 without the XML result, as when an addon dies: no finding, no error | run (parser), read (gate) | Partly the lint and clang-tidy | `TestCppcheckWithoutResultFails`, `TestCppcheckAnswerMustBeWhole` |
+| 3 | `testFileLooksNonVacuous` (`internal/gates/layer0.go`) | On a greenfield slice, an amended test that is only `int result = 0; return result;` counts as a test | run | Nobody, if the test still calls every function | `TestAmendedTestThatOnlyReturnsZeroIsVacuous` |
+| 4 | `RunDiffExec` (`internal/gates/diff.go`) | One trace "compared with nothing" is a pass, and two empty traces agree; the `-O0` builds record no trace at all | read | A lane that fails by itself | `TestDiffExecTracesEveryHostedLane`, `TestDiffExecLoneTraceIsNoPass` |
+| 5 | `BuildRatchetBaseline` (`internal/contract/ratchet.go`) | On brownfield code a timeout of the lint, cppcheck or clang-tidy is stored as old debt, and later runs turn that gate to pass | read | Nobody | `TestRatchetRefusesToolFailure`, `TestKilledToolIsNoStaticFinding` |
+| 6 | Brownfield baseline (`internal/gates/layer0.go`, `verify.go`) | A legacy program that emits no event is accepted, and the comparison with it is left out | read | An oracle, if one is configured | `TestBrownfieldSilentBaselineFails` |
+| 7 | `adopt-gcc-analyzer` (`internal/gates/adopted.go`) | The analyzer is killed or times out: the gate passes with the findings it had, perhaps none | read | Sanitizers, on the paths that run | `TestAdoptAnalyzerKilledFails` |
+| 8 | `runL4GCCAnalyzer` (`internal/gates/layer4.go`) | On GNU tiers, every analyzer warning except four kinds, when GCC exits 0 | read | MSan and others, on the paths that run | `TestGCCAnalyzerEveryWarningCounts` |
+| 9 | `ParseLSanLeakCount` (`internal/gates/adopted.go`) | Two leak reports, of 1 and of 100 blocks, count as 1, so a stored debt of 1 hides the 100 | run | Nobody | `TestLSanCountsEveryReport` |
+| 10 | `audit.Build` (`internal/audit/gcs.go`) | A gate that failed because its tool failed, and said so in a finding, is evidence if the rule's name does not end in one of five words (`T-CLANG-TIDY` for a timeout) | read | The check itself still fails | `TestGCSToolFaultByClassIsNoEvidence` |
+| 11 | `audit --gcs --report` | A saved report that was cut at `--max-diagnostics` is accepted, although it says that it was cut | read | A live audit | `TestAuditRefusesTruncatedReport` |
+| 12 | `LoadReview` (`internal/contract/review.go`) | A review attestation with empty evidence | read | Nobody; writing one is refused, reading is not | `TestLoadReviewRefusesEmptyEvidence` |
+| 13 | `buildSummaries` (`tools/tartarus-lint/src/concurrency.cpp`) | A lock taken more than eight calls deep; the lint stops without saying so. The thread rules (`checks_threads.cpp`) had the same limit | read | TSan, on the paths that run | `TestNegativeFixturesE2E/135_lock_depth` and `/142_c11_init_depth` |
+| 14 | `runLockOrderMerge` (`internal/gates/lockorder.go`) | No lock-order file at all is an empty, clean result | run | TSan, on the paths that run | `TestLintMergeNeedsAFileForEverySource` |
+| 15 | `scanKernelFloat` (`internal/gates/kernel_float.go`) | `1e3`, `.5`, `2.` and `0x1p4` are not seen as floating point; `1.5` is | run | The compiler flag, unless the value is folded away | `TestScanKernelFloatForms` |
+| 16 | `redPhaseProgram` (`internal/gates/layer0.go`) | A stub test that never started counts as a failing test | read | Layer 4, when the program still does not start | `TestRedPhaseProgramThatNeverStarted` |
+| 17 | `buildFaultClass` (`internal/gates/faultclass.go`) | A negative probe that must not compile is "caught" when the compiler is missing | read | The normal build, when the compiler is always missing | `TestBuildThatNeverRanIsNoCompileFault` |
 
-Not confirmed yet: the stack merge with a missing file (`internal/gates/stackgraph.go`), and the
-filter that takes any word in a header for an exported function (`internal/diag/diag.go`).
+Two more were not confirmed on that day. Both were real and are closed too: the stack merge with a
+missing file (`internal/gates/stackgraph.go`; `TestLintMergeNeedsAFileForEverySource`), and the
+filter that took any word in a header for an exported function (`internal/diag/diag.go`;
+`TestOnlyADeclarationIsAnExport`).
+
+### Found by the reviews of the repair (2026-12-23)
+
+One review attacked the new account with commands, another the last repairs and the guard script. What
+they got through is closed in the same card:
+
+| What passed unnoticed | Fails without the repair |
+| :- | :- |
+| Text in a file that no manifest list names (a private header, an included `.c`): a suppression, inline assembly, `tartarus_u64opt.h`; also an `#include` written with a comment, a spliced line, a digraph, a vertical tab, a byte order mark or a macro | `TestLayer1ReadsEveryTextOfTheSlice`, `TestIncludesOf` |
+| Inline assembly in a generated header, a proof harness, a benchmark or a spill program of a Tier 0 slice | `TestLayer1ReadsEveryTextOfTheSlice` |
+| A static check whose `when` fits no lane, and every one of a `foreign_quarantine` slice | `TestStaticCheckNeedsALane`; the manifest refuses the second |
+| A stored result, or a whole report, in which a planned gate is missing, was skipped or has another account | `TestEveryReportNeedsAccounts`, `TestEveryGateHasAPlanOrIsListed`, `TestCleanSliceOfEveryTier` |
+| A second list or a second name in `docs/gates-without-account.json` that only Go reads, a list that moved, and a gate that left the list and came back, also through a merge | `test-strictness-check.sh`, kind h |
+| The first repair of `strictness-check.sh` compared `main` with the last release only: a gain made since then could be taken back, and the signer's key was the old one | the same, section 2b |
+| `scripts/lint-runtimes.sh`: `null`, another file's answer, exit 1 without a finding, and a Cppcheck answer that could not be read | `TestLintRuntimesNeedsAnAnswer` |
 
 ## The same question for our scripts
 
-| Where | What passes unnoticed | Shown by |
-| :- | :- | :- |
-| `scripts/plan-coherence.sh`, the register check | Without the key `releases` in `docs/bug-classes.json`, jq fails, the pipe hides it, and no class is checked: "pass" | run |
-| `scripts/plan-coherence.sh`, the plan files | Without the key `plan_files` the loop reads nothing: "pass" | run |
-| `internal/e2e/affected.json` | A change of `testdata/misra25/expect.json` does not select `TestCWEClaimFixturesPinned`, which reads it | run |
-| `scripts/strictness-check.sh` | On `main` the default base is `HEAD`, so a committed loosening is not in the difference | read |
-| `scripts/lint-runtimes.sh` | A listed runtime file that gives no output is passed over | read |
-| `scripts/checkpoint-close.sh` | `docs/path.md` that could not be written again does not stop the close (the next drift check does) | read |
-| `assertHasDiag` (`internal/e2e/e2e_test.go`) | A fixture passes when its rule fires on another file or line than the planted one; five fixtures check the place | read |
+| Where | What passed unnoticed | Shown by | Fails without the repair |
+| :- | :- | :- | :- |
+| `scripts/plan-coherence.sh`, the register check | Without the key `releases` in `docs/bug-classes.json`, jq fails, the pipe hides it, and no class is checked: "pass" | run | `plan-coherence.sh --self-test`, cases `no-releases` to `broken-row` (every key of the register, `risks`, `stale_phrases` and `release_tokens` too) |
+| `scripts/plan-coherence.sh`, the plan files | Without the key `plan_files` the loop reads nothing: "pass" | run | the same, cases `no-plan_files` and `empty-plan-files` |
+| `internal/e2e/affected.json` | A change of `testdata/misra25/expect.json` does not select `TestCWEClaimFixturesPinned`, which reads it | run | `TestAffectedPinnedFixtures` |
+| `scripts/strictness-check.sh` | On `main` the default base is `HEAD`, so a committed loosening is not in the difference | read | `test-strictness-check.sh`, the cases on `main` |
+| `scripts/lint-runtimes.sh` | A listed runtime file that gives no output is passed over | read | `TestLintRuntimesNeedsAnAnswer` |
+| `scripts/checkpoint-close.sh` | `docs/path.md` that could not be written again does not stop the close (the next drift check does) | read | `test-checkpoint-close.sh`, test 13b |
+| `assertHasDiag` (`internal/e2e/e2e_test.go`) | A fixture passes when its rule fires on another file or line than the planted one; five fixtures check the place | read | `TestPlantedSites`; the function is gone, `assertFinding` wants the file, the line and the text |
 
 ## The runtimes under the verdicts
 
 Read on the same day: what in `arch/` and `include/` could turn a failing test into a pass. The
-first row was run on the image, the others were checked in the code.
+first row was run on the image, the others were checked in the code. CP 9.13h closed the first two
+(`138_dos_halt_canary`; `139_tsan_failed_cas` and `140_tsan_plain_atomic`); the others are open.
 
 | Where | What happens | Weight |
 | :- | :- | :- |

@@ -7,7 +7,25 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 )
 
-var kernelFloatRe = regexp.MustCompile(`\b(?:float|double|_Float(?:16|32|64|128|32x|64x))\b|\b[0-9]+\.[0-9]+(?:[eE][+-]?[0-9]+)?[fFlL]?\b`)
+// kernelTokenRe cuts a line into the tokens that matter here: an ellipsis, a
+// name, a number as the preprocessor reads it (digits, letters, points, signed
+// exponents and C23 digit separators), and any other character (CP 9.13h).
+var kernelTokenRe = regexp.MustCompile(`\.\.\.|[A-Za-z_]\w*|\.?[0-9](?:[eEpP][+-]|'\w|[\w.])*|.`)
+
+var kernelFloatTypeRe = regexp.MustCompile(`^(?:float|double|__float128|__fp16|_Float(?:16|32|64|128|32x|64x)|_Decimal(?:32|64|128))$`)
+
+// isFloatLiteral reports whether a number token is a floating constant: one
+// with a point or a decimal exponent, or a hexadecimal one with its "p".
+func isFloatLiteral(tok string) bool {
+	digits := strings.TrimPrefix(tok, ".")
+	if digits == "" || digits[0] < '0' || digits[0] > '9' {
+		return false
+	}
+	if low := strings.ToLower(tok); strings.HasPrefix(low, "0x") {
+		return strings.Contains(low, "p")
+	}
+	return strings.ContainsAny(tok, ".eE")
+}
 
 type kernelFloatHit struct {
 	Line  int
@@ -33,8 +51,11 @@ func scanKernelFloat(src string) []kernelFloatHit {
 		if strings.TrimSpace(code) == "" {
 			continue
 		}
-		if tok := kernelFloatRe.FindString(code); tok != "" {
-			hits = append(hits, kernelFloatHit{Line: i + 1, Token: tok})
+		for _, tok := range kernelTokenRe.FindAllString(code, -1) {
+			if kernelFloatTypeRe.MatchString(tok) || isFloatLiteral(tok) {
+				hits = append(hits, kernelFloatHit{Line: i + 1, Token: tok})
+				break
+			}
 		}
 	}
 	return hits

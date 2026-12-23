@@ -75,7 +75,7 @@ func TestAsmFixtures(t *testing.T) {
 			if code == 0 || rep.Status == diag.StatusPass {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
-			assertHasDiag(t, rep, tc.gate, tc.ruleID)
+			assertFinding(t, rep, plantedSites[tc.dir]...)
 		})
 	}
 }

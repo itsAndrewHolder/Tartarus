@@ -67,7 +67,7 @@ func TestRunDiffExecPrograms(t *testing.T) {
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=3"}, Program: "test_b.c"},
 		{Gate: "L2-dos", Arch: "dos16", Ran: true, DiffLines: same, Program: "test_a.c"},
 		{Gate: "L3-sparc-user", Arch: "sparc32", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=3"}, Program: "test_b.c"},
-	})
+	}, nil)
 	if ok.Gate.Status != diag.StatusPass || len(ok.Diags) != 0 {
 		t.Fatalf("per-program diff: %+v", ok)
 	}
@@ -78,7 +78,7 @@ func TestRunDiffExecPrograms(t *testing.T) {
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, DiffLines: same, Program: "test_a.c"},
 		{Gate: "L2-dos", Arch: "dos16", Ran: true, DiffLines: same, Program: "test_a.c"},
 		{Gate: "L3-sparc-user", Arch: "sparc32", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=3"}, Program: "test_b.c"},
-	})
+	}, nil)
 	if lone.Gate.Status != diag.StatusPass || !strings.Contains(lone.Gate.Summary, "compared with nothing") {
 		t.Errorf("lone program: %+v", lone.Gate)
 	}
@@ -86,7 +86,7 @@ func TestRunDiffExecPrograms(t *testing.T) {
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, DiffLines: same, Program: "test_a.c"},
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=3"}, Program: "test_b.c"},
 		{Gate: "L3-sparc-user", Arch: "sparc32", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=4"}, Program: "test_b.c"},
-	})
+	}, nil)
 	if bad.Gate.Status != diag.StatusFail || len(bad.Diags) != 1 || !strings.HasPrefix(bad.Diags[0].Message, "[test_b.c] ") {
 		t.Errorf("divergence: %+v", bad)
 	}

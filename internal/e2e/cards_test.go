@@ -449,7 +449,7 @@ func TestMigrateE2E(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("a weaker tier passes:\n%s", raw)
 	}
-	assertHasDiag(t, check, "", contract.TierRegressionRuleID)
+	assertFinding(t, check, planted{"L0-manifest", contract.TierRegressionRuleID, "", 0, `slice "mc99" recorded best tier "portable" .* declares tier "c99_strict"`})
 }
 
 // TestGeneratedFindingE2E (CP 4.7; standing since CP 9.13c): a finding in a
@@ -465,34 +465,6 @@ func TestGeneratedFindingE2E(t *testing.T) {
 	}) {
 		t.Fatalf("want a finding in parser.c that names parser.y:\n%s", raw)
 	}
-}
-
-// locatedNegatives (CP 9.13c): where a negative fixture's finding lies, for
-// the cards that promise more than the rule. The hint comes with every one.
-var locatedNegatives = map[string]located{
-	"32_kernel_float_fail":        {"kflt.c", 0, `float|double`},              // CP 4.6
-	"42_gnu_analyzer_double_free": {"g11df.c", 13, `double-.free`},            // CP 4.5
-	"52_cxx_source_as_c_tier":     {"", 0, `must have \.c extension`},         // CP 4.6b
-	"53_cbmc_cxx_assert_fail":     {"formal_cbmc_cxx.cpp", 9, `(?i)assert`},   // CP 4.6c
-	"133_assert_beside_asm":       {"formal_aba.c", 13, `t_assert condition`}, // CP 9.13d
-}
-
-type located struct {
-	file    string
-	line    int // 0: any line of the file but none
-	message string
-}
-
-func (w located) in(rep diag.Report, gate, rule string) bool {
-	for _, d := range rep.Diagnostics {
-		if d.Gate != gate || d.RuleID != rule || d.File != w.file || d.Hint == "" || !regexp.MustCompile(w.message).MatchString(d.Message) {
-			continue
-		}
-		if w.file == "" || w.line == 0 && d.Line > 0 || w.line == d.Line && w.line > 0 {
-			return true
-		}
-	}
-	return false
 }
 
 // TestCardCommandsE2E (CP 9.13c): what finished cards promised of a command

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -50,9 +51,10 @@ func tier0HeaderExternC(sliceDir string, m *contract.Manifest) *diag.Diagnostic 
 }
 
 var (
-	blockCommentRe  = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	lineCommentRe   = regexp.MustCompile(`//[^\n]*`)
-	nonZeroReturnRe = regexp.MustCompile(`\breturn\s+\(?(?:[1-9]|-|[A-Za-z_])`)
+	blockCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/`)
+	lineCommentRe  = regexp.MustCompile(`//[^\n]*`)
+	returnRe       = regexp.MustCompile(`\breturn\b([^;]*);`)
+	bareNameRe     = regexp.MustCompile(`^[A-Za-z_]\w*$`)
 )
 
 // builtProgram (CP 7.13b) is a test program L0 compiled, and its binary.
@@ -303,6 +305,14 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 				diffs := ExtractDiffLines(oRun.Stdout)
 				rep.OracleDiffLines = diffs
 				oracleGate.Summary = fmt.Sprintf("oracle exited 0 (%d T_DIFF events locked)", len(diffs))
+				if why := silentBaseline(m, diffs); why != "" {
+					oracleGate.Status, rep.Status = diag.StatusFail, diag.StatusFail
+					rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+						Gate: "L0-brownfield-oracle", Tool: "tartarus-oracle", RuleID: "T-L0-ORACLE-FAIL", Severity: "error",
+						Message: "The legacy characterization oracle ran, but " + why + ".",
+						Hint:    silentBaselineHint,
+					})
+				}
 			}
 		}
 		rep.Gates = append(rep.Gates, oracleGate)
@@ -331,9 +341,19 @@ func runBrownfieldContractGate(ctx context.Context, sliceDir, tmpDir, binPath st
 		diffs := ExtractDiffLines(baseRes.Stdout)
 		rep.OracleDiffLines = diffs
 		baseGate.Summary = fmt.Sprintf("baseline exited 0 (%d T_DIFF events captured)", len(diffs))
+		if why := silentBaseline(m, diffs); why != "" {
+			baseGate.Status, rep.Status = diag.StatusFail, diag.StatusFail
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				Gate: "L0-brownfield-baseline-tests", Tool: "tartarus-runner", RuleID: "T-L0-BASELINE-TEST-FAIL", Severity: "error",
+				Message: "The characterization tests passed against the baseline code, but " + why + ".",
+				Hint:    silentBaselineHint,
+			})
+		}
 	}
 	rep.Gates = append(rep.Gates, baseGate)
 }
+
+const silentBaselineHint = "Emit the results that the rewrite must keep with t_emit_u32, t_emit_i32 or t_emit_f64_bits in the tests."
 
 var nonVacuousAssertRe = regexp.MustCompile(`\b(?:t_assert|t_hot_assert)\s*\(`)
 
@@ -347,7 +367,53 @@ func testFileLooksNonVacuous(path string) (bool, error) {
 	if nonVacuousAssertRe.MatchString(stripped) {
 		return true, nil
 	}
-	return nonZeroReturnRe.MatchString(stripped), nil
+	return slices.ContainsFunc(returnRe.FindAllStringSubmatch(stripped, -1), func(m []string) bool {
+		return mayReturnNonZero(stripped, m[1])
+	}), nil
+}
+
+// mayReturnNonZero (CP 9.13h) reports whether "return expr;" can report a
+// failure. Zero in any spelling cannot, and neither can a variable of the file
+// that only ever holds zero; every other expression may.
+func mayReturnNonZero(src, expr string) bool {
+	expr = strings.TrimSpace(expr)
+	for strings.HasPrefix(expr, "(") && strings.HasSuffix(expr, ")") {
+		expr = strings.TrimSpace(expr[1 : len(expr)-1])
+	}
+	switch {
+	case expr == "", expr == "EXIT_SUCCESS", zeroRe.MatchString(expr):
+		return false
+	case !anyNameRe.MatchString(charRe.ReplaceAllString(expr, "0")):
+		return expr[0] == '-' || expr[0] >= '1' && expr[0] <= '9' // "0 + 0" and "!1" are zero, too
+	case !bareNameRe.MatchString(expr):
+		return true
+	}
+	name := regexp.QuoteMeta(expr)
+	set := regexp.MustCompile(`\b`+name+`\s*=([^=][^;,]*)`).FindAllStringSubmatch(src, -1)
+	if slices.ContainsFunc(set, func(m []string) bool { return !zeroRe.MatchString(strings.Trim(m[1], " \t\r\n()")) }) {
+		return true
+	}
+	// Changed without a plain "=": counted, or handed out by address.
+	if regexp.MustCompile(`(?:\+\+|--|&)\s*` + name + `\b|\b` + name + `\s*(?:\+\+|--|(?:[-+*/%&|^]|<<|>>)=)`).MatchString(src) {
+		return true
+	}
+	return len(set) == 0 // never set here: a macro or a constant, as EXIT_FAILURE
+}
+
+var (
+	zeroRe    = regexp.MustCompile(`^0[xX]?0*[uUlL]*$`)
+	anyNameRe = regexp.MustCompile(`\b[A-Za-z_]`)
+	charRe    = regexp.MustCompile(`'(?:\\.[0-9a-fA-F]*|[^'\\])'`)
+)
+
+// silentBaseline (CP 9.13h) says why a legacy run that printed no T_DIFF event
+// is no baseline: the rewrite would be compared with nothing. A quarantine
+// shell has no comparison at all (RunVerify), so its silence loses none.
+func silentBaseline(m *contract.Manifest, events []string) string {
+	if len(events) > 0 || m.Triage == "foreign_quarantine" {
+		return ""
+	}
+	return "it printed no T_DIFF event, so the rewrite would be compared with nothing"
 }
 
 // RunContract executes Layer 0B checks inside the sandbox:
@@ -458,6 +524,13 @@ func RunAmend(ctx context.Context, sliceDir string, m *contract.Manifest) diag.R
 				break
 			}
 			runRes := runCmd(ctx, TestRunTimeout, nil, tmpDir, b.bin)
+			if runRes.neverRan() {
+				amendGate.Status = diag.StatusFail
+				amendGate.Summary = progName(b.prog, i) + ": amended test did not start"
+				rep.Status = diag.StatusFail
+				rep.Diagnostics = append(rep.Diagnostics, neverRanDiag("L0-amend-nonvacuous", progName(b.prog, i), runRes))
+				continue
+			}
 			if runRes.TimedOut {
 				amendGate.Status = diag.StatusFail
 				amendGate.Summary = "amended test timed out"
@@ -588,6 +661,12 @@ func firstBin(built []builtProgram) string {
 	return built[0].bin
 }
 
+// neverRanDiag reports a test program that the system could not start.
+func neverRanDiag(gate, program string, res cmdResult) diag.Diagnostic {
+	return diag.Diagnostic{Gate: gate, Tool: "tartarus-runner", RuleID: "T-L0-INTERNAL", Severity: "error",
+		Message: fmt.Sprintf("Test program %s was built but could not be started: %v", program, res.Err)}
+}
+
 // redPhaseProgram runs one test program against the stub (CP 7.13b). It
 // passes when the run ends, without timing out, with a status other than
 // the program's expected one; a program that must exit 0 keeps the
@@ -601,6 +680,10 @@ func redPhaseProgram(ctx context.Context, tmpDir string, b builtProgram) gateOut
 		Summary:    fmt.Sprintf("stub test exited %d (red-phase verified)", redRes.ExitCode),
 	}
 	switch {
+	case redRes.neverRan():
+		redGate.Status = diag.StatusFail
+		redGate.Summary = "stub test did not start"
+		return gateOutput{Gate: redGate, Diags: []diag.Diagnostic{neverRanDiag("L0-red-phase", testFileName(b.prog), redRes)}}
 	case redRes.TimedOut:
 		redGate.Status = diag.StatusFail
 		redGate.Summary = "stub test timed out"

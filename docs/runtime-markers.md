@@ -26,7 +26,7 @@ Printed by `t_emit_u32`/`t_emit_i32` in all three runtimes; collected by `Extrac
 "T_DOS_CANARY_CORRUPT" LF
 ```
 
-Printed by the DOS runtime's sentinel check after `main`; consumed by `L2-dos` (`internal/gates/layer2.go`) as `T-L2-DOS-CANARY`.
+Printed by the DOS runtime's sentinel check when `main` returns or the program stops through `t_rt_halt` (CP 9.13h; there without the two sentinels on the stack of the runtime's `main`, which CP 13.20 moves); consumed by `L2-dos` (`internal/gates/layer2.go`) as `T-L2-DOS-CANARY`.
 
 ## T_DOS_FAULT
 
@@ -43,7 +43,9 @@ Printed by `t_dos_report_fault` in `arch/dos/tartarus_dos_runtime.c`, called fro
 "T_DOS_EXIT:" ["-"] digits LF
 ```
 
-The DOS runtime's exit code (`dosExitRe` in `layer2.go`). A missing marker is a crash: `T-L2-DOS-CRASH`.
+Printed by `t_dos_finish` in `arch/dos/tartarus_dos_runtime.c`, the one end of a program: a return from main and `t_rt_halt` both take it, and it checks the canaries first (CP 9.13h). A missing marker is a crash: `T-L2-DOS-CRASH`; a status other than the program's `test_exit`: `T-L2-DOS-RUNTIME`.
+
+The program under test cannot say this for its runtime (CP 9.13h, `internal/gates/exittoken.go`): the gate writes a random word of the same length over `T_DOS_EXIT` in a copy of the linked program and reads the last whole line that ends in that word and a number. A program that holds the text itself, in a second place, is refused (`T-L2-DOS-RUNTIME`).
 
 ## T_LEON3_TRAP
 
@@ -61,7 +63,7 @@ Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `l
 "T_LEON3_EXIT:" ["-"] digits LF
 ```
 
-The LEON3 exit code (`leon3ExitRe` in `layer3.go`). Missing: `T-L3-SPARC-BOOT`; non-zero: `T-L3-SPARC-RUNTIME`.
+Printed by `t_leon3_finish` in `arch/leon3/leon3_runtime.c`, for a return from main and for `t_rt_halt`. Missing: `T-L3-SPARC-BOOT`; another status than `test_exit`: `T-L3-SPARC-RUNTIME`. The gate puts a random word in its place, as for `T_DOS_EXIT` (CP 9.13h). The text is an array of its own that goes to another file: the compiler must not know a character of it, and the linker must not merge it with an equal literal of the program.
 
 ## T_OS_LEAK
 
@@ -122,7 +124,7 @@ Since CP 8.21c the DOS lanes have no assembly (the port kit is `arch/dos/t_rt_po
 | Timing counter: BIOS tick word (device object) and PIT latch, read again on a tick, interrupts on | `t_cycles_lo`/`t_cycles_hi` in `arch/dos/cycles.c`; `t_devices_<lane>.obj` from `internal/devmap` | `TestDoctorE2E` (`doc-freedos-qemu`, both models), `TestBIOSTick`, `TestWatcomOMF`, `TestCycleSourcesInAttestationList` | dos16, dos32, export |
 | COM1 output (`T_DIFF`, `T_DOS_EXIT`, assert markers), '\n' as CR LF | `t_rt_write` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestPositiveExamplesE2E`, `TestPortKit/one_console_loop_per_lane` | dos16, dos32 |
 | Trap: exit code 13h on the QEMU exit port (`T-L2-DOS-ASSERT`) | `t_rt_trap` in `arch/dos/t_rt_port.c` | `TestGuestAssertLocatedE2E` (16-bit and the 32-bit fallback), `TestNegativeFixturesE2E` (`67_guest_assert_located`, `99_dos32_int_width`) | dos16, dos32 |
-| Port I/O and DOS exit (QEMU halt codes 10h, 11h, 20h, 12h) | `t_port_in8`/`t_port_out8`/`t_dos_exit` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestNegativeFixturesE2E` (`16_dos_canary`) | dos16, dos32 |
+| Port I/O and DOS exit (QEMU halt codes 10h, 11h, 20h, 12h) | `t_port_in8`/`t_port_out8`/`t_dos_exit` in `arch/dos/t_rt_port.c` | `TestDoctorE2E`, `TestNegativeFixturesE2E` (`16_dos_canary`, `138_dos_halt_canary`) | dos16, dos32 |
 | Divide-error vector and `T_DOS_FAULT` | `t_dos_set_vector` in `arch/dos/t_rt_port.c`, handler in `t_dos_fault16.c` | `TestDosFaultLocatedE2E`, `TestNegativeFixturesE2E` (`68_dos_div_located`), `TestDos32Unlocated` | dos16 (dos32 unlocated) |
 | Only the declared port kit touches ports or DOS | `docs/port-kit.md` C rows | `TestPortKit/port_kit_c`, `TestPortKit/no_hidden_toolchain_io` | DOS |
 | LEON3 timing counter | `arch/leon3/cycles.c` | `TestDoctorE2E` (`doc-sparc-leon3`) | leon3-bare |
@@ -130,4 +132,4 @@ Since CP 8.21c the DOS lanes have no assembly (the port kit is `arch/dos/t_rt_po
 | Fatal traps (`T-L3-SPARC-TRAP`): unaligned access, and every other trap type through the same path | trap table and `_fatal_trap` in `crt0.S`, report in `t_leon3_report_trap` | `TestNegativeFixturesE2E` (`18_sparc_unaligned`, `62_leon3_trap_located`), `TestDoctorE2E` | leon3-bare |
 | `STACK_OVERFLOW` (newest frame below `_stack_limit`) | `_trap_win_ovf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3` stack probe) | leon3-bare |
 | No trap handler before static storage is set up; C with traps off stays within the register windows | ET clear at entry, `t_leon3_enable_traps` after `.bss`; DOS installs its one vector from the runtime's `main` | `TestPortKit/trap_order` | leon3-bare, dos16 |
-| Exit marker `T_LEON3_EXIT` | `t_leon3_start` | `TestPositiveExamplesE2E`, `TestDoctorE2E` | leon3-bare |
+| Exit markers `T_LEON3_EXIT` and `T_DOS_EXIT` | `t_leon3_finish`, `t_dos_finish` | `TestPositiveExamplesE2E`, `TestDoctorE2E`, `TestExitToken`, `TestNegativeFixturesE2E` (`136_forged_exit_marker`, `137_built_exit_marker`) | leon3-bare |

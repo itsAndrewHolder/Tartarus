@@ -253,10 +253,17 @@ var (
 
 // ParseLSanLeakCount extracts the number of leaked allocations from LSan/ASan output.
 func ParseLSanLeakCount(out string) int {
-	if m := lsanSummaryRe.FindStringSubmatch(out); len(m) == 2 {
+	// CP 9.13h: a test command may run several processes, and each prints its
+	// own report. A report that was cut before its summary counts as one leak.
+	reports, total := 0, 0
+	for _, m := range lsanSummaryRe.FindAllStringSubmatch(out, -1) {
 		if n, err := strconv.Atoi(m[1]); err == nil && n > 0 {
-			return n
+			reports++
+			total += n
 		}
+	}
+	if total > 0 {
+		return total + max(0, strings.Count(out, "ERROR: LeakSanitizer")-reports)
 	}
 	if blocks := lsanBlockRe.FindAllString(out, -1); len(blocks) > 0 {
 		return len(blocks)
@@ -617,11 +624,20 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 
 	// Stage 4: GCC -fanalyzer on C TUs (findings recorded in rule_counts for CP 4.10 ratchet).
 	anStart := time.Now()
-	analyzerCount := 0
+	analyzerCount, analyzerBroken := 0, 0
 	for _, tu := range cTUs {
 		args := buildCompileArgs(tu, workDir, opts.HostDir, []string{"-fanalyzer", "-S", "-o", "/dev/null"})
 		args = append(args, tu.absFile)
 		res := runCmd(ctx, CompileTimeout, baseEnv, tu.absDir, "gcc", args...)
+		if res.ExitCode != 0 { // killed, out of time, or the file does not compile here
+			analyzerBroken++
+			d := adoptDiag("adopt-gcc-analyzer", "gcc", "T-ADOPT-BUILD", tu.relFile,
+				fmt.Sprintf("gcc -fanalyzer %s, so this file was not analyzed: %s", res.how(), trimAdoptOutput(res.Stdout, res.Stderr)))
+			if c := buildFaultClass(res); c != diag.FaultCompile {
+				d.FaultClass = c
+			}
+			rep.Diagnostics = append(rep.Diagnostics, d)
+		}
 		parsed := diag.ParseCompilerDiagnostics("adopt-gcc-analyzer", "gcc", res.Stderr)
 		for _, d := range parsed {
 			if !strings.Contains(strings.ToLower(d.Message), "analyzer") && !strings.Contains(strings.ToUpper(d.RuleID), "ANALYZER") {
@@ -634,10 +650,15 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 			analyzerCount++
 		}
 	}
-	rep.Gates = append(rep.Gates, diag.GateResult{
+	anGate := diag.GateResult{
 		Name: "adopt-gcc-analyzer", Status: diag.StatusPass, DurationMs: time.Since(anStart).Milliseconds(),
-		Summary: fmt.Sprintf("analyzed %d C TU(s), %d analyzer finding(s) recorded", len(cTUs), analyzerCount),
-	})
+		Summary: fmt.Sprintf("analyzed %d C TU(s), %d analyzer finding(s) recorded", len(cTUs)-analyzerBroken, analyzerCount),
+	}
+	if analyzerBroken > 0 {
+		anGate.Status = diag.StatusFail
+		anGate.Summary += fmt.Sprintf(", %d not analyzed", analyzerBroken)
+	}
+	rep.Gates = append(rep.Gates, anGate)
 	// CP 9.13: informational Dir 5.3 thread-creation inventory over adopted C TUs
 	// (never blocks verification or enters the shrink-only ratchet baseline).
 	reportAdoptedThreadCreation(&rep, cTUs)

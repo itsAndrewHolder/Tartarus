@@ -1006,8 +1006,8 @@ def write_files_atomically(
 
 def refresh_path_table(root: Path) -> None:
     """docs/path.md lists the open cards, so a close or a reopen changes it
-    (CP 9.13d). The row is already written: a failure here is a loud note, and
-    drift-check.sh stays red until the table is written."""
+    (CP 9.13d). The table is made from the row on disk, so it comes after the
+    write; when it cannot be made, the caller takes the write back."""
     if not (root / "docs" / "path.json").is_file():
         return
     script = Path(sys.argv[1]) / "scripts" / "plan-coherence.sh"
@@ -1020,11 +1020,7 @@ def refresh_path_table(root: Path) -> None:
     except (OSError, subprocess.SubprocessError) as e:
         failure = str(e)
     if failure:
-        print(
-            f"checkpoint-close: docs/path.md NOT refreshed ({failure}); "
-            "run scripts/plan-coherence.sh --write-md",
-            file=sys.stderr,
-        )
+        die(f"docs/path.md could not be refreshed ({failure}); nothing is closed")
 
 
 def main() -> int:
@@ -1087,7 +1083,11 @@ def main() -> int:
     writes.append((state_path, new_state, state_raw, state_st))
 
     write_files_atomically(writes)
-    refresh_path_table(root)
+    try:
+        refresh_path_table(root)
+    except BaseException:
+        write_files_atomically([(p, old, new, st) for p, new, old, st in reversed(writes)])
+        raise
 
     if args.reopen:
         print(

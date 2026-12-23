@@ -69,7 +69,10 @@ export PATH
 # commit_all <dir> <message>: commit the fixture's current tree, print the sha.
 # The fixture's path goes into the message: fixtures are byte-identical, so
 # two built in the same second would otherwise share commit ids (and stamps).
+# A card closes on its milestone's branch, so the first commit leaves main.
 commit_all() {
+    [ "$(git -C "$1" symbolic-ref --short HEAD)" != main ] || git -C "$1" checkout -q -b work \
+        || fail "commit_all: git checkout in $1"
     git -C "$1" add -A || fail "commit_all: git add in $1"
     git -C "$1" -c user.name=t -c user.email=t@example.invalid \
         -c commit.gpgsign=false commit -qm "$2 ($1)" || fail "commit_all: git commit in $1"
@@ -714,6 +717,23 @@ grep -q 'strictness-check failed (exit 1); refusing to close' "$WORK/f13_err" \
 grep -q 'LOOSENING e core/t_x/tartarus.json' "$WORK/f13_err" \
     || fail "Test 13: loosening line not shown"
 assert_unchanged "$F13" "$WORK/f13_snap" "Test 13"
+
+# =============================================================================
+# Test 13b (CP 9.13h): a close that cannot refresh docs/path.md closes nothing
+# =============================================================================
+mkdir -p "$WORK/s"
+cp -r "$(dirname "$CLOSE_SH")" "$WORK/s/scripts"
+printf '#!/bin/sh\necho "no table" >&2\nexit 1\n' >"$WORK/s/scripts/plan-coherence.sh"
+F13B="$WORK/f13b"
+make_fixture "$F13B"
+printf '{}\n' >"$F13B/docs/path.json"
+snapshot_dir "$F13B" "$WORK/f13b_snap"
+rc=0
+"$WORK/s/scripts/checkpoint-close.sh" 7.1 --next 7.2 --date 2026-12-14 --root "$F13B" >"$WORK/f13b_out" 2>"$WORK/f13b_err" || rc=$?
+[ "$rc" -eq 1 ] || fail "Test 13b: a close without its path table exited $rc, want 1"
+grep -q 'docs/path.md could not be refreshed (no table); nothing is closed' "$WORK/f13b_err" \
+    || fail "Test 13b: the reason is missing"
+assert_unchanged "$F13B" "$WORK/f13b_snap" "Test 13b"
 
 # =============================================================================
 # Test 14 (CP 8.12): a close after a saving records the net change, and the

@@ -94,7 +94,9 @@ func TestLintFaultFailsTheGate(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Setenv("PATH", tools+string(os.PathListSeparator)+path)
-			out := runL1TartarusLint(context.Background(), dir, m, nil, "", []string{filepath.Join(dir, "s.c")}, false)
+			out := layer1Gate("L1-tartarus-lint", dir, m, func(a *account) verdict {
+				return runL1TartarusLint(context.Background(), a, m, nil, "", []string{filepath.Join(dir, "s.c")}, false)
+			})
 			has := func(rule, text string) bool {
 				return slices.ContainsFunc(out.Diags, func(d diag.Diagnostic) bool { return d.RuleID == rule && strings.Contains(d.Message, text) })
 			}
@@ -147,8 +149,9 @@ func TestLoweredFacts(t *testing.T) {
 			ctx = withLoweredAsserts(ctx)
 		}
 		_ = os.Remove(log)
-		runL1ClangTidy(ctx, dir, m, nil, "", nil)
-		runL1Cppcheck(ctx, dir, m, nil)
+		a := newAccount("", dir, gatePlan{})
+		runL1ClangTidy(ctx, a, m, nil, "", []string{"s.c"})
+		runL1Cppcheck(ctx, a, m, []string{"s.c"})
 		raw, err := os.ReadFile(log)
 		if err != nil {
 			t.Fatal(err)

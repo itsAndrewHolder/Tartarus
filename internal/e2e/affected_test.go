@@ -523,3 +523,17 @@ func TestAffectedSelect(t *testing.T) {
 		}
 	})
 }
+
+// TestAffectedPinnedFixtures (CP 9.13h): the CWE claims read the expectations
+// and the seeded fixtures, so a change of either runs them.
+func TestAffectedPinnedFixtures(t *testing.T) {
+	m, err := affected.Load("affected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, changed := range []string{"testdata/misra25/expect.json", "testdata/negative/41_dialect_c99_as_tier0/tartarus.json"} {
+		if sel := m.Select([]string{changed}); !slices.Contains(sel.Tests, "TestCWEClaimFixturesPinned") {
+			t.Errorf("a change of %s does not run TestCWEClaimFixturesPinned: %v", changed, sel.Tests)
+		}
+	}
+}

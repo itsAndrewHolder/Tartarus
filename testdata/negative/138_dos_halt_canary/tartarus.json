@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "haltcanary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "executable",
+  "purpose": "Negative test fixture 138_dos_halt_canary (CP 9.13h): the slice writes one byte past the guarded scratch buffer and ends the program with t_os_halt, so L2-dos must check the canaries there as it does after a return from main.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "static",
+  "compliance": "portable",
+  "header": "haltcanary.h",
+  "sources": [
+    "haltcanary.c"
+  ],
+  "tests": [
+    "test_haltcanary.c"
+  ],
+  "deps": [
+    "../../../core/t_os"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -15,6 +15,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
+	"github.com/itsAndrewHolder/Tartarus/internal/gates/standin"
 )
 
 // runAmendJSON runs cmdAmend with --json and returns its exit code and report.
@@ -83,20 +84,32 @@ func TestAmendGuards(t *testing.T) {
 	}
 
 	// storeLayer1 stores clean halves of Layer 1 (both unless named) for the
-	// current bytes through a verify-fast run, as check --fast does.
+	// current bytes through a verify-fast run, as check --fast does. Layer 1 is
+	// the real one, with stand-ins for its tools: a stored half needs every
+	// gate, each with what it looked at (CP 9.13h; the last cases of (a)).
+	forget := func(gs []diag.GateResult) []diag.GateResult { return gs }
 	storeLayer1 := func(halves ...string) {
 		t.Helper()
 		if halves == nil {
 			halves = []string{"layer1-tools", "layer1"}
 		}
-		stored := gates.VerifyInvocations{}
-		for _, half := range halves {
-			stored[half] = gates.VerifyInvocation{Confined: true, Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}}}
-		}
 		deps, depFlags, depDiags := resolveHostCheckMounts(dir, m)
 		if len(depDiags) > 0 {
 			t.Fatalf("deps: %+v", depDiags)
 		}
+		stored := gates.VerifyInvocations{}
+		t.Run("layer1", func(t *testing.T) {
+			standin.Tools(t, func(string) string { return standin.Answering })
+			ran := gates.RunVerifyFastWith(context.Background(), dir, m, gates.VerifyInvocations{}, "")
+			for _, half := range halves {
+				result, ok := ran.Invocations[half]
+				if !ok {
+					t.Fatalf("Layer 1 did not pass: %+v", ran.Report)
+				}
+				result.Confined, result.Gates = true, forget(result.Gates)
+				stored[half] = result
+			}
+		})
 		input := func() (gates.CacheInput, error) {
 			dependencies := map[string]string{}
 			for _, dep := range deps {
@@ -146,6 +159,25 @@ func TestAmendGuards(t *testing.T) {
 			t.Fatalf("(a) with %v stored: want T-AMEND-L1-FIRST, got exit %d: %+v", halves, code, rep.Diagnostics)
 		}
 	}
+	t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
+	for what, lose := range map[string]func([]diag.GateResult) []diag.GateResult{
+		"does not say what it looked at": func(gs []diag.GateResult) []diag.GateResult {
+			gs = slices.Clone(gs)
+			for i := range gs {
+				gs[i].Account = nil
+			}
+			return gs
+		},
+		"lacks a gate": func(gs []diag.GateResult) []diag.GateResult { return gs[1:] },
+	} {
+		t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
+		forget = lose
+		storeLayer1()
+		if code, rep := runAmendJSON(t, dir); code == 0 || !hasRule(rep, "T-AMEND-L1-FIRST") {
+			t.Fatalf("(a) a stored pass that %s: want T-AMEND-L1-FIRST, got exit %d: %+v", what, code, rep.Diagnostics)
+		}
+	}
+	forget = func(gs []diag.GateResult) []diag.GateResult { return gs }
 	t.Setenv("TARTARUS_CACHE_DIR", t.TempDir())
 
 	// (b) A source edit leaves the review stale; it is named first even

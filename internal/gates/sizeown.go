@@ -57,7 +57,7 @@ func SizeLanes(sliceDir string, m *contract.Manifest, sdk bool) []string {
 				continue
 			}
 		case lanes.LaneWinLLP64MinGW, lanes.LaneWinLLP64ClangCL:
-			if hasAsm(m) {
+			if windowsHasNoSource(sliceDir, m) {
 				continue
 			}
 		}

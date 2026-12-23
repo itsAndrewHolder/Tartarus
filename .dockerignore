@@ -17,6 +17,8 @@ docs
 !docs/bench/l5-assert-forms.json
 !docs/impl/embed.go
 !docs/impl/profile.json
+!docs/embed.go
+!docs/gates-without-account.json
 examples
 testdata
 skills

@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "lockline",
+  "purpose": "Negative test fixture 143_lock_order_line (CP 9.13h): two locks are taken in both orders, and a #line gives both places a file outside the slice, so L1-tartarus-lint must still report the lock order inversion.",
+  "unverified_boundary": "Test fixture boundary",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 mutex negative fixture (CP 9.13h)",
+  "concurrency": "concurrent",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "lockline.h",
+  "sources": [
+    "lockline.c"
+  ],
+  "tests": [
+    "test_lockline.c"
+  ],
+  "formal_harnesses": []
+}

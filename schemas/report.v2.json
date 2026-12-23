@@ -283,6 +283,17 @@
             }
           }
         },
+        "account": {
+          "description": "CP 9.13h: what the gate shows that it looked at: how many things its plan names and a digest over their names, or why nothing was eligible. A Layer 1 gate cannot pass without it.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["items"],
+          "properties": {
+            "items": {"type": "integer", "minimum": 0},
+            "digest": {"type": "string", "pattern": "^[0-9a-f]{16}$"},
+            "none": {"type": "string", "minLength": 1}
+          }
+        },
         "notes": {
           "description": "CP 7.19f: facts about how the gate ran (an L5 harness past its time budget). Never diagnostics: a note changes no verdict and a report with notes is still cached.",
           "type": "array",

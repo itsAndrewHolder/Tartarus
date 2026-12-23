@@ -2,7 +2,6 @@ package gates
 
 import (
 	"fmt"
-	"os"
 	"path"
 	"path/filepath"
 	"regexp"
@@ -37,15 +36,15 @@ var includeNameRe = regexp.MustCompile(`^\s*#\s*include\s*[<"]([^>"]+)[>"]`)
 // harnessHeaderDiags is T-L1-C89-HEADER (CP 9.13f) for the proof harnesses and
 // benchmarks of a portable slice, which tartarus-lint does not read. They are
 // test code: a system header is allowed there, one of a later C is not.
-func harnessHeaderDiags(sliceDir string, m *contract.Manifest) []diag.Diagnostic {
+func harnessHeaderDiags(a *account, m *contract.Manifest) []diag.Diagnostic {
 	var ds []diag.Diagnostic
-	for _, rel := range append(append([]string(nil), m.FormalHarnesses...), m.Benches...) {
-		raw, err := os.ReadFile(filepath.Join(sliceDir, rel))
-		if err != nil {
-			continue // the contract check reports a missing file
+	for _, rel := range cleanItems(append(append([]string(nil), m.FormalHarnesses...), m.Benches...)) {
+		raw, ok := a.readText("text:"+rel, filepath.Join(a.sliceDir, rel))
+		if !ok {
+			continue
 		}
 		inBlock := false
-		for i, text := range strings.Split(string(raw), "\n") {
+		for i, text := range strings.Split(raw, "\n") {
 			var code string
 			code, inBlock = stripCommentsKeepLiterals(text, inBlock)
 			found := includeNameRe.FindStringSubmatch(code)

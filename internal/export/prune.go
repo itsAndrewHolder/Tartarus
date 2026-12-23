@@ -22,6 +22,22 @@ type cItem struct {
 	refs       map[string]bool
 }
 
+// DigitSeparator reports whether the quote at text[i] divides the digits of a
+// C23 or C++14 number (1'000) and opens no character literal (CP 9.13h).
+func DigitSeparator(text string, i int) bool {
+	inNumber := func(c byte) bool {
+		return c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+	}
+	if i == 0 || i+1 >= len(text) || !inNumber(text[i-1]) || !inNumber(text[i+1]) {
+		return false
+	}
+	start := i
+	for start > 0 && (inNumber(text[start-1]) || text[start-1] == '.' || text[start-1] == '\'') {
+		start--
+	}
+	return text[start] >= '0' && text[start] <= '9' || text[start] == '.'
+}
+
 // blankCode replaces comments, string and character literals with spaces,
 // keeping offsets, so the item scanner sees only code.
 func blankCode(src string) string {
@@ -45,6 +61,7 @@ func blankCode(src string) string {
 				b[i] = ' '
 				i++
 			}
+		case b[i] == '\'' && DigitSeparator(src, i):
 		case b[i] == '"' || b[i] == '\'':
 			q := b[i]
 			j := i + 1
@@ -144,6 +161,7 @@ func splitTopLevel(src string) []cItem {
 // oldStyle reports whether a declaration up to its ';' is the head of an
 // old-style definition. What an attribute follows is a declaration.
 func oldStyle(code string) bool {
+	code = plainTypes(code)
 	m := reKnrPrefix.FindStringIndex(code)
 	return m != nil && !reAfterDeclarator.MatchString(code[m[1]-1:])
 }
@@ -173,9 +191,10 @@ func classifyItem(it *cItem) {
 	}
 	// The end of the name: of the one declarator, or of a type's tag, which
 	// is the last identifier before the first '(', '[', '=', ';' or '{'.
-	nameEnd := strings.IndexAny(it.code, "([=;{")
+	plain := plainTypes(it.code)
+	nameEnd := strings.IndexAny(plain, "([=;{")
 	if nameEnd >= 0 {
-		if ptr := rePointerDeclarator.FindStringSubmatchIndex(it.code[nameEnd:]); ptr != nil {
+		if ptr := rePointerDeclarator.FindStringSubmatchIndex(plain[nameEnd:]); ptr != nil {
 			nameEnd += ptr[3]
 		}
 	}
@@ -184,9 +203,9 @@ func classifyItem(it *cItem) {
 		nameEnd = len(it.code)
 		it.static = it.hasStatic()
 	} else {
-		for _, t := range toks {
+		for _, t := range reIdent.FindAllStringIndex(plain, -1) {
 			if t[1] <= nameEnd {
-				it.name = it.code[t[0]:t[1]]
+				it.name = plain[t[0]:t[1]]
 			}
 		}
 	}
@@ -232,12 +251,26 @@ func (it *cItem) hasStatic() bool {
 
 var (
 	reTag        = regexp.MustCompile(`\b(?:struct|union|enum)\b\s*(?:` + cIdent + `)?`)
-	reAttribute  = regexp.MustCompile(`\b(?:__attribute__|__declspec|_Alignas)\s*\(`)
+	reAttribute  = regexp.MustCompile(`\b(?:__attribute__|__declspec|_Alignas|alignas)\s*\(`)
+	reTypeOf     = regexp.MustCompile(`\b(?:typeof|__typeof|__typeof__|typeof_unqual|_BitInt|_Atomic)\s*\(`)
+	reBrackets   = regexp.MustCompile(`\[\s*\[[^\]]*\]\s*\]`) // a C23 attribute
 	cDeclKeyword = nameSet("static", "extern", "const", "volatile", "register", "auto", "inline", "restrict", "int", "char",
 		"short", "long", "signed", "unsigned", "float", "double", "void", "_Bool", "typedef", "struct", "union", "enum")
 	cStorage = nameSet("static", "extern", "const", "volatile", "register", "auto", "inline", "restrict", "_Noreturn", "_Thread_local",
 		"__extension__", "__inline", "__inline__", "__const")
 )
+
+// plainTypes is code of the same length without C23 attributes and with a plain
+// word for each type that has parentheses of its own, typeof(x) or _BitInt(8):
+// their parentheses belong to no declarator (CP 9.13h).
+func plainTypes(code string) string {
+	code = reBrackets.ReplaceAllStringFunc(code, func(m string) string { return strings.Repeat(" ", len(m)) })
+	b := []byte(blankSpans(code, reTypeOf, '(', ')'))
+	for _, m := range reTypeOf.FindAllStringIndex(code, -1) {
+		copy(b[m[0]:], "int")
+	}
+	return string(b)
+}
 
 // blankSpans blanks what each match of re starts in code: the match, and the
 // block after it that open begins (the match itself can end in open).
@@ -294,7 +327,7 @@ func declarators(code string) ([]string, bool) {
 		return nil, false
 	}
 	whole := code
-	code = blankSpans(blankSpans(code, reAttribute, '(', ')'), reTag, '{', '}')
+	code = blankSpans(blankSpans(plainTypes(code), reAttribute, '(', ')'), reTag, '{', '}')
 	var out []string
 	fn := false
 	from, depth, value := 0, 0, false // value: in an initializer

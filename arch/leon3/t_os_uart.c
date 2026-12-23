@@ -2,9 +2,8 @@
 /*
  * t_rt_halt for the LEON3 lane (CP 7.12; include/tartarus_rt_asm.h), the
  * halt of the core/t_os uart backend. Linked only when a selected source
- * calls t_rt_halt. It ends the program as a return from main does in
- * leon3_runtime.c: the exit marker on the APBUART through the shared
- * printer, then t_leon3_halt (crt0.S).
+ * calls t_rt_halt. It ends the program as a return from main does (CP 9.13h:
+ * t_leon3_finish in leon3_runtime.c).
  */
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
@@ -12,6 +11,5 @@
 
 void t_rt_halt(t_irt code)
 {
-    t_rt_print_line(1, "T_LEON3_EXIT", "", ":", (t_usys)(t_urt)code, NULL);
-    t_leon3_halt();
+    t_leon3_finish(code);
 }

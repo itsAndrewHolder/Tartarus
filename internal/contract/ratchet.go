@@ -93,6 +93,17 @@ func WriteRatchet(sliceDir string, rf *RatchetFile) error {
 	return os.WriteFile(filepath.Join(sliceDir, RatchetFilename), data, 0644)
 }
 
+// ratchetable reports whether a finding is style debt of the code. A tool that
+// failed or ran out of time found nothing out, so its finding is no debt, new or
+// stored (CP 9.13h).
+func ratchetable(d diag.Diagnostic) bool {
+	one := []diag.Diagnostic{d}
+	diag.FillFaultClasses(one)
+	class := one[0].FaultClass
+	return IsRatchetableGate(d.Gate) && d.RuleID != "T-L1-STATIC-CHECK" &&
+		class != diag.FaultInfrastructure && class != diag.FaultTimeout
+}
+
 // BuildRatchetBaseline validates the hard safety floor on rep and snapshots ratchetable L1 debt.
 func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.Diagnostic, error) {
 	var unsafe []diag.Diagnostic
@@ -112,7 +123,7 @@ func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.D
 		if isNonBlockingThreadInfo(d) {
 			continue
 		}
-		if !IsRatchetableGate(d.Gate) || d.RuleID == "T-L1-STATIC-CHECK" {
+		if !ratchetable(d) {
 			unsafe = append(unsafe, diag.Diagnostic{
 				Gate:     d.Gate,
 				Tool:     "tartarus-ratchet",
@@ -189,7 +200,7 @@ func EvaluateRatchet(base *RatchetFile, rep diag.Report) RatchetEval {
 			eval.KeptDiags = append(eval.KeptDiags, d)
 			continue
 		}
-		if !IsRatchetableGate(d.Gate) || d.RuleID == "T-L1-STATIC-CHECK" {
+		if !ratchetable(d) {
 			eval.Passed = false
 			eval.KeptDiags = append(eval.KeptDiags, d)
 			continue

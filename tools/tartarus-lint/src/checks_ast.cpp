@@ -1604,6 +1604,7 @@ void TartarusASTVisitor::walkLockStmt(const clang::FunctionDecl *FD,
                             Building_->edges[prior].insert(id);
                         } else {
                             LockOrderEdges_[prior].insert(id);
+                            LockEdgeAt_.try_emplace({prior, id}, acquisition->getBeginLoc());
                             recordLockOrderEdge(prior, id, FD, acquisition->getBeginLoc());
                         }
                     }
@@ -1791,38 +1792,46 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
 
     // 2. Lock-order cycle detection for T-L1-CONCURRENT-LOCK
     if (Cfg_.mode == "concurrent" && !LockOrderEdges_.empty()) {
-        std::map<MutexId, int> state; // 0=unvisited, 1=visiting, 2=done
-        std::function<bool(const MutexId &)> hasLockCycle =
-            [&](const MutexId &u) -> bool {
-                state[u] = 1;
-                auto it = LockOrderEdges_.find(u);
-                if (it != LockOrderEdges_.end()) {
-                    for (const MutexId &v : it->second) {
-                        if (state[v] == 1) {
-                            return true;
-                        }
-                        if (state[v] == 0 && hasLockCycle(v)) {
-                            return true;
-                        }
-                    }
+        // Of the acquisitions that close a cycle, the last one in the file is
+        // reported: it is the one that breaks the order set before it.
+        const clang::SourceManager &SM = Ctx_.getSourceManager();
+        std::set<MutexId> seen;
+        std::function<bool(const MutexId &, const MutexId &)> reaches =
+            [&](const MutexId &from, const MutexId &to) -> bool {
+                if (from == to) {
+                    return true;
                 }
-                state[u] = 2;
-                return false;
+                auto it = LockOrderEdges_.find(from);
+                return it != LockOrderEdges_.end() && seen.insert(from).second &&
+                       std::any_of(it->second.begin(), it->second.end(),
+                                   [&](const MutexId &next) { return reaches(next, to); });
             };
-        for (const auto &kv : LockOrderEdges_) {
-            if (state[kv.first] == 0 && hasLockCycle(kv.first)) {
-                LintDiagnostic d;
-                d.rule_id = "T-L1-CONCURRENT-LOCK";
-                d.severity = "error";
-                d.file = Cfg_.slice_dir;
-                d.line = 1;
-                d.column = 1;
-                d.message = "Inconsistent multi-lock acquisition order detected (lock order inversion around '" +
-                            kv.first.label + "').";
-                d.hint = "Establish a strict global rank order for acquiring multiple mutexes.";
-                Diags_.push_back(d);
-                break;
+        clang::SourceLocation at;
+        const MutexId *taken = nullptr;
+        for (const auto &[held, targets] : LockOrderEdges_) {
+            for (const MutexId &next : targets) {
+                seen.clear();
+                if (!reaches(next, held)) {
+                    continue;
+                }
+                clang::SourceLocation loc = LockEdgeAt_[{held, next}];
+                // addDiag drops what lies outside the slice, as a #line can say.
+                // The finding stays: it then stands at the top of the file.
+                const clang::PresumedLoc shown = SM.getPresumedLoc(SM.getExpansionLoc(loc));
+                if (shown.isInvalid() || !isPathInSlice(shown.getFilename(), Cfg_)) {
+                    loc = SM.getLocForStartOfFile(SM.getMainFileID());
+                }
+                if (!taken || SM.isBeforeInTranslationUnit(at, loc)) {
+                    at = loc;
+                    taken = &next;
+                }
             }
+        }
+        if (taken) {
+            addDiag("T-L1-CONCURRENT-LOCK", at,
+                    "Inconsistent multi-lock acquisition order detected (lock order inversion around '" +
+                        taken->label + "').",
+                    "Establish a strict global rank order for acquiring multiple mutexes.");
         }
     }
 

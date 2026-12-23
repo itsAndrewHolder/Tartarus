@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -177,6 +178,17 @@ type GateResult struct {
 	// harness past its time budget. A note is never a diagnostic: it changes
 	// no verdict and does not stop the report from being cached.
 	Notes []string `json:"notes,omitempty"`
+	// Account (CP 9.13h) is what the gate shows that it looked at. A gate that
+	// has one can pass in no other way (internal/gates/account.go).
+	Account *Account `json:"account,omitempty"`
+}
+
+// Account is the short form of a gate's account: how many things its plan
+// names, a digest over their names, and, with none, why nothing was eligible.
+type Account struct {
+	Items  int    `json:"items"`
+	Digest string `json:"digest,omitempty"`
+	None   string `json:"none,omitempty"`
 }
 
 // ProvenAssert is one t_hot_assert site's L5 proof record (CP 6.8). Status is
@@ -1200,6 +1212,9 @@ func ParseTartarusLintJSON(gate, output string) ([]Diagnostic, error) {
 	if err := json.Unmarshal([]byte(trimmed), &items); err != nil {
 		return nil, fmt.Errorf("parse tartarus-lint json: %w", err)
 	}
+	if items == nil {
+		return nil, fmt.Errorf("parse tartarus-lint json: %s is no list of findings", trimmed)
+	}
 	diags := make([]Diagnostic, 0, len(items))
 	for _, it := range items {
 		sev := it.Severity
@@ -1390,9 +1405,14 @@ func ParseCppcheckXMLInDir(gate, sliceDir, xmlData string) ([]Diagnostic, error)
 // header (manifest "header"), which scopes the 8.7 disapplication to the
 // objects and functions that header exports (CP 2.11).
 func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string, depDirs ...string) ([]Diagnostic, error) {
+	// CP 9.13h: cppcheck closes its result also when it has nothing to report,
+	// so an answer without one comes from a run that did not finish.
 	start := strings.Index(xmlData, "<results")
 	if start < 0 {
-		return nil, nil
+		return nil, fmt.Errorf("parse cppcheck xml: the answer holds no <results>")
+	}
+	if strings.Count(xmlData, "<results") > 1 {
+		return nil, fmt.Errorf("parse cppcheck xml: the answer holds more than one <results>")
 	}
 	var parsed cppcheckResults
 	if err := xml.Unmarshal([]byte(xmlData[start:]), &parsed); err != nil {
@@ -1426,10 +1446,10 @@ func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string, depDirs ..
 		col := 0
 		if len(e.Locations) > 0 {
 			rawFile := e.Locations[0].File
-			if strings.HasPrefix(rawFile, "/opt/tartarus/include/") || strings.HasPrefix(rawFile, "/deps/") {
-				continue
-			}
-			if cppcheckDepPath(sliceDir, rawFile, depDirs) {
+			// Cppcheck leaves the whole program unread at a syntax error,
+			// whichever file holds it (CP 9.13h).
+			if e.ID != "syntaxError" && (strings.HasPrefix(rawFile, "/opt/tartarus/include/") ||
+				strings.HasPrefix(rawFile, "/deps/") || cppcheckDepPath(sliceDir, rawFile, depDirs)) {
 				continue
 			}
 			file = CleanSlicePath(rawFile)
@@ -1513,56 +1533,76 @@ func isHeaderExport(sliceDir, header, relFile string, line, col int, fileLines m
 		if err != nil {
 			continue
 		}
-		for _, tok := range cIdentifiers(string(hb)) {
-			if tok == name {
-				return true
-			}
+		if slices.Contains(declaredNames(string(hb)), name) {
+			return true
 		}
 	}
 	return false
 }
 
-// cIdentifiers returns the identifiers in C text outside comments and string
-// or character literals, so a name mentioned only in a header comment never
-// widens the 8.7 disapplication.
-func cIdentifiers(src string) []string {
-	var ids []string
-	isID := func(c byte) bool {
-		return c == '_' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+var (
+	headerNoiseRe = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'`)
+	directiveRe   = regexp.MustCompile(`(?m)^[ \t]*#(?:[^\n]*\\\r?\n)*[^\n]*`)
+	headerTokenRe = regexp.MustCompile(`[A-Za-z_]\w*|[^\s\w]`)
+)
+
+// declaredNames returns the functions and objects a C header declares: a name
+// before "(" outside every brace and parenthesis, and a name an extern
+// declaration gives (CP 9.13h). A parameter, a member, a type, a macro and a
+// word in a comment are no export, so none of them widens the 8.7
+// disapplication.
+func declaredNames(header string) []string {
+	code := directiveRe.ReplaceAllString(headerNoiseRe.ReplaceAllString(header, " "), " ")
+	tokens := headerTokenRe.FindAllString(code, -1)
+	isName := func(i int) bool {
+		return i >= 0 && i < len(tokens) && (tokens[i][0] == '_' || tokens[i][0] >= 'A' && tokens[i][0] <= 'Z' || tokens[i][0] >= 'a' && tokens[i][0] <= 'z')
 	}
-	for i := 0; i < len(src); i++ {
-		c := src[i]
-		switch {
-		case c == '/' && i+1 < len(src) && src[i+1] == '*':
-			end := strings.Index(src[i+2:], "*/")
-			if end < 0 {
-				return ids
+	at := func(i int) string {
+		if i < 0 || i >= len(tokens) {
+			return ""
+		}
+		return tokens[i]
+	}
+	var names []string
+	braces, parens := 0, 0
+	start := 0    // of the present declaration
+	body := false // inside a function's body
+	extern := func(i int) bool { return slices.Contains(tokens[start:i], "extern") }
+	for i, tok := range tokens {
+		switch tok {
+		case "{":
+			if at(i-1) == "extern" { // extern "C" {: its string is gone
+				start = i + 1
+				continue
 			}
-			i += end + 3
-		case c == '/' && i+1 < len(src) && src[i+1] == '/':
-			end := strings.IndexByte(src[i:], '\n')
-			if end < 0 {
-				return ids
+			body = body || braces == 0 && at(i-1) == ")"
+			braces++
+		case "}":
+			braces = max(0, braces-1)
+			if body && braces == 0 {
+				body, start = false, i+1
 			}
-			i += end
-		case c == '"' || c == '\'':
-			for i++; i < len(src) && src[i] != c && src[i] != '\n'; i++ {
-				if src[i] == '\\' {
-					i++
-				}
+		case "(":
+			parens++
+		case ")":
+			parens = max(0, parens-1)
+		case ";":
+			if braces == 0 {
+				start, parens = i+1, 0
 			}
-		case isID(c):
-			j := i
-			for j < len(src) && isID(src[j]) {
-				j++
-			}
-			if c < '0' || c > '9' {
-				ids = append(ids, src[i:j])
-			}
-			i = j - 1
+		}
+		if !isName(i) || braces > 0 || at(start) == "typedef" {
+			continue
+		}
+		switch next := at(i + 1); {
+		case parens == 0 && next == "(" && i > start && tok != "__attribute__":
+			names = append(names, tok)
+		case parens == 0 && (next == ";" || next == "," || next == "[") && extern(i),
+			parens == 1 && at(i-1) == "*" && (next == ")" || next == "[") && extern(i):
+			names = append(names, tok)
 		}
 	}
-	return ids
+	return names
 }
 
 // identifierAt returns the C identifier at 1-based column col of text, or,

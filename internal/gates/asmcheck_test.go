@@ -40,7 +40,7 @@ func TestCheckAsmFileRules(t *testing.T) {
 		"extra.x86_64.S":     {"T-L1-ASM-UNDECLARED"},
 	}
 	for f, want := range cases {
-		ds := checkAsmFile(dir, f, hdr)
+		ds := checkAsmFile(readAsm(t, dir, f), f, hdr)
 		if len(ds) != len(want) {
 			t.Errorf("%s: %d findings %v, want %v", f, len(ds), ds, want)
 			continue
@@ -51,7 +51,7 @@ func TestCheckAsmFileRules(t *testing.T) {
 			}
 		}
 	}
-	if ds := checkAsmFile(dir, "ok.x86_64.S", map[string]bool{}); len(ds) != 1 || ds[0].RuleID != "T-L1-ASM-UNDECLARED" {
+	if ds := checkAsmFile(readAsm(t, dir, "ok.x86_64.S"), "ok.x86_64.S", map[string]bool{}); len(ds) != 1 || ds[0].RuleID != "T-L1-ASM-UNDECLARED" {
 		t.Errorf("undeclared in header: got %v", ds)
 	}
 }
@@ -67,6 +67,15 @@ func TestInlineAsmRe(t *testing.T) {
 	}
 }
 
+func readAsm(t *testing.T, dir, rel string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, rel))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(raw)
+}
+
 func TestAsmReviewRegressions(t *testing.T) {
 	// SPDX line before the annotation still counts as the leading block.
 	blk := firstCommentBlock("// SPDX-License-Identifier: MIT\n/* @tartarus-asm arch=x86_64 reason=r symbols=f */\n\t.text\n")
@@ -79,7 +88,7 @@ func TestAsmReviewRegressions(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := &contract.Manifest{Header: "x.h", Sources: []string{"x.c"}}
-	ds := findInlineAsm(dir, m)
+	ds := findInlineAsm(newAccount(asmGate, dir, gatePlan{}), m)
 	if len(ds) != 1 || ds[0].Line != 2 {
 		t.Errorf("want one T-L1-ASM-INLINE on line 2, got %v", ds)
 	}
@@ -87,7 +96,7 @@ func TestAsmReviewRegressions(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "m.x86_64.S"), []byte("/* @tartarus-asm arch=x86_64 reason=r symbols=f_a */\n\t.globl f_a, f_b\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	ds = checkAsmFile(dir, "m.x86_64.S", map[string]bool{"f_a": true})
+	ds = checkAsmFile(readAsm(t, dir, "m.x86_64.S"), "m.x86_64.S", map[string]bool{"f_a": true})
 	if len(ds) != 1 || ds[0].RuleID != "T-L1-ASM-UNDECLARED" {
 		t.Errorf("undeclared second symbol: got %v", ds)
 	}

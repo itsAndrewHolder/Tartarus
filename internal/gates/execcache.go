@@ -44,7 +44,7 @@ import (
 // new ones (the sandbox never gets a writable mount to evidence).
 
 const (
-	execSchema      = 1
+	execSchema      = 2 // CP 9.13h: a bare lane's output holds its exit token
 	execRecordLimit = 1 << 20
 	execLoadBudget  = 12 << 20
 	execLoadMax     = 4096
@@ -211,6 +211,9 @@ type execSpec struct {
 	// words are strings that differ between runs and are not paths (a
 	// kernel boot's token): named by token too.
 	words []proofRoot
+	// exit is the token of a bare lane's exit marker (CP 9.13h): a word of
+	// this run, and the program it was put in, which the key always holds.
+	exit exitToken
 	// derived maps an input file built for this run to the files it is
 	// built from: the key takes their identities instead of its bytes (a
 	// DOS floppy holds the copy time of the files mcopy put on it).
@@ -355,6 +358,9 @@ func auditDetail(stored, now string) string {
 
 func (s execSpec) tokens() []proofRoot {
 	all := append(append([]proofRoot(nil), s.roots...), s.words...)
+	if s.exit.text != "" {
+		all = append(all, proofRoot{"exit-token", s.exit.text})
+	}
 	sort.SliceStable(all, func(i, j int) bool { return len(all[i].path) > len(all[j].path) })
 	return all
 }
@@ -414,6 +420,12 @@ func (s execSpec) key(ctx context.Context) (string, bool) {
 	in := execKeyInput{
 		Schema: execSchema, Step: s.step, Timeout: s.timeout.String(), Dir: s.normalize(s.dir),
 		Inputs: map[string]string{}, Host: runtime.GOARCH,
+	}
+	if s.exit.text != "" {
+		if s.exit.program == "" {
+			return "", false
+		}
+		in.Inputs["<<exit-program>>"] = s.exit.program
 	}
 	bin := s.bin
 	if !filepath.IsAbs(bin) {

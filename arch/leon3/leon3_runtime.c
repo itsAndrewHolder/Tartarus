@@ -197,20 +197,24 @@ void t_secure_zero(void *ptr, size_t len)
     }
 }
 
-void t_emit_u32(const char *tag, t_u32 val)
+/* The start of a trace line, "T_DIFF:<tag>=". */
+static void uart_put_tag(const char *tag)
 {
     uart_puts("T_DIFF:");
     uart_puts(tag != NULL ? tag : "anon");
     uart_putc('=');
+}
+
+void t_emit_u32(const char *tag, t_u32 val)
+{
+    uart_put_tag(tag);
     uart_put_u32(val);
     uart_putc('\n');
 }
 
 void t_emit_i32(const char *tag, t_i32 val)
 {
-    uart_puts("T_DIFF:");
-    uart_puts(tag != NULL ? tag : "anon");
-    uart_putc('=');
+    uart_put_tag(tag);
     uart_put_i32(val);
     uart_putc('\n');
 }
@@ -312,15 +316,27 @@ static void leon3_board_init(void)
     uart_init();
 }
 
+void t_leon3_finish(t_irt code)
+{
+    /* An array of its own, handed to another file: the gate writes another
+     * word over this text in the linked program, so no character may be known
+     * when it is compiled, and a linker may merge equal string literals, one
+     * of the program's with this one. */
+    static const char mark[] = "T_LEON3_EXIT:";
+    if (code < 0) {
+        t_rt_print_line(1, mark, "-", "", 0UL - (t_usys)code, NULL);
+    } else {
+        t_rt_print_line(1, mark, "", "", (t_usys)code, NULL);
+    }
+    t_leon3_halt();
+}
+
 void t_leon3_start(void)
 {
     t_irt rc;
     leon3_board_init();
     rc = main();
-    uart_puts("T_LEON3_EXIT:");
-    uart_put_i32((t_i32)rc);
-    uart_putc('\n');
-    t_leon3_halt();
+    t_leon3_finish(rc);
 }
 
 /*

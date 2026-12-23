@@ -36,7 +36,8 @@ import (
 // 6: CP 7.19e, the host binary and runner digests leave the key: each gate
 // keys on the digest of its own code closure and the Go toolchain.
 // 7: CP 9.13e, a narrowed invocation keys on the image files it can open.
-const gateCacheVersion = 7
+// 8: CP 9.13h, a stored Layer 1 pass holds its account.
+const gateCacheVersion = 8
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
@@ -62,6 +63,9 @@ type CacheInput struct {
 	L5NoFallback  bool   `json:",omitempty"`
 	// Files is the content of the image by part, nil when it is not known.
 	Files *ImageFiles `json:"-"`
+	// Plans is what each gate has to look at today (CP 9.13h). A stored result
+	// whose account differs is not reused; the key needs no part of it.
+	Plans map[string]gatePlan `json:"-"`
 }
 
 // gateCodeUsable reports whether the compiled gate code table describes the
@@ -401,7 +405,7 @@ func (c GateCache) invocation(in CacheInput, name string) (VerifyInvocation, str
 		}
 		var v VerifyInvocation
 		key := invocationKey(in, name, VerifyInvocation{Confined: confined})
-		if !c.read(key, &v) || !v.cacheable() || v.Confined != confined {
+		if !c.read(key, &v) || !v.cacheable() || v.Confined != confined || !accountsHold(v.Gates, in.Plans) || !halfIsWhole(name, v.Gates, in.Plans) {
 			continue
 		}
 		if confined && lintAnswered[name] && (v.Lint == nil || v.Lint.Tool == "" || len(v.Lint.Answers) == 0) {
@@ -587,7 +591,7 @@ func RunVerifyCachedWith(ctx context.Context, c GateCache, input func() (CacheIn
 	// CP 8.21e: the sampled audit runs a share of reused results again.
 	audit := envcfg.CacheAuditPercent()
 	var auditedReport *diag.Report
-	if report, ok := c.Get(key); ok {
+	if report, ok := c.Get(key); ok && reportHolds(report.Gates, before.Plans, before.Compliance) {
 		if !auditSample(audit) {
 			return report, nil
 		}

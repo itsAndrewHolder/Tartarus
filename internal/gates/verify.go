@@ -388,7 +388,8 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 			},
 		}
 	} else {
-		if lf, err := contract.LoadLock(sliceDir); err == nil && len(lf.OracleDiffLines) > 0 {
+		lf, lockErr := contract.LoadLock(sliceDir)
+		if lockErr == nil && len(lf.OracleDiffLines) > 0 {
 			allTraces = append(allTraces, TraceResult{
 				Gate:      "L0-brownfield-oracle",
 				Arch:      "legacy-oracle",
@@ -397,7 +398,16 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 				DiffLines: lf.OracleDiffLines,
 			})
 		}
-		diffOut = RunDiffExec(allTraces)
+		diffOut = RunDiffExec(allTraces, emittingPrograms(sliceDir, m))
+		if lockErr == nil && m.Mode == contract.ModeBrownfield && len(lf.OracleDiffLines) == 0 {
+			// CP 9.13h: locked before Layer 0 refused a silent baseline.
+			diffOut.Gate.Status, diffOut.Gate.Summary = diag.StatusFail, "the lock holds no event of the legacy program"
+			diffOut.Diags = append(diffOut.Diags, diag.Diagnostic{
+				Gate: "L4-diff-exec", Tool: "tartarus-diff", RuleID: accountRule, Severity: "error",
+				Message: "The lock of this brownfield slice holds no T_DIFF event of the legacy program, so the rewrite is compared with nothing.",
+				Hint:    silentBaselineHint + " Then run the contract phase again.",
+			})
+		}
 	}
 
 	for i, result := range results {
@@ -432,7 +442,11 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		addGNUInventory(&rep, sliceDir, m)
 	}
 
-	judge(&rep, compliance)
+	var plans map[string]gatePlan
+	if opts.part == nil { // a part runs no Layer 1
+		plans = PlansFor(lockedDir, original, sdkPresent())
+	}
+	judge(&rep, compliance, plans)
 
 	rep.PagingState = pagingState(allTraces)
 	applyFloorAndClaim(&rep, m)
@@ -470,7 +484,11 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 
 // addGNUInventory runs L1-gnu-inventory and sets the claim it decides (U7).
 func addGNUInventory(rep *diag.Report, sliceDir string, m *contract.Manifest) {
-	invOut, inv := runL1GNUInventory(sliceDir, m)
+	var inv []diag.GNUInventoryEntry
+	invOut := newAccount(gnuInventoryGate, sliceDir, layer1Plans(sliceDir, m, sdkPresent(), false)[gnuInventoryGate]).result(func(a *account) (v verdict) {
+		v, inv = runL1GNUInventory(a, m)
+		return v
+	})
 	rep.Gates = append(rep.Gates, invOut.Gate)
 	rep.Diagnostics = append(rep.Diagnostics, invOut.Diags...)
 	if len(inv) > 0 {
@@ -487,7 +505,8 @@ func addGNUInventory(rep *diag.Report, sliceDir string, m *contract.Manifest) {
 
 // judge applies the tier matrix to a report's gates and findings and sets its
 // status. A full verify and `--only` share it, so they give one verdict.
-func judge(rep *diag.Report, compliance string) {
+func judge(rep *diag.Report, compliance string, plans map[string]gatePlan) {
+	requireAccounts(rep, plans)
 	// CP 3.2 step 5: the tier x gate matrix decides what runs. Portable slices
 	// (the default) are untouched: nothing is skipped, no finding is softened.
 	if compliance != contract.CompliancePortable {
@@ -595,6 +614,9 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 		Summary: "fast L1 pre-flight only; run full --phase verify before sign-off",
 	})
 	rep.Diagnostics = append(rep.Diagnostics, l1Diags...)
+	plans := layer1Plans(sliceDir, m, sdkPresent(), assertFixes)
+	delete(plans, gnuInventoryGate) // the full check makes it, with the claim
+	requireAccounts(&rep, plans)
 
 	for _, g := range rep.Gates {
 		if g.Status == diag.StatusFail {
@@ -755,7 +777,11 @@ func onlyReport(ctx context.Context, sliceDir string, m *contract.Manifest, gate
 		rep.Gates = nil
 		addGNUInventory(&rep, sliceDir, m)
 	}
-	judge(&rep, m.EffectiveCompliance())
+	var plans map[string]gatePlan
+	if plan, ok := PlansFor(sliceDir, m, sdkPresent())[gate]; ok && rep.Gates[0].Status != "" { // "": the tier matrix skips it
+		plans = map[string]gatePlan{gate: plan}
+	}
+	judge(&rep, m.EffectiveCompliance(), plans)
 	applyFloorAndClaim(&rep, m)
 	annotateGeneratedDiagnostics(sliceDir, m, rep.Diagnostics)
 	stampProvenanceFor(ctx, rep.Gates, sdkPresent(), contract.IsCxxTier(m.EffectiveCompliance()))

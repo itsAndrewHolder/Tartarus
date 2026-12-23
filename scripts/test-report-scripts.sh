@@ -943,6 +943,9 @@ if ! git -C "$F15B" add -A >/dev/null ||
         -c commit.gpgsign=false commit -qm locks >/dev/null; then
     fail "T15b: could not commit the fixture locks"
 fi
+# On main strictness-check.sh compares with the commit before (CP 9.13h).
+git -C "$F15B" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
+    commit -q --allow-empty -m next || fail "T15b: could not commit again"
 printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$F15B/core/t_a/.tartarus-lock.json"
 printf '{"slice": "t_b", "dep_locks": {"t_a": "a2"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$F15B/core/t_b/.tartarus-lock.json"
 run_rf --root "$F15B"

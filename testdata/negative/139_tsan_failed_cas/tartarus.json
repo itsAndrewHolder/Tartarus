@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "failedcas",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 139_tsan_failed_cas (CP 9.13h): the writer publishes its payload with a compare-and-swap that always fails, and a failed swap stores nothing, so the reader's plain read is a data race that L4-tsan must report.",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "failedcas.h",
+  "sources": [
+    "failedcas.c"
+  ],
+  "tests": [
+    "test_failedcas.c"
+  ],
+  "deps": [
+    "../../../core/t_atomic"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

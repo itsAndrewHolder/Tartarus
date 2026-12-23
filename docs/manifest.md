@@ -20,7 +20,7 @@ See [C identifier conventions](identifier-naming.md) for source and generator na
 | `env` | `freestanding` or `hosted`. |
 | `concurrency` | `pure` or `concurrent`. |
 | `memory` | Storage policy (CP 7.1, Q39: no heap, no permits): `no_alloc` (fixed arrays only, no containers), `static` (typed static-capacity containers and `t_arena` over caller-supplied storage, resident only) or `paged` (`static` plus page spaces that may spill on hosted lanes under the lane policy). Stamp v2 repeats it as `mem=`, the lock pins it, and a `no_alloc` slice may not depend on a `static` or `paged` one (`T-L0-MEMORY-POLICY`). The removed `explicit_allocator`, `arena` and `pool` are refused with a pointer to [`mech-static-containers`](misra/mechanisms.md#mech-static-containers); `tartarus upgrade <dir> --to 0.4.0` rewrites them to `static`. Adopted projects (no compliance claim) may still declare `explicit_allocator`. |
-| `header` | The single public `.h`, relative to the slice. |
+| `header` | The single public `.h`, relative to the slice. No path in the manifest may hold a colon. |
 | `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). Each test defines `main`. In a v2 greenfield slice each test is its own program (see "Test programs" below); otherwise every test links into one program. |
 | `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |
 | `unverified_boundary` | What the slice assumes the caller guarantees. |
@@ -28,7 +28,7 @@ See [C identifier conventions](identifier-naming.md) for source and generator na
 | `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
 | `quarantine_caps` | Quarantine only; thin-shell limits below the hard ceilings. |
 | `legacy_oracle` | Brownfield only: `dialect` (same enum), `sources`, `include_dirs`, `cflags`. |
-| `static_checks` | Optional compile-time constant expressions checked per lane: `[{"expr", "why", "when"}]`. |
+| `static_checks` | Optional compile-time constant expressions checked per lane: `[{"expr", "why", "when"}]`. A `when` that fits no lane of the slice fails `L1-tartarus-lint`; a `foreign_quarantine` slice cannot have them. |
 | `site_salts` | Optional per-file hidden assert-site salt overrides (`{"<file>": <int>}`, CP 5.7). |
 
 ## v2 only
@@ -293,7 +293,9 @@ the gates the tier matrix skips. A slice that is not fully portable prints a
 `portable_ratio=100%`. A `c23_strict` banner states that C23 constructs are
 expected for the tier. `tartarus export` of a non-portable slice (or one with
 non-portable dependencies) opens every file and a dist `README.md` with a
-banner naming the tier, reason and files; a portable export is unchanged.
+banner naming the tier, reason and files; a portable export is unchanged. The
+export is compiled and tested in the tier's own standard (CP 9.13h); kernel C
+is refused, since the host's compiler cannot build it.
 
 ### Tier firewall
 

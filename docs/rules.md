@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: abc6b287a43f473c22307f0764a1e111ef4282e685fa8d6c747518bdbc01975d -->
+<!-- source-sha256: 16aef07cde7341e65c3fcdce9bdd093a263931686fbc675b1db61a9403c4344e -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **311 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **312 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **311 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (135 rules)
+## Layer L1 (136 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -85,6 +85,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **311 static rules** a
 | `T-CPPCHECK-TMP` | `L1` | Failed to create temporary build dir for Cppcheck. | Verify container /tmp is writable. _(fix: `none`)_ | - |
 | `T-CPPCHECK-nullPointerRedundantCheck` | `L1` | Pointer was dereferenced before a NULL check, or a redundant NULL check follows dereference. | Move the NULL check or t_assert(ptr != NULL) BEFORE any dereference of ptr. _(fix: `none`)_ | - |
 | `T-CPPCHECK-variableScope` | `L1` | Local variable scope can be reduced to an inner block. | Declare the local variable at the top of the innermost { } block where it is used. _(fix: `none`)_ | - |
+| `T-GATE-ACCOUNT` | `L1` | A gate found nothing, but it cannot show that it looked at everything it had to. | The message names what was not looked at. Check that the file exists, is readable and is a file of the slice, then run the gate alone with --only; if it stays, it is a fault of the harness and not of the slice. _(fix: `none`)_ | - |
 | `T-GCC` | `L1` | GCC diagnostic under the slice's C standard. | Fix the reported syntax, conversion, or analyzer warning for the slice's C standard. _(fix: `none`)_ | - |
 | `T-GCC-ERROR` | `L1` | GCC failed with an unparsed error. | Inspect the GCC error message and fix syntax/include paths. _(fix: `none`)_ | - |
 | `T-L1-API-PREFIX` | `L1` | Greenfield exported function or enum constant lacks the <slice_name>_ / <SLICE_NAME>_ prefix. | Prefix exported functions with '<slice_name>_' and enum constants with '<SLICE_NAME>_'. _(fix: `none`)_ | - |
@@ -383,8 +384,8 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **311 static rules** a
 | `T-EXPORT-LANE` | `Export` | tartarus export --lane named no registry lane, or the lane's types header could not be generated. | Pass a lane from tartarus doctor (for example --lane x86_64-gcc or --lane dos16), or omit --lane for the host lane. _(fix: `none`)_ | - |
 | `T-EXPORT-LOCK` | `Export` | Cannot export slice: .tartarus-lock.json is missing or has contract drift. | Run 'tartarus check <dir> --phase contract && tartarus check <dir> --phase verify' first. _(fix: `none`)_ | - |
 | `T-EXPORT-MANIFEST` | `Export` | Cannot export slice: tartarus.json is missing or invalid. | Fix tartarus.json before running 'tartarus export'. _(fix: `none`)_ | - |
-| `T-EXPORT-NO-COMPILER` | `Export` | No host C89 compiler (gcc/clang) found to standalone-verify exported files. | Install gcc/clang on the host or pass '--no-verify' to skip standalone compile verification. _(fix: `none`)_ | - |
-| `T-EXPORT-STD` | `Export` | tartarus export --std got a value or mode it does not support. | Use --std c89 or --std c99 on an amalgamated export of a C slice. _(fix: `none`)_ | - |
+| `T-EXPORT-NO-COMPILER` | `Export` | No compiler on the host knows the standard of the exported files, so they cannot be checked. | Install gcc or clang on the host, or a newer one; '--no-verify' writes the files unchecked and says so. _(fix: `none`)_ | - |
+| `T-EXPORT-STD` | `Export` | tartarus export --std got a value or mode it does not support. | Leave --std out, or use --std c89 or --std c99 on an amalgamated export of a C slice. --no-verify writes the files unchecked and says so. _(fix: `none`)_ | - |
 | `T-EXPORT-VERIFY` | `Export` | The exported files failed a check: strict C89 or C++17 compile, Layer 1, or the slice's own tests built from them. | Read the findings under this one: each names the slice, the file and the rule. Fix the slice, not the exported copy. _(fix: `none`)_ | - |
 
 ## Layer Fix (1 rules)

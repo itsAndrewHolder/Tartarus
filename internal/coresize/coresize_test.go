@@ -55,8 +55,8 @@ func TestCoreSizeTable(t *testing.T) {
 		}
 		rows += len(c.Lanes)
 	}
-	if len(table.Cores) < 32 || rows < 208 {
-		t.Errorf("%d cores and %d rows, want at least 32 and 208", len(table.Cores), rows)
+	if len(table.Cores) < 32 || rows < 224 {
+		t.Errorf("%d cores and %d rows, want at least 32 and 224", len(table.Cores), rows)
 	}
 
 	// Failing examples on the real table: what is missing is named, and the
@@ -70,8 +70,8 @@ func TestCoreSizeTable(t *testing.T) {
 		{"missing row", func(x *Table) { delete(x.Cores["t_diff"].Lanes, "dos16") }, []string{"t_diff dos16: no row"}},
 		{"missing compiler", func(x *Table) { delete(x.Compilers, "dos16") }, []string{"dos16: no compiler version"}},
 		{"row of a lane that measures nothing", func(x *Table) {
-			x.Cores["t_atomic"].Lanes["win-llp64-mingw"] = diag.SectionBytes{Text: 1}
-		}, []string{"t_atomic win-llp64-mingw: a row, but L4-size does not measure the core there"}},
+			x.Cores["t_atomic"].Lanes["sparc-user"] = diag.SectionBytes{Text: 1}
+		}, []string{"t_atomic sparc-user: a row, but L4-size does not measure the core there"}},
 		{"two DOS rows", func(x *Table) {
 			x.Cores["t_diff"].Lanes["dos32"] = diag.SectionBytes{Text: 1}
 		}, []string{"t_diff dos32: a row, but L4-size does not measure the core there"}},

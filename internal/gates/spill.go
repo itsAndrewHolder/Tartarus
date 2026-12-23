@@ -177,21 +177,21 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 	for _, s := range rt {
 		units = append(units, unit{src: s})
 	}
-	fail := func(file, stderr, summary string) (string, gateOutput, bool) {
+	fail := func(file string, res cmdResult, stderr, summary string) (string, gateOutput, bool) {
 		ds := diag.ParseCompilerDiagnostics(spillGate, cc, stderr)
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{Gate: spillGate, Tool: cc, RuleID: spillRuleCompile, Severity: "error",
 				File: filepath.Base(file), Message: strings.TrimSpace(stderr)}}
 		}
 		return "", gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusFail, Summary: summary},
-			Diags: ds, RunClass: diag.FaultCompile}, false
+			Diags: ds, RunClass: buildFaultClass(res)}, false
 	}
 	var objs []string
 	for i, u := range units {
 		obj := filepath.Join(workDir, fmt.Sprintf("%s-%d.o", prefix, i))
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, append(append([]string{}, cflags...), "-c", u.src, "-o", obj)...)
 		if res.ExitCode != 0 {
-			return fail(u.src, res.Stderr, "compile failed")
+			return fail(u.src, res, res.Stderr, "compile failed")
 		}
 		if u.rename {
 			args := []string{}
@@ -199,7 +199,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 				args = append(args, "--redefine-sym", r[0]+"="+r[1])
 			}
 			if res := runCmd(ctx, CompileTimeout, nil, sliceDir, "objcopy", append(args, obj)...); res.ExitCode != 0 {
-				return fail(u.src, res.Stderr, "fault redirection failed")
+				return fail(u.src, res, res.Stderr, "fault redirection failed")
 			}
 		}
 		objs = append(objs, obj)
@@ -209,7 +209,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 	for i, s := range asm {
 		obj := filepath.Join(workDir, fmt.Sprintf("%s-asm%d.o", prefix, i))
 		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, "-c", s, "-o", obj); res.ExitCode != 0 {
-			return fail(s, res.Stderr, "assemble failed")
+			return fail(s, res, res.Stderr, "assemble failed")
 		}
 		objs = append(objs, obj)
 		if !tsan {
@@ -218,7 +218,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		if aw, isAtomic := atomicSanWrap(s); isAtomic {
 			wobj, wres, failed := wrapAtomicObject(ctx, sliceDir, obj, aw, "tsan", cc, base, incArgs)
 			if failed != "" {
-				return fail(s, failed+": "+wres.Stderr, "sanitizer wrapper of atomic assembly failed")
+				return fail(s, wres, failed+": "+wres.Stderr, "sanitizer wrapper of atomic assembly failed")
 			}
 			objs = append(objs, wobj)
 			continue
@@ -226,7 +226,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		if w, isThunk := thunkSanWrap(s); isThunk && wrapRuntime {
 			wobj, wres, failed := wrapThunkObject(ctx, sliceDir, obj, w, cc, base, incArgs)
 			if failed != "" {
-				return fail(s, failed+": "+wres.Stderr, "sanitizer wrapper of an OS-call thunk failed")
+				return fail(s, wres, failed+": "+wres.Stderr, "sanitizer wrapper of an OS-call thunk failed")
 			}
 			objs = append(objs, wobj)
 		}
@@ -239,7 +239,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		}
 	}
 	if res := runCmd(ctx, CompileTimeout, nil, sliceDir, cc, link...); res.ExitCode != 0 {
-		return fail(bin, res.Stderr, "link failed")
+		return fail(bin, res, res.Stderr, "link failed")
 	}
 	return bin, gateOutput{}, true
 }

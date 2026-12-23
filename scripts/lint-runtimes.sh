@@ -61,30 +61,48 @@ for f in $files; do
 	# The analysis lane's generated headers come first, as for slice L1 (CP 8.14):
 	# its single sync backend matches tartarus_sync_single.c, which the host
 	# fallback copy (pthreads mutex storage) left unparseable before.
+	rc=0
 	DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
-		--network=none --read-only --label tartarus.ephemeral=true \
+		--network=none --read-only --tmpfs /tmp --label tartarus.ephemeral=true \
 		-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
 		res=$(clang-20 -print-resource-dir 2>/dev/null || true)
-		set -- --mode=pure --env=freestanding --memory=no_alloc \
+		set -- --mode=pure --env=freestanding --memory=no_alloc --outdir=/tmp \
 			--slice-dir=/src --slice-name=t --slice-mode=greenfield \
 			--sized-types-header=/src/include/lanes/analysis/tartarus_types.h \
 			--sized-types-header=/src/include/lanes/analysis/tartarus_sys.h "$1" -- -std=c89 -D__NO_CTYPE
 		[ -n "$res" ] && set -- "$@" "-resource-dir=$res"
-		exec tartarus-lint "$@" -I/src/include/lanes/analysis -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far=' sh "$f" \
-		>"$tmp/out.json" 2>"$tmp/err" || true
-	if ! python3 -I -c 'import json,sys; json.load(open(sys.argv[1]))' "$tmp/out.json" 2>/dev/null &&
-		[ -s "$tmp/out.json" ]; then
-		printf 'lint-runtimes: %s: tartarus-lint did not return JSON\n' "$f" >&2
+		rc=0
+		tartarus-lint "$@" -I/src/include/lanes/analysis -I/src/include -isystem/src/testdata/runtime_stubs -D__interrupt= -D__far= || rc=$?
+		cat /tmp/judged.json || exit 3
+		exit "$rc"' sh "$f" \
+		>"$tmp/out.json" 2>"$tmp/err" || rc=$?
+	# tartarus-lint prints a list, also an empty one, and exits 1 when the list
+	# has an error; judged.json, which follows it, names the file. Anything else
+	# says nothing about the file (CP 9.13h).
+	if [ "$rc" -gt 1 ] || [ ! -s "$tmp/out.json" ]; then
+		printf 'lint-runtimes: %s: tartarus-lint gave no answer (exit %s)\n' "$f" "$rc" >&2
 		cat "$tmp/out.json" "$tmp/err" >&2
 		exit 2
 	fi
-	[ -s "$tmp/out.json" ] || continue
+	if ! python3 -I -c '
+import json, sys
+text = open(sys.argv[1]).read().strip()
+found, end = json.JSONDecoder().raw_decode(text)
+judged = json.loads(text[end:])["judged"]
+assert "/src/" + sys.argv[3] in judged or sys.argv[3] in judged
+json.dump(found, open(sys.argv[1], "w"))
+assert isinstance(found, list) and all(isinstance(d, dict) and d["file"] and d["rule_id"] for d in found)
+assert any(d["severity"] == "error" for d in found) == (sys.argv[2] == "1")' "$tmp/out.json" "$rc" "$f" 2>/dev/null; then
+		printf 'lint-runtimes: %s: tartarus-lint did not return a list of findings about it that fits its exit %s\n' "$f" "$rc" >&2
+		cat "$tmp/out.json" "$tmp/err" >&2
+		exit 2
+	fi
 	# Keep only findings in the linted file: the shared include/ headers are
 	# linted with every slice by L1, and the dos.h stub is never shipped.
 	python3 -I -c '
 import json, sys
 want = sys.argv[2]
-for d in json.load(open(sys.argv[1])) or []:
+for d in json.load(open(sys.argv[1])):
     f = str(d.get("file", "")).replace("/src/", "", 1)
     if f != want:
         continue
@@ -104,6 +122,7 @@ if [ -z "$dir" ]; then
 	tartarus=${TARTARUS_BIN:-$root/bin/tartarus}
 	[ -x "$tartarus" ] || { printf 'lint-runtimes: %s not built (make build)\n' "$tartarus" >&2; exit 2; }
 	for f in $files tools/tartarus-core/main.c core/t_cscan/cli/cscan_main.c; do
+		rc=0
 		# shellcheck disable=SC2016
 		DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
 			--network=none --read-only --tmpfs /tmp --label tartarus.ephemeral=true \
@@ -115,9 +134,9 @@ if [ -z "$dir" ]; then
 				-I/src/core/t_cscan -I/src/core/t_json -I/src/core/t_host -I/src/core/t_os \
 				-I/src/core/t_u64 -I/src/core/t_f64 -I/src/core/t_sha256 -I/src/core/t_diff -I/src/core/t_lock \
 				-D__interrupt= -D__far= "$1" 2>&1 >/dev/null' sh "$f" \
-			>"$tmp/cppcheck.xml" || true
-		if ! grep -q '<results' "$tmp/cppcheck.xml"; then
-			printf 'lint-runtimes: %s: cppcheck did not return XML\n' "$f" >&2
+			>"$tmp/cppcheck.xml" || rc=$?
+		if [ "$rc" -ne 0 ] || ! grep -q '</results>' "$tmp/cppcheck.xml"; then
+			printf 'lint-runtimes: %s: cppcheck gave no answer (exit %s)\n' "$f" "$rc" >&2
 			cat "$tmp/cppcheck.xml" >&2
 			exit 2
 		fi
@@ -128,10 +147,12 @@ if [ -z "$dir" ]; then
 		# 8.7 is disapplied for the exports of the public headers the runtimes
 		# implement (CP 6.10c: t_rt_write/t_rt_trap and the cycle counter are
 		# C on some lanes, called from other translation units).
-		"$tartarus" misra-findings --root "$root" \
-			--header include/tartarus.h,include/tartarus_rt_asm.h,include/tartarus_cycles.h <"$tmp/cppcheck.xml" |
-			awk -F'|' -v f="$f" '$1 == f || $1 ~ /^include\/.*\.h$/ { print $1 "|" $2 "|" $3 "|cppcheck" }' \
-			>>"$tmp/misra"
+		if ! "$tartarus" misra-findings --root "$root" \
+			--header include/tartarus.h,include/tartarus_rt_asm.h,include/tartarus_cycles.h <"$tmp/cppcheck.xml" >"$tmp/read"; then
+			printf 'lint-runtimes: %s: the answer of cppcheck cannot be read\n' "$f" >&2
+			exit 2
+		fi
+		awk -F'|' -v f="$f" '$1 == f || $1 ~ /^include\/.*\.h$/ { print $1 "|" $2 "|" $3 "|cppcheck" }' "$tmp/read" >>"$tmp/misra"
 	done
 fi
 sort -u "$tmp/misra" >"$tmp/misra.u"

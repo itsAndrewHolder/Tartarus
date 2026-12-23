@@ -2,21 +2,15 @@
 /*
  * t_rt_halt for the DOS lanes (CP 7.12; include/tartarus_rt_asm.h), the
  * halt of the core/t_os uart backend. Linked only when a selected source
- * calls t_rt_halt. It ends the program as a return from main does in
- * tartarus_dos_runtime.c: the exit marker on COM1 through the shared
- * printer, then the QEMU exit port (0x10 for status 0, 0x11 otherwise) and
- * the DOS exit (INT 21h/4Ch) with code, both through the port kit.
+ * calls t_rt_halt. It ends the program as a return from main does (CP 9.13h:
+ * t_dos_finish in tartarus_dos_runtime.c), but for the two stack canaries: they
+ * stand in the frame of the runtime's main, which cannot be seen from here.
  */
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
-
-enum { T_DOS_QEMU_EXIT_PORT = 0xF4 };
-enum { T_DOS_QEMU_PASS = 0x10, T_DOS_QEMU_FAIL = 0x11 };
+#include "t_dos_runtime.h"
 
 void t_rt_halt(t_irt code)
 {
-    t_rt_print_line(1, "T_DOS_EXIT", "", ":", (t_usys)(t_urt)code, NULL);
-    t_port_out8((t_urt)T_DOS_QEMU_EXIT_PORT,
-                (code == 0) ? (t_urt)T_DOS_QEMU_PASS : (t_urt)T_DOS_QEMU_FAIL);
-    t_dos_exit(code);
+    t_dos_finish(code, T_TRUE);
 }

@@ -1,7 +1,6 @@
 package export
 
 import (
-	"errors"
 	"fmt"
 	"maps"
 	"os"
@@ -246,9 +245,10 @@ func (opts Options) compareForms(own *carriedSlice, deps []*carriedSlice) error 
 	unread := func(u any, err error) error {
 		return checkError("%v cannot be compared with the joined file: %w", u, err)
 	}
-	cc := findCompiler("gcc", "clang", "clang-20")
-	if cc == "" {
-		return &ExportError{RuleID: "T-EXPORT-NO-COMPILER", Err: errors.New("no C compiler (gcc/clang) found in PATH to compare the joined file with its parts")}
+	gnuStd := "gnu" + strings.TrimLeft(opts.Std, "cgnu") // of c11 and of gnu11
+	cc, err := compilerFor(gnuStd, "gcc", "clang", "clang-20")
+	if err != nil {
+		return err
 	}
 	tmp, err := os.MkdirTemp("", "tartarus-export-forms-*")
 	if err != nil {
@@ -346,7 +346,7 @@ func (opts Options) compareForms(own *carriedSlice, deps []*carriedSlice) error 
 	// In the export's own standard, and as a plain cc reads it.
 	var units []readUnit
 	var whole readUnit
-	for _, std := range []string{"-std=gnu" + strings.TrimPrefix(opts.Std, "c"), ""} {
+	for _, std := range []string{"-std=" + gnuStd, ""} {
 		parts.std, joined.std, inMain.std = std, std, std
 		api, err := joined.read(header)
 		if err != nil {
@@ -380,7 +380,7 @@ func (opts Options) compareForms(own *carriedSlice, deps []*carriedSlice) error 
 	if !onHost {
 		return nil // the names were read from the text (joinedClash)
 	}
-	parts.std = "-std=gnu" + strings.TrimPrefix(opts.Std, "c")
+	parts.std = "-std=" + gnuStd
 	symbols := make([]unitSymbols, len(sources))
 	for i, s := range sources {
 		u := readUnit{slice: "the runtime", file: filepath.Base(s.path)}

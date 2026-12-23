@@ -212,6 +212,10 @@ func CheckAgentNative(doc RuleDoc) error {
 	return nil
 }
 
+// AccountRuleID is the finding of a gate that cannot show what it looked at
+// (CP 9.13h, internal/gates/account.go).
+const AccountRuleID = "T-GATE-ACCOUNT"
+
 // CP 9.13e: the four fields below are text for people. They reach a report only
 // inside a diagnostic, and a result with a diagnostic is never stored, so no
 // verify invocation keys on them; every other field stays in every key.
@@ -1705,6 +1709,16 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "unclassified lint failure must be diagnosed from stderr by a human",
 	},
+	AccountRuleID: {
+		ID:         AccountRuleID,
+		FaultClass: FaultInfrastructure, Layer: "L1",
+		Summary:           "A gate found nothing, but it cannot show that it looked at everything it had to.",
+		Rationale:         "Silence is no proof: a tool that dies, reads nothing or reads another file also reports nothing. Before the tool starts, the gate lists what it has to look at from the manifest and the sources; afterwards the tool's own record has to name the same things (CP 9.13h).",
+		Hint:              "The message names what was not looked at. Check that the file exists, is readable and is a file of the slice, then run the gate alone with --only; if it stays, it is a fault of the harness and not of the slice.",
+		Example:           "L1-clang-tidy has no finding, but it cannot show that it looked at everything: 1 of 2 not looked at (b.c)",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "the fault lies in the harness or its tools, not in the code",
+	},
 
 	// --- Layer 2: Open Watcom 16/32-bit DOS + FreeDOS ---
 	"T-L2-SETUP": {
@@ -2879,8 +2893,8 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		ID:         "T-EXPORT-STD",
 		FaultClass: FaultContract, Layer: "Export",
 		Summary:           "tartarus export --std got a value or mode it does not support.",
-		Rationale:         "--std c89 (default) writes prototypes plus the .c; --std c99 writes @tartarus-inline functions as static inline definitions in the amalgamated header; a C++ slice exports its own .hpp (CP 5.11).",
-		Hint:              "Use --std c89 or --std c99 on an amalgamated export of a C slice.",
+		Rationale:         "Without --std the export is checked in the standard of the slice's tier (CP 9.13h). --std c89 holds it to C89; --std c99 writes @tartarus-inline functions as static inline definitions in the amalgamated header; a C++ slice exports its own .hpp (CP 5.11). Kernel C (gnu11_kernel) is refused, since the host's compiler cannot build it outside a kernel tree.",
+		Hint:              "Leave --std out, or use --std c89 or --std c99 on an amalgamated export of a C slice. --no-verify writes the files unchecked and says so.",
 		Example:           "tartarus export core/t_rtmath --std c99 --out dist",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "the consumer's C standard is the caller's choice",
@@ -2908,9 +2922,9 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 	"T-EXPORT-NO-COMPILER": {
 		ID:         "T-EXPORT-NO-COMPILER",
 		FaultClass: FaultInfrastructure, Layer: "Export",
-		Summary:           "No host C89 compiler (gcc/clang) found to standalone-verify exported files.",
-		Rationale:         "tartarus export automatically compile-checks exported files unless --no-verify is passed.",
-		Hint:              "Install gcc/clang on the host or pass '--no-verify' to skip standalone compile verification.",
+		Summary:           "No compiler on the host knows the standard of the exported files, so they cannot be checked.",
+		Rationale:         "tartarus export compiles the exported files in the slice's own standard unless --no-verify is passed, so it needs a compiler that knows that standard (GCC 14 or Clang 18 for C23).",
+		Hint:              "Install gcc or clang on the host, or a newer one; '--no-verify' writes the files unchecked and says so.",
 		Example:           "tartarus export ./my_slice --out ./dist --no-verify",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "installing a host compiler is a machine provisioning step, not a code change",
@@ -2919,7 +2933,7 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		ID:         "T-EXPORT-VERIFY",
 		FaultClass: FaultCompile, Layer: "Export",
 		Summary:           "The exported files failed a check: strict C89 or C++17 compile, Layer 1, or the slice's own tests built from them.",
-		Rationale:         "A consumer builds the exported files, not the slice. So they are compiled (-std=c89 -pedantic-errors -Werror, and C++17 for the .hpp), every slice in them passes Layer 1 with its own manifest, the runtime in them is the one Tartarus ships, and the slice's tests pass when a plain cc builds them from these files (CP 9.13f).",
+		Rationale:         "A consumer builds the exported files, not the slice. So they are compiled (-Werror in the standard of the slice's tier, -std=c89 -pedantic-errors for Tier 0, and C++17 for the .hpp), every slice in them passes Layer 1 with its own manifest, the runtime in them is the one Tartarus ships, and the slice's tests pass when a plain cc builds them from these files (CP 9.13f).",
 		Hint:              "Read the findings under this one: each names the slice, the file and the rule. Fix the slice, not the exported copy.",
 		Example:           "gcc -std=c89 -pedantic-errors -Wall -Wextra -Werror -O2 -c my_slice.c",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,

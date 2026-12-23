@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "builtexit",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 137_built_exit_marker (CP 9.13h): the test puts the bare runtimes' exit marker with status 0 together while it runs and then returns 1, so L2-dos and L3-sparc-leon3 must read the runtime's own marker only.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "builtexit.h",
+  "sources": [
+    "builtexit.c"
+  ],
+  "tests": [
+    "test_builtexit.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

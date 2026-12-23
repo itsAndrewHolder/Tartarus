@@ -2,12 +2,12 @@ package gates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
@@ -15,7 +15,6 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
-var leon3ExitRe = regexp.MustCompile(`T_LEON3_EXIT:(-?\d+)`)
 var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
 
 // sparc32Gate is the 32-bit SPARC lane a slice has: the bare-metal LEON3 for
@@ -205,10 +204,25 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		return measuredOnly(gateName, compRes.Duration.Milliseconds()), TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	qRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+	runPath := filepath.Join(tmpDir, "run.elf")
+	token, err := stampExitToken(elfPath, runPath, leon3ExitMark)
+	if err != nil {
+		rule, summary := "T-L3-SETUP", "no exit token"
+		if errors.Is(err, errForgedExit) {
+			rule, summary = "T-L3-SPARC-RUNTIME", "forged exit marker"
+		}
+		return gateOutput{
+			Gate:  diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: compRes.Duration.Milliseconds(), Summary: summary},
+			Diags: []diag.Diagnostic{{Gate: gateName, Tool: "tartarus-runner", RuleID: rule, Severity: "error", Message: err.Error()}},
+		}, TraceResult{Gate: gateName, Arch: archName}
+	}
+
+	qRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program (before its token)
 		gate: gateName, step: "l3-leon3", timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-sparc",
-		args:  []string{"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", elfPath},
-		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+		args:   []string{"-M", "leon3_generic", "-m", "64M", "-nographic", "-no-reboot", "-kernel", runPath},
+		roots:  []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
+		exit:   token,
+		pinned: map[string]string{runPath: token.program},
 	})
 	totalMs := compRes.Duration.Milliseconds() + qRes.Duration.Milliseconds()
 	serial := strings.ReplaceAll(qRes.Stdout, "\r\n", "\n")
@@ -244,9 +258,9 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	em := leon3ExitRe.FindStringSubmatch(serial)
-	if em == nil {
-		detail := strings.TrimSpace(serial + "\n" + qRes.Stderr)
+	rc, ended := token.status(serial)
+	if !ended || qRes.broken() {
+		detail := strings.TrimSpace(token.readable(serial) + "\n" + qRes.Stderr)
 		if len(detail) > 1500 {
 			detail = detail[len(detail)-1500:]
 		}
@@ -260,7 +274,6 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	rc, _ := strconv.Atoi(em[1])
 	diffLines := ExtractDiffLines(serial)
 	trace := TraceResult{
 		Gate:        gateName,

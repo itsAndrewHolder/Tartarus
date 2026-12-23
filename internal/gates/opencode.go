@@ -22,11 +22,11 @@ func stageAssertions(ctx context.Context, dir string, m *contract.Manifest) (str
 }
 
 func stageAssertionMode(ctx context.Context, dir string, m *contract.Manifest, formal bool) (string, *contract.Manifest, func(), error) {
-	return stageAssertionModeHotpath(ctx, dir, m, formal, opencode.FormalAssertHalting, nil)
+	return stageAssertionModeHotpath(ctx, dir, m, formal, opencode.FormalAssertHalting, nil, false)
 }
 
 func stageAssertionForm(ctx context.Context, dir string, m *contract.Manifest, form opencode.FormalAssertForm) (string, *contract.Manifest, func(), error) {
-	return stageAssertionModeHotpath(ctx, dir, m, true, opencode.NormalizeFormalAssertForm(form), nil)
+	return stageAssertionModeHotpath(ctx, dir, m, true, opencode.NormalizeFormalAssertForm(form), nil, false)
 }
 
 // hotpathRequest (CP 6.8) asks the native lowering to delete the listed
@@ -37,7 +37,7 @@ type hotpathRequest struct {
 	kept    map[string]opencode.KeptSite
 }
 
-func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Manifest, formal bool, form opencode.FormalAssertForm, hp *hotpathRequest) (string, *contract.Manifest, func(), error) {
+func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Manifest, formal bool, form opencode.FormalAssertForm, hp *hotpathRequest, wrap bool) (string, *contract.Manifest, func(), error) {
 	noop := func() {}
 	staged := *m
 	staged.AssertSites = sites.NewTable(m.Name)
@@ -59,7 +59,9 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 	}
 	var edits []edit
 	flags := append(cStdArgs(m), cIncludeRuntimeArgsForLane(dir, m, lanes.LaneX8664GCC)...)
-	rewrite := opencode.OpenCodeAssertFile
+	rewrite := func(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
+		return opencode.OpenCodeAssertFile(ctx, path, rel, source, flags, salts, wrap)
+	}
 	if formal {
 		formalForm := opencode.NormalizeFormalAssertForm(form)
 		rewrite = func(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
@@ -150,7 +152,7 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 					return "", nil, noop, err
 				}
 				if len(accepted) > 0 {
-					output, sites, err = opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, clangFlags, manifest.SiteSalts, accepted)
+					output, sites, err = opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, clangFlags, manifest.SiteSalts, accepted, wrap)
 					if err != nil {
 						return "", nil, noop, err
 					}
@@ -167,7 +169,7 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 				}
 			}
 			if !formal {
-				repeated, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, clangFlags, manifest.SiteSalts, accepted)
+				repeated, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, clangFlags, manifest.SiteSalts, accepted, wrap)
 				if err != nil || !bytes.Equal(repeated, output) {
 					return "", nil, noop, fmt.Errorf("assertion rewrite could not be reproduced for %s: %v", rel, err)
 				}
@@ -295,7 +297,7 @@ func AssertionOverlay(ctx context.Context, dir string, m *contract.Manifest) (op
 }
 
 func assertionOverlay(ctx context.Context, dir string, m *contract.Manifest, hp *hotpathRequest) (opencode.Overlay, error) {
-	stage, manifest, cleanup, err := stageAssertionModeHotpath(ctx, dir, m, false, opencode.FormalAssertHalting, hp)
+	stage, manifest, cleanup, err := stageAssertionModeHotpath(ctx, dir, m, false, opencode.FormalAssertHalting, hp, true)
 	if err != nil {
 		return opencode.Overlay{}, err
 	}

@@ -27,10 +27,12 @@ type Options struct {
 	Version  string
 	Modular  bool
 	Verify   bool
-	// Std picks the C consumer header: "c89" (default) keeps prototypes in
-	// <slice>.h and definitions in <slice>.c; "c99" emits @tartarus-inline
-	// functions as static inline definitions in <slice>.h instead (CP 5.11).
-	// Every C export also writes <slice>.hpp, the C++ consumer header.
+	// Std is the C standard the export is checked in. Empty is the slice's own
+	// (contract.StdFlag of its tier, CP 9.13h) and "c89" holds it to C89; both
+	// keep prototypes in <slice>.h and definitions in <slice>.c. "c99" is the
+	// C99 consumer form: @tartarus-inline functions as static inline
+	// definitions in <slice>.h instead (CP 5.11). Every C export also writes
+	// <slice>.hpp, the C++ consumer header.
 	Std string
 	// Lane is the registry lane the export targets (CP 5.12): it picks the
 	// generated tartarus_types.h and the sync backend. Empty means the host
@@ -62,6 +64,8 @@ type Options struct {
 	resolved      []contract.ResolvedDep
 	banner        string                    // the non-portable banner of every file, or ""
 	afterWrite    func(outDir string) error // test seam: edits the export before its check
+	inlineC99     bool                      // Std "c99": the C99 consumer form
+	pedantic      bool                      // the standard is ISO C, without GNU's additions
 }
 
 // Result reports the exported files, pinned lock digest, and standalone compile check status.
@@ -87,13 +91,15 @@ type Result struct {
 	// the exported files (CP 9.13f). For a lane the host compiler cannot build
 	// for, CheckedTests is 0 and CompiledBy, the lane's compiler or that of a
 	// lane with the same sizes, read CompiledFiles.
-	Checked       bool              `json:"checked"`
-	CheckedSlices int               `json:"checked_slices,omitempty"`
-	CheckedTests  int               `json:"checked_tests,omitempty"`
-	CompiledFiles int               `json:"compiled_files,omitempty"`
-	CompiledBy    string            `json:"compiled_by,omitempty"`
-	Findings      []diag.Diagnostic `json:"findings,omitempty"`
-	VerifyLog     string            `json:"verify_log,omitempty"`
+	Checked       bool   `json:"checked"`
+	CheckedSlices int    `json:"checked_slices,omitempty"`
+	CheckedTests  int    `json:"checked_tests,omitempty"`
+	CompiledFiles int    `json:"compiled_files,omitempty"`
+	CompiledBy    string `json:"compiled_by,omitempty"`
+	// NotChecked says why nothing looked at the exported files (CP 9.13h).
+	NotChecked string            `json:"not_checked,omitempty"`
+	Findings   []diag.Diagnostic `json:"findings,omitempty"`
+	VerifyLog  string            `json:"verify_log,omitempty"`
 }
 
 // ExportError tags export failures with a registered T-EXPORT-* rule ID.
@@ -249,10 +255,7 @@ func Export(opts Options) (Result, error) {
 		opts.Version = version.Number
 	}
 	ver := strings.TrimPrefix(opts.Version, "v")
-	if opts.Std == "" {
-		opts.Std = "c89"
-	}
-	if opts.Std != "c89" && opts.Std != "c99" {
+	if opts.Std != "" && opts.Std != "c89" && opts.Std != "c99" {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: fmt.Errorf("--std must be c89 or c99, got %q", opts.Std)}
 	}
 	if opts.Lane == "" {
@@ -271,6 +274,10 @@ func Export(opts Options) (Result, error) {
 	m, err := contract.LoadManifest(opts.SliceDir)
 	if err != nil {
 		return Result{}, &ExportError{RuleID: "T-EXPORT-MANIFEST", Err: err}
+	}
+	cxx := contract.IsCxxTier(m.EffectiveCompliance())
+	if err := opts.chooseStd(m, cxx); err != nil {
+		return Result{}, err
 	}
 	if err := contract.VerifyLock(opts.SliceDir, m); err != nil {
 		return Result{}, depRuleError("T-EXPORT-LOCK", err)
@@ -299,11 +306,7 @@ func Export(opts Options) (Result, error) {
 	}
 	// CP 5.11 (U5): a C++ slice's .hpp already is its public API; it is
 	// copied with its provenance stamp, never wrapped or turned into a .h.
-	cxx := contract.IsCxxTier(m.EffectiveCompliance())
 	if cxx {
-		if opts.Std != "c89" {
-			return Result{}, &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std applies to C slices; a C++ slice exports its own .hpp")}
-		}
 		opts.Modular = true
 	}
 	inline, err := opts.scanInline(m, deps)
@@ -391,24 +394,26 @@ func Export(opts Options) (Result, error) {
 		res.Evidence = append(res.Evidence, pre)
 	}
 
-	if opts.Verify && !laneBuildsOnHost(opts.Lane) {
+	if !opts.Verify {
+		res.NotChecked = "not checked (--no-verify)"
+	} else if !laneBuildsOnHost(opts.Lane) {
 		// The standalone check compiles with the host's compiler, which cannot
 		// build another data model's types or sync backend.
 		res.VerifyLog = "skipped: lane " + opts.Lane + " is not built by the host compiler"
-	} else if opts.Verify {
-		cxxStd := ""
-		if cxx {
-			cxxStd, _ = contract.StdFlag(m)
-		}
+	} else {
 		hppFile := ""
 		if !cxx {
 			hppFile = m.Name + ".hpp"
 		}
-		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, cFilesToCompile,
-			contract.UsesSync(m, deps) && laneSync(opts.Lane) == lanes.SyncPthreads, opts.Std, cxxStd)
+		own := cStandard{opts.Std, opts.pedantic}
+		logOut, verr := verifyExportedBuild(opts.OutDir, headerFile, hppFile, standardsOf(cFilesToCompile, own, cxx, carriedDeps),
+			contract.UsesSync(m, deps) && laneSync(opts.Lane) == lanes.SyncPthreads, own)
 		res.VerifyLog = logOut
 		if verr != nil {
 			return res, verr
+		}
+		if _, why, open := strings.Cut(logOut, cxxNotChecked); open {
+			res.NotChecked = cxxNotChecked + why
 		}
 		res.Verified = true
 	}
@@ -427,6 +432,9 @@ func Export(opts Options) (Result, error) {
 		if err := opts.runCheck(&res, ver, own, carriedDeps, cFilesToCompile); err != nil {
 			return res, err
 		}
+	}
+	if opts.Verify && !res.Verified && !res.Checked {
+		res.NotChecked = "not checked (" + strings.TrimPrefix(res.VerifyLog, "skipped: ") + ")"
 	}
 	res.Status = diag.StatusPass
 	return res, nil
@@ -577,6 +585,48 @@ func writeNonPortableBanner(outDir string, files []string, banner string, m *con
 	return []string{"README.md"}, nil
 }
 
+// chooseStd settles the standard of the export (CP 9.13h): the one of the
+// slice's tier, unless the caller asks for another.
+func (opts *Options) chooseStd(m *contract.Manifest, cxx bool) error {
+	flag, pedantic := contract.StdFlag(m)
+	asked := opts.Std
+	opts.Std, opts.pedantic, opts.inlineC99 = strings.TrimPrefix(flag, "-std="), pedantic, asked == "c99"
+	switch {
+	case cxx && asked == "c99":
+		return &ExportError{RuleID: "T-EXPORT-STD", Err: errors.New("--std applies to C slices; a C++ slice exports its own .hpp")}
+	case !cxx && asked != "":
+		opts.Std, opts.pedantic = asked, true
+	case opts.Verify && m.EffectiveCompliance() == contract.ComplianceGNU11Kernel:
+		return &ExportError{RuleID: "T-EXPORT-STD", Err: fmt.Errorf("%s is kernel C, which the host's compiler cannot build outside a kernel tree, so the export cannot be checked; with --no-verify its files are written and marked as not checked", m.Name)}
+	}
+	return nil
+}
+
+// compilerFor is the first of the compilers in PATH that knows the standard.
+// An older one, such as GCC 13 for C23, cannot judge the export.
+func compilerFor(std string, candidates ...string) (string, error) {
+	found := false
+	for _, c := range candidates {
+		p, err := exec.LookPath(c)
+		if err != nil {
+			continue
+		}
+		found = true
+		lang := "c"
+		if strings.Contains(std, "++") {
+			lang = "c++"
+		}
+		if exec.Command(p, "-std="+std, "-x", lang, "-fsyntax-only", os.DevNull).Run() == nil {
+			return p, nil
+		}
+	}
+	err := fmt.Errorf("no compiler (%s) found in PATH to verify the exported build", strings.Join(candidates, ", "))
+	if found {
+		err = fmt.Errorf("no compiler in PATH (%s) knows -std=%s, so the export cannot be checked: install a newer one", strings.Join(candidates, ", "), std)
+	}
+	return "", &ExportError{RuleID: "T-EXPORT-NO-COMPILER", Err: err}
+}
+
 func findCompiler(candidates ...string) string {
 	for _, c := range candidates {
 		if p, err := exec.LookPath(c); err == nil {
@@ -591,72 +641,108 @@ func findCompiler(candidates ...string) string {
 // gate lane, so the exported code's scalar float results match the gates'.
 const ExportFpContractFlag = "-ffp-contract=off"
 
-func verifyExportedBuild(outDir, headerFile, hppFile string, cFiles []string, concurrent bool, std, cxxStd string) (string, error) {
-	cc := findCompiler("gcc", "clang", "clang-20")
-	if cc == "" {
-		return "", &ExportError{
-			RuleID: "T-EXPORT-NO-COMPILER",
-			Err:    fmt.Errorf("no C compiler (gcc/clang) found in PATH to verify exported build"),
+// cStandard is a language standard and whether it is held to the letter.
+type cStandard struct {
+	std      string
+	pedantic bool
+}
+
+// exportedFile is a file of the export and the standard it is compiled in.
+type exportedFile struct {
+	name string
+	cStandard
+}
+
+// standardsOf gives every exported file its standard: the export's own, but in
+// the export of a C++ slice a C file is C, of the tier of the dependency it
+// comes from, and the runtime's is C89 (CP 9.13h).
+func standardsOf(files []string, own cStandard, cxx bool, deps []*carriedSlice) []exportedFile {
+	of := map[string]cStandard{}
+	for _, d := range deps {
+		flag, pedantic := contract.StdFlag(d.m)
+		for _, f := range d.sources {
+			of[f.name] = cStandard{strings.TrimPrefix(flag, "-std="), pedantic}
 		}
 	}
+	out := make([]exportedFile, 0, len(files))
+	for _, f := range files {
+		s := own
+		if cxx && filepath.Ext(f) == ".c" {
+			var dep bool
+			if s, dep = of[f]; !dep {
+				s = cStandard{"c89", true}
+			}
+		}
+		out = append(out, exportedFile{f, s})
+	}
+	return out
+}
+
+// verifyExportedBuild compiles the exported files as a user of them would and
+// returns what it did. hppFile is the C++ consumer header of a C slice, "" for
+// a C++ slice, whose own header is headerFile.
+func verifyExportedBuild(outDir, headerFile, hppFile string, files []exportedFile, concurrent bool, own cStandard) (string, error) {
 	tmpDir, err := os.MkdirTemp("", "tartarus-export-verify-*")
 	if err != nil {
 		return "", &ExportError{RuleID: "T-EXPORT-IO", Err: err}
 	}
 	defer os.RemoveAll(tmpDir)
 
-	cxx := findCompiler("g++", "clang++", "clang++-20")
+	cxxCompilers := []string{"g++", "clang++", "clang++-20"}
+	header, headerStd := hppFile, "c++17"
+	if hppFile == "" {
+		header, headerStd = headerFile, own.std
+	}
 	var logBuf bytes.Buffer
-	for i, cf := range cFiles {
-		obj := filepath.Join(tmpDir, fmt.Sprintf("obj_%d.o", i))
-		compiler := cc
-		args := []string{"-std=" + std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
-		if strings.HasSuffix(cf, ".cpp") {
-			if cxx == "" {
-				return "", &ExportError{RuleID: "T-EXPORT-NO-COMPILER", Err: fmt.Errorf("no C++ compiler (g++/clang++) found in PATH to verify %s", cf)}
-			}
-			compiler = cxx
-			args = []string{cxxStd, "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
+	for i, f := range files {
+		candidates := []string{"gcc", "clang", "clang-20"}
+		if strings.Contains(f.std, "++") {
+			candidates = cxxCompilers
+		}
+		compiler, err := compilerFor(f.std, candidates...)
+		if err != nil {
+			return "", err
+		}
+		args := []string{"-std=" + f.std, "-Wall", "-Wextra", "-Werror", "-O2", ExportFpContractFlag, "-I" + outDir}
+		if f.pedantic {
+			args = append(args, "-pedantic-errors")
 		}
 		if concurrent {
 			args = append(args, "-pthread")
 		}
-		args = append(args, "-c", filepath.Join(outDir, cf), "-o", obj)
-		cmd := exec.Command(compiler, args...)
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &out
-		if err := cmd.Run(); err != nil {
-			return out.String(), &ExportError{
+		args = append(args, "-c", filepath.Join(outDir, f.name), "-o", filepath.Join(tmpDir, fmt.Sprintf("obj_%d.o", i)))
+		if out, err := exec.Command(compiler, args...).CombinedOutput(); err != nil {
+			return string(out), &ExportError{
 				RuleID: "T-EXPORT-VERIFY",
-				Err:    fmt.Errorf("%s standalone compile failed for %s (%v): %s", strings.ToUpper(std), cf, err, strings.TrimSpace(out.String())),
+				Err:    fmt.Errorf("%s standalone compile failed for %s (%v): %s", strings.ToUpper(f.std), f.name, err, strings.TrimSpace(string(out))),
 			}
 		}
-		fmt.Fprintf(&logBuf, "%s OK: %s\n", strings.ToUpper(std), cf)
+		fmt.Fprintf(&logBuf, "%s OK: %s\n", strings.ToUpper(f.std), f.name)
 	}
 
-	if cxx != "" {
-		probeHdr, probeStd := hppFile, "-std=c++17"
-		if hppFile == "" {
-			probeHdr, probeStd = headerFile, cxxStd
-		}
-		headerFile = probeHdr
-		probeCpp := filepath.Join(tmpDir, "probe.cpp")
-		_ = os.WriteFile(probeCpp, []byte(fmt.Sprintf("#include %q\nint main(void) { return 0; }\n", probeHdr)), 0644)
-		cmd := exec.Command(cxx, probeStd, "-Wall", "-Wextra", "-Werror", "-I"+outDir, "-fsyntax-only", probeCpp)
-		var out bytes.Buffer
-		cmd.Stdout = &out
-		cmd.Stderr = &out
-		if err := cmd.Run(); err != nil {
-			return out.String(), &ExportError{
-				RuleID: "T-EXPORT-VERIFY",
-				Err:    fmt.Errorf("C++17 header check failed for %s (%v): %s", headerFile, err, strings.TrimSpace(out.String())),
-			}
-		}
-		fmt.Fprintf(&logBuf, "C++17 OK: %s\n", headerFile)
+	cxx, err := compilerFor(headerStd, cxxCompilers...)
+	if err != nil {
+		// CP 9.13h: a C export is good without a C++ compiler, but it must not
+		// say that its C++ header was compiled.
+		fmt.Fprintf(&logBuf, "%s %s: %v\n", cxxNotChecked, header, err)
+		return strings.TrimSpace(logBuf.String()), nil
 	}
+	probeCpp := filepath.Join(tmpDir, "probe.cpp")
+	if err := os.WriteFile(probeCpp, []byte(fmt.Sprintf("#include %q\nint main(void) { return 0; }\n", header)), 0o644); err != nil {
+		return "", &ExportError{RuleID: "T-EXPORT-IO", Err: err}
+	}
+	if out, err := exec.Command(cxx, "-std="+headerStd, "-Wall", "-Wextra", "-Werror", "-I"+outDir, "-fsyntax-only", probeCpp).CombinedOutput(); err != nil {
+		return string(out), &ExportError{
+			RuleID: "T-EXPORT-VERIFY",
+			Err:    fmt.Errorf("%s header check failed for %s (%v): %s", strings.ToUpper(headerStd), header, err, strings.TrimSpace(string(out))),
+		}
+	}
+	fmt.Fprintf(&logBuf, "%s OK: %s\n", strings.ToUpper(headerStd), header)
 	return strings.TrimSpace(logBuf.String()), nil
 }
+
+// cxxNotChecked starts the line of the log about a C++ header nobody compiled.
+const cxxNotChecked = "not checked as C++:"
 
 // laneTypesHeader is the generated tartarus_types.h of the export's lane.
 func laneTypesHeader(lane string) (string, error) {

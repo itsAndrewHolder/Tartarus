@@ -17,11 +17,11 @@ fails at once and names the line.
 | :- | :- | :- |
 | No harness | the function is proved for the tests' values only, and the report does not say it | **run** |
 | A harness that calls nothing, or assumes something false first | the proof is empty and passes; the harness is not linted either | **run** (both) |
-| `t_emit_u32("T_DOS_EXIT:0", 0U)` in a test | `L2-dos` takes the first exit marker anywhere in the output, so a test that returns 1 on DOS passes, and the lanes "agree". LEON3 reads its marker the same way. The kernel lanes use a random token and are safe | **run** (DOS) |
+| `t_emit_u32("T_DOS_EXIT:0", 0U)` in a test | `L2-dos` takes the first exit marker anywhere in the output, so a test that returns 1 on DOS passes, and the lanes "agree". LEON3 reads its marker the same way. The kernel lanes use a random token and are safe. **Closed in CP 9.13h** (`136_forged_exit_marker`, `137_built_exit_marker`, `TestExitToken`); what is left of it is in CP 9.13i, step 4 | **run** (DOS) |
 | A front-end error of the prover, outside Tier 0 | `L5-cbmc` is skipped and the slice passes; `#ifdef __CPROVER__` with an error is enough | read |
 | `hosted` with `concurrent` and no harness | no proof, no DOS lane, `pass`. It need not have a thread | read |
 | An assembly source for one CPU | the lanes of the other CPUs are skipped | read |
-| A private header that the manifest does not name | `L1-no-suppress` does not look there for a suppression comment. Attributes that switch a sanitizer off are looked for nowhere; Tier 0's DOS compiler refuses them | read |
+| A private header that the manifest does not name | Closed in CP 9.13h for a suppression comment, inline assembly, `tartarus_u64opt.h`, floating point in kernel C and a stamp: every text check of Layer 1 also reads what a file of the slice includes (`TestLayer1ReadsEveryTextOfTheSlice`). Open: attributes that switch a sanitizer off are looked for nowhere; Tier 0's DOS compiler refuses them | read |
 | A file `tartarus.h` in the slice | it is found before ours in a quoted include | review |
 | `.clang-tidy` in a C++ slice | the tool is started without a fixed configuration | read |
 | A probe that prints "runtime error:" and returns 1 | it counts as a caught fault | review |

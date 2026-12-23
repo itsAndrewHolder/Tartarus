@@ -710,6 +710,9 @@ mutate_file "$T16/docs/v0.4.0/STATE.md" "3 done, 2 to do" "2 done, 3 to do"
 git -C "$T16" add -A
 git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
     commit -qm "reopen 9.12" || fail "T16g: cannot commit the reopen in $T16"
+# On main the reopening itself is a loosening until the next commit (CP 9.13h).
+git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
+    commit -q --allow-empty -m next || fail "T16g: cannot commit again in $T16"
 TARTARUS_STAMP_DIR=$(fresh_stamps t16g)
 export TARTARUS_STAMP_DIR
 FAKE_DOCKER_SIZE=3300 run_drift "$T16"

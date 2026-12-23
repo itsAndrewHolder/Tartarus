@@ -81,7 +81,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Run all batched verification gates for full sign-off
 ./bin/tartarus check ./my_slice --phase verify --json
 
-# Export a standalone SQLite-style 2-file C89 library (or --modular): Layer 1 runs on the exported files, and a plain cc builds the tests from them
+# Export a standalone SQLite-style 2-file library (or --modular) in the slice's own C standard (C89 for Tier 0): Layer 1 runs on the exported files, and a plain cc builds the tests from them
 ./bin/tartarus export ./my_slice --out ./dist/my_slice
 # C++ consumers include the generated dist/my_slice/my_slice.hpp; --std c99 inlines @tartarus-inline helpers
 ./bin/tartarus export ./my_slice --out ./dist/my_slice_c99 --std c99

@@ -122,9 +122,12 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 			o, _ := asmSkip(n, "x86_64", "x86_64")
 			gates = append(gates, o.Gate)
 		}
-		for _, g := range []string{"L4-win-llp64", "L4-coverage"} {
-			o, _ := asmSkip(g, "x86_64", "x86_64")
+		coverage, _ := asmSkip("L4-coverage", "x86_64", "x86_64")
+		gates = append(gates, coverage.Gate)
+		if want.wants(lanes.GateWinLLP64) {
+			o := runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
 			gates = append(gates, o.Gate)
+			diags = append(diags, o.Diags...)
 		}
 		// CP 7.19: L4-spill builds on x86_64 too.
 		spillOut, applies := spillApplies(m)
@@ -188,11 +191,6 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	}
 	jobs = append(jobs,
 		layer4Job{lanes.GateWinLLP64, untraced(func() gateOutput {
-			if hasAsm(m) {
-				// A SysV x86_64 `.S` is not a Windows-ABI object (CP 3.4).
-				o, _ := asmSkip(lanes.GateWinLLP64, "win-llp64", "x86_64-win")
-				return o
-			}
 			return runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
 		})},
 		layer4Job{"L4-coverage", untraced(func() gateOutput {
@@ -317,7 +315,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 					Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
 					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(ares.Stderr),
 				}},
-				RunClass: diag.FaultCompile,
+				RunClass: buildFaultClass(ares),
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, obj)
@@ -335,7 +333,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 							Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
 							Severity: "error", File: filepath.Base(src), Message: failed + ": " + strings.TrimSpace(wres.Stderr),
 						}},
-						RunClass: diag.FaultCompile,
+						RunClass: buildFaultClass(wres),
 					}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 				}
 				asmObjs = append(asmObjs, wobj)
@@ -359,7 +357,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 					Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
 					Severity: "error", File: filepath.Base(src), Message: failed + ": " + strings.TrimSpace(wres.Stderr),
 				}},
-				RunClass: diag.FaultCompile,
+				RunClass: buildFaultClass(wres),
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
 		}
 		asmObjs = append(asmObjs, wobj)
@@ -682,8 +680,35 @@ func compileTsanC11Bridge(ctx context.Context, sliceDir, tmpDir string, p buildP
 	return objPath, res.Duration.Milliseconds(), nil
 }
 
+// windowsHasNoSource says that all the slice builds for Windows is assembly.
+func windowsHasNoSource(sliceDir string, m *contract.Manifest) bool {
+	return hasAsm(m) && len(sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)) == 0
+}
+
+// noWindowsAssembly names the assembly of the slice and its dependencies, for
+// the gate's summary: a SysV `.S` is no Windows object (CP 3.4), and there is
+// no Windows version of it before CP 12.8. The gate compiles and links
+// nothing, so the C that calls it is checked all the same (CP 9.13h).
+func noWindowsAssembly(sliceDir string, m *contract.Manifest) string {
+	if !hasAsm(m) {
+		return ""
+	}
+	names := []string{}
+	for _, p := range laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC) {
+		names = append(names, filepath.Base(p))
+	}
+	if len(names) == 0 {
+		names = append(names, "its assembly")
+	}
+	return "compiled only, not linked; no Windows version yet of " + strings.Join(names, ", ")
+}
+
 func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, sizes *sizeRun) gateOutput {
 	const gateName = "L4-win-llp64"
+	if windowsHasNoSource(sliceDir, m) {
+		o, _ := asmSkip(gateName, "win-llp64", "x86_64-win")
+		return o
+	}
 	if contract.IsCxxTier(m.EffectiveCompliance()) && !toolAvailable("x86_64-w64-mingw32-g++") {
 		return gateOutput{
 			Gate: diag.GateResult{
@@ -824,6 +849,8 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		}
 		summary = winMSVCSummary(summary, mingwDropped)
 	}
+
+	summary = joinNote(summary, noWindowsAssembly(sliceDir, m))
 
 	if len(diags) > 0 {
 		return gateOutput{
@@ -1565,20 +1592,26 @@ func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest
 		args := append(append([]string{}, baseArgs...), f)
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
 		totalMs += res.Duration.Milliseconds()
-		if res.ExitCode != 0 {
-			failed = true
-			ds := diag.ParseCompilerDiagnostics("L4-gcc-analyzer", driver, res.Stderr)
-			for i := range ds {
-				ds[i].RuleID = "T-L4-GCC-ANALYZER"
-			}
-			if len(ds) == 0 {
-				ds = []diag.Diagnostic{{
-					Gate: "L4-gcc-analyzer", Tool: driver, RuleID: "T-L4-GCC-ANALYZER",
-					Severity: "error", Message: strings.TrimSpace(res.Stderr),
-				}}
-			}
-			allDiags = append(allDiags, ds...)
+		// CP 9.13h: GCC exits 0 for a warning outside the four -Werror kinds,
+		// so its findings are read whatever the exit code says.
+		ds := slices.DeleteFunc(diag.ParseCompilerDiagnostics("L4-gcc-analyzer", driver, res.Stderr), func(d diag.Diagnostic) bool {
+			return res.ExitCode == 0 && !strings.Contains(d.Message, "analyzer-")
+		})
+		for i := range ds {
+			ds[i].RuleID, ds[i].Severity = "T-L4-GCC-ANALYZER", "error"
 		}
+		if res.ExitCode != 0 && (len(ds) == 0 || buildFaultClass(res) != diag.FaultCompile) {
+			d := diag.Diagnostic{
+				Gate: "L4-gcc-analyzer", Tool: driver, RuleID: "T-L4-GCC-ANALYZER",
+				Severity: "error", Message: strings.TrimSpace(driver + " " + res.how() + ". " + res.Stderr),
+			}
+			if c := buildFaultClass(res); c != diag.FaultCompile {
+				d.FaultClass = c
+			}
+			ds = append(ds, d)
+		}
+		failed = failed || len(ds) > 0
+		allDiags = append(allDiags, ds...)
 	}
 	g := diag.GateResult{
 		Name:       "L4-gcc-analyzer",
@@ -1634,6 +1667,7 @@ func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
 			Arch:        "linux-x86_64-gcc-O0",
 			Compiler:    gccBin,
 			RuleID:      "T-L4-GCC-O0",
+			RecordTrace: true,
 			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O0", "-g"),
 		},
 		{
@@ -1649,6 +1683,7 @@ func layer4ProfilesFor(m *contract.Manifest) []buildProfile {
 			Arch:        "linux-x86_64-clang-O0",
 			Compiler:    clangBin,
 			RuleID:      "T-L4-CLANG-O0",
+			RecordTrace: true,
 			CompileArgs: withStd("-Wall", "-Wextra", "-Werror", "-O0", "-g"),
 		},
 		{

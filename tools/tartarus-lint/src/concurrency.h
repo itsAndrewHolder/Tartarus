@@ -54,8 +54,14 @@ struct LockSummary {
     LockEdges edges;
     bool sawExit = false;
     void exitWith(const HeldLocksList &held);
+    // The chains are text for a finding and grow with every round of a
+    // recursion; what is locked decides whether two rounds agree.
+    bool sameAcquires(const LockSummary &b) const {
+        return std::equal(acquires.begin(), acquires.end(), b.acquires.begin(), b.acquires.end(),
+                          [](const auto &x, const auto &y) { return x.first == y.first; });
+    }
     bool operator==(const LockSummary &b) const {
-        return consumes == b.consumes && acquires == b.acquires && releases == b.releases &&
+        return consumes == b.consumes && sameAcquires(b) && releases == b.releases &&
                leaves_held == b.leaves_held && edges == b.edges;
     }
 };

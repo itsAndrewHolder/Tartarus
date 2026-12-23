@@ -124,12 +124,10 @@ static void init_canaries(void)
 
 static t_bool verify_canaries(void)
 {
+    const t_u16 want = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
     t_irt i;
     for (i = 0; i < 8; ++i) {
-        if (g_canary_arena.pre_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
-            return T_FALSE;
-        }
-        if (g_canary_arena.post_guard[i] != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) {
+        if ((g_canary_arena.pre_guard[i] != want) || (g_canary_arena.post_guard[i] != want)) {
             return T_FALSE;
         }
     }
@@ -176,20 +174,24 @@ void t_secure_zero(void *ptr, size_t len)
     }
 }
 
-void t_emit_u32(const char *tag, t_u32 val)
+/* The start of a trace line, "T_DIFF:<tag>=". */
+static void com1_put_tag(const char *tag)
 {
     com1_puts("T_DIFF:");
     com1_puts(tag != NULL ? tag : "anon");
     com1_putc('=');
+}
+
+void t_emit_u32(const char *tag, t_u32 val)
+{
+    com1_put_tag(tag);
     com1_put_u32(val);
     com1_putc('\n');
 }
 
 void t_emit_i32(const char *tag, t_i32 val)
 {
-    com1_puts("T_DIFF:");
-    com1_puts(tag != NULL ? tag : "anon");
-    com1_putc('=');
+    com1_put_tag(tag);
     com1_put_i32(val);
     com1_putc('\n');
 }
@@ -204,6 +206,18 @@ t_u8 t_nondet_u8(void)
     return 0U;
 }
 
+void t_dos_finish(t_irt code, t_bool stack_ok)
+{
+    if ((stack_ok == T_FALSE) || (verify_canaries() == T_FALSE)) {
+        com1_puts("T_DOS_CANARY_CORRUPT\n");
+        qemu_halt_code(0x20);
+    }
+    com1_puts("T_DOS_EXIT:");
+    com1_put_i32((t_i32)code);
+    com1_putc('\n');
+    qemu_halt_code(code == 0 ? 0x10 : 0x11);
+}
+
 int main(void)
 {
     volatile t_u16 stack_head_canary = (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO);
@@ -216,18 +230,9 @@ int main(void)
 
     rc = t_dos_user_main();
 
-    if ((verify_canaries() == T_FALSE) ||
-        (stack_head_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) ||
-        (stack_tail_canary != (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO))) {
-        com1_puts("T_DOS_CANARY_CORRUPT\n");
-        qemu_halt_code(0x20);
-        return 2;
-    }
-
-    com1_puts("T_DOS_EXIT:");
-    com1_put_i32((t_i32)rc);
-    com1_putc('\n');
-    qemu_halt_code(rc == 0 ? 0x10 : 0x11);
+    t_dos_finish(rc, ((stack_head_canary == (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)) &&
+                      (stack_tail_canary == (t_u16)(((t_u16)CANARY_HI << 8U) | (t_u16)CANARY_LO)))
+                         ? T_TRUE : T_FALSE);
     return rc;
 }
 

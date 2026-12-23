@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
 const (
@@ -54,6 +55,25 @@ type cmdResult struct {
 	Signaled   bool
 	Signal     int
 	SignalName string
+	// CP 9.13h: what was started, and whether the system could start it.
+	argv       []string
+	notStarted bool
+}
+
+// neverRan reports a program that the system could not start.
+func (r cmdResult) neverRan() bool { return r.notStarted }
+
+// broken reports a tool that did not run to an end of its own: it never
+// started, or a signal or its time limit stopped it. What it did not say then
+// says nothing about the slice.
+func (r cmdResult) broken() bool { return r.notStarted || r.Signaled || r.TimedOut }
+
+// faultClass is the class of a broken tool's failure.
+func (r cmdResult) faultClass() string {
+	if r.TimedOut {
+		return diag.FaultTimeout
+	}
+	return diag.FaultInfrastructure
 }
 
 func includeDir() string {
@@ -147,6 +167,9 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 		Stderr:   errBuf.String(),
 		Duration: time.Since(start),
 		Err:      err,
+
+		argv:       append([]string{bin}, args...),
+		notStarted: cmd.Process == nil,
 	}
 	if cctx.Err() != nil {
 		markCacheInterruption(ctx)
@@ -456,7 +479,11 @@ func clangClStdArgs(m *contract.Manifest) []string {
 // that lane compiles (CP 6.5 source_when: one t_u64 backend per lane); lane ""
 // is for parse-only gates, which see every source.
 func sliceSourcePaths(sliceDir string, m *contract.Manifest, lane string) []string {
-	l := selectionLane(lane)
+	return sourcePathsOn(sliceDir, m, selectionLane(lane))
+}
+
+// sourcePathsOn is sliceSourcePaths for a lane with the facts l.
+func sourcePathsOn(sliceDir string, m *contract.Manifest, l lanes.Lane) []string {
 	all := m.AllSources()
 	out := make([]string, 0, len(all))
 	for _, s := range all {

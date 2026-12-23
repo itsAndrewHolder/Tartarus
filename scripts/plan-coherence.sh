@@ -509,6 +509,14 @@ if [ "$MODE" = self-test ]; then
 	expect risk-unowned risk '.risks[0].owner = "nobody"'
 	expect spine spine '.spine.rows = ["r2", "r1"]'
 	expect schema schema '.classes[0].catchers[0].item = "nope"'
+	# A check whose input is gone is no check (CP 9.13h).
+	for key in releases gate_release axes items classes decisions plan_files markers risks stale_phrases release_tokens; do
+		expect "no-$key" schema "del(.$key)"
+	done
+	expect empty-plan-files schema '.plan_files = []'
+	expect no-spine-rows schema 'del(.spine.rows)'
+	expect no-table schema '[]'
+	expect broken-row schema '.items[0].names = 7'
 	expect md md '' "printf 'edited\\n' >>docs/bug-classes.md"
 	expect item-open item-status '.items += [{"id": "card:1.2", "kind": "card", "release": "v9.1.0", "status": "exists", "home": "src/gate.c"}]'
 	expect item-done item-status '.items += [{"id": "card:1.1", "kind": "card", "release": "v9.1.0", "status": "planned", "home": "src/gate.c"}]'
@@ -579,12 +587,35 @@ fi
 [ -f "$JSON" ] || { echo "FAIL schema: $JSON not found"; echo "plan-coherence: FAIL (1 findings)"; exit 1; }
 jq -e . "$JSON" >/dev/null 2>&1 || { echo "FAIL schema: $JSON is not valid JSON"; echo "plan-coherence: FAIL (1 findings)"; exit 1; }
 
-findings="$(mktemp)" || exit 2
-trap 'rm -f "$findings"' EXIT
+# A key that is gone or empty would leave its check nothing to look at, and the
+# check would pass (CP 9.13h).
+shape="$(jq -r '. as $d
+	| {releases: "array", gate_release: "string", axes: "object", items: "array", classes: "array",
+	   decisions: "array", plan_files: "array", markers: "array", spine: "object", risks: "array",
+	   stale_phrases: "array", release_tokens: "object"} | to_entries[]
+	| select(($d[.key] | type) != .value or (($d[.key] | length) == 0 and .key != "release_tokens")) | "FAIL schema: \(.key) is missing, empty or no \(.value)"' "$JSON" &&
+	jq -r 'select(((.spine | type) == "object") and ((.spine.rows | type) != "array" or (.spine.rows | length) == 0)) | "FAIL schema: spine.rows is missing or empty"' "$JSON")" ||
+	shape="FAIL schema: $JSON cannot be read"
+if [ -n "$shape" ]; then
+	printf '%s\n' "$shape"
+	echo "plan-coherence: FAIL ($(printf '%s\n' "$shape" | wc -l) findings)"
+	exit 1
+fi
+
+work="$(mktemp -d)" || exit 2
+trap 'rm -rf "$work"' EXIT
+findings="$work/findings"
+: >"$findings"
 fail() { printf 'FAIL %s\n' "$*" >>"$findings"; }
+# rows <file> <jq filter>: the rows a check reads, in a file of their own, so
+# that a filter that breaks halfway is a finding and not a short list.
+rows() {
+	jq -r "$2" "$JSON" >"$work/$1" 2>"$work/jq.err" ||
+		fail "schema: $JSON: the rows for the $1 check cannot be read: $(head -n 1 "$work/jq.err")"
+}
 
 # Checks that need only the JSON.
-jq -r '
+rows json '
 . as $d
 | ($d.releases) as $rel
 | ($rel | to_entries | map({key: .value, value: .key}) | from_entries) as $ri
@@ -629,14 +660,17 @@ jq -r '
   ( ($d.risks // [])[] | select($it[.owner] and $ri[.by] and ((($it[.owner].status == "exists") or ($it[.owner].status == "planned")) | not)) | "risk: \(.id) owner \(.owner) is only a \($it[.owner].status)" ),
   ( ($d.risks // [])[] | select($it[.owner] and $ri[.by] and ($ri[$it[.owner].release] > $ri[.by])) | "risk: \(.id) owner \(.owner) lands in \($it[.owner].release), after its deadline \(.by)" ),
   ( ($d.risks // [])[] | select(.decision and $dec[.decision] == null) | "schema: risk \(.id) cites unknown decision \(.decision)" )
-' "$JSON" | sed 's/^/FAIL /' >>"$findings"
+'
+sed 's/^/FAIL /' "$work/json" >>"$findings"
 
 # Item homes exist.
+rows homes '.items[] | [.id, .home] | @tsv'
 while IFS=$'\t' read -r id home; do
 	[ -e "$ROOT/$home" ] || fail "schema: item $id home $home does not exist"
-done < <(jq -r '.items[] | [.id, .home] | @tsv' "$JSON")
+done <"$work/homes"
 
 # Decision anchors.
+rows anchors '.decisions[] | [.id, .source, .anchor, (.superseded_by // "")] | @tsv'
 while IFS=$'\t' read -r id src anchor sup; do
 	if [ ! -f "$ROOT/$src" ]; then fail "anchor: decision $id source $src does not exist"; continue; fi
 	n="$(grep -c -F -- "$anchor" "$ROOT/$src")"
@@ -647,32 +681,32 @@ while IFS=$'\t' read -r id src anchor sup; do
 	*'[Superseded'* | *'**Superseded'* | *'[**Superseded'*)
 		[ -n "$sup" ] || fail "anchor: decision $id is marked Superseded in $src but recorded as current" ;;
 	esac
-done < <(jq -r '.decisions[] | [.id, .source, .anchor, (.superseded_by // "")] | @tsv' "$JSON")
+done <"$work/anchors"
 
 # Spine order.
 spine_src="$(jq -r '.spine.source' "$JSON")"
 if [ -f "$ROOT/$spine_src" ]; then
 	prev=0
+	rows spine '.spine.rows[]'
 	while IFS= read -r row; do
 		ln="$(awk -v r="$row" 'BEGIN{FS=" \\| "} /^## The spine/{s=1} s && /^\| /{c=$1; sub(/^\| /,"",c); if (c==r){print NR; exit}}' "$ROOT/$spine_src")"
 		if [ -z "$ln" ]; then fail "spine: row '$row' not in the spine table of $spine_src"; continue; fi
 		[ "$ln" -gt "$prev" ] || fail "spine: row '$row' is out of order in $spine_src"
 		prev="$ln"
-	done < <(jq -r '.spine.rows[]' "$JSON")
+	done <"$work/spine"
 else
 	fail "spine: source $spine_src does not exist"
 fi
 
 # Plan-file scans: double homes and stale phrases, one sentence at a time.
-names_tsv="$(mktemp)"; tokens_tsv="$(mktemp)"; markers_txt="$(mktemp)"; stale_txt="$(mktemp)"
-trap 'rm -f "$findings" "$names_tsv" "$tokens_tsv" "$markers_txt" "$stale_txt"' EXIT
-jq -r '.items[] | .release as $r | .id as $i | (.names // [])[] | [., $r, $i] | @tsv' "$JSON" >"$names_tsv"
-jq -r '.release_tokens // {} | to_entries[] | [.key, .value] | @tsv' "$JSON" >"$tokens_tsv"
-jq -r '.markers[]' "$JSON" >"$markers_txt"
-jq -r '.stale_phrases[]? | .text' "$JSON" >"$stale_txt"
+rows names '.items[] | .release as $r | .id as $i | (.names // [])[] | [., $r, $i] | @tsv'
+rows tokens '.release_tokens // {} | to_entries[] | [.key, .value] | @tsv'
+rows markers '.markers[]'
+rows stale '.stale_phrases[]? | .text'
+rows files '.plan_files[]'
 while IFS= read -r pf; do
 	[ -f "$ROOT/$pf" ] || { fail "schema: plan file $pf does not exist"; continue; }
-	awk -v file="$pf" -v NAMES="$names_tsv" -v TOKENS="$tokens_tsv" -v MARKERS="$markers_txt" -v STALE="$stale_txt" '
+	awk -v file="$pf" -v NAMES="$work/names" -v TOKENS="$work/tokens" -v MARKERS="$work/markers" -v STALE="$work/stale" '
 	BEGIN {
 		FS = "\t"
 		while ((getline l < NAMES) > 0) { split(l, a, "\t"); nn++; nm[nn] = a[1]; nr[nn] = a[2]; ni[nn] = a[3] }
@@ -755,7 +789,7 @@ while IFS= read -r pf; do
 		n = split(line, parts, "\n")
 		for (j = 1; j <= n; j++) scan(parts[j], NR, (j < n) ? parts[j + 1] : "")
 	}' "$ROOT/$pf" >>"$findings"
-done < <(jq -r '.plan_files[]' "$JSON")
+done <"$work/files"
 
 # Generated Markdown.
 if ! gen_md "$JSON" | cmp -s - "$MD"; then

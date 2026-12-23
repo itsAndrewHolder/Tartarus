@@ -2,13 +2,13 @@ package gates
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -61,11 +61,11 @@ func asmSkip(gate, arch, traceArch string) (gateOutput, TraceResult) {
 }
 
 // runL1AsmIsolation is the L1-asm-isolation gate.
-func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest) gateOutput {
-	start := time.Now()
+func runL1AsmIsolation(a *account, m *contract.Manifest) verdict {
+	start, sliceDir := time.Now(), a.sliceDir
 	var ds []diag.Diagnostic
 	if m.EffectiveCompliance() == contract.CompliancePortable {
-		ds = append(ds, findInlineAsm(sliceDir, m)...)
+		ds = append(ds, findInlineAsm(a, m)...)
 	}
 	header := readHeaderDecls(sliceDir, m)
 	nAsm := 0
@@ -74,7 +74,10 @@ func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest)
 			continue
 		}
 		nAsm++
-		ds = append(ds, checkAsmFile(sliceDir, s, header)...)
+		text, ok := a.readText(a.file(s), filepath.Join(sliceDir, filepath.Clean(s)))
+		if ok {
+			ds = append(ds, checkAsmFile(text, s, header)...)
+		}
 	}
 	// CP 7.13: every tree source is checked the same way, wherever it is
 	// linked; its symbols may be declared in any header of the slice (the
@@ -89,21 +92,25 @@ func runL1AsmIsolation(_ context.Context, sliceDir string, m *contract.Manifest)
 				ds = append(ds, d)
 				continue
 			}
-			for _, d := range checkAsmFile(archDir(), contract.TreeSourceArchRel(t), decls) {
+			rel := contract.TreeSourceArchRel(t)
+			text, ok := a.readText("tree:"+t, filepath.Join(archDir(), filepath.Clean(rel)))
+			if !ok {
+				continue
+			}
+			for _, d := range checkAsmFile(text, rel, decls) {
 				d.File = t
 				ds = append(ds, d)
 			}
 		}
 	}
-	g := diag.GateResult{Name: asmGate, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds()}
+	v := verdict{ms: time.Since(start).Milliseconds(), diags: ds, summary: a.plan.none}
 	switch {
 	case len(ds) > 0:
-		g.Status = diag.StatusFail
-		g.Summary = fmt.Sprintf("%d assembly isolation finding(s)", len(ds))
+		v.summary = fmt.Sprintf("%d assembly isolation finding(s)", len(ds))
 	case nAsm > 0:
-		g.Summary = fmt.Sprintf("%d isolated assembly file(s) documented and declared", nAsm)
+		v.summary = fmt.Sprintf("%d isolated assembly file(s) documented and declared", nAsm)
 	}
-	return gateOutput{Gate: g, Diags: ds}
+	return v
 }
 
 // treeSourceDrift reports a tree source whose copy in the image's arch
@@ -127,26 +134,17 @@ func treeSourceDrift(t string) (diag.Diagnostic, bool) {
 	return diag.Diagnostic{}, false
 }
 
-// findInlineAsm reports inline assembly in the slice's C files and header.
-func findInlineAsm(sliceDir string, m *contract.Manifest) []diag.Diagnostic {
-	seen := map[string]bool{}
-	var files []string
-	for _, f := range append(append(append([]string{m.Header}, m.AllSources()...), m.Tests...), m.FormalModels...) {
-		f = filepath.Clean(f)
-		if f == "." || seen[f] || contract.IsAsmSource(f) {
-			continue
-		}
-		seen[f] = true
-		files = append(files, f)
-	}
+// findInlineAsm reports inline assembly in every C text of the slice.
+func findInlineAsm(a *account, m *contract.Manifest) []diag.Diagnostic {
+	files := slices.DeleteFunc(sliceTextFiles(a.sliceDir, m, proofsAndBenches(m)...), contract.IsAsmSource)
 	var ds []diag.Diagnostic
 	for _, rel := range files {
-		raw, err := os.ReadFile(filepath.Join(sliceDir, rel))
-		if err != nil {
-			continue // missing files are T-L0-MANIFEST's job
+		raw, ok := a.readText(filepath.ToSlash(rel), filepath.Join(a.sliceDir, rel))
+		if !ok {
+			continue
 		}
 		inBlock := false
-		for i, text := range strings.Split(string(raw), "\n") {
+		for i, text := range strings.Split(raw, "\n") {
 			code, _, still := splitCLine(text, inBlock)
 			inBlock = still
 			if includeLineRe.MatchString(code) {
@@ -238,12 +236,7 @@ func firstCommentBlock(src string) string {
 
 // checkAsmFile checks one isolated assembly file for documentation and
 // declaration.
-func checkAsmFile(sliceDir, rel string, header map[string]bool) []diag.Diagnostic {
-	raw, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(rel)))
-	if err != nil {
-		return nil // missing files are T-L0-MANIFEST's job
-	}
-	src := string(raw)
+func checkAsmFile(src, rel string, header map[string]bool) []diag.Diagnostic {
 	file := filepath.ToSlash(rel)
 	arch := contract.AsmArch(rel)
 	mk := func(rule string, line int, msg string) diag.Diagnostic {

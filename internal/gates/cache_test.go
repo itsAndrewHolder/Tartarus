@@ -36,7 +36,7 @@ func TestGateCache(t *testing.T) {
 	pass := func() VerifyCacheResponse {
 		return VerifyCacheResponse{Report: diag.Report{
 			Phase: diag.PhaseVerify, Status: diag.StatusPass,
-			Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: 123}},
+			Gates: []diag.GateResult{{Name: "L2-dos", Status: diag.StatusPass, DurationMs: 123}},
 		}}
 	}
 

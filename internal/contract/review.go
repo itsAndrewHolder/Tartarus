@@ -111,10 +111,13 @@ func LoadReview(dir string) (*Review, error) {
 	if r.Directives == nil {
 		r.Directives = map[string]ReviewEntry{}
 	}
-	for id := range r.Directives {
+	for id, entry := range r.Directives {
 		if !IsReviewDirective(id) {
 			return nil, fmt.Errorf("%s: unknown directive id %q (allowed: %s)",
 				ReviewFile, id, strings.Join(ReviewDirectives, ", "))
+		}
+		if strings.TrimSpace(entry.Evidence) == "" { // as WriteReview refuses it
+			return nil, fmt.Errorf("%s: directive %s has no evidence text; delete the entry and attest it again", ReviewFile, id)
 		}
 	}
 	return &r, nil

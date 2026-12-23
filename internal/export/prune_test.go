@@ -109,13 +109,13 @@ func TestPruneStaticDeclarators(t *testing.T) {
 // TestSplitAfterAttribute (CP 9.13f): an attribute after f(void) does not make
 // the declaration an old-style definition that runs on to the next body.
 func TestSplitAfterAttribute(t *testing.T) {
-	src := "static void f(void) __attribute__((cold));\nstatic int n;\nint old(a, b)\nint a;\nint b;\n{\n    return a + b + n;\n}\n"
+	src := "static void f(void) __attribute__((cold));\ntypedef __typeof__ (nullptr) p_t;\nstatic int n;\nint old(a, b)\nint a;\nint b;\n{\n    return a + b + n;\n}\n"
 	var got []string
 	for _, it := range splitTopLevel(src) {
 		got = append(got, it.name)
 	}
-	if strings.Join(got, " ") != "f n old" {
-		t.Errorf("items %q, want f, n and old", got)
+	if strings.Join(got, " ") != "f p_t n old" {
+		t.Errorf("items %q, want f, p_t, n and old", got)
 	}
 }
 
@@ -155,6 +155,18 @@ func TestDeclarators(t *testing.T) {
 		{"static __attribute__((noinline)) t_u32 f(void) { return 1U; }", "f", true},
 		{"t_u32 f(a, b) t_u32 a; t_u32 b; { return a + b; }", "f", true},
 		{"#define A(x) x", "", false},
+		// CP 9.13h: C11 and C23 types and attributes with parentheses of their own.
+		{"typeof(x) y;", "y", false},
+		{"static __typeof__ (x) *y, z;", "y z", false},
+		{"typeof(x) f(t_u32);", "f", true},
+		{"typeof_unqual(x) f(t_u32 a) { return a; }", "f", true},
+		{"typedef __typeof__ (nullptr) nullptr_t;", "", false},
+		{"_BitInt(24) n = 1;", "n", false},
+		{"static _Atomic(t_u32) n;", "n", false},
+		{"[[nodiscard]] t_u32 f(t_u32 a);", "f", true},
+		{"[[deprecated(\"use g\")]] static t_u32 (n);", "n", false},
+		{"alignas(16) static t_u8 b[16];", "b", false},
+		{"t_u32 f(void) [[gnu::cold]];", "f", true},
 	} {
 		items := splitTopLevel(tc.src)
 		if len(items) != 1 {

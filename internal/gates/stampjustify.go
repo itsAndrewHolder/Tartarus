@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strings"
 	"time"
 
@@ -38,16 +37,11 @@ var scanEvidence = func(ctx context.Context, dir, path string) (stamp.Evidence, 
 }
 
 // runL1StampJustified checks the slice's own C files (header, sources,
-// tests). Portable files are never scanned; with no non-portable stamp the
-// gate is skipped with the reason.
-func runL1StampJustified(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
+// tests). Portable files are never scanned; a slice without a non-portable
+// stamp leaves the gate idle (stampPlan).
+func runL1StampJustified(ctx context.Context, a *account, files []string) verdict {
 	start := time.Now()
-	g := diag.GateResult{Name: StampJustifiedGate, Status: diag.StatusPass}
-	if m.SchemaVersion < contract.ManifestSchemaV2 {
-		g.Status, g.Summary = diag.StatusSkipped, "schema_version 1 slice: no Stamp v2 to justify"
-		return gateOutput{Gate: g}
-	}
-	var ds []diag.Diagnostic
+	var v verdict
 	checked, unjustified, broken := 0, 0, 0
 	seen := make(map[string]bool, len(files))
 	for _, path := range files {
@@ -55,9 +49,11 @@ func runL1StampJustified(ctx context.Context, sliceDir string, m *contract.Manif
 			continue
 		}
 		seen[path] = true
+		rel := a.file(path)
 		src, err := os.ReadFile(path)
 		if err != nil {
-			continue // a missing file is reported by the compile gates
+			a.missed(err.Error())
+			continue
 		}
 		first, _, _ := strings.Cut(string(src), "\n")
 		st, ok := stamp.ParseLine(first)
@@ -65,28 +61,24 @@ func runL1StampJustified(ctx context.Context, sliceDir string, m *contract.Manif
 			continue
 		}
 		checked++
-		rel, rerr := filepath.Rel(sliceDir, path)
-		if rerr != nil {
-			rel = filepath.Base(path)
-		}
-		rel = filepath.ToSlash(rel)
 		var ev stamp.Evidence
 		if st.Profile == contract.ComplianceC89LP64 {
 			// Only the two named markers count; no scanner call.
 			ev = stamp.Evidence{U64Marker: stamp.HasU64Marker(src)}
-		} else if ev, err = scanEvidence(ctx, sliceDir, path); err != nil {
+		} else if ev, err = scanEvidence(ctx, a.sliceDir, path); err != nil {
 			broken++
-			ds = append(ds, diag.Diagnostic{
+			v.diags = append(v.diags, diag.Diagnostic{
 				Gate: StampJustifiedGate, Tool: "tartarus-cscan", RuleID: "T-LINT-ERROR",
 				Severity: "error", File: rel, FaultClass: diag.FaultInfrastructure,
 				Message: fmt.Sprintf("%s: t_cscan could not classify the file (%v); the stamp is unproven, not unjustified", rel, err),
 			})
 			continue
 		}
+		a.saw(rel)
 		ev.C23Spelling = stamp.HasC23Spelling(src)
 		if ok, found := stamp.Justify(st.Profile, ev); !ok {
 			unjustified++
-			ds = append(ds, diag.Diagnostic{
+			v.diags = append(v.diags, diag.Diagnostic{
 				Gate: StampJustifiedGate, Tool: "tartarus-cscan", RuleID: "T-STAMP-UNJUSTIFIED",
 				Severity: "error", File: rel, Line: 1, Column: 1,
 				Message: fmt.Sprintf("%s is stamped non_portable profile=%s, but %s: nothing here needs %s (minimum evidence: %s).",
@@ -94,21 +86,17 @@ func runL1StampJustified(ctx context.Context, sliceDir string, m *contract.Manif
 			})
 		}
 	}
-	g.DurationMs = time.Since(start).Milliseconds()
+	v.ms = time.Since(start).Milliseconds()
 	switch {
-	case checked == 0:
-		g.Status, g.Summary = diag.StatusSkipped, "no non-portable stamps: nothing to justify"
 	case unjustified > 0:
-		g.Status = diag.StatusFail
-		g.Summary = fmt.Sprintf("%d of %d non-portable stamp(s) not justified", unjustified, checked)
+		v.summary = fmt.Sprintf("%d of %d non-portable stamp(s) not justified", unjustified, checked)
 		if broken > 0 {
-			g.Summary += fmt.Sprintf("; %d file(s) could not be scanned", broken)
+			v.summary += fmt.Sprintf("; %d file(s) could not be scanned", broken)
 		}
 	case broken > 0:
-		g.Status = diag.StatusFail
-		g.Summary = fmt.Sprintf("%d of %d non-portable file(s) could not be scanned", broken, checked)
+		v.summary = fmt.Sprintf("%d of %d non-portable file(s) could not be scanned", broken, checked)
 	default:
-		g.Summary = fmt.Sprintf("%d non-portable stamp(s) justified", checked)
+		v.summary = fmt.Sprintf("%d non-portable stamp(s) justified", checked)
 	}
-	return gateOutput{Gate: g, Diags: ds}
+	return v
 }

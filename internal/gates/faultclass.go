@@ -29,11 +29,16 @@ func runFaultClass(res cmdResult, sanHit bool) string {
 	return ""
 }
 
-// buildFaultClass classes a failed build: a compiler stopped by its time
-// limit rejected nothing (CP 8.30).
+// buildFaultClass classes a failed build. Only a compiler that ran to its end
+// rejected something: one stopped by its time limit (CP 8.30), one that never
+// started and one that was killed, itself or the pass it started, did not
+// (CP 9.13h).
 func buildFaultClass(res cmdResult) string {
-	if res.TimedOut {
-		return diag.FaultTimeout
+	if res.broken() {
+		return res.faultClass()
+	}
+	if strings.Contains(res.Stderr, "signal terminated program") { // the GCC driver, on its own pass
+		return diag.FaultInfrastructure
 	}
 	return diag.FaultCompile
 }
@@ -42,15 +47,19 @@ func buildFaultClass(res cmdResult) string {
 // under rule when it printed none or was stopped by its time limit.
 func buildDiags(gate, tool, rule string, res cmdResult) []diag.Diagnostic {
 	ds := diag.ParseCompilerDiagnostics(gate, tool, res.Stderr)
-	if len(ds) > 0 && !res.TimedOut {
+	class := buildFaultClass(res)
+	if len(ds) > 0 && class == diag.FaultCompile {
 		return ds
 	}
 	d := diag.Diagnostic{
 		Gate: gate, Tool: tool, RuleID: rule,
 		Severity: "error", Message: strings.TrimSpace(res.Stderr),
 	}
-	if res.TimedOut {
-		d.FaultClass = diag.FaultTimeout
+	if class != diag.FaultCompile {
+		d.FaultClass = class
+		if d.Message == "" {
+			d.Message = tool + " " + res.how()
+		}
 	}
 	if name := bareRuntimeName(res.Stderr); name != "" {
 		d.Hint = fmt.Sprintf("The linker looks for %s as a C++ function, but the Tartarus runtime is C. "+

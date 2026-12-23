@@ -1157,6 +1157,19 @@
       ],
       "reason": "Andrew 2026-12-22: rulings after CP 9.13c and after CP 9.13e, row 6 (card CP 9.13g, step 3): growth without a change of the core's own code needs his signature; one signature for each new compiler, with every changed row listed",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMXlw08M3mXs5dKQDcsB2RfNIXeUg5M9ID2abpsIoZehIp\nWFolu8l7GLs6tR78LaPaGMjDKLD15UWfjBNegEGg0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-088",
+      "date": "2026-12-23",
+      "checkpoint": "9.13h",
+      "kind": "k",
+      "what": "The strictness guard gets stricter in two places. On main, where HEAD is its own base, the last version tag before it counts as a second base, or the commit before, so a loosening that is already committed is seen. And docs/gates-without-account.json, the list of gates that cannot yet show what they looked at, can only shrink: a gate that is missing in any version since the base, a hidden or doubled key, a list that is gone and a docs/embed.go that reads another list are loosenings of kind h. The guard suite covers each. No existing rule changes",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=efe99913cfa3d98356588a4c0e05c1c0b7950c19d98a6dba0c6aa1f7a5b8f908",
+        "scripts/test-strictness-check.sh:0 sha256=534a50f65f04402e50833ca6512c0fc2b8d1c61ea6e3442365e4ea7d46fdc1d1"
+      ],
+      "reason": "Andrew 2026-12-22 and 2026-12-23: rulings after CP 9.13e, row 1, and after CP 9.13f (card CP 9.13h, steps 2 and 6): the known checks that pass when they saw nothing are closed, and the list of gates without an account can only shrink",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHiEKmWVVzCx0fd68bnFbXwwLhIHUSjcdqfl8UytOGREjX\nFk9lJRyt1Q5uTYNtptGM7uyZotIi8Xx85BiTsRXwc=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

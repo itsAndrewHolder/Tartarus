@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "plainatomic",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 140_tsan_plain_atomic (CP 9.13h): one thread stores the word with a relaxed atomic operation while another initialises it with the plain store, a data race that L4-tsan must report.",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "plainatomic.h",
+  "sources": [
+    "plainatomic.c"
+  ],
+  "tests": [
+    "test_plainatomic.c"
+  ],
+  "deps": [
+    "../../../core/t_atomic"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

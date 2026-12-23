@@ -76,16 +76,20 @@ func NormalizeFormalAssertForm(form FormalAssertForm) FormalAssertForm {
 
 // OpenCodeAssertFile lowers AST-identified assertion statements and returns
 // their original locations. rel is the stable slash-separated source path.
-func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, FormalAssertHalting, nil)
+//
+// With wrap a statement over 100 columns takes three lines, as in the text an
+// export ships. A build that a gate runs must not wrap: every later line would
+// move, and with it the place that a sanitizer names (CP 9.13h).
+func OpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, wrap bool) ([]byte, []sites.Site, error) {
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, FormalAssertHalting, nil, wrap)
 }
 
 // DeleteAndOpenCodeAssertFile is OpenCodeAssertFile that deletes, whole and
 // in source form, every t_hot_assert statement whose site id is in del
 // (CP 6.8). The deleted statement keeps its line count, so later lines keep
 // their numbers. Deleted sites are returned with Kind "removed".
-func DeleteAndOpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, del map[uint32]bool) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, FormalAssertHalting, del)
+func DeleteAndOpenCodeAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, del map[uint32]bool, wrap bool) ([]byte, []sites.Site, error) {
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, false, FormalAssertHalting, del, wrap)
 }
 
 // FormalAssertFile rewrites the same AST statements as the native lowering
@@ -97,10 +101,10 @@ func FormalAssertFile(ctx context.Context, path, rel string, source []byte, flag
 // FormalAssertFileWithForm rewrites AST assertion statements for CBMC using
 // the selected form (FormalAssertBare or FormalAssertHalting; CP 7.19g).
 func FormalAssertFileWithForm(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, form FormalAssertForm) ([]byte, []sites.Site, error) {
-	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true, NormalizeFormalAssertForm(form), nil)
+	return rewriteAssertFile(ctx, path, rel, source, flags, salts, true, NormalizeFormalAssertForm(form), nil, false)
 }
 
-func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool, form FormalAssertForm, del map[uint32]bool) ([]byte, []sites.Site, error) {
+func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, flags []string, salts map[string]int, formal bool, form FormalAssertForm, del map[uint32]bool, wrap bool) ([]byte, []sites.Site, error) {
 	mode := []string{"--opencode-asserts"}
 	if formal {
 		mode = append(mode, "--formal-asserts")
@@ -149,7 +153,7 @@ func rewriteAssertFile(ctx context.Context, path, rel string, source []byte, fla
 		} else if formal {
 			writeFormalAssertion(&rewritten, site, form)
 		} else {
-			writeNativeAssertion(&rewritten, span, site, source)
+			writeNativeAssertion(&rewritten, span, site, source, wrap)
 		}
 		// Preserve following line numbers when the generated statement fits in
 		// the original line span.
@@ -181,7 +185,7 @@ func writeFormalAssertion(rewritten *bytes.Buffer, site sites.Site, form FormalA
 		site.ID, site.CondText, site.ID, site.ID, site.ID)
 }
 
-func writeNativeAssertion(rewritten *bytes.Buffer, span assertRange, site sites.Site, source []byte) {
+func writeNativeAssertion(rewritten *bytes.Buffer, span assertRange, site sites.Site, source []byte, wrap bool) {
 	if span.Block {
 		rewritten.WriteString("{ ")
 	}
@@ -199,7 +203,7 @@ func writeNativeAssertion(rewritten *bytes.Buffer, span assertRange, site sites.
 	if span.Block {
 		width += 2
 	}
-	if width > 100 {
+	if wrap && width > 100 {
 		indent := linePrefix[:len(linePrefix)-len(bytes.TrimLeft(linePrefix, " \t"))]
 		fmt.Fprintf(rewritten, "%s\n%s    %s\n%s}", head, indent, tail, indent)
 	} else {

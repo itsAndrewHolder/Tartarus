@@ -144,7 +144,7 @@ func TestUpgradeE2E(t *testing.T) {
 	if code == 0 {
 		t.Fatalf("a v0.3 slice must skew on a 0.4.0 CLI:\n%s", raw)
 	}
-	assertHasDiag(t, rep, "L0-version", "T-L0-VERSION-SKEW")
+	assertFinding(t, rep, planted{"L0-version", "T-L0-VERSION-SKEW", "tartarus.json", 0, `^slice ringbuf targets Tartarus .* older than this CLI`})
 
 	h0 := treeHash(t, dir)
 	code, out := runUpgrade(t, bin, dir)

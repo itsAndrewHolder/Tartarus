@@ -383,6 +383,11 @@
       "checkpoint": "9.13f",
       "bytes": 354193,
       "reason": "Measured 2026-12-23 on tartarus:dev rebuilt for CP 9.13f (2990a0efd4f3, 3684527076 bytes, up from 3684172883 on pre-9.13f 7bcf2aafd019). The files grew by 305978 bytes: tartarus-lint +306904 (the C89 header rule, findings for a file that does not compile and for a crash), the lane headers +197 each (t_q15, t_q31), tartarus-core -4064 (t_cscan is smaller). The other 48215 bytes are Docker's own accounting of the layers. No new component."
+    },
+    {
+      "checkpoint": "9.13h",
+      "bytes": 14248,
+      "reason": "Measured 2026-12-23 on tartarus:dev rebuilt for CP 9.13h (6b7fd6e934c4, 3684541324 bytes, up from 3684527076 on pre-9.13h 2990a0efd4f3). The files grew by 7793 bytes: tartarus-lint +4776 (judged.json, locks and thread objects at any call depth), arch/ +3017 (the exit markers and the halt of the DOS and LEON3 runtimes, the atomics under TSan). The other 6455 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

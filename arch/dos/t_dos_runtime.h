@@ -10,6 +10,13 @@
  * Returns the slice's exit code (main's int, the lane's t_irt). */
 t_irt t_dos_user_main(void);
 
+/* CP 9.13h: every end of a program, a return from main and t_rt_halt alike.
+ * Prints "T_DOS_CANARY_CORRUPT" when stack_ok is T_FALSE or a guard around the
+ * scratch buffer is damaged, else "T_DOS_EXIT:<code>", and stops QEMU and the
+ * program; never returns. The gate puts a random word in the marker's place,
+ * so its text stands in the program once, here. */
+void t_dos_finish(t_irt code, t_bool stack_ok);
+
 /* CP 2.4: installs the CPU fault handlers. The DOS lane links the 16-bit
  * handler (t_dos_fault16.c) or the 32-bit no-op (t_dos_fault32.c); the lane
  * picks the file, so no conditional directive is needed. */

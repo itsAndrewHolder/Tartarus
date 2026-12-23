@@ -1,0 +1,192 @@
+{
+ "entries": [
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-amend-nonvacuous"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-brownfield-baseline-tests"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-brownfield-oracle"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-circuit-breaker"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-cleanroom-similarity"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-cleanroom-spec"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-contract-compile"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-contract-lock"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-core-lock-verify"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-deps"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-exec-oracle"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-fast-mode"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-lock"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-manifest"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-polyglot-header"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-ratchet-policy"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-red-phase"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-sandbox"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-setup"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-state"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L0-version"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L1-ratchet"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L1-ratchet-init"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L2-dos"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L3-kernel"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L3-sparc-leon3"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L3-sparc-user"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L3-sparc64-user"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-asan-ubsan"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-bench"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-clang-O0"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-clang-O2"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-coverage"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-diff-exec"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-asm-check"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-gcc-O0"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-gcc-O2"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-msan"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-musl"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-negprobe"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-size"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-spill"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-tsan"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-tysan"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-win-llp64"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L4-gcc-analyzer"
+  },
+  {
+   "file": "internal/gates/catalogue.go",
+   "note": "L5-cbmc"
+  }
+ ]
+}

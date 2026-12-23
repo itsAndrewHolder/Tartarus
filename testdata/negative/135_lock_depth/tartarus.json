@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "lockdeep",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 135_lock_depth (CP 9.13h): ab holds g_a and takes g_b ten calls further down, ba takes them the other way round, so L1-tartarus-lint must report the lock order inversion however deep the second lock sits.",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "lockdeep.h",
+  "sources": [
+    "lockdeep.c"
+  ],
+  "tests": [
+    "test_lockdeep.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

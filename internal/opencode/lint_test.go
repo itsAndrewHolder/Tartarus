@@ -33,7 +33,7 @@ func TestOldImageLintNamesTheFix(t *testing.T) {
 		run  func() error
 	}{
 		{"--opencode-asserts", func() error {
-			_, _, err := rewriteAssertFile(ctx, src, "a.c", []byte("int a;\n"), nil, nil, false, "", nil)
+			_, _, err := rewriteAssertFile(ctx, src, "a.c", []byte("int a;\n"), nil, nil, false, "", nil, false)
 			return err
 		}},
 		{"--opencode-consts", func() error { _, err := ScanConstFiles(ctx, []string{src}, nil); return err }},
@@ -46,7 +46,7 @@ func TestOldImageLintNamesTheFix(t *testing.T) {
 	}
 	t.Setenv("FAKE_LINT_OTHER", "1")
 	_, scanErr := ScanConstFiles(ctx, []string{src}, nil)
-	_, _, assertErr := rewriteAssertFile(ctx, src, "a.c", []byte("int a;\n"), nil, nil, false, "", nil)
+	_, _, assertErr := rewriteAssertFile(ctx, src, "a.c", []byte("int a;\n"), nil, nil, false, "", nil, false)
 	for _, err := range []error{scanErr, assertErr} {
 		if err == nil || !strings.Contains(err.Error(), "error: something else") || strings.Contains(err.Error(), "older than") {
 			t.Errorf("another failure lost its message or blamed the image: %v", err)

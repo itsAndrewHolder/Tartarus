@@ -279,9 +279,9 @@ printf '[]\n'
 		return contract.ResolvedDep{Name: name, Dir: filepath.Join(dir, name), Manifest: &contract.Manifest{Header: name + ".h"}}
 	}
 	m := &contract.Manifest{ResolvedDeps: []contract.ResolvedDep{dep("base")}, SpillDeps: []contract.ResolvedDep{dep("store")}}
-	got := runL1TartarusLint(context.Background(), dir, m, nil, "", []string{"unit.c"}, false)
-	if len(got.Diags) != 0 {
-		t.Fatal(got.Diags)
+	got := runL1TartarusLint(context.Background(), newAccount("L1-tartarus-lint", dir, gatePlan{}), m, nil, "", []string{"unit.c"}, false)
+	if len(got.diags) != 0 {
+		t.Fatal(got.diags)
 	}
 	raw, err := os.ReadFile(filepath.Join(dir, "args.txt"))
 	if err != nil {

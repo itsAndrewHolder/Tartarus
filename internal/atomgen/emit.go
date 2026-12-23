@@ -96,6 +96,39 @@ func formatArgs(params []Param) string {
 	return strings.Join(names, ", ")
 }
 
+// tsanHead is the head of the TSan wrapper: the word as TSan's atomics take it
+// and the locks. An operation holds one lock for a few instructions; a thread
+// that finds it taken gives its turn away, so a waiting thread never burns the
+// time slice of the one that it waits for.
+const tsanHead = `#include <sched.h>
+#include <sanitizer/tsan_interface_atomic.h>
+#include "tartarus.h"
+#include "t_atomic.h"
+
+enum { LOCKS = 64 };
+static volatile __tsan_atomic32 g_locks[LOCKS];
+
+static volatile __tsan_atomic32 *tsan_word(const t_atomic_u32 *a)
+{
+    return (volatile __tsan_atomic32 *)(void *)&((t_atomic_u32 *)(void *)a)->v;
+}
+
+static volatile __tsan_atomic32 *lock_word(const t_atomic_u32 *a)
+{
+    volatile __tsan_atomic32 *l = &g_locks[((unsigned long)a / sizeof(*a)) % (unsigned long)LOCKS];
+    while (__tsan_atomic32_exchange(l, 1U, __tsan_memory_order_relaxed) != 0U) {
+        (void)sched_yield();
+    }
+    return l;
+}
+
+static void unlock_word(volatile __tsan_atomic32 *l)
+{
+    __tsan_atomic32_store(l, 0U, __tsan_memory_order_relaxed);
+}
+
+`
+
 // EmitSanWrapper emits arch/linux/san/t_atomic_<sanitizer>.c: compiler-rt hooks
 // wrapping the real x86_64 .S symbols (renamed to *_raw via objcopy in
 // L4-asan-ubsan, L4-msan and L4-tsan) with zero preprocessor conditionals so
@@ -111,9 +144,12 @@ func (t *Table) EmitSanWrapper(sanitizer string) []byte {
 	b.WriteString(" * this wrapper compiled with the profile's sanitizer flags.\n")
 	if sanitizer == "tsan" {
 		b.WriteString(" *\n")
-		b.WriteString(" * TSan note for cas_acqrel: __tsan_release runs before _raw because moving it\n")
-		b.WriteString(" * after _raw would open a false-positive race window if a concurrent acquirer\n")
-		b.WriteString(" * observed the CAS store before __tsan_release executed.\n")
+		b.WriteString(" * TSan (CP 9.13h) cannot see what the assembly does, so each operation is\n")
+		b.WriteString(" * followed by a TSan atomic on the same word that leaves its value alone and\n")
+		b.WriteString(" * has the order the operation had: a compare-and-swap that failed stored\n")
+		b.WriteString(" * nothing and only acquires, and a relaxed operation orders nothing but is\n")
+		b.WriteString(" * still no plain access. A lock per group of words keeps the two steps\n")
+		b.WriteString(" * together; its own operations are relaxed, so it orders nothing for TSan.\n")
 	}
 	b.WriteString(" */\n")
 	switch sanitizer {
@@ -129,10 +165,7 @@ func (t *Table) EmitSanWrapper(sanitizer string) []byte {
 		b.WriteString("#include \"tartarus.h\"\n")
 		b.WriteString("#include \"t_atomic.h\"\n\n")
 	case "tsan":
-		b.WriteString("#include <sanitizer/tsan_interface.h>\n")
-		b.WriteString("#include <sanitizer/tsan_interface_atomic.h>\n")
-		b.WriteString("#include \"tartarus.h\"\n")
-		b.WriteString("#include \"t_atomic.h\"\n\n")
+		b.WriteString(tsanHead)
 	}
 
 	for _, op := range t.Operations {
@@ -181,15 +214,10 @@ func (t *Table) EmitSanWrapper(sanitizer string) []byte {
 				b.WriteString("    __msan_check_mem_is_initialized(&desired, sizeof(desired));\n")
 			}
 		case "tsan":
-			switch op.Kind {
-			case "store":
-				if op.Order == "release" {
-					b.WriteString("    __tsan_release((void *)a);\n")
-				}
-			case "rmw", "cas":
-				b.WriteString("    __tsan_release((void *)a);\n")
-			case "fence":
+			if op.Kind == "fence" {
 				b.WriteString("    __tsan_atomic_thread_fence(__tsan_memory_order_seq_cst);\n")
+			} else {
+				b.WriteString("    volatile __tsan_atomic32 *held = lock_word(a);\n")
 			}
 		}
 
@@ -211,11 +239,20 @@ func (t *Table) EmitSanWrapper(sanitizer string) []byte {
 		case "tsan":
 			switch op.Kind {
 			case "load":
-				if op.Order == "acquire" {
-					b.WriteString("    __tsan_acquire((void *)(const void *)a);\n")
-				}
-			case "rmw", "cas":
-				b.WriteString("    __tsan_acquire((void *)a);\n")
+				fmt.Fprintf(&b, "    (void)__tsan_atomic32_load(tsan_word(a), __tsan_memory_order_%s);\n", op.Order)
+			case "store":
+				fmt.Fprintf(&b, "    __tsan_atomic32_store(tsan_word(a), val, __tsan_memory_order_%s);\n", op.Order)
+			case "rmw":
+				fmt.Fprintf(&b, "    (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_%s);\n", op.Order)
+			case "cas":
+				b.WriteString("    if (res == T_TRUE) {\n")
+				fmt.Fprintf(&b, "        (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_%s);\n", op.Order)
+				b.WriteString("    } else {\n")
+				b.WriteString("        (void)__tsan_atomic32_load(tsan_word(a), __tsan_memory_order_acquire);\n")
+				b.WriteString("    }\n")
+			}
+			if op.Kind != "fence" {
+				b.WriteString("    unlock_word(held);\n")
 			}
 		}
 		if op.Ret != "void" {

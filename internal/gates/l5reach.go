@@ -7,13 +7,15 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/hotproof"
 )
 
 var (
 	includeCRe = regexp.MustCompile(`(?m)^\s*#\s*include\s*["<][^">]*\.c[">]`)
-	includeRe  = regexp.MustCompile(`(?m)^\s*#\s*include\s*["<]([^">]+)[">]`)
+	includeRe  = regexp.MustCompile(`^[\s\v]*(?:#|%:)[\s\v]*include(?:_next)?\b[\s\v]*(.*)`)
+	quotedRe   = regexp.MustCompile(`^(?:"([^"]+)"|<([^>]+)>)`)
 	identRe    = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]*\b`)
 )
 
@@ -185,8 +187,32 @@ func l5Reaching(groups [][]string, variantInputs [][]string, includeDirs []strin
 	return reaches, ""
 }
 
-// resolveIncludes returns the headers that files include, transitively,
-// resolved against the including file's directory and then includeDirs.
+// includesOf returns the names that a C text includes, and the operand of each
+// #include that names no file itself but a macro. It reads the text as the
+// compiler does: a byte order mark, trigraphs, spliced lines and comments first
+// (CP 9.13h).
+func includesOf(text string) (names, computed []string) {
+	text = strings.NewReplacer("\r\n", "\n", "\r", "\n", "??=", "#", "??/", "\\").Replace(strings.TrimPrefix(text, "\ufeff"))
+	inBlock := false
+	for _, line := range strings.Split(strings.ReplaceAll(text, "\\\n", ""), "\n") {
+		line, inBlock = stripCommentsKeepLiterals(line, inBlock)
+		m := includeRe.FindStringSubmatch(line)
+		if m == nil {
+			continue
+		}
+		operand := strings.TrimSpace(m[1])
+		if quoted := quotedRe.FindStringSubmatch(operand); quoted != nil {
+			names = append(names, quoted[1]+quoted[2])
+		} else {
+			computed = append(computed, operand)
+		}
+	}
+	return names, computed
+}
+
+// resolveIncludes returns the headers that files include, transitively: every
+// file of that name in the including file's directory or in includeDirs, since
+// <...> does not look in the first and #include_next passes one over.
 func resolveIncludes(files, includeDirs []string) []string {
 	seen := map[string]bool{}
 	for _, f := range files {
@@ -201,16 +227,16 @@ func resolveIncludes(files, includeDirs []string) []string {
 		if err != nil {
 			continue
 		}
-		for _, m := range includeRe.FindAllStringSubmatch(string(raw), -1) {
+		names, _ := includesOf(string(raw))
+		for _, name := range names {
 			for _, dir := range append([]string{filepath.Dir(f)}, includeDirs...) {
-				cand := filepath.Join(dir, m[1])
+				cand := filepath.Join(dir, name)
 				if info, err := os.Stat(cand); err == nil && info.Mode().IsRegular() {
 					if !seen[cand] {
 						seen[cand] = true
 						out = append(out, cand)
 						queue = append(queue, cand)
 					}
-					break
 				}
 			}
 		}

@@ -956,9 +956,13 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
     }
 
     // Propagate transitive syncObjectsTouched / touchesParamSync / creates / joins / detaches / destroys
-    // and compute per-function mustInits & usesBeforeInit (8 rounds max).
+    // and compute per-function mustInits & usesBeforeInit. As with the lock
+    // summaries (CP 9.13h), the rounds agree before the bound unless functions
+    // recurse; then a fact may be missing, and the lint says so.
     clang::CFG::BuildOptions cfgOpts;
-    for (unsigned round = 0; round < 8; ++round) {
+    const size_t bound = SliceFuncs_.size() + 2;
+    bool settled = false;
+    for (size_t round = 0; round < bound; ++round) {
         auto next = summaries;
         for (const clang::FunctionDecl *fn : SliceFuncs_) {
             const clang::FunctionDecl *canon = fn->getCanonicalDecl();
@@ -1137,9 +1141,16 @@ void ThreadsVisitor::checkThreadLifecycleAndDestroy() {
             }
         }
         if (next == summaries) {
+            settled = true;
             break;
         }
         summaries = std::move(next);
+    }
+    if (!settled && !SliceFuncs_.empty()) {
+        addDiag("T-LINT-ERROR", SliceFuncs_.front()->getLocation(),
+                "What the functions of this file do to threads, mutexes and conditions did not settle, "
+                "so the thread rules did not judge all of it.",
+                "Remove the recursion among the functions that use them: their effects then follow from the call graph.");
     }
 
     // CP 9.1 summaries are sets. A straight-line leaf with timed or

@@ -113,7 +113,7 @@ func TestReviewFixtures(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected verify to fail on review drift:\n%s", raw)
 		}
-		assertHasDiag(t, rep, "", "T-L0-REVIEW-DRIFT")
+		assertFinding(t, rep, planted{"L0-contract-lock", "T-L0-REVIEW-DRIFT", "", 0, `\.tartarus-review\.json changed after contract lock`})
 	})
 
 	t.Run("81_review_stale", func(t *testing.T) {

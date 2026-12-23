@@ -97,6 +97,8 @@ COPY docs/cwe/embed.go docs/cwe/cwe-ids.json docs/cwe/tartarus-cwe.json ./docs/c
 # CP 7.19g: internal/gates embeds the generated L5 assert-form table via docs/bench.
 COPY docs/bench/embed.go docs/bench/l5-assert-forms.json ./docs/bench/
 COPY docs/impl/embed.go docs/impl/profile.json ./docs/impl/
+# CP 9.13h: internal/gates embeds the list of gates without an account.
+COPY docs/embed.go docs/gates-without-account.json ./docs/
 # CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.
 COPY core/embed.go ./core/
 COPY core/t_u64/ ./core/t_u64/

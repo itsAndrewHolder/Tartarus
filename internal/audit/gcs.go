@@ -138,7 +138,7 @@ func Build(in Inputs) GCS {
 		diags = in.Report.Diagnostics
 		toolErr := map[string]bool{}
 		for _, d := range diags {
-			if isToolError(d.RuleID) {
+			if isToolError(d) {
 				toolErr[d.Gate] = true
 			}
 		}
@@ -303,7 +303,7 @@ func classify(cr misra.CoverageRow, kind string, res misra.Resolved, diags []dia
 	}
 	var found []string
 	for _, d := range diags {
-		if isToolError(d.RuleID) || d.RuleID == "T-L1-SUPPRESSION" {
+		if isToolError(d) || d.RuleID == "T-L1-SUPPRESSION" {
 			continue // counted as missing evidence / suppression, not a finding
 		}
 		if matchesGuideline(d.RuleID, cr) {
@@ -356,10 +356,14 @@ func classify(cr misra.CoverageRow, kind string, res misra.Resolved, diags []dia
 }
 
 // isToolError reports a diagnostic that says a tool did not complete, so its
-// gate is no evidence for any guideline.
-func isToolError(ruleID string) bool {
+// gate is no evidence for any guideline: by its class (CP 9.13h), and by its
+// name for a report that carries no class.
+func isToolError(d diag.Diagnostic) bool {
+	if d.FaultClass == diag.FaultInfrastructure || d.FaultClass == diag.FaultTimeout {
+		return true
+	}
 	for _, suf := range []string{"-ERROR", "-PARSE", "-TMP", "-TIMEOUT", "-MISSING"} {
-		if strings.HasSuffix(ruleID, suf) {
+		if strings.HasSuffix(d.RuleID, suf) {
 			return true
 		}
 	}

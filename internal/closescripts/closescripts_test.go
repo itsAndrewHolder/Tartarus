@@ -99,6 +99,45 @@ func TestStandaloneScripts(t *testing.T) {
 	})
 }
 
+// TestLintRuntimesNeedsAnAnswer (CP 9.13h): a tool that dies or prints nothing
+// in the container fails lint-runtimes; it once left no finding and passed.
+func TestLintRuntimesNeedsAnAnswer(t *testing.T) {
+	const answers = "case \"$*\" in *--addon=misra*) printf '<results version=\"2\"><errors></errors></results>' ;; *) echo '[]'; for f; do :; done; echo \"{\\\"judged\\\": [\\\"/src/$f\\\"]}\" ;; esac"
+	for _, tc := range []struct {
+		name, container, want string
+		argv                  []string
+		reader                string // bin/tartarus misra-findings
+	}{
+		{"lint_killed", "exit 137", "fx/a.c: tartarus-lint gave no answer (exit 137)", []string{"--dir", "fx"}, ""},
+		{"lint_silent", "exit 0", "fx/a.c: tartarus-lint gave no answer (exit 0)", []string{"--dir", "fx"}, ""},
+		{"lint_dies_after_output", "echo '[]'; exit 137", "fx/a.c: tartarus-lint gave no answer (exit 137)", []string{"--dir", "fx"}, ""},
+		{"lint_failed_without_a_finding", "echo '[] {\"judged\": [\"/src/fx/a.c\"]}'; exit 1", "did not return a list of findings about it that fits its exit 1", []string{"--dir", "fx"}, ""},
+		{"lint_null", "echo 'null {\"judged\": [\"/src/fx/a.c\"]}'", "did not return a list of findings about it that fits its exit 0", []string{"--dir", "fx"}, ""},
+		{"lint_no_list", "echo '{} {\"judged\": [\"/src/fx/a.c\"]}'", "did not return a list of findings about it that fits its exit 0", []string{"--dir", "fx"}, ""},
+		{"lint_other_file", "echo '[] {\"judged\": [\"/src/fx/b.c\"]}'", "did not return a list of findings about it that fits its exit 0", []string{"--dir", "fx"}, ""},
+		{"lint_names_no_file", "echo '[]'", "did not return a list of findings about it that fits its exit 0", []string{"--dir", "fx"}, ""},
+		{"cppcheck_cut_short", strings.Replace(answers, "</errors></results>", "", 1), "cppcheck gave no answer", nil, ""},
+		{"cppcheck_killed", strings.Replace(answers, ";; *)", "; exit 137 ;; *)", 1), "cppcheck gave no answer", nil, ""},
+		{"cppcheck_unread", answers, "the answer of cppcheck cannot be read", nil, "exit 2"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			dir := scripttest.Stage(t, repo, "scripts/lint-runtimes.sh", "docs/misra/own-findings.json")
+			for name, text := range map[string]string{
+				"scripts/docker-bounded.sh": "#!/bin/sh\n" + tc.container + "\n", "bin/tartarus": "#!/bin/sh\ncat >/dev/null\n" + tc.reader + "\n", "fx/a.c": "int a;\n",
+			} {
+				if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			runScript(t, dir, true, tc.want, append([]string{"scripts/lint-runtimes.sh"}, tc.argv...)...)
+		})
+	}
+}
+
 func runScript(t *testing.T, dir string, fail bool, want string, argv ...string) {
 	t.Helper()
 	cmd := exec.Command(argv[0], argv[1:]...)

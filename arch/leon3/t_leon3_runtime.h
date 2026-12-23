@@ -6,11 +6,19 @@
 #ifndef T_LEON3_RUNTIME_H
 #define T_LEON3_RUNTIME_H
 
+#include <tartarus_sys.h>
+
 /* The slice's test entry point; returns the slice's exit code. */
 int main(void);
 
 /* Defined in crt0.S: stops the CPU; never returns. */
 void t_leon3_halt(void);
+
+/* CP 9.13h: every end of a program, a return from main and t_rt_halt alike:
+ * prints "T_LEON3_EXIT:<code>" and stops the CPU; never returns. The gate puts
+ * a random word in the marker's place, so its text stands in the program once,
+ * here. */
+void t_leon3_finish(t_irt code);
 
 /* Defined in crt0.S (CP 8.21c, v0.4.1 grill-me B8): sets PSR.ET. The entry
  * leaves traps off; C calls this once static storage is set up, and the

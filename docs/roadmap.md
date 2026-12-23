@@ -112,6 +112,8 @@ Both former open points are settled (Andrew, 2026-12-10, v0.4.1 grill-me C7): cr
 
 The libc architecture recorded on 2026-12-07 (`tplibc-core`, `tplibc-hosted`, `tglibc`; no combined libc) and the Tier -1 design below stay valid; only their schedule moves behind this gate. They are no longer v0.7.0–v0.8.0 work.
 
+**Documents may come first (Andrew, 2026-12-23).** The catalogue of the functions of `tplibc`, the contract of each and the test cases written from the standard are prepared before the gate. No library code, generator or harness starts before it. Which release writes them is still open.
+
 ## v0.4.1 — cleanup release
 
 - **Every bug class caught in v0.4.1 (Andrew, 2026-12-16).** All remaining bug classes are caught by gates and lanes in v0.4.1, before the v0.5.0 Windows C runtime pilot: CHERIoT and Morello, Kampe (the hostile abstract machine), the contortion gates, a memory-model lane and the lanes for the remaining axes. One home: `docs/v0.4.1/draft.md` (milestones); reasons in `docs/v0.4.1/details.md`, "CHERI lanes" and "Every bug class caught: the contortion scope"; settled by CP 8.21g.

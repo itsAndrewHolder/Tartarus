@@ -66,6 +66,7 @@ private:
     std::set<const clang::VarDecl *> SharedVars_;
     std::set<const clang::DeclRefExpr *> DirectCallees_;
     LockEdges LockOrderEdges_;
+    std::map<std::pair<MutexId, MutexId>, clang::SourceLocation> LockEdgeAt_; // CP 9.13h
     std::vector<LockOrderEdgeRecord> LockOrderRecords_;
     std::vector<std::string> LockOrderNotes_;
     std::map<const clang::FunctionDecl *, LockSummary> Summaries_;

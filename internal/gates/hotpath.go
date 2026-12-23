@@ -147,7 +147,7 @@ func hotpathDeletions(ctx context.Context, path, rel string, body, baseline []by
 			hp.kept[id] = opencode.KeptSite{Reason: ReasonUnused, Unused: []string{label}}
 			continue
 		}
-		trial, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, flags, salts, map[uint32]bool{site.ID: true})
+		trial, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, flags, salts, map[uint32]bool{site.ID: true}, true)
 		if err != nil {
 			return nil, err
 		}
@@ -169,7 +169,7 @@ func hotpathDeletions(ctx context.Context, path, rel string, body, baseline []by
 	// for the other. Re-check the joint deletion and give back the latest
 	// accepted site until it is clean.
 	for len(order) > 0 {
-		trial, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, flags, salts, accepted)
+		trial, _, err := opencode.DeleteAndOpenCodeAssertFile(ctx, path, rel, body, flags, salts, accepted, true)
 		if err != nil {
 			return nil, err
 		}

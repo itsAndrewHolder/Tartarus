@@ -122,7 +122,7 @@ var cliCommands = []cliCommandDoc{
 	},
 	{
 		Name:    "export",
-		Summary: "Export a verified slice as standalone 2-file C89/C++ or --modular bundle",
+		Summary: "Export a verified slice as a standalone 2-file or --modular bundle in its own C standard",
 		Usage: []string{
 			"tartarus export <slice_dir> --out <out_dir> [--modular] [--std c89|c99 [--restrict]] [--release-hotpath [--preconditions <file>]] [--lane <id>] [--no-verify] [--image tartarus:dev] [--json]",
 		},

@@ -182,6 +182,7 @@
         "TestAsmFixtures",
         "TestBudgetE2E",
         "TestCardCommandsE2E",
+        "TestCWEClaimFixturesPinned",
         "TestC23KeywordFixture",
         "TestCircuitBreakerE2E",
         "TestContagionFixtures",
@@ -230,7 +231,8 @@
       "tests": [
         "TestMisra25Mandatory",
         "TestMisra25",
-        "TestFix"
+        "TestFix",
+        "TestCWEClaimFixturesPinned"
       ],
       "why": "native rule fixtures and fix inputs"
     },

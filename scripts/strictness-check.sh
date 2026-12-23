@@ -10,7 +10,10 @@
 #
 #   --root             repository to check (default: this script's repo)
 #   --base             commit to compare with (default: git merge-base HEAD main;
-#                      main moves only through PRs Andrew approves)
+#                      main moves only through PRs Andrew approves). Where that
+#                      is HEAD itself, on main, the last v* tag before HEAD, or
+#                      HEAD's parent, counts beside it (CP 9.13h): nothing that
+#                      is committed differs from HEAD.
 #   --ledger           default <root>/docs/loosening-ledger.json
 #   --allowed-signers  default docs/allowed_signers as of the base commit when
 #                      it exists there (the key is pinned by main), else the
@@ -30,7 +33,9 @@
 # sanitizer flag literal removed from internal/gates, d gate removed from the
 # registry or a new skip path, e slice manifest relaxed, f a done card's
 # Verify line lost or changed, g name-keyed rule/gate condition (absolute
-# inventory, every site needs an entry), h own-findings entry added,
+# inventory, every site needs an entry), h own-findings entry added, or a gate
+# in docs/gates-without-account.json that is missing in any version since the
+# base (CP 9.13h), a key there that hides one, or a list that Go does not read,
 # i verdict constant loosened, j declared semantic narrowing (ledger only),
 # k the guard itself changed, l a plan table or budget loosened (CP 8.21c,
 # Andrew 2026-12-17): in docs/bug-classes.json a class or catcher removed, a
@@ -1065,23 +1070,71 @@ def check_name_keyed(repo, f):
 
 
 # (h) docs/misra/own-findings.json
+GATES_WITHOUT_ACCOUNT = "docs/gates-without-account.json"
+EMBEDS_THE_LIST_RE = re.compile(r"(?m)^//go:embed gates-without-account\.json\nvar GatesWithoutAccount \[\]byte$")
+
+
 def check_own_findings(repo, f):
     rel = "docs/misra/own-findings.json"
-    btext, ctext = repo.base_text(rel), repo.cur_text(rel)
-    base, cur = load_json(btext), load_json(ctext)
-    if cur == "UNPARSEABLE":
-        f.loose("h", rel, 0, "own-findings.json unparseable")
+    check_shrinking(f, rel, entry_counts(load_json(repo.base_text(rel))), repo.cur_text(rel))
+    rel = GATES_WITHOUT_ACCOUNT
+    now = repo.cur_text(rel)
+    for key in odd_keys(now, ("entries", "file", "note")):
+        f.loose("h", rel, line_of(now, '"%s"' % key), "key \"%s\" is unknown or stands there twice" % key)
+    # What stands in every version since the base may still stand there: the
+    # base's own, and one for each commit that changed the file, on side
+    # branches and in merges too. One without the file had an empty list.
+    changed = repo.git("rev-list", "--full-history", repo.base + "..HEAD", "--", rel).decode().split()
+    lists = [entry_counts(load_json((repo.bytes_at(c, rel) or b"{}").decode("utf-8", "replace")))
+             for c in changed]
+    if repo.base_text(rel) is not None:
+        lists.append(entry_counts(load_json(repo.base_text(rel))))
+    if now is None:
+        if lists:  # under another name nobody would compare it
+            f.loose("h", rel, 0, "gone")
         return
+    embed = repo.cur_text("docs/embed.go") or ""
+    if embed.count("//go:embed") != 1 or not EMBEDS_THE_LIST_RE.search(embed):
+        f.loose("h", "docs/embed.go", 0, "does not embed " + rel)
+    if lists:
+        kept = lists[0]
+        for other in lists[1:]:
+            kept = kept & other
+        check_shrinking(f, rel, kept, now)
 
-    def counts(doc):
-        c = collections.Counter()
-        if isinstance(doc, dict):
-            for e in doc.get("entries", []) or []:
-                if isinstance(e, dict):
-                    c[tuple(v if isinstance(v, str) else json.dumps(v, sort_keys=True)
-                            for v in (e.get("guideline", ""), e.get("file", ""), e.get("note", "")))] += 1
-        return c
-    b, c = counts(base), counts(cur)
+
+def odd_keys(text, known):
+    """The keys of a JSON text that are not known, or twice in one object: a
+    reader that folds case, as Go's does, sees another document there."""
+    odd = []
+
+    def pairs(items):
+        keys = [k for k, _ in items]
+        odd.extend(k for i, k in enumerate(keys) if k not in known or k in keys[:i])
+        return dict(items)
+    try:
+        json.loads(text or "{}", object_pairs_hook=pairs)
+    except ValueError:
+        pass  # check_shrinking says so
+    return sorted(set(odd))
+
+
+def entry_counts(doc):
+    c = collections.Counter()
+    if isinstance(doc, dict):
+        for e in doc.get("entries", []) or []:
+            if isinstance(e, dict):
+                c[tuple(v if isinstance(v, str) else json.dumps(v, sort_keys=True)
+                        for v in (e.get("guideline", ""), e.get("file", ""), e.get("note", "")))] += 1
+    return c
+
+
+def check_shrinking(f, rel, b, ctext):
+    cur = load_json(ctext)
+    if cur == "UNPARSEABLE":
+        f.loose("h", rel, 0, "%s unparseable" % rel.rsplit("/", 1)[-1])
+        return
+    c = entry_counts(cur)
     for key in sorted(set(b) | set(c)):
         g, fl, note = key
         ln = line_of(ctext, '"file": "%s"' % fl)
@@ -1933,6 +1986,17 @@ def base_ledger_ids(repo):
     return set()
 
 
+def run_checks(repo):
+    f = Findings()
+    for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
+                  check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
+                  check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
+                  check_assert_baseline, check_obj_const_baseline, check_spent_amendments,
+                  check_core_size):
+        check(repo, f)
+    return f
+
+
 def main():
     default_root = sys.argv[1]
     parser = argparse.ArgumentParser(prog="strictness-check.sh")
@@ -1951,27 +2015,41 @@ def main():
     if top.returncode != 0:
         raise Usage("--root %s is not a git work tree" % args.root)
     root = os.path.realpath(top.stdout.decode().strip())
-    base_ref = args.base
+    base_ref, pin = args.base, None
     if not base_ref:
         mb = subprocess.run(["git", "-C", root, "merge-base", "HEAD", "main"],
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE)
         if mb.returncode != 0:
             raise Usage("no merge-base of HEAD and main; pass --base")
         base_ref = mb.stdout.decode().strip()
+        head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], stdout=subprocess.PIPE)
+        if base_ref == head.stdout.decode().strip():
+            pin = base_ref
+            for older in (["describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD^"], ["rev-parse", "--verify", "HEAD^"]):
+                got = subprocess.run(["git", "-C", root] + older, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+                if got.returncode == 0:
+                    base_ref = got.stdout.decode().strip()
+                    break
+            else:
+                shallow = subprocess.run(["git", "-C", root, "rev-parse", "--is-shallow-repository"], stdout=subprocess.PIPE)
+                if shallow.stdout.strip() == b"true":
+                    raise Usage("this shallow clone of main has no earlier commit to compare with; pass --base")
     rp = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"],
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if rp.returncode != 0:
         raise Usage("--base %s is not a commit" % base_ref)
     base = rp.stdout.decode().strip()
-    repo = Repo(root, base)
-
-    f = Findings()
-    for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
-                  check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
-                  check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
-                  check_assert_baseline, check_obj_const_baseline, check_spent_amendments,
-                  check_core_size):
-        check(repo, f)
+    repo = pinned = Repo(root, base)
+    f = run_checks(repo)
+    if pin and pin != base:
+        # HEAD counts beside the older base: what main has gained since the
+        # tag cannot be taken back unseen, and the signer's key is HEAD's.
+        pinned = Repo(root, pin)
+        also = run_checks(pinned)
+        known = set((x["kind"], x["path"], x["detail"]) for x in f.items if x["status"] == "loosening")
+        f.items.extend(x for x in also.items if x["status"] == "loosening"
+                       and (x["kind"], x["path"], x["detail"]) not in known)
+        f.problems.extend(x for x in also.problems if x not in f.problems)
     repins = []
     check_repins(repo, f, repins)
 
@@ -1982,13 +2060,13 @@ def main():
                 signers_text, signers_source = fh.read(), args.signers
         except OSError as exc:
             raise Usage("--allowed-signers: %s" % exc)
-    elif repo.base_text(SIGNERS_REL) is not None:
-        signers_text, signers_source = repo.base_text(SIGNERS_REL), "base"
+    elif pinned.base_text(SIGNERS_REL) is not None:
+        signers_text, signers_source = pinned.base_text(SIGNERS_REL), "base"
     else:
         signers_text, signers_source = repo.cur_text(SIGNERS_REL), "tree"
     problems, causes = f.problems, {}
     today = datetime.date.today().isoformat()
-    done = all_done_ids(repo)
+    done = all_done_ids(repo) | all_done_ids(pinned)
     pool, valid, entries = check_ledger(repo, ledger_path, signers_text, signers_source,
                                         problems, today, done, causes)
 

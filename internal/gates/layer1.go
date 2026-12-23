@@ -40,11 +40,12 @@ func RunLayer1(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // gate's own name.
 type layer1Check struct {
 	gate string
-	run  func() gateOutput
+	run  func(*account) verdict
 }
 
 // runLayer1Checks runs the checks want names, side by side, in list order.
-func runLayer1Checks(checks []layer1Check, want gateFilter) []gateOutput {
+// Each gets the account of its plan, and only the account can say "pass".
+func runLayer1Checks(sliceDir string, plans map[string]gatePlan, checks []layer1Check, want gateFilter) []gateOutput {
 	checks = slices.DeleteFunc(checks, func(c layer1Check) bool { return !want.wants(c.gate) })
 	outputs := make([]gateOutput, len(checks))
 	var wg sync.WaitGroup
@@ -52,7 +53,7 @@ func runLayer1Checks(checks []layer1Check, want gateFilter) []gateOutput {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outputs[i] = c.run()
+			outputs[i] = newAccount(c.gate, sliceDir, plans[c.gate]).result(c.run)
 		}()
 	}
 	wg.Wait()
@@ -95,35 +96,16 @@ func newLayer1Input(ctx context.Context, sliceDir string, m *contract.Manifest) 
 // layer1ToolChecks are the gates of the "layer1-tools" invocation. None of them
 // may run tartarus-lint: its domain has no such file.
 func layer1ToolChecks(ctx context.Context, in layer1Input) []layer1Check {
-	sliceDir, m, srcs, allC, incArgs := in.sliceDir, in.m, in.srcs, in.allC, in.incArgs
+	m, srcs, allC, incArgs := in.m, in.srcs, in.allC, in.incArgs
 	if m.Triage == "foreign_quarantine" {
 		return quarantineToolChecks(ctx, in)
 	}
-	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	return []layer1Check{
-		{"L1-gcc", func() gateOutput { return runL1GCC(ctx, sliceDir, m, incArgs, allC) }},
-		{"L1-clang", func() gateOutput { return runL1Clang(ctx, sliceDir, m, incArgs, allC) }},
-		{"L1-clang-tidy", func() gateOutput { return runL1ClangTidy(ctx, sliceDir, m, incArgs, in.resDir, srcs) }},
-		{"L1-cppcheck-misra", func() gateOutput {
-			if isCxx || Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Mode == ModeSkip {
-				return gateOutput{Gate: diag.GateResult{
-					Name:    "L1-cppcheck-misra",
-					Status:  diag.StatusSkipped,
-					Summary: Classify("L1-cppcheck-misra", m.EffectiveCompliance()).Reason,
-				}}
-			}
-			return runL1Cppcheck(ctx, sliceDir, m, srcs)
-		}},
-		{"L1-c23-forward", func() gateOutput {
-			if isCxx {
-				return gateOutput{Gate: diag.GateResult{
-					Name:    "L1-c23-forward",
-					Status:  diag.StatusSkipped,
-					Summary: Classify("L1-c23-forward", m.EffectiveCompliance()).Reason,
-				}}
-			}
-			return runL1C23Forward(ctx, sliceDir, incArgs, allC)
-		}},
+		{"L1-gcc", func(a *account) verdict { return runL1GCC(ctx, a, m, incArgs, allC) }},
+		{"L1-clang", func(a *account) verdict { return runL1Clang(ctx, a, m, incArgs, allC) }},
+		{"L1-clang-tidy", func(a *account) verdict { return runL1ClangTidy(ctx, a, m, incArgs, in.resDir, srcs) }},
+		{"L1-cppcheck-misra", func(a *account) verdict { return runL1Cppcheck(ctx, a, m, srcs) }},
+		{"L1-c23-forward", func(a *account) verdict { return runL1C23Forward(ctx, a, incArgs, allC) }},
 	}
 }
 
@@ -134,12 +116,12 @@ func layer1LintChecks(ctx context.Context, in layer1Input, assertFixes bool) []l
 		return quarantineLintChecks(ctx, in)
 	}
 	return []layer1Check{
-		{"L1-tartarus-lint", func() gateOutput {
-			return runL1TartarusLint(ctx, sliceDir, m, in.incArgs, in.resDir, allC, assertFixes)
+		{"L1-tartarus-lint", func(a *account) verdict {
+			return runL1TartarusLint(ctx, a, m, in.incArgs, in.resDir, allC, assertFixes)
 		}},
-		{"L1-no-suppress", func() gateOutput { return runL1NoSuppress(sliceDir, m) }},
-		{asmGate, func() gateOutput { return runL1AsmIsolation(ctx, sliceDir, m) }},
-		{StampJustifiedGate, func() gateOutput {
+		{"L1-no-suppress", func(a *account) verdict { return runL1NoSuppress(a, m) }},
+		{asmGate, func(a *account) verdict { return runL1AsmIsolation(a, m) }},
+		{StampJustifiedGate, func(a *account) verdict {
 			stamped := append([]string{filepath.Join(sliceDir, filepath.Clean(m.Header))}, allC...)
 			for _, gh := range m.GeneratedHeaders() {
 				stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(gh)))
@@ -149,7 +131,10 @@ func layer1LintChecks(ctx context.Context, in layer1Input, assertFixes bool) []l
 					stamped = append(stamped, filepath.Join(sliceDir, filepath.Clean(f)))
 				}
 			}
-			return runL1StampJustified(ctx, sliceDir, m, stamped)
+			for _, f := range includedFiles(sliceDir, m, stamped) {
+				stamped = append(stamped, filepath.Join(sliceDir, f))
+			}
+			return runL1StampJustified(ctx, a, stamped)
 		}},
 	}
 }
@@ -157,16 +142,16 @@ func layer1LintChecks(ctx context.Context, in layer1Input, assertFixes bool) []l
 // runLayer1Tools and runLayer1Lint each run one half of Layer 1, as its own
 // invocation; runLayer1WithReports runs both.
 func runLayer1Tools(ctx context.Context, sliceDir string, m *contract.Manifest) VerifyInvocation {
-	return layer1Outcome(runLayer1Checks(layer1ToolChecks(ctx, newLayer1Input(ctx, sliceDir, m)), nil))
+	return layer1Outcome(runLayer1Checks(sliceDir, layer1Plans(sliceDir, m, sdkPresent(), false), layer1ToolChecks(ctx, newLayer1Input(ctx, sliceDir, m)), nil))
 }
 
 func runLayer1Lint(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) VerifyInvocation {
-	return layer1Outcome(runLayer1Checks(layer1LintChecks(ctx, newLayer1Input(ctx, sliceDir, m), assertFixes), nil))
+	return layer1Outcome(runLayer1Checks(sliceDir, layer1Plans(sliceDir, m, sdkPresent(), assertFixes), layer1LintChecks(ctx, newLayer1Input(ctx, sliceDir, m), assertFixes), nil))
 }
 
 func runLayer1WithReports(ctx context.Context, sliceDir string, m *contract.Manifest, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
 	in := newLayer1Input(ctx, sliceDir, m)
-	v := layer1Outcome(runLayer1Checks(append(layer1ToolChecks(ctx, in), layer1LintChecks(ctx, in, false)...), want))
+	v := layer1Outcome(runLayer1Checks(sliceDir, layer1Plans(sliceDir, m, sdkPresent(), false), append(layer1ToolChecks(ctx, in), layer1LintChecks(ctx, in, false)...), want))
 	return v.Gates, v.Diags, v.LockOrder, v.Stack
 }
 
@@ -185,7 +170,7 @@ func layer1Outcome(outputs []gateOutput) VerifyInvocation {
 	return v
 }
 
-func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
+func runL1GCC(ctx context.Context, a *account, m *contract.Manifest, incArgs, files []string) verdict {
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	driver := driverForCompliance("gcc", m.EffectiveCompliance())
 	var args []string
@@ -214,24 +199,11 @@ func runL1GCC(ctx context.Context, sliceDir string, m *contract.Manifest, incArg
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
 	summary := stdFlagLabel(m)
 	if isCxx {
 		summary = driver + " " + summary
 	}
-	g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: summary}
-	if res.ExitCode == 0 {
-		return gateOutput{Gate: g}
-	}
-	g.Status = diag.StatusFail
-	ds := diag.ParseCompilerDiagnostics("L1-gcc", driver, res.Stderr)
-	if len(ds) == 0 {
-		ds = []diag.Diagnostic{{
-			Gate: "L1-gcc", Tool: driver, RuleID: "T-GCC-ERROR",
-			Severity: "error", Message: strings.TrimSpace(res.Stderr),
-		}}
-	}
-	return gateOutput{Gate: g, Diags: ds}
+	return a.compiled(driver, "T-GCC-ERROR", summary, runCmd(ctx, CompileTimeout, nil, a.sliceDir, driver, args...))
 }
 
 // c23Std is the C23 spelling: GCC 14+ accepts -std=c23; older GCC only
@@ -256,7 +228,7 @@ func c23Std(ctx context.Context) string {
 // runL1C23Forward (CP 2.15a) checks that Tier 0 C89 source also compiles as
 // C23, so it never uses a name C23 made a keyword or a construct C23 removed.
 // Every failure is T-C23-FORWARD, so the GCS credits this gate, not L1-gcc.
-func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []string) gateOutput {
+func runL1C23Forward(ctx context.Context, a *account, incArgs, files []string) verdict {
 	std := c23Std(ctx)
 	args := []string{
 		std, "-pedantic-errors", "-Wall", "-Wextra", "-Werror",
@@ -265,23 +237,14 @@ func runL1C23Forward(ctx context.Context, sliceDir string, incArgs, files []stri
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, "gcc", args...)
-	g := diag.GateResult{Name: "L1-c23-forward", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: "gcc " + std}
-	if res.ExitCode == 0 {
-		return gateOutput{Gate: g}
+	v := a.compiled("gcc", "T-C23-FORWARD", "gcc "+std, runCmd(ctx, CompileTimeout, nil, a.sliceDir, "gcc", args...))
+	for i := range v.diags {
+		v.diags[i].RuleID = "T-C23-FORWARD"
 	}
-	g.Status = diag.StatusFail
-	ds := diag.ParseCompilerDiagnostics("L1-c23-forward", "gcc", res.Stderr)
-	if len(ds) == 0 {
-		ds = []diag.Diagnostic{{Gate: "L1-c23-forward", Tool: "gcc", Severity: "error", Message: strings.TrimSpace(res.Stderr)}}
-	}
-	for i := range ds {
-		ds[i].RuleID = "T-C23-FORWARD"
-	}
-	return gateOutput{Gate: g, Diags: ds}
+	return v
 }
 
-func runL1Clang(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs, files []string) gateOutput {
+func runL1Clang(ctx context.Context, a *account, m *contract.Manifest, incArgs, files []string) verdict {
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	driver := driverForCompliance("clang", m.EffectiveCompliance())
 	stdFlag, _ := contract.StdFlag(m)
@@ -314,31 +277,17 @@ func runL1Clang(ctx context.Context, sliceDir string, m *contract.Manifest, incA
 	args = append(args, incArgs...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
-	summary := stdFlagLabel(m)
+	summary, toolName := stdFlagLabel(m), "clang"
 	if isCxx {
-		summary = driver + " " + summary
+		summary, toolName = driver+" "+summary, "clang++"
 	}
-	g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: summary}
-	if res.ExitCode == 0 {
-		return gateOutput{Gate: g}
-	}
-	g.Status = diag.StatusFail
-	toolName := "clang"
-	if isCxx {
-		toolName = "clang++"
-	}
-	ds := diag.ParseCompilerDiagnostics("L1-clang", toolName, res.Stderr)
-	if len(ds) == 0 {
-		ds = []diag.Diagnostic{{
-			Gate: "L1-clang", Tool: toolName, RuleID: "T-CLANG-ERROR",
-			Severity: "error", Message: strings.TrimSpace(res.Stderr),
-		}}
-	}
-	return gateOutput{Gate: g, Diags: ds}
+	return a.compiled(toolName, "T-CLANG-ERROR", summary, runCmd(ctx, CompileTimeout, nil, a.sliceDir, driver, args...))
 }
 
-func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, files []string) gateOutput {
+func runL1ClangTidy(ctx context.Context, a *account, m *contract.Manifest, incArgs []string, resDir string, files []string) verdict {
+	if len(files) == 0 { // a slice of assembly only: the plan says so
+		return verdict{summary: a.plan.none}
+	}
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	var args []string
 	if isCxx {
@@ -351,9 +300,16 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, 
 			"--config-file=" + tidyConfigPath(),
 			"--quiet",
 			// The config names /workspace/src; an exported slice is elsewhere.
-			"--header-filter=^(/workspace/src|" + regexp.QuoteMeta(sliceDir) + ")/.*",
+			"--header-filter=^(/workspace/src|" + regexp.QuoteMeta(a.sliceDir) + ")/.*",
 		}
 	}
+	// CP 9.13h: the stored profiles say which files the checks ran on.
+	profiles, err := os.MkdirTemp("", "tartarus-tidy-*")
+	if err != nil {
+		return a.fault("clang-tidy", "T-CLANG-TIDY", err.Error(), err.Error())
+	}
+	defer os.RemoveAll(profiles)
+	args = append(args, "--enable-check-profile", "--store-check-profile="+profiles)
 	args = append(args, files...)
 	args = append(args, "--")
 	args = append(args, cStdArgs(m)...)
@@ -364,85 +320,63 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, 
 	if !isCxx && assertsLowered(ctx) {
 		facts, err := writeRuntimeFacts("tartarus_facts.h", clangFacts)
 		if err != nil {
-			return gateOutput{
-				Gate: diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusFail, Summary: err.Error()},
-				Diags: []diag.Diagnostic{{
-					Gate: "L1-clang-tidy", Tool: "clang-tidy", RuleID: "T-CLANG-TIDY",
-					Severity: "error", Message: err.Error(),
-				}},
-			}
+			return a.fault("clang-tidy", "T-CLANG-TIDY", err.Error(), err.Error())
 		}
 		defer os.RemoveAll(filepath.Dir(facts))
 		args = append(args, "-include", facts)
 	}
 
-	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "clang-tidy-20", args...)
-	g := diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
-	if res.TimedOut {
-		g.Status = diag.StatusFail
-		g.Summary = "timeout"
-		return gateOutput{
-			Gate: g,
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-clang-tidy", Tool: "clang-tidy", RuleID: "T-CLANG-TIDY",
-				Severity: "error", Message: fmt.Sprintf("clang-tidy timed out after %s", AnalyzerTimeout),
-			}},
-		}
-	}
-	if isCxx {
-		g.Summary = "clang-tidy-20 " + stdFlagLabel(m)
-	}
+	res := runCmd(ctx, AnalyzerTimeout, nil, a.sliceDir, "clang-tidy-20", args...)
 	combined := res.Stdout + "\n" + res.Stderr
-	ds := diag.ParseCompilerDiagnostics("L1-clang-tidy", "clang-tidy", combined)
-	if res.ExitCode == 0 && len(ds) == 0 {
-		return gateOutput{Gate: g}
+	v := verdict{ms: res.Duration.Milliseconds(), diags: diag.ParseCompilerDiagnostics(a.gate, "clang-tidy", combined)}
+	if isCxx {
+		v.summary = "clang-tidy-20 " + stdFlagLabel(m)
 	}
-	g.Status = diag.StatusFail
-	if len(ds) == 0 {
-		msg := strings.TrimSpace(combined)
-		if msg == "" {
-			msg = "clang-tidy exited non-zero"
-		}
-		ds = []diag.Diagnostic{{
-			Gate: "L1-clang-tidy", Tool: "clang-tidy", RuleID: "T-CLANG-TIDY",
-			Severity: "error", Message: msg,
-		}}
+	if res.broken() || res.ExitCode != 0 && len(v.diags) == 0 {
+		fault := a.toolFault("clang-tidy", "T-CLANG-TIDY", res)
+		fault.diags = append(v.diags, fault.diags...)
+		return fault
 	}
-	return gateOutput{Gate: g, Diags: ds}
+	v.failed = res.ExitCode != 0 || len(v.diags) > 0
+	a.looked(tidyProfiled(profiles))
+	return v
 }
 
 // runL1Cppcheck runs Cppcheck and its MISRA addon on files. A slice with
 // backend sources (CP 6.5 source_when) is checked once per backend variant:
 // the addon's whole-program rules (8.6: one external definition) must see
 // one backend at a time, as every build does. Diagnostics are merged.
-func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
-	variants := backendVariants(m)
-	if len(variants) == 1 && variants[0].label == "" {
-		return runL1CppcheckOnce(ctx, sliceDir, m, files)
+func runL1Cppcheck(ctx context.Context, a *account, m *contract.Manifest, files []string) verdict {
+	runs := cppcheckRuns(a.sliceDir, m, files)
+	if len(runs) == 0 { // a slice of assembly only: the plan says so
+		return verdict{summary: a.plan.none}
 	}
-	merged := gateOutput{Gate: diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass}}
+	if len(runs) == 1 {
+		return runL1CppcheckOnce(ctx, a, m, "", runs[0].files)
+	}
+	var merged verdict
 	seen := map[string]bool{}
-	labels := make([]string, 0, len(variants))
-	for _, variant := range variants {
-		labels = append(labels, variant.label)
-		out := runL1CppcheckOnce(ctx, sliceDir, m, sliceSourcePaths(sliceDir, m, variant.lane))
-		merged.Gate.DurationMs += out.Gate.DurationMs
-		if out.Gate.Status == diag.StatusFail {
-			merged.Gate.Status = diag.StatusFail
-			if merged.Gate.Summary == "" {
-				merged.Gate.Summary = out.Gate.Summary
+	labels := make([]string, 0, len(runs))
+	for _, r := range runs {
+		labels = append(labels, r.label)
+		v := runL1CppcheckOnce(ctx, a, m, r.label, r.files)
+		merged.ms += v.ms
+		if v.failed {
+			merged.failed = true
+			if merged.summary == "" {
+				merged.summary = v.summary
 			}
 		}
-		for _, d := range out.Diags {
+		for _, d := range v.diags {
 			key := fmt.Sprintf("%s|%s|%d|%s", d.RuleID, d.File, d.Line, d.Message)
 			if !seen[key] {
 				seen[key] = true
-				merged.Diags = append(merged.Diags, d)
+				merged.diags = append(merged.diags, d)
 			}
 		}
 	}
-	if merged.Gate.Status == diag.StatusPass {
-		merged.Gate.Summary = fmt.Sprintf("%d backends [%s]", len(variants), strings.Join(labels, ", "))
+	if !merged.failed && len(merged.diags) == 0 {
+		merged.summary = fmt.Sprintf("%d backends [%s]", len(runs), strings.Join(labels, ", "))
 	}
 	return merged
 }
@@ -490,16 +424,12 @@ func writeRuntimeFacts(name, text string) (string, error) {
 	return path, nil
 }
 
-func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
+// runL1CppcheckOnce runs it on the files of one backend; label is "" for a
+// slice with one set of sources.
+func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, label string, files []string) verdict {
 	cbDir, err := os.MkdirTemp("", "tartarus-cppcheck-*")
 	if err != nil {
-		return gateOutput{
-			Gate: diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusFail, Summary: err.Error()},
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-TMP",
-				Severity: "error", Message: err.Error(),
-			}},
-		}
+		return a.fault("cppcheck", "T-CPPCHECK-TMP", err.Error(), err.Error())
 	}
 	defer os.RemoveAll(cbDir)
 
@@ -507,13 +437,7 @@ func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifes
 	if assertsLowered(ctx) {
 		library := filepath.Join(cbDir, "tartarus.cfg")
 		if err := os.WriteFile(library, []byte(cppcheckLibrary), 0o600); err != nil {
-			return gateOutput{
-				Gate: diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusFail, Summary: err.Error()},
-				Diags: []diag.Diagnostic{{
-					Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-TMP",
-					Severity: "error", Message: err.Error(),
-				}},
-			}
+			return a.fault("cppcheck", "T-CPPCHECK-TMP", err.Error(), err.Error())
 		}
 		args = append(args, "--library="+library)
 	}
@@ -524,24 +448,15 @@ func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifes
 		"--xml",
 		"--xml-version=2",
 		"-I"+includeDir(),
-		"-I"+sliceDir,
+		"-I"+a.sliceDir,
 	)
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "cppcheck", args...)
-	g := diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
-	if res.TimedOut {
-		g.Status = diag.StatusFail
-		g.Summary = "timeout"
-		return gateOutput{
-			Gate: g,
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-ERROR",
-				Severity: "error", Message: fmt.Sprintf("cppcheck timed out after %s", AnalyzerTimeout),
-			}},
-		}
+	res := runCmd(ctx, AnalyzerTimeout, nil, a.sliceDir, "cppcheck", args...)
+	if res.broken() {
+		return a.toolFault("cppcheck", "T-CPPCHECK-ERROR", res)
 	}
 
 	depDirs := make([]string, 0, len(m.ResolvedDeps))
@@ -552,32 +467,21 @@ func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifes
 	// manifest header and the headers its generated entries emit (CP 7.8: a
 	// slice may hold several generated instances, each with its own header).
 	publicHeaders := strings.Join(append([]string{m.Header}, m.GeneratedHeaders()...), ",")
-	ds, err := diag.ParseCppcheckXMLForSlice("L1-cppcheck-misra", sliceDir, publicHeaders, res.Stderr, depDirs...)
+	ds, err := diag.ParseCppcheckXMLForSlice(a.gate, a.sliceDir, publicHeaders, res.Stderr, depDirs...)
 	if err != nil {
-		g.Status = diag.StatusFail
-		return gateOutput{
-			Gate: g,
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-PARSE",
-				Severity: "error", Message: err.Error(),
-			}},
-		}
+		return a.toolFault("cppcheck", "T-CPPCHECK-PARSE", res).because(err)
 	}
-	if len(ds) > 0 {
-		g.Status = diag.StatusFail
-		return gateOutput{Gate: g, Diags: ds}
+	if len(ds) == 0 && res.ExitCode != 0 {
+		return a.toolFault("cppcheck", "T-CPPCHECK-ERROR", res)
 	}
-	if res.ExitCode != 0 {
-		g.Status = diag.StatusFail
-		return gateOutput{
-			Gate: g,
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-ERROR",
-				Severity: "error", Message: strings.TrimSpace(res.Stderr),
-			}},
-		}
+	analyzed, err := cppcheckAnalyzed(cbDir)
+	if err != nil {
+		a.missed(err.Error())
 	}
-	return gateOutput{Gate: g}
+	for _, f := range analyzed {
+		a.saw(backendItem(label, a.file(f)))
+	}
+	return verdict{ms: res.Duration.Milliseconds(), failed: len(ds) > 0, diags: ds}
 }
 
 func lintOwnedRootArgs() []string {
@@ -655,7 +559,8 @@ func lintFault(gate string, res cmdResult) *diag.Diagnostic {
 	}
 }
 
-func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
+func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) verdict {
+	sliceDir := a.sliceDir
 	args := []string{
 		"--mode=" + m.Concurrency,
 		"--env=" + m.Env,
@@ -670,10 +575,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	args = append(args, lintOwnedRootArgs()...)
 	identArgs, err := externalIdentifierArgs(impldoc.Profile)
 	if err != nil {
-		return gateOutput{
-			Gate:  diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "invalid implementation profile"},
-			Diags: []diag.Diagnostic{{Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error", Message: err.Error()}},
-		}
+		return a.fault("tartarus", "T-LINT-ERROR", "invalid implementation profile", err.Error())
 	}
 	args = append(args, identArgs...)
 	for _, name := range m.TaintSanitizers {
@@ -684,10 +586,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	if !contract.IsCxxTier(m.EffectiveCompliance()) {
 		for _, dep := range contract.SpillManifest(m).ResolvedDeps {
 			if dep.Manifest == nil || dep.Manifest.Header == "" {
-				return gateOutput{
-					Gate:  diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "missing dependency header"},
-					Diags: []diag.Diagnostic{{Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error", Message: "missing public header for " + dep.Name}},
-				}
+				return a.fault("tartarus", "T-LINT-ERROR", "missing dependency header", "missing public header for "+dep.Name)
 			}
 			args = append(args, "--ext-ident-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
 		}
@@ -701,13 +600,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	// headers declare (@tartarus-resource), for T-M25-D4-13 (Dir 4.13).
 	pairs, rerr := m.ResourceFunctions(sliceDir)
 	if rerr != nil {
-		return gateOutput{
-			Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "malformed @tartarus-resource"},
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR", Severity: "error",
-				Message: "malformed @tartarus-resource declaration in " + rerr.Error(),
-			}},
-		}
+		return a.fault("tartarus", "T-LINT-ERROR", "malformed @tartarus-resource", "malformed @tartarus-resource declaration in "+rerr.Error())
 	}
 	if len(pairs.Acquire) > 0 && len(pairs.Release) > 0 {
 		args = append(args, "--resource-acquire="+strings.Join(pairs.Acquire, ","), "--resource-release="+strings.Join(pairs.Release, ","))
@@ -741,13 +634,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	lintOutDir, mkErr := os.MkdirTemp("", "tartarus-lint-out-*")
 	if mkErr != nil {
-		return gateOutput{
-			Gate: diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "create lint outdir failed"},
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-LINT-ERROR",
-				Severity: "error", Message: "create lint outdir: " + mkErr.Error(),
-			}},
-		}
+		return a.fault("tartarus", "T-LINT-ERROR", "create lint outdir failed", "create lint outdir: "+mkErr.Error())
 	}
 	defer os.RemoveAll(lintOutDir)
 	args = append(args, "--outdir="+lintOutDir)
@@ -766,27 +653,26 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	// Ensure tmp exists for any clang driver temp paths inside read-only containers
 	env := []string{"TMPDIR=" + os.TempDir()}
 	res := runCmd(ctx, CompileTimeout, env, sliceDir, "tartarus-lint", args...)
-	g := diag.GateResult{Name: "L1-tartarus-lint", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
+	v := verdict{ms: res.Duration.Milliseconds()}
 	if contract.IsCxxTier(m.EffectiveCompliance()) {
-		g.Summary = "tartarus-lint " + stdFlagLabel(m)
+		v.summary = "tartarus-lint " + stdFlagLabel(m)
 	}
 	var ds []diag.Diagnostic
-	var lockOrder *diag.LockOrderReport
-	var stackRep *diag.StackReport
 	if fault := lintFault("L1-tartarus-lint", res); fault != nil {
 		ds = append(ds, *fault) // the checks below do not read its output
 	} else {
-		ds, lockOrder, stackRep = lintFindings(lintOutDir, sliceDir, m, res)
+		ds, v.lockOrder, v.stack = lintFindings(lintOutDir, sliceDir, m, res)
+		a.looked(lintJudged(lintOutDir))
 	}
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
-		ds = append(ds, harnessHeaderDiags(sliceDir, m)...)
-		for _, rel := range sliceSuppressionFiles(m) {
-			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
-			if rerr != nil {
+		ds = append(ds, harnessHeaderDiags(a, m)...)
+		for _, rel := range sliceTextFiles(sliceDir, m) {
+			text, ok := a.readText("text:"+rel, filepath.Join(sliceDir, rel))
+			if !ok {
 				continue
 			}
-			for _, lineNo := range scanU64OptIncludes(string(b)) {
+			for _, lineNo := range scanU64OptIncludes(text) {
 				ds = append(ds, diag.Diagnostic{
 					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-TIER0-U64OPT",
 					Severity: "error", File: filepath.ToSlash(rel), Line: lineNo,
@@ -798,12 +684,12 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	// CP 4.6 (D6): kernel profile forbids floating-point types and operations.
 	if isKernelProfile(m) {
-		for _, rel := range sliceSuppressionFiles(m) {
-			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
-			if rerr != nil {
+		for _, rel := range sliceTextFiles(sliceDir, m) {
+			text, ok := a.readText("text:"+rel, filepath.Join(sliceDir, rel))
+			if !ok {
 				continue
 			}
-			for _, h := range scanKernelFloat(string(b)) {
+			for _, h := range scanKernelFloat(text) {
 				ds = append(ds, diag.Diagnostic{
 					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-KERNEL-NO-FLOAT",
 					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
@@ -813,21 +699,14 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 			}
 		}
 	}
-	probeDiags, probeDuration := runStaticChecks(ctx, sliceDir, m)
-	ds = append(ds, probeDiags...)
-	g.DurationMs += probeDuration.Milliseconds()
-	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Severity != "note" })
-	if hasErrors || res.ExitCode != 0 {
-		g.Status = diag.StatusFail
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
-				Severity: "error", Message: strings.TrimSpace(res.Stderr),
-			}}
-		}
-		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
+	probeDiags, probeDuration := runStaticChecks(ctx, a, m)
+	v.diags = append(ds, probeDiags...)
+	v.ms += probeDuration.Milliseconds()
+	if res.ExitCode != 0 && !slices.ContainsFunc(v.diags, blocksLayer1) {
+		v.failed = true
+		v.diags = append(v.diags, a.toolFault("tartarus-lint", "T-LINT-ERROR", res).diags...)
 	}
-	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
+	return v
 }
 
 // lintFindings reads what a finished tartarus-lint run wrote: its findings,
@@ -843,6 +722,16 @@ func lintFindings(lintOutDir, sliceDir string, m *contract.Manifest, res cmdResu
 	// CP 8.1: apply MISRA C:2025 tier severity in Go (Tier 0 GRP vs Tiers 1-3).
 	diag.ApplyComplianceSeverity(ds, m.EffectiveCompliance())
 	// CP 9.2: merge per-TU lock-order edges and detect cross-TU cycles (Dir 5.2).
+	kinds := []string{"stackgraph"}
+	if m.Concurrency == "concurrent" {
+		kinds = append(kinds, "lockorder")
+	}
+	for _, missing := range missingUnitFiles(lintOutDir, sliceDir, m, kinds) {
+		ds = append(ds, diag.Diagnostic{
+			Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR", Severity: "error",
+			Message: missing + ", so the check over all files of the slice would leave that file out",
+		})
+	}
 	var lockOrder *diag.LockOrderReport
 	if m.Concurrency == "concurrent" {
 		lo, loDiags, loErr := runLockOrderMerge(lintOutDir)
@@ -900,6 +789,31 @@ func lintFindings(lintOutDir, sliceDir string, m *contract.Manifest, res cmdResu
 	return ds, lockOrder, stackRep
 }
 
+// missingUnitFiles (CP 9.13h) names the files tartarus-lint did not leave: it
+// writes one of each kind for every C source of the slice, also when there is
+// nothing to say in it.
+func missingUnitFiles(lintOutDir, sliceDir string, m *contract.Manifest, kinds []string) []string {
+	var missing []string
+	for _, src := range sliceSourcePaths(sliceDir, m, "") {
+		tu := sliceItem(sliceDir, src)
+		for _, kind := range kinds {
+			name := kind + "." + strings.ReplaceAll(tu, "/", "__") + ".json"
+			raw, err := os.ReadFile(filepath.Join(lintOutDir, name))
+			if err != nil {
+				missing = append(missing, "tartarus-lint left no "+name)
+				continue
+			}
+			var doc struct {
+				TU string `json:"tu"`
+			}
+			if json.Unmarshal(raw, &doc) != nil || doc.TU != tu {
+				missing = append(missing, name+" is not about "+tu)
+			}
+		}
+	}
+	return missing
+}
+
 // isNonBlockingThreadInfo reports whether d is the informational Dir 5.3
 // thread-creation notice emitted for foreign_quarantine slices (CP 9.13).
 // All other diagnostics keep their existing blocking semantics.
@@ -913,44 +827,13 @@ func quarantineToolChecks(ctx context.Context, in layer1Input) []layer1Check {
 	if dialect == "c++17" || in.m.HasCppSources() {
 		gccBin, clangBin = "g++", "clang++-20"
 	}
+	args := append(append([]string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...), srcs...)
 	return []layer1Check{
-		{"L1-gcc", func() gateOutput {
-			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
-			args = append(args, incArgs...)
-			args = append(args, srcs...)
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, gccBin, args...)
-			g := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: dialect}
-			if res.ExitCode == 0 {
-				return gateOutput{Gate: g}
-			}
-			g.Status = diag.StatusFail
-			ds := diag.ParseCompilerDiagnostics("L1-gcc", gccBin, res.Stderr)
-			if len(ds) == 0 {
-				ds = []diag.Diagnostic{{
-					Gate: "L1-gcc", Tool: gccBin, RuleID: "T-GCC-ERROR",
-					Severity: "error", Message: strings.TrimSpace(res.Stderr),
-				}}
-			}
-			return gateOutput{Gate: g, Diags: ds}
+		{"L1-gcc", func(a *account) verdict {
+			return a.compiled(gccBin, "T-GCC-ERROR", dialect, runCmd(ctx, CompileTimeout, nil, sliceDir, gccBin, args...))
 		}},
-		{"L1-clang", func() gateOutput {
-			args := []string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}
-			args = append(args, incArgs...)
-			args = append(args, srcs...)
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, clangBin, args...)
-			g := diag.GateResult{Name: "L1-clang", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds(), Summary: dialect}
-			if res.ExitCode == 0 {
-				return gateOutput{Gate: g}
-			}
-			g.Status = diag.StatusFail
-			ds := diag.ParseCompilerDiagnostics("L1-clang", clangBin, res.Stderr)
-			if len(ds) == 0 {
-				ds = []diag.Diagnostic{{
-					Gate: "L1-clang", Tool: clangBin, RuleID: "T-CLANG-ERROR",
-					Severity: "error", Message: strings.TrimSpace(res.Stderr),
-				}}
-			}
-			return gateOutput{Gate: g, Diags: ds}
+		{"L1-clang", func(a *account) verdict {
+			return a.compiled(clangBin, "T-CLANG-ERROR", dialect, runCmd(ctx, CompileTimeout, nil, sliceDir, clangBin, args...))
 		}},
 	}
 }
@@ -960,21 +843,22 @@ func quarantineLintChecks(ctx context.Context, in layer1Input) []layer1Check {
 	if dialect == "c++17" || in.m.HasCppSources() {
 		lintTargets = in.srcs
 	}
-	return []layer1Check{{"L1-quarantine-shell", func() gateOutput {
-		return runL1QuarantineShell(ctx, in.sliceDir, in.m, dialect, in.m.EffectiveQuarantineCaps(), in.incArgs, in.resDir, lintTargets)
+	return []layer1Check{{"L1-quarantine-shell", func(a *account) verdict {
+		return runL1QuarantineShell(ctx, a, in.m, dialect, in.m.EffectiveQuarantineCaps(), in.incArgs, in.resDir, lintTargets)
 	}}}
 }
 
 func runL1QuarantineShell(
 	ctx context.Context,
-	sliceDir string,
+	a *account,
 	m *contract.Manifest,
 	dialect string,
 	caps contract.QuarantineCaps,
 	incArgs []string,
 	resDir string,
 	targets []string,
-) gateOutput {
+) verdict {
+	sliceDir := a.sliceDir
 	args := []string{
 		"--quarantine",
 		fmt.Sprintf("--max-shell-loc=%d", caps.MaxShellLOC),
@@ -996,17 +880,7 @@ func runL1QuarantineShell(
 	}
 	lintOutDir, outErr := os.MkdirTemp("", "tartarus-lint-qout-*")
 	if outErr != nil {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:    "L1-quarantine-shell",
-				Status:  diag.StatusFail,
-				Summary: "failed to create temp outdir for thread-creation scan",
-			},
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-quarantine-shell", Tool: "tartarus", RuleID: "T-LINT-ERROR",
-				Severity: "error", Message: outErr.Error(),
-			}},
-		}
+		return a.fault("tartarus", "T-LINT-ERROR", "failed to create temp outdir for thread-creation scan", outErr.Error())
 	}
 	defer os.RemoveAll(lintOutDir)
 	args = append(args, "--outdir="+lintOutDir)
@@ -1019,47 +893,33 @@ func runL1QuarantineShell(
 
 	env := []string{"TMPDIR=" + os.TempDir()}
 	res := runCmd(ctx, CompileTimeout, env, sliceDir, "tartarus-lint", args...)
-	g := diag.GateResult{
-		Name:       "L1-quarantine-shell",
-		Status:     diag.StatusPass,
-		DurationMs: res.Duration.Milliseconds(),
-		Summary:    fmt.Sprintf("%s shell caps %d/%d/%d", dialect, caps.MaxShellLOC, caps.MaxFuncLines, caps.MaxComplexity),
+	v := verdict{
+		ms:      res.Duration.Milliseconds(),
+		summary: fmt.Sprintf("%s shell caps %d/%d/%d", dialect, caps.MaxShellLOC, caps.MaxFuncLines, caps.MaxComplexity),
 	}
-
-	if fault := lintFault("L1-quarantine-shell", res); fault != nil {
-		g.Status = diag.StatusFail
-		return gateOutput{Gate: g, Diags: []diag.Diagnostic{*fault}}
+	if fault := lintFault(a.gate, res); fault != nil {
+		v.failed, v.diags = true, []diag.Diagnostic{*fault}
+		return v
 	}
-	ds, err := diag.ParseTartarusLintJSON("L1-quarantine-shell", res.Stdout)
+	ds, err := diag.ParseTartarusLintJSON(a.gate, res.Stdout)
 	if err != nil {
-		g.Status = diag.StatusFail
-		return gateOutput{
-			Gate: g,
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-quarantine-shell", Tool: "tartarus-lint", RuleID: "T-LINT-PARSE",
-				Severity: "error", Message: err.Error() + " stderr=" + strings.TrimSpace(res.Stderr),
-			}},
-		}
+		v.failed, v.diags = true, a.toolFault("tartarus-lint", "T-LINT-PARSE", res).because(err).diags
+		return v
 	}
 	tcDiags, tcErr := runThreadCreateMerge(lintOutDir, sliceDir, m, nil)
 	if tcErr != nil {
 		ds = append(ds, diag.Diagnostic{
-			Gate: "L1-quarantine-shell", Tool: "tartarus", RuleID: "T-LINT-ERROR",
+			Gate: a.gate, Tool: "tartarus", RuleID: "T-LINT-ERROR",
 			Severity: "error", Message: "thread-create merge failed: " + tcErr.Error(),
 		})
 	} else {
 		ds = append(ds, tcDiags...)
 	}
+	a.looked(lintJudged(lintOutDir))
 	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) })
-	if hasErrors || res.ExitCode != 0 {
-		g.Status = diag.StatusFail
-		if !hasErrors {
-			ds = append(ds, diag.Diagnostic{
-				Gate: "L1-quarantine-shell", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
-				Severity: "error", Message: strings.TrimSpace(res.Stderr),
-			})
-		}
-		return gateOutput{Gate: g, Diags: ds}
+	if res.ExitCode != 0 && !hasErrors {
+		ds = append(ds, a.toolFault("tartarus-lint", "T-LINT-ERROR", res).diags...)
 	}
-	return gateOutput{Gate: g, Diags: ds}
+	v.failed, v.diags = hasErrors || res.ExitCode != 0, ds
+	return v
 }

@@ -1725,6 +1725,7 @@ func checkCacheInput(dir string, m *contract.Manifest, imageID string, files *ga
 		}
 	}
 	keyInput.Files = files
+	keyInput.Plans = gates.PlansFor(dir, m, keyInput.SDK != "")
 	return keyInput, nil
 }
 
@@ -3174,6 +3175,19 @@ func cmdCleanup(args []string) int {
 	}, *asJSON)
 }
 
+// exportVerified says how the exported files were compiled.
+func exportVerified(res export.Result) string {
+	flags := "-std=" + res.Std + " -pedantic-errors -Werror"
+	if strings.HasPrefix(res.Std, "gnu") && !strings.Contains(res.Std, "++") {
+		flags = "-std=" + res.Std + " -Werror"
+	}
+	text := fmt.Sprintf("%s (%s)", strings.ToUpper(res.Std), flags)
+	if res.NotChecked == "" && !strings.Contains(res.Std, "++") {
+		text += fmt.Sprintf(" & C++17 (%s.hpp)", res.Slice)
+	}
+	return text
+}
+
 // exportChecked says what the check of the exported files covered.
 func exportChecked(res export.Result) string {
 	lint := fmt.Sprintf("Layer 1 passed on %d slice(s)", res.CheckedSlices)
@@ -3195,12 +3209,12 @@ func cmdExport(args []string) int {
 	image := fs.String("image", envDefaultImage(), "Docker image name")
 	outDir := fs.String("out", "", "Output directory for standalone exported files")
 	modular := fs.Bool("modular", false, "Emit modular multi-file layout instead of 2-file amalgamation")
-	std := fs.String("std", "c89", "C consumer header: c89 (prototypes + .c) or c99 (@tartarus-inline functions as static inline); <slice>.hpp is always written")
+	std := fs.String("std", "", "C standard the export is checked in (default: the slice's own): c89 holds it to C89, c99 writes the C99 consumer header (@tartarus-inline functions as static inline); <slice>.hpp is always written")
 	lane := fs.String("lane", "", "Registry lane the export targets: its generated tartarus_types.h and sync backend (default: host lane)")
 	hotpath := fs.Bool("release-hotpath", false, "Delete each t_hot_assert statement a fresh L5-cbmc run proves on this exact input (API-boundary harness, matching proof key), unless that would leave a declaration unused; report removed_sites and kept_sites")
 	preconditions := fs.String("preconditions", "", "With --release-hotpath: also write the per-site precondition table here (docs/zeus/preconditions.json)")
 	restrict := fs.Bool("restrict", false, "With --std c99: qualify every /* @tartarus-restrict */ parameter with restrict in <slice>.c (a C99 consumer build, not a Tier 0 artifact: Rule 8.14)")
-	noVerify := fs.Bool("no-verify", false, "Skip the check of the exported files (standalone C89/C++17 compile, Layer 1, the slice's tests)")
+	noVerify := fs.Bool("no-verify", false, "Skip the check of the exported files (standalone compile in the slice's standard, C++17 header, Layer 1, the slice's tests) and mark the export as not checked")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -3357,7 +3371,10 @@ func cmdExport(args []string) int {
 		}
 	}
 	if res.Verified {
-		fmt.Printf("  verified:    strict %s (-std=%s -pedantic-errors -Werror) & C++17 (%s.hpp)\n", strings.ToUpper(res.Std), res.Std, res.Slice)
+		fmt.Printf("  verified:    %s\n", exportVerified(res))
+	}
+	if res.NotChecked != "" {
+		fmt.Printf("  open:        %s\n", res.NotChecked)
 	}
 	if res.Checked {
 		fmt.Printf("  checked:     %s\n", exportChecked(res))
@@ -4838,6 +4855,11 @@ func cmdAudit(args []string) int {
 		}
 		if rep.Slice != "" && rep.Slice != m.Name {
 			fmt.Fprintf(os.Stderr, "audit: %s is a report for slice %q, not %q\n", *reportPath, rep.Slice, m.Name)
+			return 2
+		}
+		if rep.Summary != nil && rep.Summary.Truncated {
+			// A finding that was cut would leave its guideline compliant.
+			fmt.Fprintf(os.Stderr, "audit: %s shows %d of %d findings; save it again with check --max-diagnostics 0\n", *reportPath, rep.Summary.Shown, rep.Summary.Total)
 			return 2
 		}
 		in.Report, in.ReportFrom = &rep, "report "+*reportPath

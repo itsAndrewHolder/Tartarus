@@ -2,14 +2,15 @@ package gates
 
 import (
 	"fmt"
-	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/export"
 )
 
 // L1-no-suppress (CP 2.11, Q39, Axiom 11): a Tier 0 slice may not silence a
@@ -70,6 +71,8 @@ func splitCLine(text string, inBlock bool) (string, string, bool) {
 		case c == '/' && i+1 < len(text) && text[i+1] == '/':
 			comments.WriteString(text[i+2:])
 			return code.String(), comments.String(), false
+		case c == '\'' && export.DigitSeparator(text, i):
+			code.WriteByte(c)
 		case c == '"' || c == '\'':
 			q := c
 			code.WriteByte(q)
@@ -86,13 +89,14 @@ func splitCLine(text string, inBlock bool) (string, string, bool) {
 	return code.String(), comments.String(), inBlock
 }
 
-// sliceSuppressionFiles is the header, sources and tests a manifest names.
-func sliceSuppressionFiles(m *contract.Manifest) []string {
+// sliceTextFiles is the header, sources and tests a manifest names, and more,
+// each with the files of the slice that it includes.
+func sliceTextFiles(sliceDir string, m *contract.Manifest, more ...string) []string {
 	files := []string{}
 	seen := map[string]bool{}
 	all := append(append([]string{m.Header}, m.AllSources()...), m.Tests...)
-	all = append(all, m.GeneratedHeaders()...)
-	for _, f := range all {
+	all = append(append(all, m.GeneratedHeaders()...), more...)
+	for _, f := range withIncluded(sliceDir, m, all) {
 		if f == "" || seen[filepath.Clean(f)] {
 			continue
 		}
@@ -102,17 +106,51 @@ func sliceSuppressionFiles(m *contract.Manifest) []string {
 	return files
 }
 
-func runL1NoSuppress(sliceDir string, m *contract.Manifest) gateOutput {
-	start := time.Now()
-	g := diag.GateResult{Name: "L1-no-suppress", Status: diag.StatusPass}
-	var ds []diag.Diagnostic
-	for _, rel := range sliceSuppressionFiles(m) {
-		b, err := os.ReadFile(filepath.Join(sliceDir, rel))
-		if err != nil {
-			continue // missing files are T-L0-MANIFEST's job
+// proofsAndBenches are the slice's C files that no shipped program holds.
+func proofsAndBenches(m *contract.Manifest) []string {
+	return slices.Concat(m.SpillFiles(), m.FormalModels, m.FormalHarnesses, m.Benches)
+}
+
+// withIncluded returns files and every other file of the slice that one of them
+// includes, directly or through another. A private header stands in no list of
+// the manifest, and what it holds is compiled all the same (CP 9.13h).
+func withIncluded(sliceDir string, m *contract.Manifest, files []string) []string {
+	var paths []string
+	for _, f := range files {
+		if f != "" {
+			paths = append(paths, filepath.Join(sliceDir, filepath.Clean(f)))
 		}
-		for _, h := range scanSuppressions(string(b)) {
-			ds = append(ds, diag.Diagnostic{
+	}
+	return append(slices.Clone(files), includedFiles(sliceDir, m, paths)...)
+}
+
+// includedFiles names the files of the slice that the files at paths include.
+func includedFiles(sliceDir string, m *contract.Manifest, paths []string) []string {
+	dirs := []string{sliceDir}
+	for _, dir := range m.IncludeDirs {
+		dirs = append(dirs, filepath.Join(sliceDir, dir))
+	}
+	var out []string
+	for _, path := range resolveIncludes(paths, dirs) {
+		if rel, err := filepath.Rel(sliceDir, path); err == nil && filepath.IsLocal(rel) {
+			out = append(out, rel)
+		}
+	}
+	return out
+}
+
+// runL1NoSuppress scans every C text of the slice, the files of its proofs,
+// benchmarks and spill program with it (CP 9.13h): the analyzers read those too.
+func runL1NoSuppress(a *account, m *contract.Manifest) verdict {
+	start := time.Now()
+	var v verdict
+	for _, rel := range sliceTextFiles(a.sliceDir, m, proofsAndBenches(m)...) {
+		text, ok := a.readText(rel, filepath.Join(a.sliceDir, rel))
+		if !ok {
+			continue
+		}
+		for _, h := range scanSuppressions(text) {
+			v.diags = append(v.diags, diag.Diagnostic{
 				Gate: "L1-no-suppress", Tool: "tartarus", RuleID: "T-L1-SUPPRESSION",
 				Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
 				Message: fmt.Sprintf("suppression marker %q: Tier 0 has no suppressions or deviations", h.Marker),
@@ -120,17 +158,16 @@ func runL1NoSuppress(sliceDir string, m *contract.Manifest) gateOutput {
 			})
 		}
 	}
-	if len(ds) > 0 {
-		g.Status = diag.StatusFail
-		g.Summary = fmt.Sprintf("%d suppression marker(s)", len(ds))
+	if len(v.diags) > 0 {
+		v.summary = fmt.Sprintf("%d suppression marker(s)", len(v.diags))
 	}
-	g.DurationMs = time.Since(start).Milliseconds()
-	return gateOutput{Gate: g, Diags: ds}
+	v.ms = time.Since(start).Milliseconds()
+	return v
 }
 
 // CountSuppressions returns the number of suppression markers in the slice's
-// header, sources and tests (the L1-no-suppress scan, host-side; used by
-// `tartarus audit --locks`, CP 8.19).
+// texts (the L1-no-suppress scan, host-side; used by `tartarus audit --locks`,
+// CP 8.19).
 func CountSuppressions(sliceDir string, m *contract.Manifest) int {
-	return len(runL1NoSuppress(sliceDir, m).Diags)
+	return len(runL1NoSuppress(newAccount("L1-no-suppress", sliceDir, gatePlan{}), m).diags)
 }

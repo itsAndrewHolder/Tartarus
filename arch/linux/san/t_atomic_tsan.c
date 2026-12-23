@@ -6,20 +6,48 @@
  * renames each assembled symbol to <sym>_raw (objcopy --redefine-sym) and links
  * this wrapper compiled with the profile's sanitizer flags.
  *
- * TSan note for cas_acqrel: __tsan_release runs before _raw because moving it
- * after _raw would open a false-positive race window if a concurrent acquirer
- * observed the CAS store before __tsan_release executed.
+ * TSan (CP 9.13h) cannot see what the assembly does, so each operation is
+ * followed by a TSan atomic on the same word that leaves its value alone and
+ * has the order the operation had: a compare-and-swap that failed stored
+ * nothing and only acquires, and a relaxed operation orders nothing but is
+ * still no plain access. A lock per group of words keeps the two steps
+ * together; its own operations are relaxed, so it orders nothing for TSan.
  */
-#include <sanitizer/tsan_interface.h>
+#include <sched.h>
 #include <sanitizer/tsan_interface_atomic.h>
 #include "tartarus.h"
 #include "t_atomic.h"
+
+enum { LOCKS = 64 };
+static volatile __tsan_atomic32 g_locks[LOCKS];
+
+static volatile __tsan_atomic32 *tsan_word(const t_atomic_u32 *a)
+{
+    return (volatile __tsan_atomic32 *)(void *)&((t_atomic_u32 *)(void *)a)->v;
+}
+
+static volatile __tsan_atomic32 *lock_word(const t_atomic_u32 *a)
+{
+    volatile __tsan_atomic32 *l = &g_locks[((unsigned long)a / sizeof(*a)) % (unsigned long)LOCKS];
+    while (__tsan_atomic32_exchange(l, 1U, __tsan_memory_order_relaxed) != 0U) {
+        (void)sched_yield();
+    }
+    return l;
+}
+
+static void unlock_word(volatile __tsan_atomic32 *l)
+{
+    __tsan_atomic32_store(l, 0U, __tsan_memory_order_relaxed);
+}
 
 t_u32 t_atomic_u32_load_relaxed_raw(const t_atomic_u32 *a);
 t_u32 t_atomic_u32_load_relaxed(const t_atomic_u32 *a)
 {
     t_u32 res;
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_load_relaxed_raw(a);
+    (void)__tsan_atomic32_load(tsan_word(a), __tsan_memory_order_relaxed);
+    unlock_word(held);
     return res;
 }
 
@@ -27,31 +55,39 @@ t_u32 t_atomic_u32_load_acquire_raw(const t_atomic_u32 *a);
 t_u32 t_atomic_u32_load_acquire(const t_atomic_u32 *a)
 {
     t_u32 res;
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_load_acquire_raw(a);
-    __tsan_acquire((void *)(const void *)a);
+    (void)__tsan_atomic32_load(tsan_word(a), __tsan_memory_order_acquire);
+    unlock_word(held);
     return res;
 }
 
 void t_atomic_u32_store_relaxed_raw(t_atomic_u32 *a, t_u32 val);
 void t_atomic_u32_store_relaxed(t_atomic_u32 *a, t_u32 val)
 {
+    volatile __tsan_atomic32 *held = lock_word(a);
     t_atomic_u32_store_relaxed_raw(a, val);
+    __tsan_atomic32_store(tsan_word(a), val, __tsan_memory_order_relaxed);
+    unlock_word(held);
 }
 
 void t_atomic_u32_store_release_raw(t_atomic_u32 *a, t_u32 val);
 void t_atomic_u32_store_release(t_atomic_u32 *a, t_u32 val)
 {
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     t_atomic_u32_store_release_raw(a, val);
+    __tsan_atomic32_store(tsan_word(a), val, __tsan_memory_order_release);
+    unlock_word(held);
 }
 
 t_u32 t_atomic_u32_exchange_acqrel_raw(t_atomic_u32 *a, t_u32 val);
 t_u32 t_atomic_u32_exchange_acqrel(t_atomic_u32 *a, t_u32 val)
 {
     t_u32 res;
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_exchange_acqrel_raw(a, val);
-    __tsan_acquire((void *)a);
+    (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_acq_rel);
+    unlock_word(held);
     return res;
 }
 
@@ -59,9 +95,14 @@ t_bool t_atomic_u32_cas_acqrel_raw(t_atomic_u32 *a, t_u32 *expected, t_u32 desir
 t_bool t_atomic_u32_cas_acqrel(t_atomic_u32 *a, t_u32 *expected, t_u32 desired)
 {
     t_bool res;
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_cas_acqrel_raw(a, expected, desired);
-    __tsan_acquire((void *)a);
+    if (res == T_TRUE) {
+        (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_acq_rel);
+    } else {
+        (void)__tsan_atomic32_load(tsan_word(a), __tsan_memory_order_acquire);
+    }
+    unlock_word(held);
     return res;
 }
 
@@ -69,9 +110,10 @@ t_u32 t_atomic_u32_fetch_add_acqrel_raw(t_atomic_u32 *a, t_u32 delta);
 t_u32 t_atomic_u32_fetch_add_acqrel(t_atomic_u32 *a, t_u32 delta)
 {
     t_u32 res;
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_fetch_add_acqrel_raw(a, delta);
-    __tsan_acquire((void *)a);
+    (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_acq_rel);
+    unlock_word(held);
     return res;
 }
 
@@ -79,9 +121,10 @@ t_u32 t_atomic_u32_fetch_sub_acqrel_raw(t_atomic_u32 *a, t_u32 delta);
 t_u32 t_atomic_u32_fetch_sub_acqrel(t_atomic_u32 *a, t_u32 delta)
 {
     t_u32 res;
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_fetch_sub_acqrel_raw(a, delta);
-    __tsan_acquire((void *)a);
+    (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_acq_rel);
+    unlock_word(held);
     return res;
 }
 
@@ -89,9 +132,10 @@ t_u32 t_atomic_u32_fetch_or_acqrel_raw(t_atomic_u32 *a, t_u32 mask);
 t_u32 t_atomic_u32_fetch_or_acqrel(t_atomic_u32 *a, t_u32 mask)
 {
     t_u32 res;
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_fetch_or_acqrel_raw(a, mask);
-    __tsan_acquire((void *)a);
+    (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_acq_rel);
+    unlock_word(held);
     return res;
 }
 
@@ -99,9 +143,10 @@ t_u32 t_atomic_u32_fetch_and_acqrel_raw(t_atomic_u32 *a, t_u32 mask);
 t_u32 t_atomic_u32_fetch_and_acqrel(t_atomic_u32 *a, t_u32 mask)
 {
     t_u32 res;
-    __tsan_release((void *)a);
+    volatile __tsan_atomic32 *held = lock_word(a);
     res = t_atomic_u32_fetch_and_acqrel_raw(a, mask);
-    __tsan_acquire((void *)a);
+    (void)__tsan_atomic32_fetch_add(tsan_word(a), 0U, __tsan_memory_order_acq_rel);
+    unlock_word(held);
     return res;
 }
 

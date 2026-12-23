@@ -2,12 +2,12 @@ package gates
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -15,8 +15,6 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
-
-var dosExitRe = regexp.MustCompile(`T_DOS_EXIT:(-?\d+)`)
 
 // RunLayer2DOS compiles the slice using Open Watcom v2 (16-bit large model first,
 // with mechanical fallback to 32-bit DOS32A ONLY on >64KB segment/object overflow
@@ -218,10 +216,23 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
+	runPath := filepath.Join(tmpDir, "RUN.EXE")
+	token, err := stampExitToken(exePath, runPath, dosExitMark)
+	if err != nil {
+		rule, summary := "T-L2-SETUP", "no exit token"
+		if errors.Is(err, errForgedExit) {
+			rule, summary = "T-L2-DOS-RUNTIME", "forged exit marker"
+		}
+		return gateOutput{
+			Gate:  diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: modeLabel + " " + summary},
+			Diags: []diag.Diagnostic{{Gate: "L2-dos", Tool: "tartarus-runner", RuleID: rule, Severity: "error", Message: err.Error()}},
+		}, TraceResult{Gate: "L2-dos", Arch: archTag}
+	}
+
 	autoBat := filepath.Join(tmpDir, "FDAUTO.BAT")
 	_ = os.WriteFile(autoBat, []byte("@ECHO OFF\r\nA:\\TEST.EXE\r\nA:\\HALT.COM\r\n"), 0644)
 
-	if mres := runCmd(ctx, 10*time.Second, nil, tmpDir, "mcopy", "-o", "-i", imgPath, exePath, "::/TEST.EXE"); mres.ExitCode != 0 {
+	if mres := runCmd(ctx, 10*time.Second, nil, tmpDir, "mcopy", "-o", "-i", imgPath, runPath, "::/TEST.EXE"); mres.ExitCode != 0 {
 		return gateOutput{
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: "mcopy TEST.EXE failed"},
 			Diags: []diag.Diagnostic{{
@@ -240,14 +251,16 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	// CP 8.21e: keyed by the program, the FreeDOS image, the batch file
-	// and mcopy, which build the floppy (its bytes hold copy times).
+	// CP 8.21e: keyed by the program (before its token), the FreeDOS image,
+	// the batch file and mcopy, which build the floppy (its bytes hold copy
+	// times).
 	qres := runExec(ctx, execSpec{
 		gate: "L2-dos", step: "l2-dos:" + archTag, timeout: ArchTimeout, dir: tmpDir, bin: "qemu-system-i386",
 		args: []string{"-M", "pc", "-m", "32", "-display", "none", "-no-reboot",
 			"-device", "isa-debug-exit,iobase=0xf4,iosize=0x04", "-serial", "stdio",
 			"-drive", "file=" + imgPath + ",format=raw,if=floppy"},
 		roots:   []proofRoot{{"work", tmpDir}},
+		exit:    token,
 		derived: map[string][]string{imgPath: {DefaultDOSImage, exePath, autoBat, "mcopy"}},
 	})
 	totalMs := qres.Duration.Milliseconds()
@@ -297,9 +310,9 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	mExit := dosExitRe.FindStringSubmatch(serial)
-	if mExit == nil {
-		detail := strings.TrimSpace(serial + "\n" + qres.Stderr)
+	rc, ended := token.status(serial)
+	if !ended || qres.broken() {
+		detail := strings.TrimSpace(token.readable(serial) + "\n" + qres.Stderr)
 		if len(detail) > 1500 {
 			detail = detail[len(detail)-1500:]
 		}
@@ -314,7 +327,6 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
 
-	rc, _ := strconv.Atoi(mExit[1])
 	diffLines := ExtractDiffLines(serial)
 	trace := TraceResult{
 		Gate:        "L2-dos",

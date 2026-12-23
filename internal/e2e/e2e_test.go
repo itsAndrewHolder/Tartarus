@@ -180,17 +180,6 @@ func runTartarusJSONEnv(t *testing.T, env []string, bin string, args ...string) 
 	return code, rep, stdout.String()
 }
 
-func assertHasDiag(t *testing.T, rep diag.Report, gate, ruleID string) {
-	t.Helper()
-	for _, d := range rep.Diagnostics {
-		if (gate == "" || d.Gate == gate) && (ruleID == "" || d.RuleID == ruleID) {
-			return
-		}
-	}
-	raw, _ := json.MarshalIndent(rep, "", "  ")
-	t.Fatalf("expected diagnostic gate=%q rule_id=%q, got:\n%s", gate, ruleID, string(raw))
-}
-
 func TestDoctorE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, _ := requireE2E(t)
@@ -513,38 +502,17 @@ var negativeFixtures = []struct {
 	{"131_thread_create_direct", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
 	{"132_thread_create_late", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
 	{"133_assert_beside_asm", "L5-cbmc", "T-L5-CBMC"},
+	// CP 9.13h: checks that passed although they had seen nothing.
+	{"135_lock_depth", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"136_forged_exit_marker", "L2-dos", "T-L2-DOS-RUNTIME"},
+	{"137_built_exit_marker", "L2-dos", "T-L2-DOS-RUNTIME"},
+	{"138_dos_halt_canary", "L2-dos", "T-L2-DOS-CANARY"},
+	{"139_tsan_failed_cas", "L4-tsan", "T-L4-TSAN"},
+	{"140_tsan_plain_atomic", "L4-tsan", "T-L4-TSAN"},
+	{"141_win_llp64_atomic_dep", "L4-win-llp64", "T-L4-WIN-LLP64"},
+	{"142_c11_init_depth", "L1-tartarus-lint", "T-L1-MISRA-22-14"},
+	{"143_lock_order_line", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
-}
-
-// sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
-// carry the first in-slice frame. line 0 means "any line > 0"; 61 pins the
-// exact bad write and requires related[] frames.
-var sanitizerLocated = map[string]struct {
-	file string
-	line int
-}{
-	"11_unsigned_wrap":      {"uwrap.c", 0},
-	"12_uninit_msan":        {"", 0},
-	"13_strict_alias_tysan": {"", 0},
-	"14_data_race_tsan":     {"", 0},
-	"15_oob_asan":           {"oob.c", 9},
-	"61_asan_located":       {"located.c", 8},
-}
-
-// assertSanitizerLocated checks the location fields CP 2.1 adds.
-func assertSanitizerLocated(t *testing.T, rep diag.Report, gate, ruleID, file string, line int, wantRelated bool) {
-	t.Helper()
-	for _, d := range rep.Diagnostics {
-		if d.Gate != gate || d.RuleID != ruleID {
-			continue
-		}
-		if d.File == "" || d.Line <= 0 || (file != "" && d.File != file) || (line > 0 && d.Line != line) || (wantRelated && len(d.Related) == 0) {
-			raw, _ := json.MarshalIndent(d, "", "  ")
-			t.Fatalf("%s diagnostic not located as %s:%d (related wanted=%v):\n%s", ruleID, file, line, wantRelated, raw)
-		}
-		return
-	}
-	t.Fatalf("no %s/%s diagnostic", gate, ruleID)
 }
 
 // mirrorFixtureDeps copies each dependency of the slice at src, and theirs,
@@ -749,7 +717,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		assertHasDiag(t, report, "L1-tartarus-lint", "T-L1-NO-FN-MACRO")
+		assertFinding(t, report, planted{"L1-tartarus-lint", "T-L1-NO-FN-MACRO", "include/owned_macro.h", 4, `'ADD_IT'`})
 		for _, d := range report.Diagnostics {
 			if d.RuleID == "T-L1-NO-FN-MACRO" && filepath.Base(d.File) == "owned_macro.h" &&
 				d.Line == 4 && strings.Contains(d.Message, "ADD_IT") {
@@ -765,7 +733,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("invalid hot assert passed:\n%s", raw)
 		}
-		assertHasDiag(t, report, "L1-tartarus-lint", "T-L1-ASSERT-FORM")
+		assertFinding(t, report, planted{"L1-tartarus-lint", "T-L1-ASSERT-FORM", "check.c", 6, `condition has side effects`})
 	})
 
 	t.Run("70_assert_site_collision", func(t *testing.T) {
@@ -845,7 +813,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			t.Fatalf("run 2: no diagnostic with repeat_of_attempt 1: %+v", second.Diagnostics)
 		}
 		third := verify()
-		assertHasDiag(t, third, "L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER")
+		assertFinding(t, third, planted{"L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER", "", 0, `^Retry budget exhausted \(2/2\)\. 5 of 5 findings repeated`})
 		for _, d := range third.Diagnostics {
 			if d.RuleID == "T-L0-CIRCUIT-BREAKER" {
 				if !strings.Contains(d.Message, "repeated unchanged since attempt 1") || !strings.Contains(d.Message, repeatedFP) {
@@ -863,7 +831,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected non-zero exit for vacuous tests")
 		}
-		assertHasDiag(t, rep, "L0-red-phase", "T-L0-RED-PHASE-FAIL")
+		assertFinding(t, rep, planted{"L0-red-phase", "T-L0-RED-PHASE-FAIL", "", 0, `against the unimplemented stub`})
 	})
 
 	// 02_contract_drift: lock contract, mutate test file, assert T-L0-CONTRACT-DRIFT
@@ -882,7 +850,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected verify to fail on contract drift")
 		}
-		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
+		assertFinding(t, rep, planted{"L0-contract-lock", "T-L0-CONTRACT-DRIFT", "", 0, `^locked test test_drift\.c modified`})
 	})
 
 	// 57_negprobe_tamper (CP 3.7): lock a slice with a negative probe, then
@@ -903,7 +871,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected verify to fail on a tampered negative probe")
 		}
-		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
+		assertFinding(t, rep, planted{"L0-contract-lock", "T-L0-CONTRACT-DRIFT", "", 0, `^locked negative_probe "stack-oob" modified`})
 		for _, d := range rep.Diagnostics {
 			if d.RuleID == "T-L0-CONTRACT-DRIFT" && !strings.Contains(d.Message, `"stack-oob"`) {
 				t.Fatalf("drift must name the probe: %q", d.Message)
@@ -921,7 +889,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected failure:\n%s", raw)
 		}
-		assertHasDiag(t, rep, "L4-spill", "T-L4-SPILL-DIVERGENCE")
+		assertFinding(t, rep, planted{"L4-spill", "T-L4-SPILL-DIVERGENCE", "spill_t_sd.c", 0, `^the minimum-cache run diverges .* at T_DIFF line 129:`})
 		found := false
 		for _, d := range rep.Diagnostics {
 			if d.RuleID == "T-L4-SPILL-DIVERGENCE" && strings.HasPrefix(d.Message, "the minimum-cache run diverges from the all-resident run at T_DIFF line ") &&
@@ -948,12 +916,8 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			if code == 0 || rep.Status == diag.StatusPass {
 				t.Fatalf("expected failure for %s", tc.dir)
 			}
-			assertHasDiag(t, rep, tc.gate, tc.ruleID)
-			if want, ok := locatedNegatives[tc.dir]; ok && !want.in(rep, tc.gate, tc.ruleID) {
-				t.Errorf("no %s from %s at %s:%d with a hint and a message matching %q: %+v", tc.ruleID, tc.gate, want.file, want.line, want.message, rep.Diagnostics)
-			}
+			assertFinding(t, rep, plantedSites[tc.dir]...)
 			if tc.dir == "131_thread_create_direct" || tc.dir == "132_thread_create_late" {
-				found := false
 				// CP 9.13f: <pthread.h> belongs to core/t_os, so the include and
 				// the three uses are findings of their own, on these lines.
 				confined := map[int]bool{}
@@ -968,84 +932,19 @@ func TestNegativeFixturesE2E(t *testing.T) {
 					if d.Severity == "error" && d.RuleID != tc.ruleID {
 						t.Errorf("unexpected additional failure: %+v", d)
 					}
-					if d.Gate != tc.gate || d.RuleID != tc.ruleID ||
-						d.Severity != "error" || d.Fingerprint == "" {
-						continue
-					}
-					if tc.dir == "131_thread_create_direct" {
-						found = found || (d.File == "thread_create_direct.c" &&
-							strings.Contains(d.Message, "pthread_create"))
-					} else {
-						found = found || (d.File == "thread_create_late.c" &&
-							strings.Contains(d.Message, "t_threads_start") &&
-							strings.Contains(d.Message, "late_create") &&
-							strings.Contains(d.Message, "t_os_thread_create"))
-					}
 				}
 				for line, seen := range confined {
 					if !seen {
 						t.Errorf("no T-M25-OS-CONFINE at thread_create_direct.c:%d", line)
 					}
 				}
-				if !found {
-					t.Fatalf("missing located thread creation diagnostic: %+v", rep.Diagnostics)
-				}
-			}
-			if tc.dir == "108_indirect_selfdeadlock" {
-				found := false
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == tc.ruleID && d.File == "selfdead.c" && d.Line == 17 && d.Fingerprint != "" &&
-						strings.Contains(d.Message, "Self-deadlock") && strings.Contains(d.Message, "A -> B") {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("missing fingerprinted A -> B self-deadlock: %+v", rep.Diagnostics)
-				}
 			}
 			if tc.dir == "109_abba_two_tus" {
-				found := false
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == tc.ruleID && d.Fingerprint != "" &&
-						strings.Contains(d.Message, "a.c:13") && strings.Contains(d.Message, "b.c:10") {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("missing fingerprinted cross-TU ABBA diagnostic naming a.c:13 and b.c:10: %+v", rep.Diagnostics)
-				}
 				if rep.LockOrder == nil || len(rep.LockOrder.Edges) < 2 || len(rep.LockOrder.Cycles) < 1 {
 					t.Fatalf("expected lock_order edges and cycle on report, got %+v", rep.LockOrder)
 				}
 			}
-			if tc.dir == "128_stack_chain_freestanding" {
-				found := false
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == tc.ruleID && d.Fingerprint != "" &&
-						strings.Contains(d.Message, "stack_chain_fs_entry") &&
-						strings.Contains(d.Message, "chain_step6") {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("missing fingerprinted freestanding stack chain diagnostic: %+v", rep.Diagnostics)
-				}
-				if rep.Stack == nil || len(rep.Stack.ByEntry) == 0 {
-					t.Fatalf("expected stack.by_entry on report, got %+v", rep.Stack)
-				}
-			}
-			if tc.dir == "129_stack_chain_hosted" {
-				found := false
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == tc.ruleID && d.Fingerprint != "" &&
-						strings.Contains(d.Message, "stack_chain_host_entry") &&
-						strings.Contains(d.Message, "host_step10") {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("missing fingerprinted hosted stack chain diagnostic: %+v", rep.Diagnostics)
-				}
+			if tc.dir == "128_stack_chain_freestanding" || tc.dir == "129_stack_chain_hosted" {
 				if rep.Stack == nil || len(rep.Stack.ByEntry) == 0 {
 					t.Fatalf("expected stack.by_entry on report, got %+v", rep.Stack)
 				}
@@ -1075,25 +974,11 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			if strings.Contains(tc.dir, "_recursion_") {
 				assertRecursionDiags(t, rep, tc.gate)
 			}
-			if tc.dir == "34_asm_call_cliff" {
-				found := false
-				for _, d := range rep.Diagnostics {
-					if d.RuleID == tc.ruleID && d.File == "t_hot.c" && d.Line == 5 &&
-						d.Fingerprint != "" && strings.Contains(d.Message, "t_hot_div calls __udivdi3 on lane i386-gcc") {
-						found = true
-					}
-				}
-				if !found {
-					t.Fatalf("missing fingerprinted i386 division diagnostic: %+v", rep.Diagnostics)
-				}
-			}
 			if tc.dir == "99_dos32_int_width" {
 				// CP 6.12a: 16-bit passes, so the failure is the second (dos32) run's.
-				found := false
 				for _, d := range rep.Diagnostics {
-					if d.Gate == tc.gate && d.RuleID == tc.ruleID && strings.HasPrefix(d.Message, "[dos32] ") &&
-						d.Provenance != nil && d.Provenance.Lane == "dos32" && d.File == "intwidth.c" && d.Line == 5 {
-						found = true
+					if d.RuleID == tc.ruleID && (d.Provenance == nil || d.Provenance.Lane != "dos32") {
+						t.Errorf("an assertion of another lane: %+v", d)
 					}
 				}
 				for _, g := range rep.Gates {
@@ -1101,23 +986,8 @@ func TestNegativeFixturesE2E(t *testing.T) {
 						t.Fatalf("L2-dos summary %q, want the dos32 assertion", g.Summary)
 					}
 				}
-				if !found {
-					t.Fatalf("missing the dos32-tagged assertion at intwidth.c:5: %+v", rep.Diagnostics)
-				}
 			}
 			if tc.dir == "35_u64_repr" {
-				// CP 6.6: each violation kind (one file each) at its file:line.
-				for _, want := range []string{"u64_member.c:7", "u64_cast.c:7", "u64_op.c:7", "u64_sizeof.c:7"} {
-					found := false
-					for _, d := range rep.Diagnostics {
-						if d.RuleID == tc.ruleID && fmt.Sprintf("%s:%d", d.File, d.Line) == want && d.Fingerprint != "" {
-							found = true
-						}
-					}
-					if !found {
-						t.Fatalf("missing %s at %s: %+v", tc.ruleID, want, rep.Diagnostics)
-					}
-				}
 				for _, d := range rep.Diagnostics {
 					if d.RuleID == tc.ruleID && (d.File == "t_u64.h" || d.File == "test_urepr.c") {
 						t.Fatalf("%s fired on API-only file %s:%d", tc.ruleID, d.File, d.Line)
@@ -1157,15 +1027,18 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			if tc.dir == "62_leon3_trap_located" {
 				// CP 2.3: the trap PC maps to the misaligned load, with a
 				// 9-instruction excerpt around it.
-				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, "trapload.c", 8, true)
 				for _, d := range rep.Diagnostics {
 					if d.RuleID == tc.ruleID && len(d.Related) < 9 {
 						t.Fatalf("want >= 9 excerpt lines, got %d: %+v", len(d.Related), d.Related)
 					}
 				}
 			}
-			if loc, ok := sanitizerLocated[tc.dir]; ok {
-				assertSanitizerLocated(t, rep, tc.gate, tc.ruleID, loc.file, loc.line, tc.dir == "61_asan_located")
+			if tc.dir == "61_asan_located" { // CP 2.1: the frames come along
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && len(d.Related) == 0 {
+						t.Errorf("no frames: %+v", d)
+					}
+				}
 			}
 		})
 	}
@@ -1215,7 +1088,7 @@ func TestNegProbeBlindE2E(t *testing.T) {
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected verify to fail for a blind negative probe:\n%s", raw)
 	}
-	assertHasDiag(t, rep, "L4-negprobe", "T-L4-NEGPROBE-PASSED")
+	assertFinding(t, rep, planted{"L4-negprobe", "T-L4-NEGPROBE-PASSED", "probe_stack_oob.c", 0, `"stack-oob" passed on L4-asan-ubsan`})
 	var probe *diag.NegativeProbeRun
 	for i := range rep.Gates {
 		if rep.Gates[i].Name == "L4-negprobe" && len(rep.Gates[i].NegativeProbes) == 1 {
@@ -1306,7 +1179,7 @@ func TestCircuitBreakerE2E(t *testing.T) {
 	if code == 0 || rep.Status != diag.StatusAbortAndEscalate {
 		t.Fatalf("expected StatusAbortAndEscalate, got %s", rep.Status)
 	}
-	assertHasDiag(t, rep, "L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER")
+	assertFinding(t, rep, planted{"L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER", "", 0, `^Retry budget exhausted \(2/2\)`})
 	if !strings.Contains(rep.Diagnostics[0].Message, "Retry budget exhausted") {
 		t.Fatalf("unexpected circuit breaker message: %s", rep.Diagnostics[0].Message)
 	}
@@ -1448,7 +1321,7 @@ func TestRatchetLifecycleE2E(t *testing.T) {
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected ratchet init to reject greenfield slice")
 		}
-		assertHasDiag(t, rep, "L1-ratchet", "T-RATCHET-GREENFIELD-FORBIDDEN")
+		assertFinding(t, rep, planted{"L1-ratchet", "T-RATCHET-GREENFIELD-FORBIDDEN", "", 0, `forbidden on greenfield slices`})
 	})
 
 	// 2. Hard safety floor rejects unsafe baseline (ASan heap/ubsan error)
@@ -1480,7 +1353,7 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected hard floor rejection for ASan bug")
 		}
-		assertHasDiag(t, rep, "L4-asan-ubsan", "T-RATCHET-UNSAFE-BASELINE")
+		assertFinding(t, rep, planted{"L4-asan-ubsan", "T-RATCHET-UNSAFE-BASELINE", "ratch.c", 5, `index 4 out of bounds`})
 	})
 
 	// 3. Full shrink-only lifecycle: init -> baselined verify -> regression fail -> auto-shrink -> delete-and-reinit blocked
@@ -1502,7 +1375,7 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected unratcheted verify to fail")
 	}
-	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-ASSERT-DENSITY")
+	assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-ASSERT-DENSITY", "ratch.c", 4, `'ratch_step_a'`}, planted{"L1-tartarus-lint", "T-L1-ASSERT-DENSITY", "ratch.c", 24, `'ratch_step_b'`})
 
 	// Initialize ratchet baseline -> TotalDebt == 2
 	code, rep, raw = runTartarusJSON(t, bin, "ratchet", "init", workDir, "--image", image, "--json")
@@ -1525,7 +1398,7 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected ratchet regression to fail")
 	}
-	assertHasDiag(t, rep, "L1-tartarus-lint", "T-RATCHET-REGRESSION")
+	assertFinding(t, rep, planted{"L1-tartarus-lint", "T-RATCHET-REGRESSION", "ratch.c", 1, `T-L1-NO-FN-MACRO in ratch\.c: 1 > baselined 0 .*'BAD_ADD'`})
 
 	// Fix one function (add t_assert in ratch_step_a) -> PASS & auto-shrink 2 -> 1
 	fixedOne := strings.Replace(string(origSrc), "    acc = x;\n", "    t_assert(x <= 1000UL);\n    acc = x;\n", 1)
@@ -1546,7 +1419,7 @@ t_u32 ratch_step_b(t_u32 x) { return x + 110UL; }
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected delete-and-reinit inflation attempt to fail")
 	}
-	assertHasDiag(t, rep, "L1-ratchet", "T-RATCHET-INFLATE-FORBIDDEN")
+	assertFinding(t, rep, planted{"L1-ratchet", "T-RATCHET-INFLATE-FORBIDDEN", "", 0, `^Computed debt \(2\) exceeds recorded monotonic ratchet floor \(1\)`})
 }
 
 func TestV020FeaturesE2E(t *testing.T) {
@@ -1602,7 +1475,7 @@ t_bool fdemo_ready(t_u32 value)
 		if code == 0 || rep.Status == diag.StatusPass || rep.Attempt != 0 {
 			t.Fatalf("expected fast verify fail with attempt=0 untouched, got code=%d:\n%s", code, raw)
 		}
-		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-LINE-LEN")
+		assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-LINE-LEN", "fdemo.c", 9, `\(110 columns\)`})
 
 		if err := os.WriteFile(srcPath, []byte(goodImpl), 0644); err != nil {
 			t.Fatal(err)
@@ -1633,14 +1506,14 @@ int main(void)
 		if code == 0 {
 			t.Fatalf("expected amend to refuse before an L1 pass:\n%s", raw)
 		}
-		assertHasDiag(t, rep, "L0-amend-guard", "T-AMEND-L1-FIRST")
+		assertFinding(t, rep, planted{"L0-amend-guard", "T-AMEND-L1-FIRST", "", 0, `no passing Layer 1 result`})
 		// check --fast on the drifted contract fails on the lock but runs and
 		// caches Layer 1, which the amendment then finds.
 		code, rep, raw = runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--fast", "--image", image, "--json")
 		if code == 0 {
 			t.Fatalf("expected fast verify to report the contract drift:\n%s", raw)
 		}
-		assertHasDiag(t, rep, "L0-contract-lock", "T-L0-CONTRACT-DRIFT")
+		assertFinding(t, rep, planted{"L0-contract-lock", "T-L0-CONTRACT-DRIFT", "", 0, `^locked test test_fdemo\.c modified`})
 		code, rep, raw = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Add zero input boundary check", "--image", image, "--json")
 		if code != 0 || rep.Status != diag.StatusPass || rep.Amendments != 1 {
 			t.Fatalf("expected zero-clobber amend pass (amendments=1), got code=%d:\n%s", code, raw)
@@ -1664,12 +1537,12 @@ int main(void)
 		if code == 0 {
 			t.Fatalf("expected fast verify to fail an API-free test:\n%s", raw)
 		}
-		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-TESTED")
+		assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-API-TESTED", "fdemo.h", 8, `'fdemo_ready' is never called`})
 		code, rep, _ = runTartarusJSON(t, bin, "amend", workDir, "--reason", "Should reject vacuous test", "--image", image, "--json")
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected vacuous amend attempt to fail")
 		}
-		assertHasDiag(t, rep, "L0-amend-guard", "T-AMEND-L1-FIRST")
+		assertFinding(t, rep, planted{"L0-amend-guard", "T-AMEND-L1-FIRST", "", 0, `no passing Layer 1 result`})
 
 		// A test that calls the API and checks nothing passes Layer 1, so
 		// the amendment reaches the vacuity check, which rejects it.
@@ -1690,7 +1563,7 @@ int main(void)
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected vacuous amend attempt to fail:\n%s", raw)
 		}
-		assertHasDiag(t, rep, "L0-amend-nonvacuous", "T-L0-AMEND-VACUOUS")
+		assertFinding(t, rep, planted{"L0-amend-nonvacuous", "T-L0-AMEND-VACUOUS", "test_fdemo.c", 0, `appears vacuous`})
 
 		if err := os.WriteFile(testPath, []byte(amendedTest), 0644); err != nil {
 			t.Fatal(err)
@@ -1880,7 +1753,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected T-L0-DEP-DRIFT failure")
 		}
-		assertHasDiag(t, rep, "L0-deps", "T-L0-DEP-DRIFT")
+		assertFinding(t, rep, planted{"L0-deps", "T-L0-DEP-DRIFT", "", 0, `^dependency "t_json" .* header t_json\.h modified`})
 
 		// Remove dep lockfile -> T-L0-DEP-UNLOCKED
 		if err := os.Remove(jsonLock); err != nil {
@@ -1890,7 +1763,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("expected T-L0-DEP-UNLOCKED failure")
 		}
-		assertHasDiag(t, rep, "L0-deps", "T-L0-DEP-UNLOCKED")
+		assertFinding(t, rep, planted{"L0-deps", "T-L0-DEP-UNLOCKED", "", 0, `^dependency "t_json" .* missing \.tartarus-lock\.json`})
 	})
 
 	t.Run("v030_contract_quality_and_coverage_gates", func(t *testing.T) {
@@ -1946,7 +1819,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected T-L1-PUBLIC-DOC failure")
 		}
-		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PUBLIC-DOC")
+		assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-PUBLIC-DOC", "qdemo.h", 5, `'qdemo_ok' lacks`})
 
 		// 2. Greenfield unprefixed exported function -> T-L1-API-PREFIX
 		d2 := makeSlice("greenfield",
@@ -1958,7 +1831,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected T-L1-API-PREFIX failure")
 		}
-		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-PREFIX")
+		assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-API-PREFIX", "qdemo.h", 6, `'bad_fn' must use`})
 
 		// 3. Exported function never called in tests -> T-L1-API-TESTED
 		d3 := makeSlice("greenfield",
@@ -1970,7 +1843,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected T-L1-API-TESTED failure")
 		}
-		assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-API-TESTED")
+		assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-API-TESTED", "qdemo.h", 8, `'qdemo_unused' is never called`})
 
 		// 4. Low line coverage (<85%) -> T-L4-COVERAGE-LINE
 		d4 := makeSlice("greenfield",
@@ -1982,7 +1855,7 @@ func TestV030FeaturesE2E(t *testing.T) {
 		if code == 0 {
 			t.Fatalf("expected T-L4-COVERAGE-LINE failure")
 		}
-		assertHasDiag(t, rep, "L4-coverage", "T-L4-COVERAGE-LINE")
+		assertFinding(t, rep, planted{"L4-coverage", "T-L4-COVERAGE-LINE", "", 0, `^Line coverage 4/18 .*qdemo\.c`})
 	})
 
 	t.Run("standalone_export_and_multi_lib_link", func(t *testing.T) {
@@ -2210,7 +2083,7 @@ func TestReproOnEveryFailedGateE2E(t *testing.T) {
 	if err := json.Unmarshal(out, &rr); err != nil {
 		t.Fatalf("repro output is not a report: %v\n%s", err, out)
 	}
-	assertHasDiag(t, rr, "L1-tartarus-lint", "T-L1-NO-RECURSION")
+	assertFinding(t, rr, planted{"L1-tartarus-lint", "T-L1-NO-RECURSION", "rec.h", 6, `'rec_sum'`})
 	if len(rr.Gates) > 2 {
 		t.Fatalf("--only ran more than the gate and its setup: %+v", rr.Gates)
 	}
@@ -2346,7 +2219,7 @@ func TestBudgetE2E(t *testing.T) {
 	if rep.Summary == nil || rep.Summary.Truncated {
 		t.Fatalf("budget 0: truncated or missing summary: %+v", rep.Summary)
 	}
-	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-LINE-LEN")
+	assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-LINE-LEN", "llen.c", 4, `\(109 columns\)`})
 }
 
 // TestSarifE2E (CP 1.4) runs fixture 03 (locked copy) with --format sarif and
@@ -2504,11 +2377,12 @@ func TestFixApplyUnlockedE2E(t *testing.T) {
 }
 
 // stampFixtures (CP 3.8) are the three schema=2 stamps that disagree with
-// their manifest; TestStampTierMismatchE2E runs them (not the table).
-var stampFixtures = []string{
-	"72_stamp_nonportable_in_portable",
-	"73_stamp_portable_in_nonportable",
-	"79_stamp_empty_reason",
+// their manifest, with what the finding says of each; TestStampTierMismatchE2E
+// runs them (not the table).
+var stampFixtures = map[string]string{
+	"72_stamp_nonportable_in_portable": "compliance=non_portable, but tartarus.json declares portable",
+	"73_stamp_portable_in_nonportable": "compliance=portable, but tartarus.json declares c17_strict",
+	"79_stamp_empty_reason":            "stamp has an empty reason",
 }
 
 // TestStampTierMismatchE2E (CP 3.8): a stamp whose compliance disagrees with
@@ -2517,14 +2391,14 @@ var stampFixtures = []string{
 func TestStampTierMismatchE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
-	for _, name := range stampFixtures {
+	for name, says := range stampFixtures {
 		t.Run(name, func(t *testing.T) {
 			workDir := lockFixture(t, root, name)
 			code, rep, raw := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify", "--image", image, "--json")
 			if code == 0 || rep.Status == diag.StatusPass {
 				t.Fatalf("expected verify to fail:\n%s", raw)
 			}
-			assertHasDiag(t, rep, "L1-tartarus-lint", "T-STAMP-TIER-MISMATCH")
+			assertFinding(t, rep, planted{"L1-tartarus-lint", "T-STAMP-TIER-MISMATCH", "np.c", 1, says})
 			for _, d := range rep.Diagnostics {
 				if d.RuleID == "T-STAMP-TIER-MISMATCH" && !strings.HasSuffix(d.File, "np.c") {
 					t.Fatalf("mismatch must point at np.c (the only mis-stamped file): %+v", d)
@@ -2585,7 +2459,7 @@ func TestStampSchema1OnV2E2E(t *testing.T) {
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected verify to fail:\n%s", raw)
 	}
-	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP")
+	assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-PROVENANCE-STAMP", "np.c", 1, `^File carries a schema=1 provenance stamp`})
 	for _, d := range rep.Diagnostics {
 		if d.RuleID == "T-L1-PROVENANCE-STAMP" && !strings.Contains(d.Hint, "tartarus upgrade") {
 			t.Fatalf("hint must say to run tartarus upgrade: %+v", d)
@@ -2608,7 +2482,7 @@ func TestStampMemMismatchE2E(t *testing.T) {
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected verify to fail:\n%s", raw)
 	}
-	assertHasDiag(t, rep, "L1-tartarus-lint", "T-L1-PROVENANCE-STAMP")
+	assertFinding(t, rep, planted{"L1-tartarus-lint", "T-L1-PROVENANCE-STAMP", "np.c", 1, `declares mem=static, but tartarus.json declares memory no_alloc`})
 	for _, d := range rep.Diagnostics {
 		if d.RuleID == "T-L1-PROVENANCE-STAMP" {
 			if !strings.HasSuffix(d.File, "np.c") || !strings.Contains(d.Message, "mem=static") || !strings.Contains(d.Message, "memory no_alloc") {
@@ -2702,7 +2576,7 @@ func TestStampLazyE2E(t *testing.T) {
 	if code == 0 || rep.Status == diag.StatusPass {
 		t.Fatalf("expected verify to fail:\n%s", raw)
 	}
-	assertHasDiag(t, rep, "L1-stamp-justified", "T-STAMP-UNJUSTIFIED")
+	assertFinding(t, rep, planted{"L1-stamp-justified", "T-STAMP-UNJUSTIFIED", "np.c", 1, `nothing here needs c99_strict`}, planted{"L1-stamp-justified", "T-STAMP-UNJUSTIFIED", "np.h", 1, `nothing here needs c99_strict`}, planted{"L1-stamp-justified", "T-STAMP-UNJUSTIFIED", "test_np.c", 1, `nothing here needs c99_strict`})
 	// CP 3.11: a real check report carries compliance_report, loud here.
 	if cr := rep.ComplianceReport; cr == nil || cr.Tier != "c99_strict" || cr.Portable || cr.PortableRatio != 0 || len(cr.SkippedGates) == 0 {
 		t.Fatalf("compliance_report missing or wrong: %+v", rep.ComplianceReport)
@@ -2768,7 +2642,7 @@ func TestContagionFixtures(t *testing.T) {
 			if code == 0 || rep.Status == diag.StatusPass {
 				t.Fatalf("expected failure:\n%s", raw)
 			}
-			assertHasDiag(t, rep, "L0-deps", "T-L0-TIER-CONTAGION")
+			assertFinding(t, rep, planted{"L0-deps", "T-L0-TIER-CONTAGION", "tartarus.json", 0, `^slice "` + slices[0] + `" .* depends on slice "` + slices[1] + `"`})
 			if len(rep.Gates) != 1 || rep.Gates[0].Name != "L0-deps" {
 				t.Fatalf("no gate may run after the firewall fails, got %+v", rep.Gates)
 			}
@@ -3365,7 +3239,7 @@ func TestDeviationFixture(t *testing.T) {
 		if code == 0 || rep.Status == diag.StatusPass {
 			t.Fatalf("%s: expected failure:\n%s", phase, raw)
 		}
-		assertHasDiag(t, rep, "L0-manifest", "T-L0-DEVIATION-FORBIDDEN")
+		assertFinding(t, rep, planted{"L0-manifest", "T-L0-DEVIATION-FORBIDDEN", "", 0, `deviations/ directory`})
 	}
 }
 

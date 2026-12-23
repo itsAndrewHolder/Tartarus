@@ -22,7 +22,7 @@ func TestExtractDiffLinesAndRunDiffExec(t *testing.T) {
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, ExitCode: 0, DiffLines: lines},
 		{Gate: "L2-dos", Arch: "dos16", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:step1=10", "T_DIFF:step2=-3"}},
 		{Gate: "L3-sparc-leon3", Arch: "sparc32-leon3", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:step1=10", "T_DIFF:step2=-3"}},
-	})
+	}, nil)
 	if pass.Gate.Status != "pass" || len(pass.Diags) != 0 {
 		t.Fatalf("expected diff pass, got: %+v", pass)
 	}
@@ -30,7 +30,7 @@ func TestExtractDiffLinesAndRunDiffExec(t *testing.T) {
 	fail := RunDiffExec([]TraceResult{
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:msb=4"}},
 		{Gate: "L3-sparc-leon3", Arch: "sparc32-leon3", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:msb=1"}},
-	})
+	}, nil)
 	if fail.Gate.Status != "fail" || len(fail.Diags) != 1 || fail.Diags[0].RuleID != "T-L4-DIFF-DIVERGENCE" {
 		t.Fatalf("expected T-L4-DIFF-DIVERGENCE, got: %+v", fail)
 	}
@@ -43,7 +43,7 @@ func TestRunDiffExecIgnoresGateSkip(t *testing.T) {
 	if skipped.Gate.Status != diag.StatusSkipped {
 		t.Fatalf("expected a gate-level SPARC64 skip, got %+v", skipped)
 	}
-	if out := RunDiffExec(traces); out.Gate.Status != diag.StatusSkipped {
+	if out := RunDiffExec(traces, nil); out.Gate.Status != diag.StatusSkipped {
 		t.Fatalf("expected a skip when no program ran, got %+v", out)
 	}
 	traces = append(traces,
@@ -52,7 +52,7 @@ func TestRunDiffExecIgnoresGateSkip(t *testing.T) {
 		TraceResult{Gate: "L4-gcc-O2", Arch: "linux", Program: "second.c", Ran: true, ExitCode: 3},
 		TraceResult{Gate: "L3-kernel", Arch: "sparc64-linux", Program: "second.c", Ran: true, ExitCode: 3},
 	)
-	out := RunDiffExec(traces)
+	out := RunDiffExec(traces, nil)
 	if out.Gate.Status != diag.StatusPass || len(out.Diags) != 0 {
 		t.Fatalf("expected both programs to match, got %+v", out)
 	}
@@ -90,7 +90,7 @@ exit 1
 	pass := RunDiffExec([]TraceResult{
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:a=1"}},
 		{Gate: "L2-dos", Arch: "dos16", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:a=1"}},
-	})
+	}, nil)
 	if pass.Gate.Status != "pass" || len(pass.Diags) != 0 {
 		t.Fatalf("expected core diff pass, got %+v", pass)
 	}
@@ -98,7 +98,7 @@ exit 1
 	fail := RunDiffExec([]TraceResult{
 		{Gate: "L4-gcc-O2", Arch: "linux-x86_64-gcc", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:msb=4"}},
 		{Gate: "L3-sparc-leon3", Arch: "sparc32-leon3", Ran: true, ExitCode: 0, DiffLines: []string{"T_DIFF:msb=1"}},
-	})
+	}, nil)
 	if fail.Gate.Status != "fail" || len(fail.Diags) != 1 || fail.Diags[0].Tool != "tartarus-core" {
 		t.Fatalf("expected tartarus-core divergence, got %+v", fail)
 	}
