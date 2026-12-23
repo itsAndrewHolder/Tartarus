@@ -46,35 +46,38 @@ double t_f64_sum_lanes(const double *x, t_u32 n, t_u32 lanes)
 {
     double s[RTM_SUM_MAX_LANES];
     double c[RTM_SUM_MAX_LANES];
-    double total_s;
-    double total_c;
-    t_u32 i;
-    t_u32 j;
+    double sum = 0.0;
     t_bool ok = rtm_sum_lanes_ok(lanes);
 
+    if ((x == NULL) && (n != (t_u32)0U)) {
+        ok = T_FALSE;
+    }
+    if (ok == T_TRUE) {
+        double total_c;
+        t_u32 i;
+        t_u32 j;
+
+        for (j = (t_u32)0U; j < lanes; ++j) {
+            s[j] = 0.0;
+            c[j] = 0.0;
+        }
+        /* Step 2: element i goes to lane i % lanes (lanes is a power of two). */
+        for (i = (t_u32)0U; i < n; ++i) {
+            j = i & (lanes - (t_u32)1U);
+            rtm_neumaier_add(&s[j], &c[j], x[i]);
+        }
+        /* Step 3: combine the lanes in lane order. */
+        sum = s[0];
+        total_c = c[0];
+        for (j = (t_u32)1U; j < lanes; ++j) {
+            rtm_neumaier_add(&sum, &total_c, s[j]);
+            total_c = total_c + c[j];
+        }
+        /* Step 4. */
+        sum = sum + total_c;
+    }
     t_assert(ok);
-    t_assert((x != NULL) || (n == (t_u32)0U));
-    if ((ok == T_FALSE) || ((x == NULL) && (n != (t_u32)0U))) {
-        return 0.0;
-    }
-    for (j = (t_u32)0U; j < lanes; ++j) {
-        s[j] = 0.0;
-        c[j] = 0.0;
-    }
-    /* Step 2: element i goes to lane i % lanes (lanes is a power of two). */
-    for (i = (t_u32)0U; i < n; ++i) {
-        j = i & (lanes - (t_u32)1U);
-        rtm_neumaier_add(&s[j], &c[j], x[i]);
-    }
-    /* Step 3: combine the lanes in lane order. */
-    total_s = s[0];
-    total_c = c[0];
-    for (j = (t_u32)1U; j < lanes; ++j) {
-        rtm_neumaier_add(&total_s, &total_c, s[j]);
-        total_c = total_c + c[j];
-    }
-    /* Step 4. */
-    return total_s + total_c;
+    return sum;
 }
 
 double t_f64_sum(const double *x, t_u32 n)

@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "cxxbare",
+  "purpose": "A C++ slice that includes tartarus.h without extern \"C\" (CP 9.13f)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "cxx17_strict",
+  "compliance_reason": "C++17 strict dialect fixture exercising class, template, and C++ driver routing (CP 4.6b)",
+  "concurrency": "pure",
+  "env": "freestanding",
+  "memory": "no_alloc",
+  "header": "cxxbare.hpp",
+  "sources": [
+    "cxxbare.cpp"
+  ],
+  "tests": [
+    "test_cxxbare.cpp"
+  ],
+  "formal_harnesses": []
+}

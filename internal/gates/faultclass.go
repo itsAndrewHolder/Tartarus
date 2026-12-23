@@ -1,8 +1,12 @@
 package gates
 
 import (
+	"fmt"
+	"regexp"
 	"strings"
+	"sync"
 
+	tartarus "github.com/itsAndrewHolder/Tartarus"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
@@ -48,8 +52,40 @@ func buildDiags(gate, tool, rule string, res cmdResult) []diag.Diagnostic {
 	if res.TimedOut {
 		d.FaultClass = diag.FaultTimeout
 	}
+	if name := bareRuntimeName(res.Stderr); name != "" {
+		d.Hint = fmt.Sprintf("The linker looks for %s as a C++ function, but the Tartarus runtime is C. "+
+			"Wrap the include: extern \"C\" { #include \"tartarus.h\" }, with each brace and the #include on a line of its own.", name)
+	}
 	return append(ds, d)
 }
+
+// cxxUndefinedRe matches GNU ld's report of an undefined C++ function with a
+// t_ prefix and no namespace. ld prints the parameter types of a C++ name
+// only; an undefined C function is a bare name.
+var cxxUndefinedRe = regexp.MustCompile("undefined reference to [`'](t_[a-z0-9_]+)\\(")
+
+// bareRuntimeName (CP 9.13f) returns the first runtime function a C++ file
+// declared as C++, which happens when it includes tartarus.h outside
+// extern "C", or "" when the link failed for another reason.
+func bareRuntimeName(ldOutput string) string {
+	for _, m := range cxxUndefinedRe.FindAllStringSubmatch(ldOutput, -1) {
+		if runtimeFunctions()[m[1]] {
+			return m[1]
+		}
+	}
+	return ""
+}
+
+var runtimeProtoRe = regexp.MustCompile(`(?m)^[a-z][a-z0-9_ ]*[ *](t_[a-z0-9_]+)\(`)
+
+// runtimeFunctions is the set of functions tartarus.h declares.
+var runtimeFunctions = sync.OnceValue(func() map[string]bool {
+	out := map[string]bool{}
+	for _, m := range runtimeProtoRe.FindAllStringSubmatch(tartarus.RuntimeH, -1) {
+		out[m[1]] = true
+	}
+	return out
+})
 
 // hasAssertMarker reports whether the run printed a TARTARUS_ASSERT site= line.
 func hasAssertMarker(res cmdResult) bool {

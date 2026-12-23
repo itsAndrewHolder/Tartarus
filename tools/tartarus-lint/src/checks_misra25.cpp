@@ -288,9 +288,32 @@ void Misra25Visitor::collectDiscarded(const clang::Stmt *stmt) {
 // A comparison already has integer type and its operands are never tested.
 // Clang rejects pointer/floating conversions before the AST walk. Use the
 // typed diagnostic arguments so unrelated incompatible assignments stay out.
+void Misra25Diagnostics::BeginSourceFile(const clang::LangOptions &langOpts,
+                                         const clang::Preprocessor *pp) {
+    clang::DiagnosticConsumer::BeginSourceFile(langOpts, pp);
+    unitHasError_ = false;
+}
+
 void Misra25Diagnostics::HandleDiagnostic(clang::DiagnosticsEngine::Level level,
                                           const clang::Diagnostic &info) {
     clang::DiagnosticConsumer::HandleDiagnostic(level, info);
+    if (level >= clang::DiagnosticsEngine::Error && !unitHasError_) {
+        unitHasError_ = true;
+        CompileError err;
+        llvm::SmallString<128> text;
+        info.FormatDiagnostic(text);
+        err.message = text.str().str();
+        if (info.hasSourceManager() && info.getLocation().isValid()) {
+            const clang::SourceManager &SM = info.getSourceManager();
+            const clang::PresumedLoc PL = SM.getPresumedLoc(SM.getExpansionLoc(info.getLocation()));
+            if (PL.isValid()) {
+                err.file = PL.getFilename();
+                err.line = PL.getLine();
+                err.column = PL.getColumn();
+            }
+        }
+        compileErrors.push_back(std::move(err));
+    }
     const unsigned id = info.getID();
     // Clang recovers _Atomic(void) as int and drops the qualifier on
     // _Atomic void. Preserve the semantic type check before either recovery.
@@ -8088,15 +8111,26 @@ void checkD48(Misra25Ctx &ctx) {
 
 namespace {
 
-enum class OSConfineClass { NONE, STDIO, OS };
+enum class OSConfineClass { NONE, STDIO, OS, OS_IN_SOURCES };
 
-// osConfineClassOf sorts a header as written, case ignored (<Windows.h>):
-// stdio.h and time.h never in Tier 0; the OS headers only in core/t_os.
+// Class OS_IN_SOURCES (CP 9.13f): core/t_os owns these like the other OS
+// headers, but a test may include them as before, such as a ThreadSanitizer
+// test that starts its own threads. glibc declares poll() in <sys/poll.h>,
+// so a use of it in a test is reported there, also as before.
+const char *const kOSInSources[] = {"poll.h", "pthread.h"};
+
+// plainHeaderName is the header a spelling names: case ignored (<Windows.h>),
+// and without "." and ".." steps, so <sys/../stdint.h> is stdint.h.
+std::string plainHeaderName(const std::string &written) {
+    llvm::SmallString<64> path(written);
+    llvm::sys::path::remove_dots(path, /*remove_dot_dot=*/true, llvm::sys::path::Style::posix);
+    return llvm::StringRef(path).lower();
+}
+
+// osConfineClassOf sorts a header as written: stdio.h and time.h never in
+// Tier 0; the OS headers only in core/t_os.
 OSConfineClass osConfineClassOf(const std::string &written) {
-    std::string header;
-    for (char c : written) {
-        header.push_back(static_cast<char>(std::tolower(static_cast<unsigned char>(c))));
-    }
+    const std::string header = plainHeaderName(written);
     if (header == "stdio.h" || header == "time.h") {
         return OSConfineClass::STDIO;
     }
@@ -8104,7 +8138,18 @@ OSConfineClass osConfineClassOf(const std::string &written) {
         header == "errno.h" || header == "dirent.h" || header == "windows.h") {
         return OSConfineClass::OS;
     }
-    return OSConfineClass::NONE;
+    const bool inSources = std::any_of(std::begin(kOSInSources), std::end(kOSInSources),
+                                       [&header](const char *name) { return header == name; });
+    return inSources ? OSConfineClass::OS_IN_SOURCES : OSConfineClass::NONE;
+}
+
+// osConfineClassAt is the class of a header where the slice names it.
+OSConfineClass osConfineClassAt(const Misra25Ctx &ctx, const std::string &written, clang::SourceLocation loc) {
+    const OSConfineClass cls = osConfineClassOf(written);
+    if (cls != OSConfineClass::OS_IN_SOURCES) {
+        return cls;
+    }
+    return ctx.locInSlice(loc, true) ? OSConfineClass::OS : OSConfineClass::NONE;
 }
 
 // headerAsWritten turns a resolved path into the name an #include writes:
@@ -8205,7 +8250,7 @@ void reportOSConfine(Misra25Ctx &ctx, clang::SourceLocation loc, const std::stri
         cls = OSConfineClass::STDIO;
         origin = "stdio.h";
     } else {
-        cls = osConfineClassOf(origin);
+        cls = osConfineClassAt(ctx, origin, loc);
         if (cls == OSConfineClass::NONE && name == "errno") {
             cls = OSConfineClass::OS;
             origin = "errno.h";
@@ -8221,6 +8266,9 @@ void reportOSConfine(Misra25Ctx &ctx, clang::SourceLocation loc, const std::stri
     std::string msg = (cls == OSConfineClass::STDIO)
         ? "'" + name + "' from <" + origin + "> is forbidden in Tier 0 (no stdio or time, core/t_os included)."
         : "'" + name + "' from <" + origin + "> is used outside core/t_os (OS interfaces live only there).";
+    if (name == origin) {
+        msg = "Including <" + origin + "> outside core/t_os is forbidden (OS interfaces live only there).";
+    }
     ctx.addM25Diag("T-M25-OS-CONFINE", loc, msg, kOSConfineHint);
 }
 
@@ -8238,6 +8286,9 @@ static void checkOSConfine(Misra25Ctx &ctx) {
                            "Including <" + ev.header + "> outside core/t_os is forbidden (OS interfaces live only there).",
                            kOSConfineHint);
         }
+        if (osConfineClassOf(ev.header) == OSConfineClass::OS_IN_SOURCES) {
+            reportOSConfine(ctx, ev.loc, ev.header, ev.header);
+        }
     }
     for (const auto &use : ctx.ppState.macroUses) {
         reportOSConfine(ctx, use.loc, use.name, use.origin);
@@ -8252,6 +8303,84 @@ static void checkOSConfine(Misra25Ctx &ctx) {
         }
         reportOSConfine(ctx, r.loc, r.decl->getNameAsString(),
                         originSystemHeader(SM, r.decl->getLocation(), &origins));
+    }
+}
+
+// ---------------------------------------------------------------------------
+// T-L1-C89-HEADER (CP 9.13f): a portable slice includes no header that C89
+// does not have. The compilers of every lane accept <stdint.h> under
+// -std=c89, so only this rule sees it; an own C89 library has the fifteen
+// headers below and no others.
+// ---------------------------------------------------------------------------
+
+// The standard headers of C89, closed: a header not named here is refused.
+static const char *const kC89Headers[] = {
+    "assert.h", "ctype.h",  "errno.h",  "float.h",  "limits.h",
+    "locale.h", "math.h",   "setjmp.h", "signal.h", "stdarg.h",
+    "stddef.h", "stdio.h",  "stdlib.h", "string.h", "time.h",
+};
+
+// Headers a later C standard added, with what a portable slice uses instead.
+// They are refused everywhere, tests included: they are the compiler's, not
+// the operating system's.
+struct LaterHeader {
+    const char *name;
+    const char *since;
+    const char *hint;
+};
+static const LaterHeader kLaterHeaders[] = {
+    {"stdint.h", "C99", "Use the sized types of tartarus_types.h (t_u8, t_u16, t_u32, t_i32)."},
+    {"inttypes.h", "C99", "Use the sized types of tartarus_types.h and write numbers as text with core/t_fmt."},
+    {"stdbool.h", "C99", "Use t_bool, T_TRUE and T_FALSE of tartarus_types.h."},
+    {"iso646.h", "C95", "Write the operators themselves: &&, ||, !, &, |, ^, ~."},
+    {"fenv.h", "C99", "Use the floating-point calls of core/t_os (t_os_fp_round_get, t_os_fp_flags_get)."},
+    {"wchar.h", "C95", "Keep text as bytes (t_bytes_t) and read it with core/t_str."},
+    {"wctype.h", "C95", "Keep text as bytes (t_bytes_t) and read it with core/t_str."},
+    {"complex.h", "C99", "Keep the real and imaginary parts as two members of a struct."},
+    {"tgmath.h", "C99", "Call the function for the type itself."},
+    {"stdalign.h", "C11", "Order the members from the largest to the smallest alignment."},
+    {"stdatomic.h", "C11", "Use core/t_atomic."},
+    {"stdnoreturn.h", "C11", "Return a status code."},
+    {"threads.h", "C11", "Use core/t_threads."},
+    {"uchar.h", "C11", "Keep text as bytes (t_bytes_t) and read it with core/t_str."},
+    {"stdbit.h", "C23", "Use t_clz_u32, t_ctz_u32 and t_popcnt_u32 of tartarus.h."},
+    {"stdckdint.h", "C23", "Check the range before the operation, or use core/t_u64."},
+};
+
+static const char *const kNoC89HeaderHint =
+    "Include only C89's headers. Operating system calls go through core/t_os or core/t_host; a slice that "
+    "needs a later C standard declares it in tartarus.json (compliance: c99_strict or higher).";
+
+static void checkC89Headers(Misra25Ctx &ctx) {
+    if (!ctx.cfg.c89_headers || ctx.cfg.quarantine) {
+        return;
+    }
+    for (const auto &ev : ctx.ppState.includes) {
+        const std::string header = plainHeaderName(ev.header);
+        const bool inC89 = std::any_of(std::begin(kC89Headers), std::end(kC89Headers),
+                                       [&header](const char *name) { return header == name; });
+        // A header of the slice, a dependency or the runtime is not the
+        // compiler's. T-M25-OS-CONFINE judges its own list: no line is
+        // reported twice.
+        if (!(ev.isSystem || ev.byPath) || inC89 || osConfineClassOf(ev.header) != OSConfineClass::NONE) {
+            continue;
+        }
+        const llvm::StringRef base = llvm::sys::path::filename(header, llvm::sys::path::Style::posix);
+        const auto later = std::find_if(std::begin(kLaterHeaders), std::end(kLaterHeaders),
+                                        [base](const LaterHeader &row) { return base == row.name; });
+        if (later != std::end(kLaterHeaders)) {
+            ctx.addM25Diag("T-L1-C89-HEADER", ev.loc,
+                           "<" + ev.header + "> is not a C89 header (" + later->since + " added it).",
+                           later->hint);
+            continue;
+        }
+        // Any other header belongs to a system or a compiler. Only the tests
+        // may use it: what core/t_os needs is in T-M25-OS-CONFINE's list. A
+        // quoted name without a file is a missing file (T-LINT-COMPILE).
+        if (!ctx.locInSlice(ev.loc, true) || (!ev.isAngled && !ev.found)) {
+            continue;
+        }
+        ctx.addM25Diag("T-L1-C89-HEADER", ev.loc, "<" + ev.header + "> is not a C89 header.", kNoC89HeaderHint);
     }
 }
 
@@ -11944,6 +12073,14 @@ static const Misra25Rule kMisra25Rules[] = {
         {"c89", "c99", "c11", "c17", "c23", nullptr},
         &checkOSConfine,
     },
+    {
+        "T-L1-C89-HEADER",
+        "",
+        Misra25Rule::SCOPE_TIER0,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", nullptr},
+        &checkC89Headers,
+    },
 #ifdef TARTARUS_LINT_SELFTEST
     {
         "T-M25-R0-0",
@@ -12119,6 +12256,22 @@ void Misra25PPCallbacks::MacroDefined(const clang::Token &macroNameTok,
     State_->macros.push_back(std::move(ev));
 }
 
+// Whether file is in one of the folders where the compiler looks for system
+// headers.
+static bool inSystemDir(clang::Preprocessor &pp, clang::FileEntryRef file) {
+    const clang::HeaderSearch &hs = pp.getHeaderSearchInfo();
+    const llvm::StringRef real = file.getFileEntry().tryGetRealPathName();
+    for (auto it = hs.system_dir_begin(); it != hs.system_dir_end(); ++it) {
+        if (const auto dir = it->getDirRef()) {
+            const llvm::StringRef root = hs.getFileMgr().getCanonicalName(*dir);
+            if (real.starts_with(root) && real.drop_front(root.size()).starts_with("/")) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
 void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
                                             const clang::Token &includeTok,
                                             llvm::StringRef fileName,
@@ -12131,12 +12284,10 @@ void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
                                             bool moduleImported,
                                             clang::SrcMgr::CharacteristicKind fileType) {
     (void)includeTok;
-    (void)file;
     (void)searchPath;
     (void)relativePath;
     (void)suggestedModule;
     (void)moduleImported;
-    (void)fileType;
     if (!State_) {
         return;
     }
@@ -12170,6 +12321,12 @@ void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
     ev.line = PL.getLine();
     ev.column = PL.getColumn();
     ev.isAngled = isAngled;
+    ev.isSystem = !file || clang::SrcMgr::isSystem(fileType);
+    ev.found = file.has_value();
+    // A path to a header of the compiler, absolute or from the slice's
+    // folder, is found as a file of the user: look where the file is.
+    ev.byPath = !ev.isSystem && (llvm::sys::path::is_absolute(fileName, llvm::sys::path::Style::posix) ||
+                                 inSystemDir(PP_, *file));
     ev.loc = hashLoc;
     State_->includes.push_back(std::move(ev));
 }

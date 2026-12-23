@@ -76,6 +76,22 @@ static t_bool cscan_tok_eq(const char *a, size_t a_len, const char *b)
     return (b[i] == '\0') ? T_TRUE : T_FALSE;
 }
 
+/* T_TRUE when the token is one of four names. */
+static t_bool cscan_any4(const char *tok,
+                         size_t tok_len,
+                         const char *w0,
+                         const char *w1,
+                         const char *w2,
+                         const char *w3)
+{
+    t_assert(tok_len <= CSCAN_TOK_CAP);
+    if ((cscan_tok_eq(tok, tok_len, w0) == T_TRUE) || (cscan_tok_eq(tok, tok_len, w1) == T_TRUE) ||
+        (cscan_tok_eq(tok, tok_len, w2) == T_TRUE) || (cscan_tok_eq(tok, tok_len, w3) == T_TRUE)) {
+        return T_TRUE;
+    }
+    return T_FALSE;
+}
+
 static t_bool cscan_tok_starts_with(const char *a, size_t a_len, const char *pfx, size_t pfx_len)
 {
     size_t i;
@@ -236,18 +252,9 @@ static void cscan_match_keyword(const char *tok, size_t tok_len, t_cscan_result_
 static t_u32 cscan_hdr_os_a(const char *hdr, size_t hdr_len)
 {
     t_assert(hdr_len <= CSCAN_TOK_CAP);
-    if ((cscan_tok_eq(hdr, hdr_len, "unistd.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "fcntl.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "sys/types.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "sys/stat.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "sys/socket.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "sys/mman.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "sys/wait.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "sys/epoll.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "dirent.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "dlfcn.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "poll.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "termios.h") == T_TRUE)) {
+    if ((cscan_any4(hdr, hdr_len, "unistd.h", "fcntl.h", "sys/types.h", "sys/epoll.h") == T_TRUE) ||
+        (cscan_any4(hdr, hdr_len, "sys/stat.h", "sys/socket.h", "dirent.h", "dlfcn.h") == T_TRUE) ||
+        (cscan_any4(hdr, hdr_len, "sys/mman.h", "sys/wait.h", "poll.h", "termios.h") == T_TRUE)) {
         return T_CSCAN_FEAT_POSIX_HDR;
     }
     return 0UL;
@@ -276,14 +283,8 @@ static t_u32 cscan_hdr_os_b(const char *hdr, size_t hdr_len)
 static t_u32 cscan_hdr_cpp_a(const char *hdr, size_t hdr_len)
 {
     t_assert(hdr_len <= CSCAN_TOK_CAP);
-    if ((cscan_tok_eq(hdr, hdr_len, "iostream") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "vector") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "string") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "memory") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "map") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "unordered_map") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "set") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "algorithm") == T_TRUE)) {
+    if ((cscan_any4(hdr, hdr_len, "iostream", "vector", "string", "memory") == T_TRUE) ||
+        (cscan_any4(hdr, hdr_len, "map", "unordered_map", "set", "algorithm") == T_TRUE)) {
         return T_CSCAN_FEAT_CPP_HDR;
     }
     return 0UL;
@@ -317,13 +318,13 @@ static t_u32 cscan_hdr_modern(const char *hdr, size_t hdr_len)
         (cscan_tok_eq(hdr, hdr_len, "stdatomic.h") == T_TRUE)) {
         return T_CSCAN_FEAT_C11_THR_ATOMIC;
     }
-    if ((cscan_tok_eq(hdr, hdr_len, "stdnoreturn.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "complex.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "tgmath.h") == T_TRUE)) {
+    if ((cscan_any4(hdr, hdr_len, "stdnoreturn.h", "complex.h", "tgmath.h", "fenv.h") == T_TRUE) ||
+        (cscan_tok_eq(hdr, hdr_len, "iso646.h") == T_TRUE) ||
+        (cscan_tok_eq(hdr, hdr_len, "wchar.h") == T_TRUE) ||
+        (cscan_tok_eq(hdr, hdr_len, "wctype.h") == T_TRUE)) {
         return T_CSCAN_FEAT_INLINE_RESTRICT;
     }
-    if ((cscan_tok_eq(hdr, hdr_len, "stdalign.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "uchar.h") == T_TRUE)) {
+    if (cscan_any4(hdr, hdr_len, "stdalign.h", "uchar.h", "stdbit.h", "stdckdint.h") == T_TRUE) {
         return T_CSCAN_FEAT_C23_KW;
     }
     return 0UL;
@@ -332,14 +333,8 @@ static t_u32 cscan_hdr_modern(const char *hdr, size_t hdr_len)
 static t_bool cscan_hdr_c89_a(const char *hdr, size_t hdr_len)
 {
     t_assert(hdr_len <= CSCAN_TOK_CAP);
-    if ((cscan_tok_eq(hdr, hdr_len, "assert.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "ctype.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "errno.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "float.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "limits.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "math.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "setjmp.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "stdarg.h") == T_TRUE)) {
+    if ((cscan_any4(hdr, hdr_len, "assert.h", "ctype.h", "errno.h", "float.h") == T_TRUE) ||
+        (cscan_any4(hdr, hdr_len, "limits.h", "math.h", "setjmp.h", "stdarg.h") == T_TRUE)) {
         return T_TRUE;
     }
     return T_FALSE;
@@ -348,14 +343,9 @@ static t_bool cscan_hdr_c89_a(const char *hdr, size_t hdr_len)
 static t_bool cscan_hdr_c89_b(const char *hdr, size_t hdr_len)
 {
     t_assert(hdr_len <= CSCAN_TOK_CAP);
-    if ((cscan_tok_eq(hdr, hdr_len, "stddef.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "stdio.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "stdlib.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "string.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "time.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "tartarus.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "tartarus_types.h") == T_TRUE) ||
-        (cscan_tok_eq(hdr, hdr_len, "tartarus_sync.h") == T_TRUE)) {
+    if ((cscan_any4(hdr, hdr_len, "stddef.h", "stdio.h", "stdlib.h", "string.h") == T_TRUE) ||
+        (cscan_any4(hdr, hdr_len, "time.h", "tartarus.h", "tartarus_types.h",
+                    "tartarus_sync.h") == T_TRUE)) {
         return T_TRUE;
     }
     return T_FALSE;

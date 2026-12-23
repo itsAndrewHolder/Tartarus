@@ -112,6 +112,51 @@ func stageFixtureDeps(t *testing.T, repo, slug, fixture, root string) bool {
 	return len(m.Deps) > 0
 }
 
+// checkHeaderRulesApart (CP 9.13f): T-L1-C89-HEADER, T-M25-OS-CONFINE and
+// T-L1-BANNED-HEADER never report the same #include line, in a source or in a
+// test. The slice includes every kind of header, one on a line. A transcript
+// lists findings; it cannot say that no line has two.
+func checkHeaderRulesApart(t *testing.T, bin, image, root string) {
+	t.Parallel()
+	dir := t.TempDir()
+	copyDir(t, filepath.Join(root, "testdata", "misra25", "c89_headers", "pos_c89"), dir)
+	headers := []string{"stdint.h", "sys/../stdint.h", "/usr/include/stdint.h", "fenv.h", "wchar.h", "iconv.h", "pthread.h", "poll.h", "unistd.h",
+		"sys/types.h", "errno.h", "stdio.h", "time.h", "string.h", "limits.h", "stddef.h"}
+	var lines strings.Builder
+	for _, h := range headers {
+		fmt.Fprintf(&lines, "#include <%s>\n", h)
+	}
+	for _, f := range []string{"hdr.c", "test_hdr.c"} {
+		p := filepath.Join(dir, f)
+		raw, err := os.ReadFile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(lines.String()+string(raw)), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	lockSliceDir(t, dir)
+	_, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--image", image, "--json", "--fast")
+	rules := []string{"T-L1-C89-HEADER", "T-M25-OS-CONFINE", "T-L1-BANNED-HEADER"}
+	byLine, seen := map[string]string{}, map[string]bool{}
+	for _, d := range rep.Diagnostics {
+		if !slices.Contains(rules, d.RuleID) || d.Line > len(headers) {
+			continue
+		}
+		at := fmt.Sprintf("%s:%d", diag.CleanSlicePath(d.File), d.Line)
+		if first, ok := byLine[at]; ok && first != d.RuleID {
+			t.Errorf("%s is reported by %s and %s", at, first, d.RuleID)
+		}
+		byLine[at], seen[d.RuleID] = d.RuleID, true
+	}
+	for _, r := range rules {
+		if !seen[r] {
+			t.Errorf("no %s among the findings:\n%s", r, out)
+		}
+	}
+}
+
 // TestMisra25 (CP 8.1) is a Go E2E harness (not a static transcript: it is
 // data-driven over testdata/misra25/expect.json, locks each copied fixture on
 // the fly, runs neg fixtures twice to assert identical non-empty fingerprints,
@@ -216,6 +261,9 @@ func TestMisra25(t *testing.T) {
 			}
 			if slug == "d4_14" {
 				t.Run("flow", func(t *testing.T) { checkBoundaryFlow(t, image) })
+			}
+			if slug == "c89_headers" {
+				t.Run("one_finding_a_line", func(t *testing.T) { checkHeaderRulesApart(t, bin, image, root) })
 			}
 			if slug == "d4_15" {
 				t.Run("float_boundaries", func(t *testing.T) { checkD415FloatBoundaries(t, image) })

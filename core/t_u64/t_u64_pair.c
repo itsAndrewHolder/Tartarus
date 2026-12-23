@@ -132,7 +132,6 @@ t_u64 t_u64_shl(t_u64 a, t_u32 n)
 {
     t_u64 r;
 
-    t_assert(n < (t_u32)64U);
     r.lo = (t_u32)0U;
     r.hi = (t_u32)0U;
     if (n == (t_u32)0U) {
@@ -148,8 +147,9 @@ t_u64 t_u64_shl(t_u64 a, t_u32 n)
         t_u32 keep = ((t_u32)1U << ((t_u32)32U - s)) - (t_u32)1U;
         r.hi = (a.lo & keep) << s;
     } else {
-        /* n out of range: the assert above failed; the result stays zero. */
+        /* n out of range: the result stays zero and the assert below fails. */
     }
+    t_assert(n < (t_u32)64U);
     return r;
 }
 
@@ -158,7 +158,6 @@ t_u64 t_u64_shr(t_u64 a, t_u32 n)
 {
     t_u64 r;
 
-    t_assert(n < (t_u32)64U);
     r.lo = (t_u32)0U;
     r.hi = (t_u32)0U;
     if (n == (t_u32)0U) {
@@ -172,8 +171,9 @@ t_u64 t_u64_shr(t_u64 a, t_u32 n)
     } else if (n < (t_u32)64U) {
         r.lo = a.hi >> (n - (t_u32)32U);
     } else {
-        /* n out of range: the assert above failed; the result stays zero. */
+        /* n out of range: the result stays zero and the assert below fails. */
     }
+    t_assert(n < (t_u32)64U);
     return r;
 }
 
@@ -211,7 +211,6 @@ t_u64 t_u64_divmod_u32(t_u64 n, t_u32 d, t_u32 *rem)
     t_u32 word = n.hi;
     t_u32 i = (t_u32)0U;
 
-    t_assert(d != (t_u32)0U);
     q.lo = (t_u32)0U;
     q.hi = (t_u32)0U;
     if (d == (t_u32)0U) {
@@ -245,6 +244,7 @@ t_u64 t_u64_divmod_u32(t_u64 n, t_u32 d, t_u32 *rem)
             word = n.lo;
         }
     }
+    t_assert(d != (t_u32)0U);
     *rem = r;
     return q;
 }

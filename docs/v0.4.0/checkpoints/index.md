@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **353 checkpoint rows (320 active, 13 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 36 · M10 13 (12 active; 1 superseded) · M11 9 (5 active; 4 superseded) · M12 38 (21 active; 1 superseded, 16 moved) · M13 29 (20 active; 7 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **353 checkpoint rows (320 active, 13 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 36 · M10 13 (12 active, 1 superseded) · M11 9 (5 active, 4 superseded) · M12 38 (21 active; 1 superseded, 16 moved) · M13 29 (20 active; 7 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -318,7 +318,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13c | Check every finished card against today's code | 9.13b | Andrew 2026-12-21: spot-check the earlier work | new in Rev 8.3 (2026-12-21) | done |
 | 9.13d | Tie every card to the path to Ambrosia and OlympOS | 9.13c | Andrew 2026-12-21: plan coherence is the path to Ambrosia and OlympOS; retire both mirror repos | new in Rev 8.3 (2026-12-21) | done |
 | 9.13e | Reuse results across checkpoints when only one tool changed | 9.13b, 9.13c | Andrew 2026-12-21: speedups before 9.14 | new in Rev 8.3 (2026-12-21) | done |
-| 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
+| 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13g | Record the size of every core on every lane | 9.13c | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13h | Fix the known checks that pass when they saw nothing | 9.13e, 9.13f | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13i | Make every gate, lane, proof and script show what it looked at | 9.13h | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |

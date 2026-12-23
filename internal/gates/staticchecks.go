@@ -82,6 +82,11 @@ func staticCheckCommand(sliceDir, src string, lane lanes.Lane, m *contract.Manif
 	for _, def := range m.Defines {
 		inc = append(inc, "-D"+def)
 	}
+	return laneSyntaxCommand(src, lane, m, inc)
+}
+
+// laneSyntaxCommand is the lane's compiler reading src without writing code.
+func laneSyntaxCommand(src string, lane lanes.Lane, m *contract.Manifest, inc []string) (string, []string) {
 	switch lane.Name {
 	case lanes.LaneDOS16, lanes.LaneDOS32:
 		args := []string{"-za", "-wx", "-we", "-zq", "-bt=dos", "-zs", "-i=/opt/watcom/h"}

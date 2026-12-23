@@ -53,6 +53,18 @@ static t_u32 page_sat_inc(t_u32 v)
     return r;
 }
 
+/*
+ * T_TRUE when ops names no operation: the resident-only backend of a space.
+ * Its content decides, not its address: a program with two exported slices
+ * holds two copies of T_PAGE_OPS_NONE, and the slice that uses a space need
+ * not be the one that set it up. Init takes only its own copy.
+ */
+static t_bool ops_none(const t_page_ops_t *ops)
+{
+    t_assert((ops != NULL) ? T_TRUE : T_FALSE);
+    return ((ops->load == NULL) && (ops->store == NULL)) ? T_TRUE : T_FALSE;
+}
+
 /* T_TRUE when sp is an initialised space whose counts are consistent. */
 static t_bool space_valid(const t_page_space_t *sp)
 {
@@ -61,8 +73,8 @@ static t_bool space_valid(const t_page_space_t *sp)
     if ((sp != NULL) && (sp->table != NULL) && (sp->ops != NULL)) {
         if ((sp->n_frames > 0U) && (sp->n_pages >= 1U)
             && (sp->n_used <= sp->n_pages) && (sp->n_used <= sp->n_frames)
-            && ((sp->ops != &T_PAGE_OPS_NONE) || (sp->n_pages <= sp->n_frames))
-            && ((sp->flags == 0U) || (sp->ops == &T_PAGE_OPS_NONE))) {
+            && ((sp->n_pages <= sp->n_frames) || (ops_none(sp->ops) == T_FALSE))
+            && ((sp->flags == 0U) || (ops_none(sp->ops) == T_TRUE))) {
             t_assert((sp->n_frames > 0U) ? T_TRUE : T_FALSE);
             ok = T_TRUE;
         }
@@ -171,7 +183,7 @@ static t_page_status_t page_fetch(t_page_space_t *sp, t_u32 page)
             }
         }
     }
-    if ((st == T_PAGE_OK) && (sp->ops != &T_PAGE_OPS_NONE)) {
+    if ((st == T_PAGE_OK) && (ops_none(sp->ops) == T_FALSE)) {
         if (sp->ops->load(page, f) != T_PAGE_OK) {
             st = T_PAGE_BACKEND_FAULT;
         }

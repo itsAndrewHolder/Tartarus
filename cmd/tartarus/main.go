@@ -28,6 +28,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
+	"github.com/itsAndrewHolder/Tartarus/internal/exportcheck"
 	"github.com/itsAndrewHolder/Tartarus/internal/fix"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/gen"
@@ -3173,6 +3174,21 @@ func cmdCleanup(args []string) int {
 	}, *asJSON)
 }
 
+// exportChecked says what the check of the exported files covered.
+func exportChecked(res export.Result) string {
+	lint := fmt.Sprintf("Layer 1 passed on %d slice(s)", res.CheckedSlices)
+	if res.CheckedSlices == 0 {
+		lint = "Layer 1 was not run (a --std c99 build or an adopted slice)"
+	}
+	switch {
+	case res.CheckedTests > 0:
+		return fmt.Sprintf("%s; %d test(s) built from these files passed", lint, res.CheckedTests)
+	case res.CompiledFiles > 0:
+		return fmt.Sprintf("%s; %s accepts the %d C file(s) for lane %s, no test was run", lint, res.CompiledBy, res.CompiledFiles, res.Lane)
+	}
+	return lint + "; no test was built (the check builds C tests only)"
+}
+
 func cmdExport(args []string) int {
 	pos, flagArgs := splitPositionalAndFlags(args, map[string]bool{"out": true, "image": true, "std": true, "lane": true, "preconditions": true})
 	fs := flag.NewFlagSet("export", flag.ContinueOnError)
@@ -3184,7 +3200,7 @@ func cmdExport(args []string) int {
 	hotpath := fs.Bool("release-hotpath", false, "Delete each t_hot_assert statement a fresh L5-cbmc run proves on this exact input (API-boundary harness, matching proof key), unless that would leave a declaration unused; report removed_sites and kept_sites")
 	preconditions := fs.String("preconditions", "", "With --release-hotpath: also write the per-site precondition table here (docs/zeus/preconditions.json)")
 	restrict := fs.Bool("restrict", false, "With --std c99: qualify every /* @tartarus-restrict */ parameter with restrict in <slice>.c (a C99 consumer build, not a Tier 0 artifact: Rule 8.14)")
-	noVerify := fs.Bool("no-verify", false, "Skip standalone C89/C++17 compile verification")
+	noVerify := fs.Bool("no-verify", false, "Skip the check of the exported files (standalone C89/C++17 compile, Layer 1, the slice's tests)")
 	asJSON := fs.Bool("json", false, "Emit JSON report")
 	if err := fs.Parse(flagArgs); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -3266,6 +3282,14 @@ func cmdExport(args []string) int {
 			}
 			return export.SandboxInlineScan(ctx, *image, pos[0], mounts, flags)
 		},
+		Check: func(dir string, _ exportcheck.Plan) (diag.Report, error) {
+			ctx, stop := signalContext()
+			defer stop()
+			if err := docker.EnsureImage(ctx, *image, os.Stderr); err != nil {
+				return diag.Report{}, err
+			}
+			return export.SandboxCheck(ctx, *image, dir)
+		},
 		OpenCode: func() (opencode.Overlay, error) {
 			mounts, flags, diagnostics := resolveHostDepMounts(pos[0], m)
 			if len(diagnostics) > 0 {
@@ -3294,13 +3318,13 @@ func cmdExport(args []string) int {
 				Status:  diag.StatusFail,
 				Summary: err.Error(),
 			}},
-			Diagnostics: []diag.Diagnostic{{
+			Diagnostics: append([]diag.Diagnostic{{
 				Gate:     "export",
 				Tool:     "tartarus-export",
 				RuleID:   ruleID,
 				Severity: "error",
 				Message:  err.Error(),
-			}},
+			}}, res.Findings...),
 		}, *asJSON)
 	}
 	if *asJSON {
@@ -3334,6 +3358,9 @@ func cmdExport(args []string) int {
 	}
 	if res.Verified {
 		fmt.Printf("  verified:    strict %s (-std=%s -pedantic-errors -Werror) & C++17 (%s.hpp)\n", strings.ToUpper(res.Std), res.Std, res.Slice)
+	}
+	if res.Checked {
+		fmt.Printf("  checked:     %s\n", exportChecked(res))
 	}
 	return 0
 }

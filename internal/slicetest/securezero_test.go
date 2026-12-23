@@ -278,10 +278,8 @@ func TestSecureZeroU32Proof(t *testing.T) {
 				t.Errorf("%s: t_secure_zero_u32 differs from include/tartarus_runtime.c:\n%s", rel, got)
 			}
 		}
-		exp := read("internal/export/export.go")
-		if !strings.Contains(exp, "static "+body) {
-			t.Errorf("internal/export/export.go: the static t_secure_zero_u32 copy differs from include/tartarus_runtime.c")
-		}
+		// The amalgamated export makes its static copy from the third:
+		// TestRuntimeCopiesAreStatic in internal/export (CP 9.13f).
 	})
 
 	t.Run("cbmc_zero_and_neighbours", func(t *testing.T) {

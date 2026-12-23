@@ -5,10 +5,10 @@
 | Verdict | Rows | Meaning |
 | :- | -: | :- |
 | holds | 539 | a test or gate that runs today proves it, and did so before this checkpoint |
-| fixed | 159 | nothing that runs proved it, or it was false; the check named in the row was added or repaired in CP 9.13c |
+| fixed | 160 | nothing that runs proved it, or it was false; the check named in the row was added or repaired in CP 9.13c (6.8#6: in CP 9.13f) |
 | record | 62 | a measurement or decision made once; the row names where it is written down |
 | changed | 27 | a later card or ruling replaced it on purpose; the note names which |
-| card | 4 | open; the note names the card that fixes it |
+| card | 3 | open; the note names the card that fixes it |
 
 ## How it was done
 
@@ -433,7 +433,7 @@ One seeded fault was not noticed and is harmless: counting a dropped Windows dia
 | 6.8#3 | A site with zero instantiated properties, or proven only by a hand harness, is not_checked and kept; a ... | holds | internal/export/hotpath_test.go TestReleaseHotpath/uninstantiated_not_proven |  |
 | 6.8#4 | A site whose removal would leave an object, parameter, function, typedef or label unused is retained with ... | holds | internal/export/hotpath_test.go TestReleaseHotpath/removal_refused_unused_var |  |
 | 6.8#5 | export --release-hotpath with no proof record removes nothing. | holds | internal/export/hotpath_test.go TestReleaseHotpath/no_proof_removes_nothing |  |
-| 6.8#6 | L1 and the standalone build pass on the exported source; release and checked builds are output-identical on ... | card | 9.13f | the exported copy is compiled, never linted; recorded at the time as a v0.4.1 item |
+| 6.8#6 | L1 and the standalone build pass on the exported source; release and checked builds are output-identical on ... | fixed | internal/export TestExportEveryCore, TestReleaseHotpath |  |
 | 6.8#7 | docs/zeus/preconditions.json holds one entry per hot-assert site, keyed by site id. | fixed | internal/cards TestPromisedFacts |  |
 | 6.9#1 | CBMC proof passes; test passes on the existing lanes (native x86-64/i386, DOS 16/32 Open Watcom, LEON3). | fixed | internal/slicetest TestSecureZeroRuns |  |
 | 6.9#2 | Disassembly check confirms stores are retained at -O2 and no memset call. | holds | internal/slicetest/securezero_test.go TestSecureZeroStoresKept/no_memset_call |  |

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -349,6 +350,8 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		args = []string{
 			"--config-file=" + tidyConfigPath(),
 			"--quiet",
+			// The config names /workspace/src; an exported slice is elsewhere.
+			"--header-filter=^(/workspace/src|" + regexp.QuoteMeta(sliceDir) + ")/.*",
 		}
 	}
 	args = append(args, files...)
@@ -358,6 +361,20 @@ func runL1ClangTidy(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		args = append(args, "-resource-dir="+resDir)
 	}
 	args = append(args, incArgs...)
+	if !isCxx && assertsLowered(ctx) {
+		facts, err := writeRuntimeFacts("tartarus_facts.h", clangFacts)
+		if err != nil {
+			return gateOutput{
+				Gate: diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusFail, Summary: err.Error()},
+				Diags: []diag.Diagnostic{{
+					Gate: "L1-clang-tidy", Tool: "clang-tidy", RuleID: "T-CLANG-TIDY",
+					Severity: "error", Message: err.Error(),
+				}},
+			}
+		}
+		defer os.RemoveAll(filepath.Dir(facts))
+		args = append(args, "-include", facts)
+	}
 
 	res := runCmd(ctx, AnalyzerTimeout, nil, sliceDir, "clang-tidy-20", args...)
 	g := diag.GateResult{Name: "L1-clang-tidy", Status: diag.StatusPass, DurationMs: res.Duration.Milliseconds()}
@@ -430,6 +447,49 @@ func runL1Cppcheck(ctx context.Context, sliceDir string, m *contract.Manifest, f
 	return merged
 }
 
+// loweredKey marks a context that judges exported text (CP 9.13f).
+type loweredKey struct{}
+
+// withLoweredAsserts says that the C under check has t_assert(c) written as
+// `if (!(c)) { t_assert_fail(...); }` (CP 5.7), as an export does.
+func withLoweredAsserts(ctx context.Context) context.Context {
+	return context.WithValue(ctx, loweredKey{}, true)
+}
+
+func assertsLowered(ctx context.Context) bool {
+	lowered, _ := ctx.Value(loweredKey{}).(bool)
+	return lowered
+}
+
+// For such text the analyzers are told the one fact that a C89 declaration
+// cannot say: t_assert_fail stops the program. Without it an analyzer goes on
+// after a failed assertion. A slice's own source is judged without it.
+const (
+	cppcheckLibrary = `<?xml version="1.0"?>
+<def format="2">
+  <function name="t_assert_fail"><noreturn>true</noreturn><arg nr="1"/></function>
+</def>
+`
+	clangFacts = `#include <tartarus_types.h>
+void t_assert_fail(t_u32 site) __attribute__((analyzer_noreturn));
+`
+)
+
+// writeRuntimeFacts writes text to a file of the given name in a new folder,
+// which the caller removes.
+func writeRuntimeFacts(name, text string) (string, error) {
+	dir, err := os.MkdirTemp("", "tartarus-facts-*")
+	if err != nil {
+		return "", err
+	}
+	path := filepath.Join(dir, name)
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		os.RemoveAll(dir)
+		return "", err
+	}
+	return path, nil
+}
+
 func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifest, files []string) gateOutput {
 	cbDir, err := os.MkdirTemp("", "tartarus-cppcheck-*")
 	if err != nil {
@@ -443,16 +503,29 @@ func runL1CppcheckOnce(ctx context.Context, sliceDir string, m *contract.Manifes
 	}
 	defer os.RemoveAll(cbDir)
 
-	args := []string{
-		"--cppcheck-build-dir=" + cbDir,
+	args := []string{"--cppcheck-build-dir=" + cbDir}
+	if assertsLowered(ctx) {
+		library := filepath.Join(cbDir, "tartarus.cfg")
+		if err := os.WriteFile(library, []byte(cppcheckLibrary), 0o600); err != nil {
+			return gateOutput{
+				Gate: diag.GateResult{Name: "L1-cppcheck-misra", Status: diag.StatusFail, Summary: err.Error()},
+				Diags: []diag.Diagnostic{{
+					Gate: "L1-cppcheck-misra", Tool: "cppcheck", RuleID: "T-CPPCHECK-TMP",
+					Severity: "error", Message: err.Error(),
+				}},
+			}
+		}
+		args = append(args, "--library="+library)
+	}
+	args = append(args,
 		cppcheckStdFlag(m),
 		"--enable=warning,style,performance,portability",
 		"--addon=misra",
 		"--xml",
 		"--xml-version=2",
-		"-I" + includeDir(),
-		"-I" + sliceDir,
-	}
+		"-I"+includeDir(),
+		"-I"+sliceDir,
+	)
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	args = append(args, files...)
@@ -549,6 +622,39 @@ func externalIdentifierArgs(profile []byte) ([]string, error) {
 	return []string{fmt.Sprintf("--ext-ident-limit=%d", limit)}, nil
 }
 
+// lintFault is the finding of a tartarus-lint run that did not finish (CP
+// 9.13f): a crash, a timeout or a usage error. It exits 0 for a clean slice
+// and 1 for one with findings; after anything else its output says nothing
+// about the slice, so the merges that read it do not run either.
+func lintFault(gate string, res cmdResult) *diag.Diagnostic {
+	what := ""
+	switch {
+	case res.TimedOut:
+		what = fmt.Sprintf("timed out after %s", CompileTimeout)
+	case res.Signaled:
+		what = "crashed (" + res.SignalName + ")"
+	case res.ExitCode != 0 && res.ExitCode != 1:
+		what = fmt.Sprintf("failed with exit code %d", res.ExitCode)
+	case strings.TrimSpace(res.Stdout) == "":
+		what = "printed no result" // a clean run prints []
+	default:
+		return nil
+	}
+	msg := "tartarus-lint " + what + " before it had judged the slice."
+	if tail := strings.TrimSpace(res.Stderr); tail != "" {
+		const most = 2000
+		if len(tail) > most {
+			tail = tail[len(tail)-most:]
+		}
+		msg += " " + tail
+	}
+	return &diag.Diagnostic{
+		Gate: gate, Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
+		Severity: "error", Message: msg,
+		Hint: "Check the slice with L1-gcc and L1-clang first; when they pass, this is a fault of tartarus-lint: report it with the file that causes it.",
+	}
+}
+
 func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifest, incArgs []string, resDir string, allFiles []string, assertFixes bool) gateOutput {
 	args := []string{
 		"--mode=" + m.Concurrency,
@@ -613,6 +719,10 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
 		args = append(args, "--compliance="+m.EffectiveCompliance())
 	}
+	// CP 9.13f: a portable slice includes the headers of C89 and no others.
+	if m.EffectiveCompliance() == contract.CompliancePortable {
+		args = append(args, "--c89-headers")
+	}
 	if assertFixes {
 		args = append(args, "--assert-fixes")
 		allFiles = slices.Clone(allFiles)
@@ -660,17 +770,75 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	if contract.IsCxxTier(m.EffectiveCompliance()) {
 		g.Summary = "tartarus-lint " + stdFlagLabel(m)
 	}
+	var ds []diag.Diagnostic
+	var lockOrder *diag.LockOrderReport
+	var stackRep *diag.StackReport
+	if fault := lintFault("L1-tartarus-lint", res); fault != nil {
+		ds = append(ds, *fault) // the checks below do not read its output
+	} else {
+		ds, lockOrder, stackRep = lintFindings(lintOutDir, sliceDir, m, res)
+	}
+	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
+	if m.EffectiveCompliance() == contract.CompliancePortable {
+		ds = append(ds, harnessHeaderDiags(sliceDir, m)...)
+		for _, rel := range sliceSuppressionFiles(m) {
+			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
+			if rerr != nil {
+				continue
+			}
+			for _, lineNo := range scanU64OptIncludes(string(b)) {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-TIER0-U64OPT",
+					Severity: "error", File: filepath.ToSlash(rel), Line: lineNo,
+					Message: "tartarus_u64opt.h requires Tier 1 (compliance: c89_lp64) or higher; Tier 0 (portable) slices must use opaque t_u64 instead",
+					Hint:    "Remove #include \"tartarus_u64opt.h\" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 for LP64-only slices.",
+				})
+			}
+		}
+	}
+	// CP 4.6 (D6): kernel profile forbids floating-point types and operations.
+	if isKernelProfile(m) {
+		for _, rel := range sliceSuppressionFiles(m) {
+			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
+			if rerr != nil {
+				continue
+			}
+			for _, h := range scanKernelFloat(string(b)) {
+				ds = append(ds, diag.Diagnostic{
+					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-KERNEL-NO-FLOAT",
+					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
+					Message: fmt.Sprintf("floating-point construct %q is forbidden in the gnu11_kernel profile", h.Token),
+					Hint:    "Replace floating-point types and operations with integer or fixed-point arithmetic (kernel code runs with -mgeneral-regs-only).",
+				})
+			}
+		}
+	}
+	probeDiags, probeDuration := runStaticChecks(ctx, sliceDir, m)
+	ds = append(ds, probeDiags...)
+	g.DurationMs += probeDuration.Milliseconds()
+	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Severity != "note" })
+	if hasErrors || res.ExitCode != 0 {
+		g.Status = diag.StatusFail
+		if len(ds) == 0 {
+			ds = []diag.Diagnostic{{
+				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
+				Severity: "error", Message: strings.TrimSpace(res.Stderr),
+			}}
+		}
+		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
+	}
+	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
+}
 
+// lintFindings reads what a finished tartarus-lint run wrote: its findings,
+// and the files it leaves for the checks over all translation units.
+func lintFindings(lintOutDir, sliceDir string, m *contract.Manifest, res cmdResult) ([]diag.Diagnostic, *diag.LockOrderReport, *diag.StackReport) {
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", res.Stdout)
 	if err != nil {
-		g.Status = diag.StatusFail
-		return gateOutput{
-			Gate: g,
-			Diags: []diag.Diagnostic{{
-				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-PARSE",
-				Severity: "error", Message: err.Error() + " stderr=" + strings.TrimSpace(res.Stderr),
-			}},
-		}
+		return []diag.Diagnostic{{
+			Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-PARSE",
+			Severity: "error", Message: err.Error() + " stderr=" + strings.TrimSpace(res.Stderr),
+		}}, nil, nil
 	}
 	// CP 8.1: apply MISRA C:2025 tier severity in Go (Tier 0 GRP vs Tiers 1-3).
 	diag.ApplyComplianceSeverity(ds, m.EffectiveCompliance())
@@ -729,55 +897,7 @@ func runL1TartarusLint(ctx context.Context, sliceDir string, m *contract.Manifes
 	} else {
 		ds = append(ds, tcDiags...)
 	}
-	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
-	if m.EffectiveCompliance() == contract.CompliancePortable {
-		for _, rel := range sliceSuppressionFiles(m) {
-			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
-			if rerr != nil {
-				continue
-			}
-			for _, lineNo := range scanU64OptIncludes(string(b)) {
-				ds = append(ds, diag.Diagnostic{
-					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-TIER0-U64OPT",
-					Severity: "error", File: filepath.ToSlash(rel), Line: lineNo,
-					Message: "tartarus_u64opt.h requires Tier 1 (compliance: c89_lp64) or higher; Tier 0 (portable) slices must use opaque t_u64 instead",
-					Hint:    "Remove #include \"tartarus_u64opt.h\" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 for LP64-only slices.",
-				})
-			}
-		}
-	}
-	// CP 4.6 (D6): kernel profile forbids floating-point types and operations.
-	if isKernelProfile(m) {
-		for _, rel := range sliceSuppressionFiles(m) {
-			b, rerr := os.ReadFile(filepath.Join(sliceDir, rel))
-			if rerr != nil {
-				continue
-			}
-			for _, h := range scanKernelFloat(string(b)) {
-				ds = append(ds, diag.Diagnostic{
-					Gate: "L1-tartarus-lint", Tool: "tartarus", RuleID: "T-L1-KERNEL-NO-FLOAT",
-					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
-					Message: fmt.Sprintf("floating-point construct %q is forbidden in the gnu11_kernel profile", h.Token),
-					Hint:    "Replace floating-point types and operations with integer or fixed-point arithmetic (kernel code runs with -mgeneral-regs-only).",
-				})
-			}
-		}
-	}
-	probeDiags, probeDuration := runStaticChecks(ctx, sliceDir, m)
-	ds = append(ds, probeDiags...)
-	g.DurationMs += probeDuration.Milliseconds()
-	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Severity != "note" })
-	if hasErrors || res.ExitCode != 0 {
-		g.Status = diag.StatusFail
-		if len(ds) == 0 {
-			ds = []diag.Diagnostic{{
-				Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-LINT-ERROR",
-				Severity: "error", Message: strings.TrimSpace(res.Stderr),
-			}}
-		}
-		return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
-	}
-	return gateOutput{Gate: g, Diags: ds, LockOrder: lockOrder, Stack: stackRep}
+	return ds, lockOrder, stackRep
 }
 
 // isNonBlockingThreadInfo reports whether d is the informational Dir 5.3
@@ -906,6 +1026,10 @@ func runL1QuarantineShell(
 		Summary:    fmt.Sprintf("%s shell caps %d/%d/%d", dialect, caps.MaxShellLOC, caps.MaxFuncLines, caps.MaxComplexity),
 	}
 
+	if fault := lintFault("L1-quarantine-shell", res); fault != nil {
+		g.Status = diag.StatusFail
+		return gateOutput{Gate: g, Diags: []diag.Diagnostic{*fault}}
+	}
 	ds, err := diag.ParseTartarusLintJSON("L1-quarantine-shell", res.Stdout)
 	if err != nil {
 		g.Status = diag.StatusFail

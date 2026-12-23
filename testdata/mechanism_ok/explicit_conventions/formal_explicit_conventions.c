@@ -125,6 +125,7 @@ int main(void)
         0U, 12U, 123U, 1234U, 12345U, 123456UL, 1234567UL, 12345678UL, 123456789UL, 4294967295UL
     };
     const t_u32 pick = t_nondet_u32();
+    t_u32 i;
     char out[1];
 
     out[0] = '#';
@@ -134,6 +135,11 @@ int main(void)
               EXPLICIT_CONVENTIONS_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((out[0] == '#') ? T_TRUE : T_FALSE);
     t_assume((pick < 10U) ? T_TRUE : T_FALSE);
-    check_format(values[pick]);
+    /* One value at a time: its digits are then constants of the proof. */
+    for (i = 0U; i < 10U; ++i) {
+        if (i == pick) {
+            check_format(values[i]);
+        }
+    }
     return 0;
 }

@@ -313,13 +313,11 @@ double t_f64_sum(const double *x, t_u32 n);
 /*
  * Saturating Q15/Q31 fixed point (CP 6.12), defined in core/t_fixed (a
  * program that calls them depends on that slice). t_q15 is value / 2^15 in
- * a t_i16, t_q31 is value / 2^31 in a t_i32. Each function returns the exact
- * result clamped to the type's range; mul rounds to nearest, ties away from
+ * a t_i16, t_q31 is value / 2^31 in a t_i32 (tartarus_types.h). Each
+ * function returns the exact result clamped to the type's range; mul rounds to nearest, ties away from
  * zero; shl saturates; shr is floor(a / 2^n); any shift count is accepted
  * (above 15 or 31 it acts as 15 or 31). Full contract: core/t_fixed/t_fixed.h.
  */
-typedef t_i16 t_q15;
-typedef t_i32 t_q31;
 t_q15 t_q15_add(t_q15 a, t_q15 b);
 t_q15 t_q15_sub(t_q15 a, t_q15 b);
 t_q15 t_q15_mul(t_q15 a, t_q15 b);
@@ -634,32 +632,28 @@ void t_be32_write(t_u8 *p, t_u32 v)
 t_u32 t_bits_get_u32(t_u32 x, t_u32 lsb, t_u32 width)
 {
     t_bool ok = T_FALSE;
-    t_u32 mask;
+    t_u32 r = x;
     if ((width >= (t_u32)1U) && (width <= (t_u32)32U) && (lsb <= ((t_u32)32U - width))) {
+        t_u32 mask = (t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width);
+        r = (x >> lsb) & mask;
         ok = T_TRUE;
     }
     t_assert(ok == T_TRUE);
-    if (ok != T_TRUE) {
-        return x;
-    }
-    mask = (t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width);
-    return (x >> lsb) & mask;
+    return r;
 }
 
 /* @tartarus-hot */
 t_u32 t_bits_set_u32(t_u32 x, t_u32 lsb, t_u32 width, t_u32 v)
 {
     t_bool ok = T_FALSE;
-    t_u32 field;
+    t_u32 r = x;
     if ((width >= (t_u32)1U) && (width <= (t_u32)32U) && (lsb <= ((t_u32)32U - width))) {
+        t_u32 field = ((t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width)) << lsb;
+        r = (x & ~field) | ((v << lsb) & field);
         ok = T_TRUE;
     }
     t_assert(ok == T_TRUE);
-    if (ok != T_TRUE) {
-        return x;
-    }
-    field = ((t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width)) << lsb;
-    return (x & ~field) | ((v << lsb) & field);
+    return r;
 }
 
 /* @tartarus-hot */
@@ -805,35 +799,38 @@ double t_f64_sum_lanes(const double *x, t_u32 n, t_u32 lanes)
 {
     double s[RTM_SUM_MAX_LANES];
     double c[RTM_SUM_MAX_LANES];
-    double total_s;
-    double total_c;
-    t_u32 i;
-    t_u32 j;
+    double sum = 0.0;
     t_bool ok = rtm_sum_lanes_ok(lanes);
 
+    if ((x == NULL) && (n != (t_u32)0U)) {
+        ok = T_FALSE;
+    }
+    if (ok == T_TRUE) {
+        double total_c;
+        t_u32 i;
+        t_u32 j;
+
+        for (j = (t_u32)0U; j < lanes; ++j) {
+            s[j] = 0.0;
+            c[j] = 0.0;
+        }
+        /* Step 2: element i goes to lane i % lanes (lanes is a power of two). */
+        for (i = (t_u32)0U; i < n; ++i) {
+            j = i & (lanes - (t_u32)1U);
+            rtm_neumaier_add(&s[j], &c[j], x[i]);
+        }
+        /* Step 3: combine the lanes in lane order. */
+        sum = s[0];
+        total_c = c[0];
+        for (j = (t_u32)1U; j < lanes; ++j) {
+            rtm_neumaier_add(&sum, &total_c, s[j]);
+            total_c = total_c + c[j];
+        }
+        /* Step 4. */
+        sum = sum + total_c;
+    }
     t_assert(ok);
-    t_assert((x != NULL) || (n == (t_u32)0U));
-    if ((ok == T_FALSE) || ((x == NULL) && (n != (t_u32)0U))) {
-        return 0.0;
-    }
-    for (j = (t_u32)0U; j < lanes; ++j) {
-        s[j] = 0.0;
-        c[j] = 0.0;
-    }
-    /* Step 2: element i goes to lane i % lanes (lanes is a power of two). */
-    for (i = (t_u32)0U; i < n; ++i) {
-        j = i & (lanes - (t_u32)1U);
-        rtm_neumaier_add(&s[j], &c[j], x[i]);
-    }
-    /* Step 3: combine the lanes in lane order. */
-    total_s = s[0];
-    total_c = c[0];
-    for (j = (t_u32)1U; j < lanes; ++j) {
-        rtm_neumaier_add(&total_s, &total_c, s[j]);
-        total_c = total_c + c[j];
-    }
-    /* Step 4. */
-    return total_s + total_c;
+    return sum;
 }
 
 double t_f64_sum(const double *x, t_u32 n)
@@ -845,7 +842,9 @@ double t_f64_sum(const double *x, t_u32 n)
 // ExportSiteRuntime supplies the assertion path for standalone hosted exports.
 const ExportSiteRuntime = `#include <signal.h>
 #include <stdlib.h>
-#ifdef _WIN32
+#if defined(__WATCOMC__)
+#include <stdio.h>
+#elif defined(_WIN32)
 #include <io.h>
 #else
 #include <unistd.h>
@@ -853,7 +852,13 @@ const ExportSiteRuntime = `#include <signal.h>
 
 static long t_rt_write(int fd, const char *text, unsigned long len)
 {
-#ifdef _WIN32
+#if defined(__WATCOMC__)
+    /* Its <io.h> does not compile for 32 bits without the extensions. */
+    size_t done = fwrite(text, (size_t)1U, (size_t)len, stderr);
+    (void)fd;
+    (void)fflush(stderr);
+    return (long)done;
+#elif defined(_WIN32)
     return (long)_write(fd, text, (unsigned int)len);
 #else
     return (long)write(fd, text, (size_t)len);

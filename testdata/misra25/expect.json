@@ -1498,5 +1498,146 @@
     "rule": "T-M25-OS-CONFINE",
     "file": "r22_4_6.c",
     "line": 7
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_stdint",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "tartarus_types.h"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_inttypes",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "tartarus_types.h"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_stdbool",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "t_bool"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_iso646",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "&&"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_fenv",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "core/t_os"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_quoted",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "tartarus_types.h"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_in_test",
+    "rule": "T-L1-C89-HEADER",
+    "file": "test_hdr.c",
+    "line": 2,
+    "hint": "t_bool"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_by_path",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "tartarus_types.h"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_by_relative_path",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "tartarus_types.h"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_dotted_path",
+    "rule": "T-L1-C89-HEADER",
+    "file": "test_hdr.c",
+    "line": 2,
+    "hint": "tartarus_types.h"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_pthread_in_core",
+    "rule": "T-M25-OS-CONFINE",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "core/t_os"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "neg",
+    "dir": "neg_other_in_core",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 2,
+    "hint": "core/t_os"
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "pos",
+    "dir": "pos_c89",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 0
+  },
+  {
+    "slug": "c89_headers",
+    "kind": "pos",
+    "dir": "pos_c99_tier",
+    "rule": "T-L1-C89-HEADER",
+    "file": "hdr.c",
+    "line": 0
+  },
+  {
+    "slug": "lint_fault",
+    "kind": "neg",
+    "dir": "neg_undeclared",
+    "rule": "T-LINT-COMPILE",
+    "file": "hdr.c",
+    "line": 6,
+    "hint": "compiler error"
+  },
+  {
+    "slug": "lint_fault",
+    "kind": "neg",
+    "dir": "neg_incomplete_member",
+    "rule": "T-LINT-COMPILE",
+    "file": "hdr.c",
+    "line": 7
   }
 ]

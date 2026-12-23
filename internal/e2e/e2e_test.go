@@ -513,6 +513,7 @@ var negativeFixtures = []struct {
 	{"131_thread_create_direct", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
 	{"132_thread_create_late", "L1-tartarus-lint", "T-L1-THREAD-CREATE"},
 	{"133_assert_beside_asm", "L5-cbmc", "T-L5-CBMC"},
+	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 
 // sanitizerLocated (CP 2.1, D4): sanitizer fixtures whose diagnostic must
@@ -953,7 +954,17 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			}
 			if tc.dir == "131_thread_create_direct" || tc.dir == "132_thread_create_late" {
 				found := false
+				// CP 9.13f: <pthread.h> belongs to core/t_os, so the include and
+				// the three uses are findings of their own, on these lines.
+				confined := map[int]bool{}
+				if tc.dir == "131_thread_create_direct" {
+					confined = map[int]bool{2: false, 12: false, 13: false, 16: false}
+				}
 				for _, d := range rep.Diagnostics {
+					if _, ok := confined[d.Line]; ok && d.RuleID == "T-M25-OS-CONFINE" && d.Severity == "error" && d.File == "thread_create_direct.c" {
+						confined[d.Line] = true
+						continue
+					}
 					if d.Severity == "error" && d.RuleID != tc.ruleID {
 						t.Errorf("unexpected additional failure: %+v", d)
 					}
@@ -969,6 +980,11 @@ func TestNegativeFixturesE2E(t *testing.T) {
 							strings.Contains(d.Message, "t_threads_start") &&
 							strings.Contains(d.Message, "late_create") &&
 							strings.Contains(d.Message, "t_os_thread_create"))
+					}
+				}
+				for line, seen := range confined {
+					if !seen {
+						t.Errorf("no T-M25-OS-CONFINE at thread_create_direct.c:%d", line)
 					}
 				}
 				if !found {
@@ -1038,6 +1054,14 @@ func TestNegativeFixturesE2E(t *testing.T) {
 				for _, d := range rep.Diagnostics {
 					if d.RuleID == "T-L1-MISRA-12-6" || d.RuleID == "T-L1-MISRA-11-10" {
 						t.Fatalf("unexpected atomic finding under portable C90: %+v", d)
+					}
+				}
+			}
+			if tc.dir == "134_cxx_bare_runtime" {
+				// CP 9.13f: the linker's finding says how to include the C runtime.
+				for _, d := range rep.Diagnostics {
+					if d.RuleID == tc.ruleID && !strings.Contains(d.Hint, `extern "C" { #include "tartarus.h" }`) {
+						t.Fatalf("the link finding does not name extern \"C\": %+v", d)
 					}
 				}
 			}

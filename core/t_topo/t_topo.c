@@ -222,6 +222,27 @@ static t_topo_status_t topo_emit_id(t_u32 *out_ids, t_vec_t *out_vec,
     return st;
 }
 
+/* Copy every indegree to its working slot and queue the nodes without a
+ * predecessor. Returns the length of the ready queue. */
+static t_u32 topo_seed_ready(t_topo_t *g)
+{
+    t_u32 n = g->node_count;
+    t_u32 ready_len = 0U;
+    t_u32 i;
+
+    t_assert((n <= g->max_nodes) ? T_TRUE : T_FALSE);
+    for (i = 0U; i < n; ++i) {
+        t_u32 d = g->buf.indeg[i];
+        g->buf.work_indeg[i] = d;
+        if (d == 0U) {
+            /* Ascending insertion already satisfies min-heap order. */
+            g->buf.ready[ready_len] = i;
+            ready_len += 1U;
+        }
+    }
+    return ready_len;
+}
+
 /*
  * Shared Kahn sort engine emitting either to out_ids or to out_vec.
  * A single flat worklist loop runs at most (node_count + edge_count) steps,
@@ -234,24 +255,13 @@ static t_topo_status_t topo_sort_core(t_topo_t *g, t_u32 *out_ids,
 {
     t_u32 n = g->node_count;
     t_u32 limit = n + g->edge_count;
-    t_u32 ready_len = 0U;
+    t_u32 ready_len = topo_seed_ready(g);
     t_u32 emitted = 0U;
     t_u32 cur_edge = 0U;
-    t_u32 i;
     t_u32 step;
     t_bool done = T_FALSE;
     t_topo_status_t st = T_TOPO_OK;
 
-    t_assert((n <= g->max_nodes) ? T_TRUE : T_FALSE);
-    for (i = 0U; i < n; ++i) {
-        t_u32 d = g->buf.indeg[i];
-        g->buf.work_indeg[i] = d;
-        if (d == 0U) {
-            /* Ascending insertion already satisfies min-heap order. */
-            g->buf.ready[ready_len] = i;
-            ready_len += 1U;
-        }
-    }
     for (step = 0U; (step < limit) && (done == T_FALSE) && (st == T_TOPO_OK);
          ++step) {
         if (cur_edge != 0U) {

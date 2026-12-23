@@ -2,6 +2,7 @@ package export
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -14,8 +15,10 @@ import (
 type cItem struct {
 	start, end int // byte span, leading doc comment included
 	code       string
-	static     bool
+	static     bool // it declares one name, with static
 	name       string
+	names      []string // the functions and objects it declares; none for a type
+	fn         bool     // it declares a function
 	refs       map[string]bool
 }
 
@@ -66,8 +69,12 @@ var (
 	reIdent     = regexp.MustCompile(cIdent)
 	reKnrPrefix = regexp.MustCompile(`^[^(){};=]+\(\s*` + cIdent +
 		`(?:\s*,\s*` + cIdent + `)*\s*\)\s*[A-Za-z_]`)
-	rePointerDeclarator = regexp.MustCompile(`^\(\s*\*\s*(?:(?:const|volatile|restrict)\s+)*(` +
-		cIdent + `)\s*[\[)]`)
+	reAfterDeclarator = regexp.MustCompile(`^(?:__attribute__|__asm__|__asm|asm)\b`)
+	// (*name), (*const name)[2], (*(*name)(…)) and the function (*name(…))
+	rePointerDeclarator = regexp.MustCompile(`^\(\s*\*(?:[\s*(]|(?:const|volatile|restrict)\b)*(` +
+		cIdent + `)\s*([\[()])`)
+	// t_u32 (name)(void), t_u32 (name), t_u32 ((name))[2]
+	reParenthesized = regexp.MustCompile(`^\((?:\s|\()*(` + cIdent + `)\s*\)(?:\s|\))*([(\[]?)`)
 )
 
 // splitTopLevel cuts C source into top-level items: preprocessor lines,
@@ -118,7 +125,7 @@ func splitTopLevel(src string) []cItem {
 			} else if c == ';' && depth == 0 {
 				// Old-style parameter declarations end in semicolons before
 				// the function body. Keep those declarations with the body.
-				knr = knr || reKnrPrefix.MatchString(code[start:i])
+				knr = knr || oldStyle(code[start:i])
 				if !knr {
 					i++
 					break
@@ -134,6 +141,13 @@ func splitTopLevel(src string) []cItem {
 	return items
 }
 
+// oldStyle reports whether a declaration up to its ';' is the head of an
+// old-style definition. What an attribute follows is a declaration.
+func oldStyle(code string) bool {
+	m := reKnrPrefix.FindStringIndex(code)
+	return m != nil && !reAfterDeclarator.MatchString(code[m[1]-1:])
+}
+
 func classifyItem(it *cItem) {
 	it.refs = map[string]bool{}
 	if strings.HasPrefix(it.code, "#") {
@@ -146,39 +160,37 @@ func classifyItem(it *cItem) {
 	if len(toks) == 0 {
 		return
 	}
-	it.static = it.code[toks[0][0]:toks[0][1]] == "static"
-	// The declarator name: the last identifier before the first '(', '[',
-	// '=', ';' or '{' at nesting depth 0.
-	nameEnd := -1
-	for i := 0; i < len(it.code); i++ {
-		c := it.code[i]
-		if c == '(' {
-			nameEnd = i
-			if ptr := rePointerDeclarator.FindStringSubmatchIndex(it.code[i:]); ptr != nil {
-				nameEnd = i + ptr[3]
-			}
-			break
+	it.names, it.fn = declarators(it.code)
+	if len(it.names) > 1 {
+		// Several names stay together: the item is kept as a unit.
+		for _, t := range toks {
+			it.refs[it.code[t[0]:t[1]]] = true
 		}
-		if c == '[' || c == '=' || c == ';' || c == '{' {
-			nameEnd = i
-			break
+		for _, n := range it.names {
+			delete(it.refs, n)
 		}
-		if c == ',' {
-			it.static = false // multiple declarators: keep
-			return
-		}
-	}
-	if nameEnd < 0 || (it.static && hasTopLevelComma(it.code)) {
-		it.static = false
 		return
 	}
-	for _, t := range toks {
-		if t[1] <= nameEnd {
-			it.name = it.code[t[0]:t[1]]
+	// The end of the name: of the one declarator, or of a type's tag, which
+	// is the last identifier before the first '(', '[', '=', ';' or '{'.
+	nameEnd := strings.IndexAny(it.code, "([=;{")
+	if nameEnd >= 0 {
+		if ptr := rePointerDeclarator.FindStringSubmatchIndex(it.code[nameEnd:]); ptr != nil {
+			nameEnd += ptr[3]
+		}
+	}
+	if len(it.names) == 1 {
+		it.name = it.names[0]
+		nameEnd = len(it.code)
+		it.static = it.hasStatic()
+	} else {
+		for _, t := range toks {
+			if t[1] <= nameEnd {
+				it.name = it.code[t[0]:t[1]]
+			}
 		}
 	}
 	if it.name == "" {
-		it.static = false
 		return
 	}
 	nameSeen := false
@@ -194,31 +206,166 @@ func classifyItem(it *cItem) {
 	}
 }
 
-// Keep declarations that introduce multiple names as a unit.
-func hasTopLevelComma(code string) bool {
+// hasStatic reports whether the item declares its names static: the word can
+// stand after another, as in `volatile static t_u32 n;`.
+func (it *cItem) hasStatic() bool {
 	depth := 0
-	for _, c := range code {
-		switch c {
-		case '(', '[', '{':
+	for i := 0; i < len(it.code); i++ {
+		switch c := it.code[i]; {
+		case c == '{' || (depth == 0 && (c == '=' || c == ';')):
+			return false
+		case c == '(':
 			depth++
-		case ')', ']', '}':
+		case c == ')':
 			depth--
-		case ',':
-			if depth == 0 {
-				return true
+		case depth == 0:
+			if word := reIdent.FindString(it.code[i:]); word != "" && strings.HasPrefix(it.code[i:], word) {
+				if word == "static" {
+					return true
+				}
+				i += len(word) - 1
 			}
 		}
 	}
 	return false
 }
 
+var (
+	reTag        = regexp.MustCompile(`\b(?:struct|union|enum)\b\s*(?:` + cIdent + `)?`)
+	reAttribute  = regexp.MustCompile(`\b(?:__attribute__|__declspec|_Alignas)\s*\(`)
+	cDeclKeyword = nameSet("static", "extern", "const", "volatile", "register", "auto", "inline", "restrict", "int", "char",
+		"short", "long", "signed", "unsigned", "float", "double", "void", "_Bool", "typedef", "struct", "union", "enum")
+	cStorage = nameSet("static", "extern", "const", "volatile", "register", "auto", "inline", "restrict", "_Noreturn", "_Thread_local",
+		"__extension__", "__inline", "__inline__", "__const")
+)
+
+// blankSpans blanks what each match of re starts in code: the match, and the
+// block after it that open begins (the match itself can end in open).
+func blankSpans(code string, re *regexp.Regexp, open, end byte) string {
+	b := []byte(code)
+	for at := 0; at < len(b); {
+		m := re.FindIndex(b[at:])
+		if m == nil {
+			break
+		}
+		from, to := at+m[0], at+m[1]
+		body := to
+		if b[to-1] == open {
+			body = to - 1
+		}
+		for body < len(b) && strings.IndexByte(" \t\r\n", b[body]) >= 0 {
+			body++
+		}
+		if body < len(b) && b[body] == open {
+			to = min(body+1+closing(string(b[body+1:]), open, end)+1, len(b))
+		}
+		for i := from; i < to; i++ {
+			if b[i] != '\n' {
+				b[i] = ' '
+			}
+		}
+		at = to
+	}
+	return string(b)
+}
+
+// closing returns the offset of the end that closes the block code is in, or
+// len(code).
+func closing(code string, open, end byte) int {
+	depth := 1
+	for i := range len(code) {
+		switch code[i] {
+		case open:
+			depth++
+		case end:
+			if depth--; depth == 0 {
+				return i
+			}
+		}
+	}
+	return len(code)
+}
+
+// declarators returns the functions and objects that a file-scope declaration
+// or definition names, each declarator's (CP 9.13f), and whether it is a
+// function. A type, a preprocessor line and a linkage block name none.
+func declarators(code string) ([]string, bool) {
+	if strings.HasPrefix(code, "#") || reIdent.FindString(code) == "typedef" {
+		return nil, false
+	}
+	whole := code
+	code = blankSpans(blankSpans(code, reAttribute, '(', ')'), reTag, '{', '}')
+	var out []string
+	fn := false
+	from, depth, value := 0, 0, false // value: in an initializer
+	take := func(end int) {
+		if value {
+			return
+		}
+		part := code[from:end]
+		if at := strings.IndexAny(part, "([:"); at >= 0 {
+			if ptr := rePointerDeclarator.FindStringSubmatch(part[at:]); ptr != nil {
+				out = append(out, ptr[1])
+				fn = fn || ptr[2] == "("
+				return
+			}
+			// In t_u32 (name) the type stands before the parenthesis, in
+			// t_u32 name(void) the type and the name.
+			words := slices.DeleteFunc(reIdent.FindAllString(part[:at], -1), func(w string) bool { return cStorage[w] })
+			typed := reTag.MatchString(whole[from:from+at]) || slices.ContainsFunc(words, func(w string) bool { return cDeclKeyword[w] })
+			bare := len(words) == 0 || cDeclKeyword[words[len(words)-1]] || (len(words) == 1 && !typed)
+			if m := reParenthesized.FindStringSubmatch(part[at:]); m != nil && !cDeclKeyword[m[1]] && (bare || m[2] == "(") {
+				out = append(out, m[1])
+				fn = fn || m[2] == "("
+				return
+			}
+			fn = fn || part[at] == '('
+			part = part[:at]
+		}
+		if ids := reIdent.FindAllString(part, -1); len(ids) > 0 && !cDeclKeyword[ids[len(ids)-1]] {
+			out = append(out, ids[len(ids)-1])
+		}
+	}
+	for i := 0; i < len(code); i++ {
+		switch c := code[i]; {
+		case c == '{' && depth == 0 && !value:
+			take(i) // a function's body
+			return out, fn
+		case strings.IndexByte("([{", c) >= 0:
+			depth++
+		case strings.IndexByte(")]}", c) >= 0:
+			depth--
+		case depth > 0:
+		case c == '=':
+			take(i)
+			value = true
+		case c == ',' || c == ';':
+			take(i)
+			if c == ';' {
+				return out, fn
+			}
+			value, from = false, i+1
+		}
+	}
+	return out, fn
+}
+
+// reActsAlone finds the attributes of what works although nothing refers to it.
+var reActsAlone = regexp.MustCompile(`__attribute__\s*\(\s*\((?:[^;{=]*?\W)?(?:__)?(constructor|destructor|used|retain|section)(?:__)?\b`)
+
 // pruneUnusedStatics removes static functions, prototypes and objects that
-// nothing external references, directly or through other statics. A doc
-// comment directly above a removed item goes with it.
-func pruneUnusedStatics(src string) string {
+// nothing external references, directly or through other statics, and the
+// prototypes of the external functions in alsoPrune (CP 9.13f: assembly and
+// runtime hooks) when nothing references them. A doc comment directly above a
+// removed item goes with it.
+func pruneUnusedStatics(src string, alsoPrune map[string]bool) string {
 	items := splitTopLevel(src)
 	byName := map[string][]int{}
-	for i, it := range items {
+	for i := range items {
+		it := &items[i]
+		if !it.static && alsoPrune[it.name] && strings.HasSuffix(it.code, ";") && strings.Contains(it.code, "(") {
+			it.static = true
+		}
 		if it.static {
 			byName[it.name] = append(byName[it.name], i)
 		}
@@ -234,6 +381,10 @@ func pruneUnusedStatics(src string) string {
 	for i, it := range items {
 		if !it.static {
 			mark(i)
+		} else if reActsAlone.MatchString(it.code) {
+			for _, j := range byName[it.name] { // its definition too
+				mark(j)
+			}
 		}
 	}
 	for len(queue) > 0 {
@@ -245,10 +396,18 @@ func pruneUnusedStatics(src string) string {
 			}
 		}
 	}
+	return dropItems(src, func(i int, _ *cItem) bool { return !live[i] })
+}
+
+// dropItems removes the top-level items drop selects, each with the doc
+// comment that sits directly above it, and closes the gaps they leave.
+func dropItems(src string, drop func(int, *cItem) bool) string {
+	items := splitTopLevel(src)
 	var b strings.Builder
 	last := 0
-	for i, it := range items {
-		if live[i] {
+	for i := range items {
+		it := &items[i]
+		if !drop(i, it) {
 			continue
 		}
 		start := it.start

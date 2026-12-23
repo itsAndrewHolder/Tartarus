@@ -179,6 +179,11 @@ llvm::cl::list<std::string> OptResourceReleaseAll(
     llvm::cl::desc("Dir 4.13: function that takes back every handle at once"),
     llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
 
+llvm::cl::opt<bool> OptC89Headers(
+    "c89-headers",
+    llvm::cl::desc("Refuse a header C89 does not have (T-L1-C89-HEADER, CP 9.13f)"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
+
 llvm::cl::list<std::string> OptGeneratedFiles(
     "generated-file",
     llvm::cl::desc("Relative path of a manifest generated[] output (quarantine mode only, CP 4.7)"),
@@ -200,6 +205,12 @@ public:
           M25Visitor_(Ctx, Cfg, Diags, CrossTU, std::move(M25PPState)) {}
 
     void HandleTranslationUnit(clang::ASTContext &Ctx) override {
+        // CP 9.13f: a struct with a member of an incomplete type has no
+        // layout, and clang crashes when a rule asks for its size. The file
+        // does not compile, which main reports as T-LINT-COMPILE.
+        if (Ctx.getDiagnostics().hasUncompilableErrorOccurred() && hasInvalidRecord(Ctx)) {
+            return;
+        }
         Visitor_.TraverseDecl(Ctx.getTranslationUnitDecl());
         Visitor_.finalizeTranslationUnit();
         tartarus::runStackGraphPass(Ctx, Cfg_, Diags_);
@@ -210,6 +221,19 @@ public:
     }
 
 private:
+    static bool hasInvalidRecord(clang::ASTContext &Ctx) {
+        class Finder : public clang::RecursiveASTVisitor<Finder> {
+        public:
+            bool found = false;
+            bool VisitRecordDecl(clang::RecordDecl *Record) {
+                found = found || Record->isInvalidDecl();
+                return !found;
+            }
+        } finder;
+        finder.TraverseDecl(Ctx.getTranslationUnitDecl());
+        return finder.found;
+    }
+
     const tartarus::LintConfig &Cfg_;
     std::vector<tartarus::LintDiagnostic> &Diags_;
     tartarus::TartarusASTVisitor Visitor_;
@@ -820,6 +844,7 @@ int main(int argc, const char **argv) {
     cfg.resource_releasers.insert(OptResourceRelease.begin(), OptResourceRelease.end());
     cfg.resource_release_all.insert(OptResourceReleaseAll.begin(), OptResourceReleaseAll.end());
     cfg.assert_fixes = OptAssertFixes;
+    cfg.c89_headers = OptC89Headers;
     for (const std::string &tf : OptTestFiles) {
         cfg.test_files.push_back(tf);
     }
@@ -914,7 +939,30 @@ int main(int argc, const char **argv) {
     clang::tooling::ClangTool Tool(OptionsParser.getCompilations(),
                                    OptionsParser.getSourcePathList());
     Tool.setDiagnosticConsumer(&Factory.diagnostics);
-    Tool.run(&Factory);
+    Factory.diagnostics.compileErrors.clear();
+    const int ToolResult = Tool.run(&Factory);
+    for (const auto &err : Factory.diagnostics.compileErrors) {
+        tartarus::LintDiagnostic d;
+        d.rule_id = "T-LINT-COMPILE";
+        d.severity = "error";
+        d.file = err.file.empty() ? err.file : tartarus::makeRelativeFile(err.file, cfg);
+        d.line = err.line;
+        d.column = err.column;
+        d.message = "The file does not compile, so the lint rules did not judge all of it: " + err.message + ".";
+        d.hint = "Fix the compiler error first; the lint rules then see the whole file.";
+        diags.push_back(std::move(d));
+    }
+    if (ToolResult != 0 && Factory.diagnostics.compileErrors.empty()) {
+        tartarus::LintDiagnostic d;
+        d.rule_id = "T-LINT-ERROR";
+        d.severity = "error";
+        d.line = 0;
+        d.column = 0;
+        d.message = "tartarus-lint could not process every file (clang tool result " +
+                    std::to_string(ToolResult) + ").";
+        d.hint = "Check that every file of the slice exists and is readable.";
+        diags.push_back(std::move(d));
+    }
     tartarus::reportUnusedObjects(crossTU.objects, diags);
     tartarus::reportRelaxedPublish(Factory.atomics, diags);
 

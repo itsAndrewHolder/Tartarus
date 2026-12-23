@@ -2,6 +2,7 @@ package export
 
 import (
 	"context"
+	"maps"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -51,7 +52,10 @@ func freshProofs(t *testing.T, image, dir string) []diag.ProvenAssert {
 }
 
 // exportHot exports dir with --release-hotpath; proofs supplies the records.
-func exportHot(t *testing.T, image, dir string, proofs func() ([]diag.ProvenAssert, error)) (string, Result) {
+// The export must pass its check. broken makes it a test of the opposite: the
+// slice breaks these rules itself, and its export must be refused with exactly
+// them. The product has no exemption for either.
+func exportHot(t *testing.T, image, dir string, proofs func() ([]diag.ProvenAssert, error), broken ...string) (string, Result) {
 	t.Helper()
 	out := t.TempDir()
 	res, err := Export(Options{
@@ -67,12 +71,23 @@ func exportHot(t *testing.T, image, dir string, proofs func() ([]diag.ProvenAsse
 			return SandboxHotpathOverlay(ctx, image, dir, nil, nil, del)
 		},
 		InlineScan: exportTestInline(t, dir),
+		Check:      sandboxCheck(t),
 	})
-	if err != nil {
-		t.Fatalf("export --release-hotpath %s: %v (%s)", dir, err, res.VerifyLog)
+	if len(broken) > 0 {
+		got := map[string]bool{}
+		for _, f := range res.Findings {
+			got[f.RuleID] = true
+		}
+		if rules := slices.Sorted(maps.Keys(got)); err == nil || !slices.Equal(rules, broken) {
+			t.Fatalf("export --release-hotpath %s: findings %v (%v), want %v", dir, rules, err, broken)
+		}
+		return out, res
 	}
-	if res.Status != diag.StatusPass || !res.Verified {
-		t.Fatalf("export status %q verified %v", res.Status, res.Verified)
+	if err != nil {
+		t.Fatalf("export --release-hotpath %s: %s (%s)", dir, findingsText(err, res), res.VerifyLog)
+	}
+	if res.Status != diag.StatusPass || !res.Verified || !res.Checked {
+		t.Fatalf("export status %q verified %v checked %v", res.Status, res.Verified, res.Checked)
 	}
 	return out, res
 }
@@ -228,7 +243,7 @@ func TestReleaseHotpath(t *testing.T) {
 		}
 	})
 
-	refused := func(t *testing.T, slice string, want map[string][]string) {
+	refused := func(t *testing.T, slice string, want map[string][]string, broken ...string) {
 		t.Helper()
 		dir := filepath.Join(hotRefuse, slice)
 		recs := freshProofs(t, image, dir)
@@ -237,7 +252,7 @@ func TestReleaseHotpath(t *testing.T) {
 				t.Fatalf("%s: fixture site %+v not proven; the refusal rule is not exercised", slice, r)
 			}
 		}
-		out, res := exportHot(t, image, dir, fresh(dir))
+		out, res := exportHot(t, image, dir, fresh(dir), broken...)
 		if len(res.RemovedSites) != 0 {
 			t.Fatalf("%s: removed %v over the unused-declaration rule", slice, removedIDs(res))
 		}
@@ -273,7 +288,7 @@ func TestReleaseHotpath(t *testing.T) {
 		refused(t, "hr_tl", map[string][]string{
 			"((hr_tl_word)x & (hr_tl_word)1U) <= (hr_tl_word)1U": {"hr_tl_word"},
 			"r < (t_u32)8U": {"check"},
-		})
+		}, "T-L1-GOTO-POLICY", "T-MISRA-15.1") // the label under test needs the goto
 	})
 
 	t.Run("uninstantiated_not_proven", func(t *testing.T) {

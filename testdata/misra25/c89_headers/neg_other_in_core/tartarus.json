@@ -1,0 +1,21 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "hdr",
+  "purpose": "Include <iconv.h>, a system header that T-M25-OS-CONFINE does not name, in a Tier 0 source (CP 9.13f)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "hdr.h",
+  "sources": [
+    "hdr.c"
+  ],
+  "tests": [
+    "test_hdr.c"
+  ],
+  "formal_harnesses": []
+}

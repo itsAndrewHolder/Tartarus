@@ -12,6 +12,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/exportcheck"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 	"github.com/itsAndrewHolder/Tartarus/internal/opencode"
@@ -305,6 +306,14 @@ func main() {
 
 	case "build":
 		os.Exit(runBuildCommand(ctx, os.Args[2:]))
+
+	case "export-check":
+		fs := flag.NewFlagSet(sub, flag.ExitOnError)
+		dir := fs.String("dir", exportcheck.MountDir, "staged export inside container")
+		_ = fs.Parse(os.Args[2:])
+		os.Exit(emitReport(gates.RunExportCheck(ctx, *dir, func(sliceDir, depsDir string, deps []string) (*contract.Manifest, *diag.Report) {
+			return loadGateSlice(sub, sliceDir, depsDir, deps, nil)
+		})))
 
 	case "bench", "contract", "amend", "verify", "verify-fast", "verify-only", "opencode", "inline-scan":
 		fs := flag.NewFlagSet(sub, flag.ExitOnError)

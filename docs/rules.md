@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: cdcff5e66a299b2f4d2f4d28a8f83b32252118eafa8c92347bc45d6fbeac0459 -->
+<!-- source-sha256: abc6b287a43f473c22307f0764a1e111ef4282e685fa8d6c747518bdbc01975d -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **311 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (133 rules)
+## Layer L1 (135 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -99,6 +99,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 | `T-L1-BANNED-HEADER` | `L1` | Banned standard header included: <stdarg.h> (Rule 17.1), <setjmp.h> (Rule 21.4), <signal.h> (Rule 21.5) or <time.h> (Rule 21.10). | Use Tier 0 core/ replacements: <stdarg.h> -> t_sb_append_str (core/t_sb/t_sb.h); <signal.h> -> t_os_signal_watch, <time.h> -> t_os_clock_mono (core/t_os/t_os.h); <stdio.h> -> t_host_read_file (core/t_host/t_host.h); replace <setjmp.h> with status codes returned up the call chain. _(fix: `none`)_ | - |
 | `T-L1-BANNED-LIBC` | `L1` | Banned standard library facility used: unsafe or nondeterministic calls (strcpy, sprintf, atoi, rand, system, ...), qsort/bsearch (Rule 21.9), <time.h> functions (Rule 21.10), <stdarg.h> or setjmp macros (Rules 17.1, 21.4), memcmp on character data (Rule 21.14), or, in Tier 0 only, strcmp/strncmp, getenv, setlocale, localeconv or strerror (Rules 21.19, 21.20). | Use bounded Tier 0 replacements: gets -> t_host_read_file, getenv -> t_host_getenv (core/t_host/t_host.h); strcpy/strcat/va_start/va_arg/va_copy/va_end -> t_sb_append_str, sprintf -> t_sb_append_u32_dec, vsprintf -> t_sb_append_bytes (core/t_sb/t_sb.h); scanf/fscanf/sscanf/vscanf/vfscanf/vsscanf -> t_str_cur_init, atoi/atol -> t_str_parse_i32, strtok -> t_str_split_next, memcmp -> t_str_eq, strcmp/strncmp -> t_str_cmp (core/t_str/t_str.h); rand -> t_prng_u32, srand -> t_prng_seed (core/t_prng/t_prng.h); tmpnam/mktemp -> t_os_temp_open, clock/difftime -> t_os_clock_mono, time/mktime/strftime/localtime/gmtime/asctime/ctime -> t_os_clock_real (core/t_os/t_os.h); qsort -> t_sort_records, bsearch -> t_sort_search (core/t_sort/t_sort.h); setlocale/localeconv -> mech-explicit-state (testdata/mechanism_ok/explicit_conventions); strerror -> mech-explicit-state (testdata/mechanism_ok/status_text). _(fix: `none`)_ | - |
 | `T-L1-BOUNDED-LOOP` | `L1` | Unbounded, constant-true, or non-progressing loop detected. | Use an explicit counter/capacity upper bound modified on every iteration. _(fix: `none`)_ | - |
+| `T-L1-C89-HEADER` | `L1` | A Tier 0 (portable) slice includes a header that C89 does not have (CP 9.13f). | Use the sized types and t_bool of tartarus_types.h, core/t_os for the floating-point environment, or declare compliance: c99_strict or higher in tartarus.json. _(fix: `none`)_ | - |
 | `T-L1-COMPLEXITY` | `L1` | Function cyclomatic complexity exceeds 20. | Extract helpers or use a flat switch dispatch table. _(fix: `none`)_ | - |
 | `T-L1-CONCURRENT-LOCK` | `L1` | Shared state accessed without holding t_mutex_lock(), imbalanced unlock, or lock-order cycle. | Acquire t_mutex_lock() before shared access, unlock on all paths, and keep global lock order consistent. _(fix: `none`)_ | - |
 | `T-L1-CTYPE-CAST` | `L1` | Signed or raw 'char' passed to <ctype.h> function without (unsigned char) cast. | Cast argument to (unsigned char) before calling isdigit/isalpha/isspace/etc. _(fix: `none`)_ | - |
@@ -155,7 +156,8 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 | `T-L1-THREAD-CREATE` | `L1` | Thread creation bypasses the start-up pool policy (Dir 5.3). | Initialize the pool at start-up with t_threads_init and dispatch work with t_threads_start. _(fix: `none`)_ | - |
 | `T-L1-TIER0-U64OPT` | `L1` | A Tier 0 (portable) slice includes tartarus_u64opt.h. | Remove #include "tartarus_u64opt.h" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 in tartarus.json. _(fix: `none`)_ | - |
 | `T-L1-U64-OPAQUE` | `L1` | Code outside core/t_u64 depends on the t_u64 representation (member access, cast, operator or sizeof). | use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, t_u64_hi); only pass, return and assign whole t_u64 values. _(fix: `none`)_ | - |
-| `T-LINT-ERROR` | `L1` | tartarus-lint exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ | - |
+| `T-LINT-COMPILE` | `L1` | A file does not compile, so tartarus-lint could not judge all of it (CP 9.13f). | Fix the compiler error first; the lint rules then see the whole file. _(fix: `none`)_ | - |
+| `T-LINT-ERROR` | `L1` | tartarus-lint crashed, timed out, refused its arguments or exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ | - |
 | `T-LINT-PARSE` | `L1` | Failed to parse JSON output from tartarus-lint. | Check tartarus-lint stderr or run 'tartarus doctor'. _(fix: `none`)_ | - |
 | `T-M25-D4-13` | `L1` | A handle from a declared acquirer can reach the end of its function still open (Dir 4.13). | Release the handle on every path, error paths included, or hand it to the caller through an out-parameter or the return value. _(fix: `none`)_ | CWE-762 (M) |
 | `T-M25-D4-14` | `L1` | External input reaches a sensitive operation without validation (Dir 4.14). | Validate against the buffer capacity or documented range before use, with a dominating comparison or a declared taint_sanitizers function. _(fix: `none`)_ | CWE-120 (T), CWE-129 (T), CWE-805 (T) |
@@ -374,7 +376,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
-| `T-EXPORT-ASM` | `Export` | The slice or a dependency carries isolated assembly (.S/.asm), which export cannot emit yet. | Vendor the slice directory as is, or export a slice without assembly. _(fix: `none`)_ | - |
+| `T-EXPORT-ASM` | `Export` | The exported C calls an assembly function that has no version for the lane. | Add the assembly file for the lane's machine to the slice, or export for a lane that has one (--lane). _(fix: `none`)_ | - |
 | `T-EXPORT-DEPS` | `Export` | Cannot export slice: one or more dependencies failed resolution or lock verification. | Lock and verify every dependency slice before exporting the parent. _(fix: `none`)_ | - |
 | `T-EXPORT-INLINE` | `Export` | A /* @tartarus-inline */ marker is unbound or its definition cannot be emitted. | Put /* @tartarus-inline */ directly above an external function definition (other marker comments may sit between), and keep inline functions free of call cycles. _(fix: `none`)_ | - |
 | `T-EXPORT-IO` | `Export` | I/O failure reading slice sources or writing exported artifacts. | Verify source files exist and --out directory is writable. _(fix: `none`)_ | - |
@@ -383,7 +385,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **309 static rules** a
 | `T-EXPORT-MANIFEST` | `Export` | Cannot export slice: tartarus.json is missing or invalid. | Fix tartarus.json before running 'tartarus export'. _(fix: `none`)_ | - |
 | `T-EXPORT-NO-COMPILER` | `Export` | No host C89 compiler (gcc/clang) found to standalone-verify exported files. | Install gcc/clang on the host or pass '--no-verify' to skip standalone compile verification. _(fix: `none`)_ | - |
 | `T-EXPORT-STD` | `Export` | tartarus export --std got a value or mode it does not support. | Use --std c89 or --std c99 on an amalgamated export of a C slice. _(fix: `none`)_ | - |
-| `T-EXPORT-VERIFY` | `Export` | Exported standalone files failed strict C89 (-std=c89 -pedantic-errors -Werror) or C++17 compile check. | Inspect the compiler error in the export verify log and ensure slice headers/sources are self-contained. _(fix: `none`)_ | - |
+| `T-EXPORT-VERIFY` | `Export` | The exported files failed a check: strict C89 or C++17 compile, Layer 1, or the slice's own tests built from them. | Read the findings under this one: each names the slice, the file and the rule. Fix the slice, not the exported copy. _(fix: `none`)_ | - |
 
 ## Layer Fix (1 rules)
 

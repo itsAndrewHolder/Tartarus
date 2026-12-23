@@ -63,6 +63,9 @@ struct Misra25PPState {
         unsigned column = 0;
         bool isAngled = false;
         clang::SourceLocation loc; // the directive's '#' (CP 8.21)
+        bool isSystem = true; // found on a system include path, or not at all (CP 9.13f)
+        bool found = false;   // the file exists (CP 9.13f)
+        bool byPath = false;  // a compiler's or system's file named by its place, not by its name (CP 9.13f)
     };
     // MacroUse is a macro written in a slice file (CP 8.21: T-M25-OS-CONFINE),
     // with the standard header its definition comes from ("" when none).
@@ -110,9 +113,23 @@ struct Misra25PPState {
 // dropped while the type is built, so no syntax tree node holds it.
 class Misra25Diagnostics final : public clang::DiagnosticConsumer {
 public:
+    // CompileError (CP 9.13f) is the first error of one translation unit.
+    struct CompileError {
+        std::string file; // as clang names it; empty when it has no place
+        unsigned line = 0;
+        unsigned column = 0;
+        std::string message;
+    };
+
     std::weak_ptr<Misra25PPState> state;
+    std::vector<CompileError> compileErrors;
+    void BeginSourceFile(const clang::LangOptions &langOpts,
+                         const clang::Preprocessor *pp) override;
     void HandleDiagnostic(clang::DiagnosticsEngine::Level level,
                           const clang::Diagnostic &info) override;
+
+private:
+    bool unitHasError_ = false;
 };
 
 // pinJudgedDiagnostics (CP 8.24) keeps the warnings a rule is built on switched

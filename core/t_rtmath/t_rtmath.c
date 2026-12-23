@@ -134,32 +134,28 @@ void t_be32_write(t_u8 *p, t_u32 v)
 t_u32 t_bits_get_u32(t_u32 x, t_u32 lsb, t_u32 width)
 {
     t_bool ok = T_FALSE;
-    t_u32 mask;
+    t_u32 r = x;
     if ((width >= (t_u32)1U) && (width <= (t_u32)32U) && (lsb <= ((t_u32)32U - width))) {
+        t_u32 mask = (t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width);
+        r = (x >> lsb) & mask;
         ok = T_TRUE;
     }
     t_assert(ok == T_TRUE);
-    if (ok != T_TRUE) {
-        return x;
-    }
-    mask = (t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width);
-    return (x >> lsb) & mask;
+    return r;
 }
 
 /* @tartarus-hot */
 t_u32 t_bits_set_u32(t_u32 x, t_u32 lsb, t_u32 width, t_u32 v)
 {
     t_bool ok = T_FALSE;
-    t_u32 field;
+    t_u32 r = x;
     if ((width >= (t_u32)1U) && (width <= (t_u32)32U) && (lsb <= ((t_u32)32U - width))) {
+        t_u32 field = ((t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width)) << lsb;
+        r = (x & ~field) | ((v << lsb) & field);
         ok = T_TRUE;
     }
     t_assert(ok == T_TRUE);
-    if (ok != T_TRUE) {
-        return x;
-    }
-    field = ((t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width)) << lsb;
-    return (x & ~field) | ((v << lsb) & field);
+    return r;
 }
 
 /* @tartarus-hot */

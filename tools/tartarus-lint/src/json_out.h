@@ -113,6 +113,10 @@ struct LintConfig {
     std::set<std::string> resource_acquirers;
     std::set<std::string> resource_releasers;
     std::set<std::string> resource_release_all;
+    // CP 9.13f: T-L1-C89-HEADER is on. Layer 1 sets it (--c89-headers) for a
+    // portable slice; scripts/lint-runtimes.sh does not, because the DOS port
+    // kit under arch/dos has the compiler's own headers until CP 13.20.
+    bool c89_headers = false;
 };
 
 bool isPathInSlice(const std::string &path, const LintConfig &cfg);

@@ -378,6 +378,11 @@
       "checkpoint": "9.13c",
       "bytes": 5,
       "reason": "Measured 2026-12-22 on tartarus:dev rebuilt for CP 9.13c (7bcf2aafd019, 3684172883 bytes, up from 3684172878 on pre-9.13c f85bfc7b7ec9). include/tartarus_bench.c uses t_u32 in place of unsigned int. No new component."
+    },
+    {
+      "checkpoint": "9.13f",
+      "bytes": 354193,
+      "reason": "Measured 2026-12-23 on tartarus:dev rebuilt for CP 9.13f (2990a0efd4f3, 3684527076 bytes, up from 3684172883 on pre-9.13f 7bcf2aafd019). The files grew by 305978 bytes: tartarus-lint +306904 (the C89 header rule, findings for a file that does not compile and for a crash), the lane headers +197 each (t_q15, t_q31), tartarus-core -4064 (t_cscan is smaller). The other 48215 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

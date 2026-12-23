@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "hdr",
+  "purpose": "The five headers in a tier that has them (CP 9.13f)",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "c99_strict",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "no_alloc",
+  "header": "hdr.h",
+  "sources": [
+    "hdr.c"
+  ],
+  "tests": [
+    "test_hdr.c"
+  ],
+  "formal_harnesses": [],
+  "compliance_reason": "C99 headers"
+}

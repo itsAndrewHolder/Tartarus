@@ -13,7 +13,9 @@ import (
 	"strings"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
+	"github.com/itsAndrewHolder/Tartarus/internal/exportcheck"
 )
 
 // InlineMarker annotates a Tier 0 function definition that `tartarus export
@@ -322,6 +324,20 @@ func SandboxInlineScan(ctx context.Context, image, dir string, mounts []docker.D
 		return nil, fmt.Errorf("parse inline-scan output: %w", err)
 	}
 	return funcs, nil
+}
+
+// SandboxCheck runs the runner's export-check subcommand on a staged export.
+func SandboxCheck(ctx context.Context, image, dir string) (diag.Report, error) {
+	raw, err := docker.RunInSandboxRawWithDeps(ctx, image, "",
+		[]docker.DepMount{{Name: "export", HostDir: dir, Target: exportcheck.MountDir}}, "export-check")
+	if err != nil {
+		return diag.Report{}, err
+	}
+	var rep diag.Report
+	if err := json.Unmarshal(raw, &rep); err != nil {
+		return diag.Report{}, fmt.Errorf("parse export-check output: %w", err)
+	}
+	return rep, nil
 }
 
 // inlineDefinitions renders funcs as static inline definitions.

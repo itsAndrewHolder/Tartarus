@@ -22,6 +22,11 @@ typedef signed short t_i16;
 typedef unsigned int t_u32;
 typedef signed int t_i32;
 
+/* Fixed-point values (CP 6.12): t_q15 is value / 2^15, t_q31 value / 2^31.
+ * Their functions are declared in tartarus.h and defined in core/t_fixed. */
+typedef t_i16 t_q15;
+typedef t_i32 t_q31;
+
 /* Portable C89 boolean type (use T_FALSE and T_TRUE). */
 typedef int t_bool;
 

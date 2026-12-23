@@ -8,20 +8,20 @@ package gates
 var gateCodeDigests = map[string]string{
 	"core-lock":      "6bf4b0836c6924615bb511d719a9caf008d5d3ce19412594ef3ac12ce20d82a9",
 	"exec-oracle":    "c4179964a73afeea216a91b8099b72f21aeba265142ed2bdc602896f86ed544b",
-	"layer1":         "fed069c86a5d67c6ab8be7376119079a435bf98a802fd6b9afc8b9a1b05065d7",
-	"layer1-tools":   "e22bf49651a8f4e840e7572a823ae29b7f5a2bbceb2a8acd1d0f3c37c00fd4e3",
+	"layer1":         "6d9806ee4a4886976cfb9e45910113f86e20e0c66673cedf34e71018be571f24",
+	"layer1-tools":   "9073a5a9d1b048a2a68af052b364cf94f11dc954126b8eb376e19d84f35dc1d4",
 	"layer2":         "77082a76257c3281b1558eac19bf0d750a6fc92351bda8c60285e72a2f7e2996",
 	"layer3":         "cd25c5d8d3507b64ee83eb1c0ee3467664af4cad46be96f5965b7f942b732257",
 	"layer3-kernel":  "426bce28962230d72605965b607f3d3365ed8652a0411c3ede3c7036fcb6b1a0",
 	"layer3-sparc64": "fc7b84e26dc58f187f7ce2da8b11a6e1bcbfc1dc41e9de02b0a95c7374d98d14",
-	"layer4":         "d596cfe63231300f3b07ee43b568fe927cfd7d54f2ad67e1c7672c8eeacb6d4b",
+	"layer4":         "03dd29db29130d6d83a6444688f65e6eb1cfcdb9e37e81dec78b7e06fc803c62",
 	"layer5":         "330124ac9fab394b06885900f4551cfb7332c45c3ec0f2c95d48b97503d13ef6",
-	"runner":         "7e92119896903e840c5610037a28fefa5ca68b60cd11891f1c06f82674774e80",
+	"runner":         "abff98a269e63e97af0eba223be39e8431f5a5bf9fef6fca1e4ad709d69e0f07",
 }
 
 // closureSourceDigest is srcdigest.Digest of the sources the table was
 // generated from (a run from the source tree checks it).
-const closureSourceDigest = "450c793010df84f7fb1d688f53d7e0028360fcd8aba25711391ecf8786dc7efa"
+const closureSourceDigest = "839edb9d5fd7b5e2379b6eba756eda8d82f544325257ce1c927b9b72075ba293"
 
 // closureEmbedPatterns are the module's //go:embed patterns; the digest
 // covers the files they match.
@@ -66,6 +66,10 @@ var closureEmbedPatterns = []string{
 	"docs/misra/mechanisms.json",
 	"docs/misra/own-findings.json",
 	"docs/misra/ub-ledger.json",
+	"include/tartarus.h",
+	"include/tartarus_os_sys.h",
+	"include/tartarus_rt_asm.h",
+	"include/tartarus_rt_assert.c",
 	"internal/audit/limitations.json",
 	"internal/docker/image.digest",
 	"internal/gates/implprobe/probe.c",
