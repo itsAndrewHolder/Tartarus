@@ -320,7 +320,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13e | Reuse results across checkpoints when only one tool changed | 9.13b, 9.13c | Andrew 2026-12-21: speedups before 9.14 | new in Rev 8.3 (2026-12-21) | done |
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13g | Record the size of every core on every lane | 9.13c | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | todo |
-| 9.13h | Fix the known checks that pass when they saw nothing | 9.13e, 9.13f | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
+| 9.13h | Fix the known checks that pass when they saw nothing | 9.13e, 9.13f | Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13i | Make every gate, lane, proof and script show what it looked at | 9.13h | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13j | Repair the 13 cores whose code and header disagree | 9.13g, 9.13i | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13k | Add 64-bit handles to `t_pool` and `t_list` | 9.13j | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
@@ -380,7 +380,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 12.5 | Add the AArch64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 3.3, 12.4 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.4 (renumbered) | moved |
 | 12.6 | Add the Thumb-2 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.5 (renumbered) | moved |
 | 12.7 | Add the RISC-V 64 user-mode lane (lane record) | 0.5, 0.9, 2.10, 12.5 | Q33, LR; Rev 8.3 Q2: moved to wave 2 (v0.6.x, `docs/v0.6.1/draft.md`) | 12.6 (renumbered) | moved |
-| 12.8 | Add the `L4-win-exec` Wine lane (lane record) | 0.5, 0.9, 2.10, 3.3 | Q42, Q12, Q26, LR | new in Rev 8 | todo |
+| 12.8 | Add the `L4-win-exec` Wine lane (lane record) | 0.5, 0.9, 2.10, 3.3, 9.14 | Q42, Q12, Q26, LR; Andrew 2026-12-23 | new in Rev 8 | todo |
 | 12.9 | Accept the Win32 `t_os`/`t_host` backend under `L4-win-exec` | 7.20, 12.8 | Q42, Q39 | new in Rev 8 | todo |
 | 12.10 | Add the `--allow-paid-runners` cost guard and `tartarus ci init --forge` | 0.3, 0.6 | Q42, Q36; Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8 | todo |
 | 12.11 | Generate forge CI with `tartarus ci init --forge` | — | Andrew 2026-12-22 (after CP 9.13e) | superseded by 12.10 | superseded |
