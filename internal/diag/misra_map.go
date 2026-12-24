@@ -224,6 +224,12 @@ func misraOutputID(c2025 string) string {
 	return "T-MISRA-" + c2025
 }
 
+// NamesMisraFinding reports that Cppcheck's XML holds a finding of its MISRA
+// addon (the doctor's probe of it, CP 9.13i).
+func NamesMisraFinding(xml string) bool {
+	return strings.Contains(xml, `id="`+cppcheckLegacyPrefix)
+}
+
 // IsMisraNotApplicable reports an addon finding whose MISRA C:2025 guideline
 // does not apply to C90 (addon 9.4, 18.8). Tartarus slices are C90, so such
 // findings are dropped: they are not suppressions of a C90 guideline.

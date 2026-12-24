@@ -93,7 +93,7 @@ func TestJudgeKernelProgramHandleLeak(t *testing.T) {
 
 	prog.openAtHalt = 2
 	out, _ = judgeKernelProgram(m, row, prog, kernelProgResult{output: "T_OS_LEAK:2\n", exit: 0})
-	if out.Gate.Status != diag.StatusPass || len(out.Diags) != 0 {
+	if out.Gate.Status != statusRan || len(out.Diags) != 0 {
 		t.Fatalf("declared 2 and printed 2: got %+v", out)
 	}
 

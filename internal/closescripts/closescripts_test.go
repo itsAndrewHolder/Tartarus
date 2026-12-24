@@ -30,6 +30,7 @@ func TestCloseScripts(t *testing.T) {
 		{"report-scripts", "report-scripts: all tests passed", nil},
 		{"strictness-check", "test-strictness-check: all tests passed", nil},
 		{"image-tests", "test-image-tests: all tests passed", nil},
+		{"shellcheck", "test-shellcheck: all tests passed", nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
@@ -124,7 +125,7 @@ func TestLintRuntimesNeedsAnAnswer(t *testing.T) {
 			t.Parallel()
 			dir := scripttest.Stage(t, repo, "scripts/lint-runtimes.sh", "docs/misra/own-findings.json")
 			for name, text := range map[string]string{
-				"scripts/docker-bounded.sh": "#!/bin/sh\n" + tc.container + "\n", "bin/tartarus": "#!/bin/sh\ncat >/dev/null\n" + tc.reader + "\n", "fx/a.c": "int a;\n",
+				"scripts/docker-bounded.sh": "#!/bin/sh\n" + tc.container + "\n", "bin/tartarus": "#!/bin/sh\ncat >/dev/null\n" + tc.reader + "\n", "include/a.c": "int a;\n", "arch/t.h": "\n", "scripts/runtime-sources.txt": "lint include/a.c\n", "fx/a.c": "int a;\n",
 			} {
 				if err := os.MkdirAll(filepath.Join(dir, filepath.Dir(name)), 0o755); err != nil {
 					t.Fatal(err)
@@ -134,6 +135,13 @@ func TestLintRuntimesNeedsAnAnswer(t *testing.T) {
 				}
 			}
 			runScript(t, dir, true, tc.want, append([]string{"scripts/lint-runtimes.sh"}, tc.argv...)...)
+			// CP 9.13i: a runtime file that the list does not name stops the default run.
+			if tc.argv == nil {
+				if err := os.WriteFile(filepath.Join(dir, "arch", "new.c"), []byte("int b;\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				runScript(t, dir, true, "differ:\narch/new.c", "scripts/lint-runtimes.sh")
+			}
 		})
 	}
 }

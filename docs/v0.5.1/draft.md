@@ -57,6 +57,8 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 
 ## Open questions
 
+- **eBPF as a second judge of our proofs?** (Andrew, 2026-12-23: decided when Horkos is near.) Linux runs small programs inside its kernel after a verifier has shown on every path that they stay in bounds and end. Compiled for it, a slice would get a verdict from a checker that shares no code with Horkos or CBMC. On 2026-12-23 the main files of 19 of 29 cores compiled for it with clang 20; its limits (512 bytes of stack, no floating point, few arguments) keep the others out. It catches no bug class of its own.
+
 1. *[Regex answered by Rev 8.3 Q14; see above.]* Regexp, JSON schema and Docker control have no Tier 0 equivalent yet: a new slice each, or a call-plan FFI boundary for one release?
 2. Does the C89 host shell out to `docker`, or speak the API over a socket through `t_os`? [**Moot (Andrew, 2026-12-16, Go until Ambrosia Q1):** there is no C89 host.]
 3. Can goroutine-based gate parallelism map onto the `t_threads` parked pool with zero deviations? [**Moot (Andrew, 2026-12-16, Go until Ambrosia Q1):** gate parallelism stays in the Go host.]

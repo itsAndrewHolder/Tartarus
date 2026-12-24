@@ -9,6 +9,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/cleanroom"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/gates"
 )
 
 // CleanRoomInputs configures a `tartarus audit --clean-room` run (CP 4.0a).
@@ -47,7 +48,9 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 	}
 	rep.Slice = m.Name
 
-	specGate := diag.GateResult{Name: "L0-cleanroom-spec", Status: "pass", Summary: "clean-room spec and evidence valid"}
+	// CP 9.13i: want is what a gate has to look at, seen what it did.
+	specGate := diag.GateResult{Name: "L0-cleanroom-spec", Summary: "clean-room spec and evidence valid"}
+	var specWant, specSeen, simWant, simSeen []string
 	simGate := diag.GateResult{Name: "L0-cleanroom-similarity", Status: "skipped", Summary: "no --upstream path provided"}
 
 	var upSrcs []string
@@ -85,6 +88,12 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 				File:     in.UpstreamPath,
 				Message:  simGate.Summary,
 			})
+		} else if len(upSrcs) == 0 {
+			simGate.Status, simGate.Summary = "fail", "no C file under "+in.UpstreamPath
+			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+				RuleID: "T-L0-CLEANROOM-SIMILARITY", Gate: simGate.Name, Tool: "tartarus", Severity: "error", File: in.UpstreamPath,
+				Message: simGate.Summary + ", so the slice is compared with nothing",
+			})
 		} else {
 			upDeny = cleanroom.ExtractUpstreamSpecDenylist(upSrcs)
 		}
@@ -108,6 +117,10 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 			specGate.Summary = "slice does not declare clean_room"
 		}
 	} else {
+		specWant = []string{m.CleanRoom.Spec, m.CleanRoom.EvidenceLog}
+		if len(upSrcs) == 0 && simGate.Status == diag.StatusSkipped {
+			rep.NotRun = append(rep.NotRun, diag.NotRun{Gate: simGate.Name, Reason: simGate.Summary + ", so nothing was compared"})
+		}
 		specFull := filepath.Join(in.SliceDir, filepath.Clean(m.CleanRoom.Spec))
 		specBytes, serr := os.ReadFile(specFull)
 		if serr != nil {
@@ -134,7 +147,10 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 					Message:  f.Message,
 				})
 			}
-			specSHA, _ := cleanroom.SHA256File(specFull)
+			specSHA, herr := cleanroom.SHA256File(specFull)
+			if herr == nil {
+				specSeen = append(specSeen, m.CleanRoom.Spec)
+			}
 			evFull := filepath.Join(in.SliceDir, filepath.Clean(m.CleanRoom.EvidenceLog))
 			evLog, lerr := cleanroom.LoadEvidenceLog(evFull)
 			if lerr != nil {
@@ -148,6 +164,7 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 					Message:  fmt.Sprintf("clean-room evidence log missing or invalid: %v", lerr),
 				})
 			} else {
+				specSeen = append(specSeen, m.CleanRoom.EvidenceLog)
 				expectedUp := cleanroom.UpstreamRef{
 					Name:    m.CleanRoom.Upstream.Name,
 					URL:     m.CleanRoom.Upstream.URL,
@@ -173,7 +190,8 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 	}
 
 	if len(upSrcs) > 0 {
-		candSrcs, cerr := readSliceCSources(in.SliceDir, m)
+		candSrcs, names, cerr := readSliceCSources(in.SliceDir, m)
+		simWant = append(names, "the upstream sources")
 		if cerr != nil {
 			simGate.Status = "fail"
 			simGate.Summary = fmt.Sprintf("failed to read slice sources: %v", cerr)
@@ -187,8 +205,14 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 			})
 		} else {
 			res := cleanroom.CompareSources(candSrcs, upSrcs, cleanroom.DefaultThresholds())
+			if res.CandidateFingerprints > 0 {
+				simSeen = append(simSeen, names...)
+			}
+			if res.UpstreamFingerprints > 0 {
+				simSeen = append(simSeen, "the upstream sources")
+			}
 			if res.Passed {
-				simGate.Status = "pass"
+				simGate.Status = ""
 				simGate.Summary = fmt.Sprintf("PASS (token_containment=%.3f, ident_jaccard=%.3f)", res.TokenContainment, res.IdentJaccard)
 			} else {
 				simGate.Status = "fail"
@@ -213,7 +237,16 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 		}
 	}
 
-	rep.Gates = append(rep.Gates, specGate, simGate)
+	add := func(g diag.GateResult, want, seen []string) {
+		if g.Status != diag.StatusSkipped {
+			var ds []diag.Diagnostic
+			g, ds = gates.Shown(g, want, seen, "")
+			rep.Diagnostics = append(rep.Diagnostics, ds...)
+		}
+		rep.Gates = append(rep.Gates, g)
+	}
+	add(specGate, specWant, specSeen)
+	add(simGate, simWant, simSeen)
 	rep.Status = "pass"
 	for _, d := range rep.Diagnostics {
 		if d.Severity == "error" {
@@ -225,14 +258,14 @@ func BuildCleanRoom(in CleanRoomInputs) *diag.Report {
 	return rep
 }
 
-func readSliceCSources(sliceDir string, m *contract.Manifest) ([]string, error) {
+// readSliceCSources returns the text of the slice's C files, and their names.
+func readSliceCSources(sliceDir string, m *contract.Manifest) (texts, names []string, err error) {
 	allSrcs := m.AllSources()
 	paths := make([]string, 0, 1+len(allSrcs))
 	if m.Header != "" {
 		paths = append(paths, m.Header)
 	}
 	paths = append(paths, allSrcs...)
-	out := make([]string, 0, len(paths))
 	for _, rel := range paths {
 		ext := strings.ToLower(filepath.Ext(rel))
 		if ext != ".c" && ext != ".h" {
@@ -240,11 +273,11 @@ func readSliceCSources(sliceDir string, m *contract.Manifest) ([]string, error) 
 		}
 		b, err := os.ReadFile(filepath.Join(sliceDir, filepath.Clean(rel)))
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		out = append(out, string(b))
+		texts, names = append(texts, string(b)), append(names, filepath.ToSlash(rel))
 	}
-	return out, nil
+	return texts, names, nil
 }
 
 // isNegativeFixtureLocalUpstream returns true only when sliceDir is a

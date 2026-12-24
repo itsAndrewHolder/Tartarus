@@ -181,7 +181,7 @@ func spillBuild(ctx context.Context, sliceDir, workDir string, m, sm *contract.M
 		ds := diag.ParseCompilerDiagnostics(spillGate, cc, stderr)
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{Gate: spillGate, Tool: cc, RuleID: spillRuleCompile, Severity: "error",
-				File: filepath.Base(file), Message: strings.TrimSpace(stderr)}}
+				File: filepath.Base(file), Message: res.words(stderr)}}
 		}
 		return "", gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusFail, Summary: summary},
 			Diags: ds, RunClass: buildFaultClass(res)}, false
@@ -256,6 +256,30 @@ type spillRun struct {
 	Evictions int
 	Paging    string
 	Output    string
+}
+
+// The runs of the gate, by name: spillRunNames is its plan.
+const (
+	spillAll  = "the all-resident run"
+	spillMin  = "the minimum-cache run"
+	spillTSan = "TSan thread run"
+)
+
+func spillFaultRun(how, kind, run string) string { return "the " + how + " " + kind + " " + run }
+
+func spillRunNames(m *contract.Manifest) []string {
+	names := []string{spillAll, spillMin}
+	kinds := []string{"run"}
+	if m.Concurrency == "concurrent" {
+		names = append(names, "the all-resident "+spillTSan, "the minimum-cache "+spillTSan)
+		kinds = append(kinds, spillTSan)
+	}
+	for _, run := range kinds {
+		for _, k := range spillFaultKinds {
+			names = append(names, spillFaultRun("transient", k, run), spillFaultRun("permanent", k, run))
+		}
+	}
+	return names
 }
 
 func spillNote(stdout, tag string) int {
@@ -390,6 +414,7 @@ func RunSpill(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest
 	if out, ok := spillApplies(m); !ok {
 		return out
 	}
+	var seen []string
 	start := time.Now()
 	failOut := func(rule, summary string, msgs []string) gateOutput {
 		o := gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusFail,
@@ -419,21 +444,23 @@ func RunSpill(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest
 		return out
 	}
 
-	base := runSpillProgram(ctx, bin, workDir, "the all-resident run", false, "all")
+	base := runSpillProgram(ctx, bin, workDir, spillAll, false, "all")
 	if base.TimedOut || base.Exit != 0 || len(base.Lines) == 0 || base.Lines[len(base.Lines)-1] != "T_DIFF:check=1" {
 		return failOut(spillRuleDiverge, "all-resident run failed", []string{fmt.Sprintf("The all-resident run did not finish its workload and check (exit %d). Output: %s", base.Exit, base.Output)})
 	}
 	if base.Paging != "SPILL_ALLOWED" || base.Evictions != 0 {
 		return failOut(spillRuleVacuous, "spill unavailable", []string{fmt.Sprintf("The all-resident run reported paging state %q and %d evictions; L4-spill needs SPILL_ALLOWED (see doctor doc-spill) and none.", base.Paging, base.Evictions)})
 	}
-	runs := []spillRun{runSpillProgram(ctx, bin, workDir, "the minimum-cache run", false, "min")}
+	runs := []spillRun{runSpillProgram(ctx, bin, workDir, spillMin, false, "min")}
 	for _, k := range spillFaultKinds {
 		runs = append(runs,
-			runSpillProgram(ctx, bin, workDir, "the transient "+k+" run", false, "min", k, spillFaultNth, "transient"),
-			runSpillProgram(ctx, bin, workDir, "the permanent "+k+" run", true, "min", k, spillFaultNth, "permanent"))
+			runSpillProgram(ctx, bin, workDir, spillFaultRun("transient", k, "run"), false, "min", k, spillFaultNth, "transient"),
+			runSpillProgram(ctx, bin, workDir, spillFaultRun("permanent", k, "run"), true, "min", k, spillFaultNth, "permanent"))
 	}
 	var diverge, vacuous []string
+	seen = append(seen, base.Name)
 	for i, r := range runs {
+		seen = append(seen, r.Name)
 		if rule, msg := judgeSpillRun(base.Lines, r); rule != "" {
 			diverge = append(diverge, msg)
 			continue
@@ -455,14 +482,15 @@ func RunSpill(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest
 		len(runs), len(base.Lines), runs[0].Evictions, len(spillFaultKinds))
 	if m.Concurrency == "concurrent" {
 		threads, tout, ok := runSpillThreads(ctx, sliceDir, workDir, m, sm, extra, fault)
+		seen = append(seen, tout.seen...)
 		if !ok {
 			tout.Gate.DurationMs = time.Since(start).Milliseconds()
 			return tout
 		}
 		summary += "; " + threads
 	}
-	return gateOutput{Gate: diag.GateResult{Name: spillGate, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: summary}}
+	return gateOutput{Gate: diag.GateResult{Name: spillGate, Status: statusRan, DurationMs: time.Since(start).Milliseconds(),
+		Summary: summary}, seen: seen}
 }
 
 // runSpillThreads (CP 9.9) builds a concurrent slice's workload with
@@ -485,16 +513,17 @@ func runSpillThreads(ctx context.Context, sliceDir, workDir string, m, sm *contr
 		return "", out, false
 	}
 	runs := []spillRun{
-		runSpillProgram(ctx, bin, workDir, "the all-resident TSan thread run", false, spillThreadArg, "all"),
-		runSpillProgram(ctx, bin, workDir, "the minimum-cache TSan thread run", false, spillThreadArg, "min"),
+		runSpillProgram(ctx, bin, workDir, "the all-resident "+spillTSan, false, spillThreadArg, "all"),
+		runSpillProgram(ctx, bin, workDir, "the minimum-cache "+spillTSan, false, spillThreadArg, "min"),
 	}
 	for _, k := range spillFaultKinds {
 		runs = append(runs,
-			runSpillProgram(ctx, bin, workDir, "the transient "+k+" TSan thread run", false, spillThreadArg, "min", k, spillFaultNth, "transient"),
-			runSpillProgram(ctx, bin, workDir, "the permanent "+k+" TSan thread run", true, spillThreadArg, "min", k, spillFaultNth, "permanent"))
+			runSpillProgram(ctx, bin, workDir, spillFaultRun("transient", k, spillTSan), false, spillThreadArg, "min", k, spillFaultNth, "transient"),
+			runSpillProgram(ctx, bin, workDir, spillFaultRun("permanent", k, spillTSan), true, spillThreadArg, "min", k, spillFaultNth, "permanent"))
 	}
-	var diverge, vacuous []string
+	var diverge, vacuous, seen []string
 	for i, r := range runs {
+		seen = append(seen, r.Name)
 		if rule, msg := judgeSpillThreadRun(r); rule != "" {
 			diverge = append(diverge, msg)
 			continue
@@ -516,7 +545,7 @@ func runSpillThreads(ctx context.Context, sliceDir, workDir string, m, sm *contr
 		return failOut(spillRuleVacuous, "vacuous TSan thread runs", vacuous)
 	}
 	return fmt.Sprintf("%d TSan thread runs (all, minimum cache with %d evictions, %d fault kinds transient and permanent) match the sequential model with no ThreadSanitizer finding",
-		len(runs), runs[1].Evictions, len(spillFaultKinds)), gateOutput{}, true
+		len(runs), runs[1].Evictions, len(spillFaultKinds)), gateOutput{seen: seen}, true
 }
 
 // spillProbeSlices are the core slices doc-spill builds its probe from,
@@ -610,6 +639,5 @@ func runDoctorSpill(ctx context.Context, tmpDir string, rep *diag.Report) diag.G
 		return fail(fmt.Sprintf("exit %d: %s", res.ExitCode, strings.TrimSpace(res.Stdout+"\n"+res.Stderr)))
 	}
 	state := parsePagingState(res.Stdout)
-	return diag.GateResult{Name: spillDoctorGate, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("anonymous temporary file: one 192-byte page written and read back through t_spill and t_os (x86_64-gcc); probe state %s", state)}
+	return probed(spillDoctorGate, start, fmt.Sprintf("anonymous temporary file: one 192-byte page written and read back through t_spill and t_os (x86_64-gcc); probe state %s", state))
 }

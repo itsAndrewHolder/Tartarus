@@ -33,6 +33,10 @@ const hotSymbolsTopic = "hot-symbols"
 // hotMarker is in every source that has a function askHotSymbols finds.
 var hotMarker = []byte("@tartarus-hot")
 
+// hotMarkRe is a mark as tartarus-lint reads it (checks_pp.cpp): a comment that
+// starts its line and holds nothing else. Text that names the tag is no mark.
+var hotMarkRe = regexp.MustCompile(`(?m)^[ \t]*(?:/\*\s*@tartarus-hot\s*\*/|//[ \t]*@tartarus-hot[ \t\r]*$)`)
+
 // askHotSymbols asks tartarus-lint for the @tartarus-hot functions of src.
 func askHotSymbols(ctx context.Context, sliceDir, src string, m *contract.Manifest) cmdResult {
 	mode, files := []string{"--hot-symbols"}, []string{src}
@@ -46,7 +50,7 @@ func askHotSymbols(ctx context.Context, sliceDir, src string, m *contract.Manife
 func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest) gateOutput {
 	start := time.Now()
 	ctx = linttool.Topic(ctx, hotSymbolsTopic)
-	out := gateOutput{Gate: diag.GateResult{Name: asmCheckGate, Status: diag.StatusPass}}
+	out := gateOutput{Gate: diag.GateResult{Name: asmCheckGate, Status: statusRan}}
 	checked := make(map[string]int)
 	attempted := make(map[string]string)
 	var fallback []string
@@ -80,7 +84,12 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 				continue
 			}
 		}
-		if len(hot) == 0 && (out.Gate.AsmCalls == nil || filepath.Ext(src) != ".c") {
+		if hotMarkRe.Match(data) && len(hot) == 0 {
+			// CP 9.13i: a mark that belongs to no function was skipped here.
+			out.lost = append(out.lost, "tartarus-lint finds no function for the @tartarus-hot in "+file)
+			continue
+		}
+		if len(hot) == 0 && !asmCallsChecked(m, src) {
 			continue
 		}
 		for _, name := range selected {
@@ -102,6 +111,7 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 			res := runCmd(ctx, CompileTimeout, nil, tmpDir, compiler, flags...)
 			if res.ExitCode != 0 && dos16FallbackSkip(name, selected, asmToolError(res)) {
 				fallback = append(fallback, file)
+				out.seen = append(out.seen, asmItem(name, treeItem(sliceDir, m, src)))
 				continue
 			}
 			if res.ExitCode != 0 {
@@ -115,6 +125,11 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 					fmt.Sprintf("%s disassembly failed: %s", name, asmToolError(res)))
 				continue
 			}
+			if !disassembled(res.Stdout, obj, lane) {
+				out.lost = append(out.lost, fmt.Sprintf("%s says nothing of the machine code of %s on %s", lane.Disassembler, file, name))
+				continue
+			}
+			out.seen = append(out.seen, asmItem(name, treeItem(sliceDir, m, src)))
 			// CP 6.10: no lane may fuse a multiply and an add (D10).
 			for _, f := range parseAsmFusedOps(res.Stdout, lane.Disassembler == "wdis") {
 				add(file, lane.Disassembler, "T-L4-ASM-FUSED-OP", 0,
@@ -196,6 +211,21 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	}
 	out.Gate.DurationMs = time.Since(start).Milliseconds()
 	return out
+}
+
+// disassembled says that a disassembler wrote about this object: its head line
+// is there for an object without code, too.
+func disassembled(text, obj string, lane lanes.Lane) bool {
+	if lane.Disassembler == "wdis" {
+		return strings.HasPrefix(text, "Module: ")
+	}
+	return strings.Contains(text, "\n"+obj+":") && strings.Contains(text, "file format ")
+}
+
+// asmCallsChecked says that the calls of all code in a file are read, and not
+// those of its @tartarus-hot functions only.
+func asmCallsChecked(m *contract.Manifest, src string) bool {
+	return m.EffectiveCompliance() == contract.CompliancePortable && filepath.Ext(src) == ".c"
 }
 
 // dos16FallbackSkip reports whether a failed dos16 compile is the CP 2.10a

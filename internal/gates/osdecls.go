@@ -277,8 +277,7 @@ int main(void)
 			})
 		}
 	}
-	res := diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d posix lanes x %d functions: tables match, %d thunk", n, len(osDeclFuncs), nThunk)}
+	res := probed(gateName, start, fmt.Sprintf("%d posix lanes x %d functions: tables match, %d thunk", n, len(osDeclFuncs), nThunk))
 	if len(diags) > 0 {
 		res.Status = diag.StatusFail
 		res.Summary = fmt.Sprintf("%d of %d posix lanes failed", len(failedLanes), n)

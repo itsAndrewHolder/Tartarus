@@ -48,18 +48,6 @@ func globalNames(list string) []string {
 	return out
 }
 
-// asmSkip is the result for a build gate whose lane has no assembly variant
-// for a slice that carries assembly (CP 3.4): skipped, never a link failure.
-func asmSkip(gate, arch, traceArch string) (gateOutput, TraceResult) {
-	return gateOutput{
-		Gate: diag.GateResult{
-			Name:    gate,
-			Status:  diag.StatusSkipped,
-			Summary: "skipped (no " + arch + " variant)",
-		},
-	}, TraceResult{Gate: gate, Arch: traceArch, Skipped: true}
-}
-
 // runL1AsmIsolation is the L1-asm-isolation gate.
 func runL1AsmIsolation(a *account, m *contract.Manifest) verdict {
 	start, sliceDir := time.Now(), a.sliceDir

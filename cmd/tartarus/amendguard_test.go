@@ -295,7 +295,7 @@ func TestFastSharesLayer1Key(t *testing.T) {
 		calls++
 		gotArgs, gotBypass = args, bypass
 		return diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Slice: m.Name,
-			Gates: []diag.GateResult{{Name: "L1-gcc", Status: diag.StatusPass}, {Name: "L0-fast-mode", Status: diag.StatusPass}}}, nil
+			Gates: []diag.GateResult{shownGate("L1-gcc", "a.c", "", ""), shownGate("L0-fast-mode", "", "a notice", "")}}, nil
 	}
 	run := func(args ...string) diag.Report {
 		r, w, _ := os.Pipe()

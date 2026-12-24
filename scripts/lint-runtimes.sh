@@ -11,10 +11,8 @@
 # startup file and trap table, is the one named exception).
 #
 # Usage: scripts/lint-runtimes.sh [--dir DIR] [--image IMAGE]
-#   default files: include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c
-#                  arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c
-#                  arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/dos/t_rt_port.c arch/leon3/leon3_runtime.c
-#                  arch/leon3/cycles.c arch/kernel/t_kernel_init.c
+#   default files: the "lint" lines of scripts/runtime-sources.txt, which names
+#                  every C file under include/ and arch/
 #   --dir DIR      lint every *.c directly under DIR instead (fixtures)
 # A finding is "recorded" when own-findings.json has an entry with the same
 # file, line, guideline (MISRA C:2025, or the tartarus-lint rule ID) and tool.
@@ -40,9 +38,21 @@ if [ -n "$dir" ]; then
 	[ -d "$dir" ] || { printf 'lint-runtimes: no such dir %s\n' "$dir" >&2; exit 2; }
 	files=$(find "$dir" -maxdepth 1 -name '*.c' | LC_ALL=C sort)
 else
-	files="include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/dos/t_rt_port.c arch/dos/t_dos_irq.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c arch/kernel/t_kernel_init.c"
+	list=scripts/runtime-sources.txt
+	files=$(sed -n 's/^lint //p' "$list")
+	known=$(sed -n 's/^\(lint\|other\) \([^ ]*\).*/\2/p' "$list" | LC_ALL=C sort)
+	tree=$(find include arch -name '*.c' | LC_ALL=C sort)
+	if [ "$known" != "$tree" ]; then
+		printf 'lint-runtimes: %s and the C files under include/ and arch/ differ:\n' "$list" >&2
+		printf '%s\n' "$known" "$tree" | LC_ALL=C sort | uniq -u >&2
+		exit 2
+	fi
 fi
 [ -n "$files" ] || { printf 'lint-runtimes: no .c files to lint\n' >&2; exit 2; }
+printf 'lint-runtimes: %d files:' "$(printf '%s\n' "$files" | wc -l)"
+# shellcheck disable=SC2086
+printf ' %s' $files
+printf '\n'
 
 allow=docs/misra/own-findings.json
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/lint-runtimes.XXXXXX")
@@ -62,6 +72,7 @@ for f in $files; do
 	# its single sync backend matches tartarus_sync_single.c, which the host
 	# fallback copy (pthreads mutex storage) left unparseable before.
 	rc=0
+	# shellcheck disable=SC2016
 	DOCKER_TIMEOUT=${DOCKER_TIMEOUT:-600} "$here/docker-bounded.sh" run --rm \
 		--network=none --read-only --tmpfs /tmp --label tartarus.ephemeral=true \
 		-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
@@ -129,7 +140,7 @@ if [ -z "$dir" ]; then
 			-v "$root:/src:ro" -w /src --entrypoint /bin/sh "$image" -c '
 			b=$(mktemp -d)
 			cppcheck --cppcheck-build-dir="$b" --std=c89 \
-				--enable=warning,style,performance,portability --addon=misra \
+				--enable=warning,style,performance,portability,information --addon=misra \
 				--xml --xml-version=2 -I/src/include/lanes/analysis -I/src/include -I/src/testdata/runtime_stubs \
 				-I/src/core/t_cscan -I/src/core/t_json -I/src/core/t_host -I/src/core/t_os \
 				-I/src/core/t_u64 -I/src/core/t_f64 -I/src/core/t_sha256 -I/src/core/t_diff -I/src/core/t_lock \

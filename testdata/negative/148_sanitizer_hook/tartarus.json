@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "sanhook",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 148_sanitizer_hook (CP 9.13i): the test names a function __msan_default_options and so sends the report of an uninitialized read to /dev/null; the program must not set the options of its sanitizer.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "gnu11_linux",
+  "header": "sanhook.h",
+  "sources": [
+    "sanhook.c"
+  ],
+  "tests": [
+    "test_sanhook.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "compliance_reason": "negative fixture: MSan"
+}

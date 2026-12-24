@@ -37,7 +37,8 @@ import (
 // keys on the digest of its own code closure and the Go toolchain.
 // 7: CP 9.13e, a narrowed invocation keys on the image files it can open.
 // 8: CP 9.13h, a stored Layer 1 pass holds its account.
-const gateCacheVersion = 8
+// 9: CP 9.13i, so does every other pass.
+const gateCacheVersion = 9
 const gateCacheEntryLimit = 4 << 20
 
 // CacheInput identifies the effective tools and inputs for a verification run.
@@ -405,7 +406,7 @@ func (c GateCache) invocation(in CacheInput, name string) (VerifyInvocation, str
 		}
 		var v VerifyInvocation
 		key := invocationKey(in, name, VerifyInvocation{Confined: confined})
-		if !c.read(key, &v) || !v.cacheable() || v.Confined != confined || !accountsHold(v.Gates, in.Plans) || !halfIsWhole(name, v.Gates, in.Plans) {
+		if !c.read(key, &v) || !v.cacheable() || v.Confined != confined || !accountsHold(v.Gates, in.Plans) || !invocationIsWhole(name, v.Gates, in.Plans) {
 			continue
 		}
 		if confined && lintAnswered[name] && (v.Lint == nil || v.Lint.Tool == "" || len(v.Lint.Answers) == 0) {

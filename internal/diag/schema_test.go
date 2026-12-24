@@ -401,3 +401,23 @@ func TestSchemaStack(t *testing.T) {
 		t.Fatal("validator accepted unknown stack property")
 	}
 }
+
+// TestNotRunStandsAtTheTop (CP 9.13i): what a gate could not look at is on the
+// screen before the first gate, and in the schema.
+func TestNotRunStandsAtTheTop(t *testing.T) {
+	rep := Report{
+		Status: StatusPass, Phase: PhaseVerify, Slice: "s",
+		Gates:  []GateResult{{Name: "L2-dos", Status: StatusSkipped, Summary: "skipped (no dos variant)"}, {Name: "L4-musl", Status: StatusPass}},
+		NotRun: []NotRun{{Gate: "L2-dos", Reason: "skipped (no dos variant)"}},
+	}
+	SortAndDedupe(&rep)
+	validateReportAgainstSchema(t, rep)
+	text := rep.FormatHuman()
+	at, gates := strings.Index(text, "NOT RUN: L2-dos: skipped (no dos variant)"), strings.Index(text, "  - ")
+	if at < 0 || gates < at {
+		t.Errorf("the gate that did not run is not above the gates:\n%s", text)
+	}
+	if rep.NotRun = nil; strings.Contains(rep.FormatHuman(), "NOT RUN") {
+		t.Error("a report in which every gate ran says that one did not")
+	}
+}

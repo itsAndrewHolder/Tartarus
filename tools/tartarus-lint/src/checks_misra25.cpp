@@ -1,4 +1,5 @@
 #include "checks_misra25.h"
+#include "slice_loc.h"
 #include "feature_macros_gen.h"
 #include "reserved_names.h"
 #include "llvm/ADT/StringExtras.h"
@@ -166,8 +167,9 @@ bool Misra25Ctx::makeLintFix(clang::CharSourceRange range,
             endLoc = after;
         }
     }
-    clang::PresumedLoc plBegin = SM.getPresumedLoc(beginLoc);
-    clang::PresumedLoc plEnd = SM.getPresumedLoc(endLoc);
+    // The lines of the real file: a fix is applied there, whatever a #line says.
+    clang::PresumedLoc plBegin = SM.getPresumedLoc(beginLoc, false);
+    clang::PresumedLoc plEnd = SM.getPresumedLoc(endLoc, false);
     if (plBegin.isInvalid() || plEnd.isInvalid()) {
         return false;
     }
@@ -214,14 +216,11 @@ void Misra25Ctx::addM25Diag(const std::string &ruleId,
                             const std::vector<LintFix> &fixes) {
     const clang::SourceManager &SM = ast.getSourceManager();
     clang::SourceLocation expLoc = SM.getExpansionLoc(loc);
-    clang::PresumedLoc PL = SM.getPresumedLoc(expLoc);
+    const clang::PresumedLoc PL = sliceLoc(SM, expLoc, cfg);
     if (PL.isInvalid()) {
         return;
     }
-    std::string file = PL.getFilename();
-    if (!isPathInSlice(file, cfg)) {
-        return;
-    }
+    const std::string file = PL.getFilename();
     LintDiagnostic d;
     d.rule_id = ruleId;
     d.severity = "error";
@@ -12236,14 +12235,11 @@ void Misra25PPCallbacks::MacroDefined(const clang::Token &macroNameTok,
     }
     const clang::SourceManager &SM = PP_.getSourceManager();
     clang::SourceLocation spellLoc = SM.getSpellingLoc(macroNameTok.getLocation());
-    clang::PresumedLoc PL = SM.getPresumedLoc(spellLoc);
+    const clang::PresumedLoc PL = sliceLoc(SM, spellLoc, Cfg_);
     if (PL.isInvalid()) {
         return;
     }
-    std::string file = PL.getFilename();
-    if (!isPathInSlice(file, Cfg_)) {
-        return;
-    }
+    const std::string file = PL.getFilename();
     Misra25PPState::MacroEvent ev;
     ev.loc = spellLoc;
     ev.name = PP_.getSpelling(macroNameTok);
@@ -12293,14 +12289,11 @@ void Misra25PPCallbacks::InclusionDirective(clang::SourceLocation hashLoc,
     }
     const clang::SourceManager &SM = PP_.getSourceManager();
     clang::SourceLocation expLoc = SM.getExpansionLoc(hashLoc);
-    clang::PresumedLoc PL = SM.getPresumedLoc(expLoc);
+    const clang::PresumedLoc PL = sliceLoc(SM, expLoc, Cfg_);
     if (PL.isInvalid()) {
         return;
     }
-    std::string srcFile = PL.getFilename();
-    if (!isPathInSlice(srcFile, Cfg_)) {
-        return;
-    }
+    const std::string srcFile = PL.getFilename();
     if (State_->filesWithCode.count(SM.getFileID(expLoc).getHashValue())) {
         State_->lateIncludes.push_back(expLoc);
     }
@@ -12350,8 +12343,7 @@ void Misra25PPCallbacks::MacroExpands(const clang::Token &macroNameTok,
         return;
     }
     const clang::SourceManager &SM = PP_.getSourceManager();
-    clang::PresumedLoc PL = SM.getPresumedLoc(loc);
-    if (PL.isInvalid() || !isPathInSlice(PL.getFilename(), Cfg_)) {
+    if (sliceLoc(SM, loc, Cfg_).isInvalid()) {
         return;
     }
     if (args) {

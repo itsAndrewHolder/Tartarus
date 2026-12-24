@@ -26,15 +26,15 @@ fail() {
 command -v python3 >/dev/null 2>&1 || fail "python3 is required for test-report-scripts.sh"
 command -v git >/dev/null 2>&1 || fail "git is required for test-report-scripts.sh"
 
-# 0. Syntax checks on both scripts under test (plus shellcheck when available).
+# 0. Syntax checks on both scripts under test and shellcheck.
 [ -f "$RF" ] || fail "missing $RF"
 [ -f "$GB" ] || fail "missing $GB"
 sh -n "$RF" || fail "sh -n failed on $RF"
 sh -n "$GB" || fail "sh -n failed on $GB"
 sh -n "$SELF" || fail "sh -n failed on $SELF"
-if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -s sh "$RF" "$GB" "$SELF" || fail "shellcheck -s sh failed"
-fi
+rc=0
+"$SCRIPT_DIR/shellcheck.sh" "$RF" "$GB" "$SELF" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || fail "shellcheck.sh ended with $rc" # 3: it did not run, and said so
 
 # --- Helpers ---------------------------------------------------------------
 RC=0
@@ -350,6 +350,7 @@ EOF
 }
 
 git_base() {
+    "$SCRIPT_DIR/strictness-inputs.sh" "$1" || fail "strictness-inputs.sh in $1"
     if ! git -C "$1" init -q -b main >/dev/null ||
         ! git -C "$1" add -A >/dev/null ||
         ! git -C "$1" -c user.name=t -c user.email=t@example.invalid \
@@ -679,6 +680,7 @@ run_rf --verify-log "$F6/in/verify.log" --image-report "$F6/in/image-report.txt"
 expect_rc 0 "T6 injection safety"
 expect_figure_block "T6 injection safety"
 [ ! -e "$SENTINEL6" ] || fail "T6: injected command executed"
+# shellcheck disable=SC2016
 expect_out_has '$(touch ' "T6 payload preserved literally on one line"
 
 # ===========================================================================
@@ -706,6 +708,7 @@ expect_rc 0 "T8 next 7.20"
 [ ! -s "$ERR_FILE" ] || { dump "T8 next 7.20"; fail "T8: expected empty stderr"; }
 
 _first=$(head -n 1 "$OUT_FILE")
+# shellcheck disable=SC2016
 _want1='/goal Complete CP 7.20: Build `t_host` on `t_os` (POSIX and UART; the Win32 fixture lands in M12).'
 if [ "$_first" != "$_want1" ]; then
     dump "T8 line 1"
@@ -943,9 +946,10 @@ if ! git -C "$F15B" add -A >/dev/null ||
         -c commit.gpgsign=false commit -qm locks >/dev/null; then
     fail "T15b: could not commit the fixture locks"
 fi
-# On main strictness-check.sh compares with the commit before (CP 9.13h).
+# strictness-check.sh compares a branch with where it left main.
+git -C "$F15B" checkout -q -b work || fail "T15b: could not make a branch"
 git -C "$F15B" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
-    commit -q --allow-empty -m next || fail "T15b: could not commit again"
+    commit -q --allow-empty -m next || fail "T15b: could not commit on the branch"
 printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$F15B/core/t_a/.tartarus-lock.json"
 printf '{"slice": "t_b", "dep_locks": {"t_a": "a2"}, "dep_refresh": {"prev_lock_digest": "b1", "moved": ["t_a"]}, "lock_digest": "b2"}\n' >"$F15B/core/t_b/.tartarus-lock.json"
 run_rf --root "$F15B"

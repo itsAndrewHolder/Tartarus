@@ -24,6 +24,8 @@
 #               source row marked "Superseded" is recorded as superseded
 #   no-catcher  a class has no catcher (status exists or planned) landing in
 #               or before gate_release, and no exception
+#   dropped     an item with the status "dropped" has no decision, or another
+#               item comes after it; it catches nothing and delivers nothing
 #   dependency  an item that needs a class lands before the class's first
 #               catcher; an item lands before an item it comes "after"
 #   superseded  an item placement or an exception cites a superseded decision
@@ -50,7 +52,13 @@
 #   deliverer   a "from" entry of a need does not exist, was dropped, moved or is
 #               only a candidate, or lands after the step that needs it
 #   item-status an item "card:<id>", or one that names its "card", is "exists"
-#               while that card is open, or "planned" while it is done
+#               while that card is open or moved, or "planned" while it is done
+#   moved       a card with the status "moved" (CP 9.13i) has no item that names
+#               it with the key "card", or two; or its item has no decision; or
+#               the item's home belongs to another release, does not name the
+#               card, or says only that the card went elsewhere
+#   unplaced    a plan file names a gate or lane ("L3-xtensa") that neither
+#               internal/gates nor an item knows
 #   criterion   an exit criterion of plan.md is served by no open card, and "met"
 #               in docs/path.json names no finished card for it
 #   guideline   a MISRA guideline that docs/misra/coverage.json does not call
@@ -77,7 +85,6 @@ SELF="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]
 [ -n "$ROOT" ] || ROOT="$(cd "$(dirname "$SELF")/.." && pwd)"
 JSON="$ROOT/docs/bug-classes.json"
 MD="$ROOT/docs/bug-classes.md"
-PATHJSON="$ROOT/docs/path.json"
 PATHMD="$ROOT/docs/path.md"
 
 command -v jq >/dev/null 2>&1 || { echo "plan-coherence: jq not found" >&2; exit 2; }
@@ -95,6 +102,7 @@ mode, root = sys.argv[1], Path(sys.argv[2])
 fails = []
 fail = lambda check, msg: fails.append(f"FAIL {check}: {msg}")
 OPEN = ("todo", "active", "blocked", "in progress")
+MOVED = "moved"
 
 
 def finish(counts=""):
@@ -219,6 +227,8 @@ def bad(ref, at):
             return "is not in docs/bug-classes.json"
         if items[name]["status"] == "candidate":
             return "is only a candidate"
+        if items[name]["status"] == "dropped":
+            return "was dropped"
         when = token(items[name]["release"])
     elif kind == "step":
         if name not in order:
@@ -275,9 +285,55 @@ for i in items.values():
     if not m and "card" not in i:
         continue
     st = status.get(i.get("card") or m[1])
-    want = {"done": "exists"}.get(st, "planned" if st in OPEN else None)
+    want = {"done": "exists"}.get(st, "planned" if st in OPEN + (MOVED,) else None)
     if i["status"] != want:
         fail("item-status", f"item {i['id']} is {i['status']}, but its card is {st or 'not in the index'}")
+
+# A card that moved has one item, and the item's home names it (CP 9.13i). A card
+# without one goes under: three lanes did, from 2026-12-12 to 2026-12-23.
+RELEASE = re.compile(r"\bv\d+\.\d+(?:\.\d+|\.x)?\b")
+MARKER = re.compile(r"\b(?:" + "|".join(map(re.escape, bugs["markers"])) + r")\b")
+
+
+def names_card(line, card):
+    """The line is about the card: a cell is its id, or it says "CP <id>"."""
+    ident = re.escape(card)
+    cells = [c.strip() for c in line.strip().strip("|").split("|")] if line.lstrip().startswith("|") else []
+    return any(re.fullmatch(r"(?:v[\d.]+ card |CP )?" + ident, c) for c in cells) or \
+        re.search(r"\bCP (?:\d+\.\d+[a-z]?(?:, | and |, and ))*" + ident + r"(?![\w]|\.\d)", line) is not None
+
+
+moved = {}
+for i in bugs["items"]:
+    if status.get(i.get("card")) == MOVED:
+        moved.setdefault(i["card"], []).append(i)
+for card in (c for c in status if status[c] == MOVED):
+    its = moved.get(card, [])
+    if len(its) != 1:
+        fail("moved", f"card {card} has moved, and " + (f"{' and '.join(i['id'] for i in its)} both name it" if its else "no item of docs/bug-classes.json names it with the key \"card\""))
+        continue
+    i = its[0]
+    if not i.get("decision"):
+        fail("moved", f"{i['id']} does not say which decision moved card {card}")
+    m = re.match(r"docs/(v[\d.]+)/", i["home"])
+    here = token(m[1]) if m else i["release"]
+    if here != i["release"]:
+        fail("moved", f"card {card}: {i['id']} lands in {i['release']}, and its home {i['home']} belongs to {here}")
+    lines = [l for l in (root / i["home"]).read_text().splitlines() if names_card(l, card)] if (root / i["home"]).is_file() else []
+    # "Returned to v0.4.1": a marker word and another release after it.
+    stays = [l for l in lines if not any(token(r) != here for m in MARKER.finditer(l) for r in RELEASE.findall(l[m.end():m.end() + 40]))]
+    if not stays:
+        fail("moved", f"card {card}: the home of {i['id']}, {i['home']}, " + ("says only that the card went elsewhere" if lines else "does not name the card"))
+
+# Every gate and lane of the plan is known to the code or has an item.
+known = {n for i in bugs["items"] for n in [i["id"].partition(":")[2]] + (i["names"] if isinstance(i.get("names"), list) else [])}
+for f in sorted((root / "internal/gates").glob("*.go")):
+    known |= set(re.findall(r'"(L[0-5]-[\w-]+)"', f.read_text()))
+for file in bugs["plan_files"]:
+    for n, line in enumerate((root / file).read_text().splitlines() if (root / file).is_file() else [], 1):
+        for x in re.findall(r"(?<![\w-])L[0-5]-[a-z0-9]+(?:-[a-z0-9]+)*(?![\w-])", line):
+            if x not in known:
+                fail("unplaced", f"{file} names {x}, which is no gate of internal/gates and no item of docs/bug-classes.json")
 
 # An open card names only files that exist, or that an open card says it makes:
 # "*(new" or "*(generated" after the path, or after a folder above it. It names a
@@ -327,7 +383,7 @@ if mode == "check":
 
 todo = [c for c in status if status[c] in OPEN]
 if mode == "check":
-    finish(f"{len(steps)} steps, {len(need_ids)} needs, {len(todo)} open cards, {len(path.get('open', []))} open questions")
+    finish(f"{len(steps)} steps, {len(need_ids)} needs, {len(todo)} open cards, {sum(st == MOVED for st in status.values())} moved cards, {len(path.get('open', []))} open questions")
 
 show = lambda ref: re.sub(r"^text:([^#]+)#(.*)$", r"`\1`: \2", ref) if ref.startswith("text:") else f"`{ref}`"
 out = ["# The path to Ambrosia and OlympOS", "",
@@ -344,6 +400,19 @@ for s in steps:
         out += ["**Open, not decided:**", ""] + [f"- {q}" for q in asked] + [""]
 out += ["## Open cards and what they serve", "", "| Card | Title | Exit criterion | Serves | Why |", "| :- | :- | :- | :- | :- |"]
 out += [f"| {c} | {title[c]} | {homes[c][0]} | `{homes[c][1]}` | {homes[c][2]} |" if c in homes else f"| {c} | {title[c]} | | | |" for c in todo]
+
+# What lands after the gate release, with the decision that put it there.
+place = {r: n for n, r in enumerate(bugs["releases"])}
+decided = {x["id"]: x for x in bugs["decisions"]}
+later = [i for i in bugs["items"] if place.get(i["release"], 0) > place.get(bugs["gate_release"], 0)
+         and i["status"] != "dropped" and (i["kind"] in ("lane", "gate") or status.get(i.get("card")) == MOVED)]
+out += ["", f"## Lanes, gates and moved cards after {bugs['gate_release']}", "",
+        "Read this list at every close: what stands here waits for a later release, and nothing else says so.", "",
+        "| Item | Card | What | Release | Decided by |", "| :- | :- | :- | :- | :- |"]
+for i in sorted(later, key=lambda i: (place[i["release"]], i["id"])):
+    by, card = decided.get(i.get("decision")), i.get("card", "")
+    ruling = f"`{by['id']}`: {by['summary']} ([source]({os.path.relpath(by['source'], 'docs')}))" if by else "**no ruling**"
+    out.append(f"| `{i['id']}` | {card} | {i.get('note') or title.get(card, '')} | {i['release']} | {ruling} |")
 print("\n".join(out))
 PY
 }
@@ -393,7 +462,7 @@ gen_md() {
 }
 
 if [ "$MODE" = write-md ]; then
-	gen_md "$JSON" >"$MD.tmp" && mv "$MD.tmp" "$MD" || { echo "plan-coherence: write-md FAILED" >&2; rm -f "$MD.tmp"; exit 1; }
+	{ gen_md "$JSON" >"$MD.tmp" && mv "$MD.tmp" "$MD"; } || { echo "plan-coherence: write-md FAILED" >&2; rm -f "$MD.tmp"; exit 1; }
 	echo "plan-coherence: wrote $MD"
 	{ path_tool md >"$PATHMD.tmp" && [ -s "$PATHMD.tmp" ] && mv "$PATHMD.tmp" "$PATHMD"; } || { echo "plan-coherence: write-md FAILED for docs/path.md (run the check for the reason)" >&2; rm -f "$PATHMD.tmp"; exit 1; }
 	echo "plan-coherence: wrote $PATHMD"
@@ -408,13 +477,15 @@ fi
 		: >"$d/src/gate.c"
 		printf '| D1 | ruled one |\n| D2 | ruled two |\n| D0 | **[Superseded by D2]** old |\n' >"$d/docs/research/decisions.md"
 		printf '## The spine\n\n| Step | When |\n| :- | :- |\n| r1 | now |\n| r2 | later |\n' >"$d/docs/research/spine.md"
+		# shellcheck disable=SC2016
 		printf 'The `lane-a` lane lands in v9.1.0.\n' >"$d/docs/rel1/draft.md"
-		printf 'Pilot uses `lane-a` from v9.1.0.\n' >"$d/docs/rel2/draft.md"
+		# shellcheck disable=SC2016
+		printf 'Pilot uses `lane-a` from v9.1.0.\n\n| 1.3 | Lane C |\n' >"$d/docs/rel2/draft.md"
 		cat >"$d/docs/bug-classes.json" <<-'EOF'
 		{"schema": 1, "gate_release": "v9.1.0", "releases": ["v9.1.0", "v9.2.0"], "release_tokens": {},
 		 "spine": {"source": "docs/research/spine.md", "rows": ["r1", "r2"]},
 		 "plan_files": ["docs/rel1/draft.md", "docs/rel2/draft.md"],
-		 "markers": ["moved"],
+		 "markers": ["moved", "Returned"],
 		 "stale_phrases": [{"text": "host port", "decision": "D1"}],
 		 "axes": {"ax": "an axis"},
 		 "decisions": [
@@ -423,15 +494,17 @@ fi
 		  {"id": "D2", "source": "docs/research/decisions.md", "anchor": "| D2 |", "summary": "two"}],
 		 "items": [
 		  {"id": "lane-a", "kind": "lane", "release": "v9.1.0", "status": "planned", "home": "src/gate.c", "decision": "D1", "names": ["lane-a"]},
-		  {"id": "pilot", "kind": "pilot", "release": "v9.2.0", "status": "planned", "home": "src/gate.c", "decision": "D1"}],
+		  {"id": "pilot", "kind": "pilot", "release": "v9.2.0", "status": "planned", "home": "src/gate.c", "decision": "D1"},
+		  {"id": "lane-c", "kind": "lane", "release": "v9.2.0", "status": "planned", "home": "docs/rel2/draft.md", "decision": "D1", "card": "1.3"}],
 		 "classes": [
 		  {"id": "C1", "axis": "ax", "definition": "a class", "catchers": [{"item": "lane-a", "how": "runs it"}], "needed_by": ["pilot"]},
 		  {"id": "C2", "axis": "ax", "definition": "an excepted class", "catchers": [], "exception": {"decision": "D2", "why": "ruled"}}],
 		 "risks": [{"id": "R1", "definition": "a risk", "owner": "lane-a", "by": "v9.1.0"}]}
 		EOF
 		printf '| E1 | it works | a test |\n' >"$d/docs/rel1/plan.md"
-		printf '| 1.1 | Build it | none | x | new | done |\n| 1.2 | Use it | 1.1 | x | new | todo |\n' >"$d/docs/rel1/index.md"
-		printf '### CP 1.1: Build it\n\n### CP 1.2: Use it\n\n| Field | Value |\n| :- | :- |\n| Serves | E1; v9.2.0.lane: it runs the lane |\n| Guidelines | Rule 2 |\n\nChange `src/gate.c` (`main`) and add `src/{use,lane}.c` *(new)* and `src/<n>_ok/` *(new)*; test `src/3_ok/a.c`.\n' >"$d/docs/rel1/M1.md"
+		printf '| 1.1 | Build it | none | x | new | done |\n| 1.2 | Use it | 1.1 | x | new | todo |\n| 1.3 | Lane C | 1.1 | x | new | moved |\n' >"$d/docs/rel1/index.md"
+		# shellcheck disable=SC2016
+		printf '### CP 1.1: Build it\n\n### CP 1.2: Use it\n\n| Field | Value |\n| :- | :- |\n| Serves | E1; v9.2.0.lane: it runs the lane |\n| Guidelines | Rule 2 |\n\nChange `src/gate.c` (`main`) and add `src/{use,lane}.c` *(new)* and `src/<n>_ok/` *(new)*; test `src/3_ok/a.c`.\n\n### CP 1.3: Lane C\n' >"$d/docs/rel1/M1.md"
 		printf '{"guidelines": [{"id": "Rule 1"}, {"id": "Rule 2"}]}\n' >"$d/docs/rel1/table.json"
 		printf '{"rows": [{"id": "Rule 1", "status": "enforced"}, {"id": "Rule 2", "status": "partial"}]}\n' >"$d/docs/rel1/coverage.json"
 		cat >"$d/docs/path.json" <<-'EOF'
@@ -468,7 +541,7 @@ if [ "$MODE" = self-test ]; then
 	}
 	run_case() {
 		local name="$1" check="$2" filter="$3" edit="${4:-}" d="$tmp/$1" out
-		cp -r "$tmp/.clean" "$d" || { echo "self-test $name: FAILED to copy the fixture"; return; }
+		cp -R "$tmp/.clean" "$d" || { echo "self-test $name: FAILED to copy the fixture"; return; }
 		if [ -n "$filter" ]; then
 			jq "$filter" "$d/docs/$table" >"$d/j.tmp" && mv "$d/j.tmp" "$d/docs/$table"
 			bash "$SELF" --root "$d" --write-md >/dev/null 2>&1
@@ -476,10 +549,10 @@ if [ "$MODE" = self-test ]; then
 		[ -n "$edit" ] && (cd "$d" && eval "$edit")
 		out="$(bash "$SELF" --root "$d" 2>&1)"
 		if [ "$check" = pass ]; then
-			if printf '%s\n' "$out" | grep -q '^plan-coherence: pass'; then echo "self-test $name: ok (clean fixture passes)"; else echo "self-test $name: FAILED (clean fixture did not pass)"; printf '%s\n' "$out" | sed 's/^/    /'; fi
+			if grep -q '^plan-coherence: pass' <<<"$out"; then echo "self-test $name: ok (clean fixture passes)"; else echo "self-test $name: FAILED (clean fixture did not pass)"; printf '%s\n' "$out" | sed 's/^/    /'; fi
 			return
 		fi
-		if printf '%s\n' "$out" | grep -q "^FAIL $check:"; then
+		if grep -q "^FAIL $check:" <<<"$out"; then
 			echo "self-test $name: ok ($(printf '%s\n' "$out" | grep -m1 "^FAIL $check:"))"
 		else
 			echo "self-test $name: FAILED (no 'FAIL $check:' line)"; printf '%s\n' "$out" | sed 's/^/    /'
@@ -489,6 +562,10 @@ if [ "$MODE" = self-test ]; then
 	expect no-catcher no-catcher '.classes[1].exception = null'
 	expect no-catcher-late no-catcher '.items[0].release = "v9.2.0"'
 	expect no-catcher-candidate no-catcher '.items[0].status = "candidate"'
+	expect no-catcher-dropped no-catcher '.items[0].status = "dropped"'
+	expect dropped-ruled pass '.items[1].status = "dropped" | .classes[0].needed_by = []'
+	expect dropped-no-decision dropped '.items[1].status = "dropped" | del(.items[1].decision)'
+	expect dropped-before dropped '.items[1].status = "dropped" | .items[2].after = ["pilot"]'
 	expect dependency dependency '.items[1].release = "v9.1.0" | .gate_release = "v9.2.0" | .items[0].release = "v9.2.0"'
 	expect after-inversion dependency '.items[1].after = ["lane-a"] | .items[1].release = "v9.1.0" | .items[0].release = "v9.2.0" | .gate_release = "v9.2.0"'
 	expect double-home-name double-home '.items += [{"id": "lane-b", "kind": "lane", "release": "v9.1.0", "status": "planned", "home": "src/gate.c", "names": ["lane-a"]}]'
@@ -523,6 +600,19 @@ if [ "$MODE" = self-test ]; then
 	expect item-names-card item-status '.items[0].card = "1.1"'
 	expect item-no-card item-status '.items += [{"id": "card:1.9", "kind": "card", "release": "v9.1.0", "status": "planned", "home": "src/gate.c"}]'
 	expect item-agrees pass '.items += [{"id": "card:1.1", "kind": "card", "release": "v9.1.0", "status": "exists", "home": "src/gate.c"}, {"id": "card:1.2", "kind": "card", "release": "v9.1.0", "status": "planned", "home": "src/gate.c"}]'
+	# Every card that moved has its item (CP 9.13i).
+	expect moved-no-item moved 'del(.items[2].card)'
+	expect moved-two-items moved '.items[1].card = "1.3"'
+	expect moved-no-decision moved 'del(.items[2].decision)'
+	expect moved-exists item-status '.items[2].status = "exists"'
+	expect moved-wrong-home moved '.items[2].home = "docs/rel1/draft.md"'
+	expect moved-other-card moved '' "sed -i 's/^| 1.3 |/| 1.33 | after 1.3 |/' docs/rel2/draft.md"
+	expect moved-went-elsewhere moved '' "sed -i 's/^| 1.3 .*/| 1.3 | Lane C | Returned to v9.1.0; the row stays |/' docs/rel2/draft.md"
+	expect moved-in-a-sentence pass '' "sed -i 's/^| 1.3 .*/The lanes of CP 1.9, 1.3 and 1.4 land here./' docs/rel2/draft.md"
+	expect moved-release moved '.items[2].home = "docs/v9.1.0/draft.md"' "mkdir -p docs/v9.1.0 && echo '| 1.3 | Lane C |' >docs/v9.1.0/draft.md"
+	expect unplaced-gate unplaced '' "printf 'The gate L4-nobody lands in v9.2.0.\\n' >>docs/rel2/draft.md"
+	expect placed-gate pass '' "mkdir -p internal/gates && echo '\"L4-nobody\"' >internal/gates/a.go && printf 'The gate L4-nobody lands in v9.2.0.\\n' >>docs/rel2/draft.md"
+	expect empty-plan-file schema '' ': >docs/rel2/draft.md'
 	# The path (CP 9.13d).
 	expect card-homeless card-home '' "sed -i '/^| Serves/d' docs/rel1/M1.md"
 	expect card-malformed card-home '' "sed -i 's/^| Serves .*/| Serves | the lane |/' docs/rel1/M1.md"
@@ -558,6 +648,7 @@ if [ "$MODE" = self-test ]; then
 	expect from-later-step deliverer '.steps[1].needs[1].from += ["step:v9.2.0"]'
 	expect from-no-text deliverer '.steps[1].needs[1].from += ["text:docs/rel1/draft.md#not there"]'
 	expect from-dropped deliverer '' "sed -i 's/lands in v9.1.0/**Dropped (x):** lands in v9.1.0/' docs/rel1/draft.md"
+	expect from-item-dropped deliverer '' "jq '.items[0].status = \"dropped\"' docs/bug-classes.json >j && mv j docs/bug-classes.json"
 	expect from-candidate deliverer '' "jq '.items[0].status = \"candidate\"' docs/bug-classes.json >j && mv j docs/bug-classes.json"
 	expect criterion-met-open criterion '.met = {"E1": "1.2"}'
 	expect criterion-met pass '.met = {"E2": "1.1"}' "printf '| E2 | it is fast | a test |\\n' >>docs/rel1/plan.md"
@@ -615,6 +706,7 @@ rows() {
 }
 
 # Checks that need only the JSON.
+# shellcheck disable=SC2016
 rows json '
 . as $d
 | ($d.releases) as $rel
@@ -631,7 +723,9 @@ rows json '
     ($d.items[] | select(($ri[.release]) == null) | "schema: item \(.id) has unknown release \(.release)"),
     ($d.items[] | select(.decision and ($dec[.decision] == null)) | "schema: item \(.id) cites unknown decision \(.decision)"),
     ($d.items[] | .id as $i | (.after // [])[] | select($it[.] == null) | "schema: item \($i) comes after unknown item \(.)"),
-    ($d.items[] | select((.status | IN("exists", "planned", "candidate")) | not) | "schema: item \(.id) has unknown status \(.status)"),
+    ($d.items[] | select((.status | IN("exists", "planned", "candidate", "dropped")) | not) | "schema: item \(.id) has unknown status \(.status)"),
+    ($d.items[] | select(.status == "dropped" and (.decision == null)) | "dropped: item \(.id) does not say which decision dropped it"),
+    ($d.items[] | .id as $i | (.after // [])[] | select($it[.] and $it[.].status == "dropped") | "dropped: \($i) comes after \(.), which was dropped"),
     ($d.classes[] | select($d.axes[.axis] == null) | "schema: class \(.id) has unknown axis \(.axis)"),
     ($d.classes[] | .id as $c | ((.catchers // []) + (.candidates // []))[] | select($it[.item] == null) | "schema: class \($c) names unknown item \(.item)"),
     ($d.classes[] | .id as $c | (.needed_by // [])[] | select($it[.] == null) | "schema: class \($c) is needed by unknown item \(.)"),
@@ -678,7 +772,7 @@ while IFS=$'\t' read -r id src anchor sup; do
 	if [ "$n" -gt 1 ]; then fail "anchor: decision $id: '$anchor' occurs $n times in $src"; continue; fi
 	line="$(grep -F -- "$anchor" "$ROOT/$src")"
 	case "$line" in
-	*'[Superseded'* | *'**Superseded'* | *'[**Superseded'*)
+	*'[Superseded'* | *'**Superseded'*)
 		[ -n "$sup" ] || fail "anchor: decision $id is marked Superseded in $src but recorded as current" ;;
 	esac
 done <"$work/anchors"
@@ -699,13 +793,14 @@ else
 fi
 
 # Plan-file scans: double homes and stale phrases, one sentence at a time.
+# shellcheck disable=SC2016
 rows names '.items[] | .release as $r | .id as $i | (.names // [])[] | [., $r, $i] | @tsv'
 rows tokens '.release_tokens // {} | to_entries[] | [.key, .value] | @tsv'
 rows markers '.markers[]'
 rows stale '.stale_phrases[]? | .text'
 rows files '.plan_files[]'
 while IFS= read -r pf; do
-	[ -f "$ROOT/$pf" ] || { fail "schema: plan file $pf does not exist"; continue; }
+	[ -s "$ROOT/$pf" ] || { fail "schema: plan file $pf does not exist or is empty"; continue; }
 	awk -v file="$pf" -v NAMES="$work/names" -v TOKENS="$work/tokens" -v MARKERS="$work/markers" -v STALE="$work/stale" '
 	BEGIN {
 		FS = "\t"
@@ -809,7 +904,7 @@ sort -u "$findings"
 classes="$(jq '.classes | length' "$JSON")"
 items="$(jq '.items | length' "$JSON")"
 if [ "$n" -eq 0 ]; then
-	echo "plan-coherence: pass ($classes classes, $items items, every class caught by $(jq -r .gate_release "$JSON") or ruled; path: $path_counts)"
+	echo "plan-coherence: pass ($classes classes, $items items, $(wc -l <"$work/anchors") decisions, $(wc -l <"$work/files") plan files, every class caught by $(jq -r .gate_release "$JSON") or ruled; path: $path_counts)"
 	exit 0
 fi
 echo "plan-coherence: FAIL ($(sort -u "$findings" | grep -c '^FAIL ') findings)"

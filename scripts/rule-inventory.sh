@@ -84,10 +84,9 @@ for d in $slices; do
 	done
 done
 if [ "$area" = runtimes ] || [ "$area" = all ]; then
-	for f in include/tartarus_runtime.c include/tartarus_rt_assert.c include/tartarus_rt_f64.c \
-		include/tartarus_sync_single.c arch/dos/tartarus_dos_runtime.c arch/dos/t_dos_fault16.c \
-		arch/dos/t_dos_fault32.c arch/dos/cycles.c arch/leon3/leon3_runtime.c arch/leon3/cycles.c \
-		arch/kernel/t_kernel_init.c; do
+	runtimes=$(sed -n 's/^lint //p' scripts/runtime-sources.txt)
+	[ -n "$runtimes" ] || { printf 'rule-inventory: scripts/runtime-sources.txt names no file\n' >&2; exit 2; }
+	for f in $runtimes; do
 		printf "echo '### .|%s'; %s --mode=pure --env=freestanding --memory=no_alloc --slice-dir=/repo --slice-name=t --slice-mode=greenfield --sized-types-header=/repo/include/lanes/analysis/tartarus_types.h --sized-types-header=/repo/include/lanes/analysis/tartarus_sys.h /repo/%s -- -std=c89 -D__NO_CTYPE -I/repo/include/lanes/analysis -I/repo/include -isystem/repo/testdata/runtime_stubs -D__interrupt= -D__far= 2>/dev/null; echo\n" \
 			"$f" "$lint" "$f" >>"$tmp/cmds.sh"
 	done

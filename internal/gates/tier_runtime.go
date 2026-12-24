@@ -48,10 +48,7 @@ func applyTierMatrix(compliance string, results []diag.GateResult, diags []diag.
 			})
 		case ModeAdvisory:
 			advisory[g.Name] = true
-			if g.Status == diag.StatusFail {
-				g.Status = diag.StatusPass
-				g.Summary = strings.TrimSpace(g.Summary + " (advisory for " + compliance + ": failure reported as warning)")
-			}
+			Baselined(&g, strings.TrimSpace(g.Summary+" (advisory for "+compliance+": failure reported as warning)"))
 			out = append(out, g)
 		default:
 			out = append(out, g)

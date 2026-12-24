@@ -321,7 +321,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13f | Refuse headers outside C89 in Tier 0, and lint what export writes | 9.13c, 9.13e | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13g | Record the size of every core on every lane | 9.13c | Andrew 2026-12-22 (CP 9.13c) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13h | Fix the known checks that pass when they saw nothing | 9.13e, 9.13f | Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8.3 (2026-12-22) | done |
-| 9.13i | Make every gate, lane, proof and script show what it looked at | 9.13h | Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8.3 (2026-12-22) | todo |
+| 9.13i | Make every gate, lane, proof and script show what it looked at | 9.13h | Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8.3 (2026-12-22) | done |
 | 9.13j | Repair the 13 cores whose code and header disagree | 9.13g, 9.13i | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13k | Add 64-bit handles to `t_pool` and `t_list` | 9.13j | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.13l | Prove by itself every function a harness can be generated for | 9.13i, 9.13k | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |

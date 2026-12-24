@@ -33,11 +33,11 @@ fail() {
     exit 1
 }
 
-# Syntax check (and shellcheck if installed on host).
+# Syntax check and shellcheck.
 sh -n "$DRIFT_SH" "$SCRIPT_DIR/test-drift-check.sh" || fail "sh -n failed"
-if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -s sh "$DRIFT_SH" "$SCRIPT_DIR/test-drift-check.sh" || fail "shellcheck failed"
-fi
+rc=0
+"$SCRIPT_DIR/shellcheck.sh" "$DRIFT_SH" "$SCRIPT_DIR/test-drift-check.sh" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || fail "shellcheck.sh ended with $rc" # 3: it did not run, and said so
 
 # Fake docker binary driven by FAKE_DOCKER_SIZE / FAKE_DOCKER_FAIL.
 FAKEBIN="$WORK/fakebin"
@@ -58,13 +58,16 @@ exit 2
 EOF
 chmod +x "$FAKEBIN/docker"
 
-# Every fixture root is a git work tree with a `main` branch: the strictness
-# edge's default base is `git merge-base HEAD main`.
+# Every fixture root is a git work tree on a branch from `main`: the strictness
+# edge's default base is `git merge-base HEAD main`. It fails on an input that
+# is empty (CP 9.13i), so strictness-inputs.sh writes one of each.
 git_base() {
+    "$SCRIPT_DIR/strictness-inputs.sh" "$1" || fail "git_base: strictness-inputs.sh in $1"
     git -C "$1" init -q -b main || fail "git_base: git init in $1"
     git -C "$1" add -A || fail "git_base: git add in $1"
     git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm base \
         || fail "git_base: cannot create base commit in $1"
+    git -C "$1" checkout -q -b work || fail "git_base: git checkout in $1"
 }
 
 make_fixture() {
@@ -258,8 +261,8 @@ EOF
 
     cat >"$dir/docs/foreign-deps.json" <<'EOF'
 {
-  "dependencies": [
-    {"id": "cppcheck", "replace_target": "v0.6.0"}
+  "entries": [
+    {"id": "cppcheck", "target_version": "v0.6.0"}
   ]
 }
 EOF
@@ -551,6 +554,7 @@ expect_line DRIFT manifest-fields "T9a missing manifest field"
 
 T9B="$WORK/t9b"
 make_fixture "$T9B"
+# shellcheck disable=SC2016
 printf '| `phantom_field` | Not in Go struct. |\n' >>"$T9B/docs/manifest.md"
 FAKE_DOCKER_SIZE=3300 run_drift "$T9B"
 expect_rc 1 "T9b extra manifest field"
@@ -710,7 +714,8 @@ mutate_file "$T16/docs/v0.4.0/STATE.md" "3 done, 2 to do" "2 done, 3 to do"
 git -C "$T16" add -A
 git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
     commit -qm "reopen 9.12" || fail "T16g: cannot commit the reopen in $T16"
-# On main the reopening itself is a loosening until the next commit (CP 9.13h).
+# Against main the reopening itself is a loosening: it is merged here.
+git -C "$T16" branch -q -f main work || fail "T16g: cannot move main in $T16"
 git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
     commit -q --allow-empty -m next || fail "T16g: cannot commit again in $T16"
 TARTARUS_STAMP_DIR=$(fresh_stamps t16g)
@@ -732,10 +737,11 @@ expect_prefix "DRIFT plan-coherence: no-catcher: C2 has no catcher in or before 
 # 17b: a plan file places an item in a second release with no marker.
 T17B="$WORK/t17b"
 make_fixture "$T17B"
+# shellcheck disable=SC2016
 printf 'The `lane-a` lane also lands in v9.2.0.\n' >>"$T17B/docs/rel2/draft.md"
 FAKE_DOCKER_SIZE=3300 run_drift "$T17B"
 expect_rc 1 "T17b double home"
-expect_prefix "DRIFT plan-coherence: double-home: lane-a (home v9.1.0) placed in v9.2.0 at docs/rel2/draft.md:2 with no marker" "T17b double home"
+expect_prefix "DRIFT plan-coherence: double-home: lane-a (home v9.1.0) placed in v9.2.0 at docs/rel2/draft.md:4 with no marker" "T17b double home"
 # 17c: no bug-class table at all is drift, never a skip.
 T17C="$WORK/t17c"
 make_fixture "$T17C"
@@ -743,5 +749,40 @@ rm "$T17C/docs/bug-classes.json"
 FAKE_DOCKER_SIZE=3300 run_drift "$T17C"
 expect_rc 1 "T17c missing table"
 expect_prefix "DRIFT plan-coherence: schema: $T17C/docs/bug-classes.json not found" "T17c missing table"
+
+# ===== Test 18: an edge with nothing to compare is drift (CP 9.13i) =====
+T18="$WORK/t18"
+nothing() { # <name> <edge> <what it says> <shell command that empties its input>
+    rm -rf "$T18"
+    make_fixture "$T18"
+    (cd "$T18" && eval "$4") || fail "T18 $1: cannot edit the fixture"
+    FAKE_DOCKER_SIZE=3300 run_drift "$T18"
+    expect_rc 1 "T18 $1"
+    expect_prefix "DRIFT $2: $3" "T18 $1"
+}
+nothing "no Cppcheck target in the ledger" roadmap-decisions "roadmap.md Cppcheck replace target v0.6.0 != foreign-deps.json None" \
+    "sed -i 's/target_version/replace_target/' docs/foreign-deps.json"
+nothing "no Cppcheck target in the roadmap" roadmap-decisions "roadmap.md v0.5.0 has no 'Cppcheck replace target" \
+    "sed -i 's/Cppcheck replace target is/Cppcheck goes in/' docs/roadmap.md"
+nothing "no ledger of foreign parts" roadmap-decisions "missing file" "rm docs/foreign-deps.json"
+nothing "no image budget" image-budget "invalid docker/image-budget.json: missing file" "rm docker/image-budget.json"
+nothing "no modes" manifest-fields "0 Mode and 2 Compliance values found" "sed -i 's/Mode\\([GBA]\\)/Kind\\1/' internal/contract/manifest.go"
+nothing "no Verify block" verify-globs "no card in docs/v0.4.0/checkpoints has a Verify block" "sed -i 's/^\\*\\*Verify/Verify/' docs/v0.4.0/checkpoints/M*.md"
+nothing "no milestones" index-headings "index.md has no milestone heading" "sed -i 's/^## M/### M/' docs/v0.4.0/checkpoints/index.md"
+nothing "a card that nobody reads" timing-wording "2 todo cards read, index.md has 3" "sed -i 's/^### CP 9.12:/### CP 9.12 -/' docs/v0.4.0/checkpoints/M9.md"
+nothing "no gate sources" strictness "NOTHING READ gate sources" "rm -r internal/gates"
+
+# 18b: what the strictness check says when it has nothing to say is no pass.
+mkdir -p "$WORK/t18b/scripts" || fail "T18b: mkdir"
+cp "$SCRIPT_DIR/drift-check.sh" "$SCRIPT_DIR/plan-coherence.sh" "$SCRIPT_DIR/trailing-verify.sh" "$WORK/t18b/scripts/" || fail "T18b: copy"
+rm -rf "$T18"
+make_fixture "$T18"
+for x in "|nothing" "echo READ 9 tables|READ 9 tables"; do
+    { printf '#!/bin/sh\n%s\n' "${x%%|*}" >"$WORK/t18b/scripts/strictness-check.sh" && chmod +x "$WORK/t18b/scripts/strictness-check.sh"; } || fail "T18b: stub"
+    RC=0
+    OUT=$(PATH="$FAKEBIN:$PATH" FAKE_DOCKER_SIZE=3300 "$WORK/t18b/scripts/drift-check.sh" --root "$T18" 2>"$WORK/err") || RC=$?
+    expect_rc 1 "T18b ${x#*|}"
+    expect_prefix "DRIFT strictness: cannot run (exit 0, and it says '${x#*|}')" "T18b ${x#*|}"
+done
 
 printf '%s\n' 'drift-check: all tests passed'

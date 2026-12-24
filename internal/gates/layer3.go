@@ -15,12 +15,15 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 )
 
+// leon3Arch names the runs of the bare-metal lane in L4-diff-exec.
+const leon3Arch = "sparc32-leon3"
+
 var leon3TrapRe = regexp.MustCompile(`T_LEON3_TRAP:([A-Za-z0-9_]+)`)
 
 // sparc32Gate is the 32-bit SPARC lane a slice has: the bare-metal LEON3 for
 // a freestanding slice, the hosted user-mode lane for every other.
 func sparc32Gate(m *contract.Manifest) string {
-	if m.Env == "freestanding" {
+	if m.Env == "freestanding" || m.Env == "kernel" && m.EffectiveCompliance() != contract.CompliancePortable {
 		return "L3-sparc-leon3"
 	}
 	return "L3-sparc-user"
@@ -30,42 +33,35 @@ func sparc32Gate(m *contract.Manifest) string {
 //   - freestanding: bare-metal LEON3 (qemu-system-sparc -M leon3_generic)
 //   - hosted: qemu-sparc32plus user-mode against 32-bit SPARC glibc
 func RunLayer3SPARC(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
-	gateName := sparc32Gate(m)
-	if m.Triage == "foreign_quarantine" {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:    gateName,
-				Status:  diag.StatusSkipped,
-				Summary: "skipped (foreign_quarantine thin shell)",
-			},
-		}, []TraceResult{{Gate: gateName, Arch: "sparc32", Skipped: true}}
-	}
-	sparcLane := lanes.LaneSPARCUser
 	if m.Env == "freestanding" {
-		sparcLane = lanes.LaneLeon3Bare
+		return runSPARCPrograms(sliceDir, m, sizes, sparc32Gate(m), lanes.LaneLeon3Bare, func(sz *sizeRun, p testProgram, suffix string) (gateOutput, TraceResult) {
+			return runSPARCLeon3(ctx, sliceDir, m, sz, p, suffix)
+		})
 	}
-	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, sparcLane)) == 0 {
-		o, tr := asmSkip(gateName, "sparc", "sparc32")
-		return o, []TraceResult{tr}
-	}
-	// CP 7.13b: one build and run per test program the lane selects.
-	run := runSPARCUser
-	if m.Env == "freestanding" {
-		run = runSPARCLeon3
-	}
-	progs := sizes.programs(testPrograms(sliceDir, m, sparcLane))
-	outs := make([]gateOutput, len(progs))
+	return runSPARCPrograms(sliceDir, m, sizes, sparc32Gate(m), lanes.LaneSPARCUser, func(sz *sizeRun, p testProgram, suffix string) (gateOutput, TraceResult) {
+		return runSPARCUser(ctx, sliceDir, m, sz, p, suffix)
+	})
+}
+
+// runSPARCPrograms builds and runs each test program that the lane selects
+// (CP 7.13b) for one SPARC gate.
+func runSPARCPrograms(sliceDir string, m *contract.Manifest, sizes *sizeRun, gate, lane string,
+	run func(*sizeRun, testProgram, string) (gateOutput, TraceResult)) (gateOutput, []TraceResult) {
 	var traces []TraceResult
-	for i, p := range progs {
-		sz := sizes
-		if i > 0 {
-			sz = nil // one size row per lane: the first program's
+	return settled(gate, sliceDir, m, func() gateOutput {
+		progs := sizes.programs(testPrograms(sliceDir, m, lane))
+		outs := make([]gateOutput, len(progs))
+		for i, p := range progs {
+			sz := sizes
+			if i > 0 {
+				sz = nil // one size row per lane: the first program's
+			}
+			out, tr := run(sz, p, progSuffix(i))
+			outs[i] = out.ran(programItem(sliceDir, p))
+			traces = append(traces, labelTraces(p, tr)...)
 		}
-		out, tr := run(ctx, sliceDir, m, sz, p, progSuffix(i))
-		outs[i] = out
-		traces = append(traces, labelTraces(p, tr)...)
-	}
-	return mergeProgramOutputs(gateName, progs, outs), traces
+		return mergeProgramOutputs(gate, progs, outs)
+	}), traces
 }
 
 // assembleSPARC (CP 3.4) assembles the assembly lane links (its `.sparc.S`
@@ -92,7 +88,7 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, la
 				Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: res.Duration.Milliseconds(), Summary: "assembly failed"},
 				Diags: []diag.Diagnostic{{
 					Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
-					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+					Severity: "error", File: filepath.Base(src), Message: res.words(res.Stderr),
 				}},
 			}, TraceResult{Gate: gateName, Arch: archName}
 		}
@@ -106,7 +102,7 @@ func assembleSPARC(ctx context.Context, sliceDir, tmpDir, gateName, archName, la
 
 func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
 	const gateName = "L3-sparc-leon3"
-	const archName = "sparc32-leon3"
+	const archName = leon3Arch
 
 	tmpDir, err := mkdirTempFixed("tartarus-l3-leon3")
 	if err != nil {
@@ -143,7 +139,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: asmRes.Duration.Milliseconds(), Summary: "crt0.S assembly failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-ASM",
-				Severity: "error", Message: strings.TrimSpace(asmRes.Stderr),
+				Severity: "error", Message: asmRes.words(asmRes.Stderr),
 			}},
 		}, TraceResult{Gate: gateName, Arch: archName}
 	}
@@ -190,7 +186,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{
 				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-COMPILE",
-				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+				Severity: "error", Message: compRes.words(compRes.Stderr),
 			}}
 		}
 		return gateOutput{
@@ -314,7 +310,7 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 	return gateOutput{
 		Gate: diag.GateResult{
 			Name:       gateName,
-			Status:     diag.StatusPass,
+			Status:     statusRan,
 			DurationMs: totalMs,
 			Summary:    "bare-metal LEON3 trap-checked",
 		},
@@ -327,7 +323,6 @@ func runSPARCLeon3(ctx context.Context, sliceDir string, m *contract.Manifest, s
 type sparcUserTarget struct {
 	gate     string   // verify gate name
 	arch     string   // trace arch of a run
-	skipArch string   // trace arch of a skipped gate
 	lane     string   // registry lane
 	asmArch  string   // assembly token (the lane's asm_arch)
 	machine  []string // compiler flags that select the ABI
@@ -339,7 +334,7 @@ type sparcUserTarget struct {
 
 // sparcUser32 is L3-sparc-user: 32-bit SPARC V8 glibc under qemu-sparc32plus.
 var sparcUser32 = sparcUserTarget{
-	gate: "L3-sparc-user", arch: "sparc32-glibc", skipArch: "sparc32", lane: lanes.LaneSPARCUser, asmArch: "sparc",
+	gate: "L3-sparc-user", arch: "sparc32-glibc", lane: lanes.LaneSPARCUser, asmArch: "sparc",
 	machine: []string{"-m32", "-mcpu=v8"}, cflags: sparcUserCFlags,
 	emulator: "qemu-sparc32plus", sysroot: DefaultSPARC32Sysroot, bin: "sparc32_test",
 }
@@ -354,7 +349,7 @@ const sparc64FreestandingReason = "skipped (hosted lane: a freestanding slice ha
 // sparcUser64 is L3-sparc64-user (CP 7.13e): 64-bit SPARC V9 glibc under
 // qemu-sparc64, the first lane that is both LP64 and big-endian.
 var sparcUser64 = sparcUserTarget{
-	gate: sparc64UserGate, arch: "sparc64-glibc", skipArch: "sparc64", lane: lanes.LaneSPARC64User, asmArch: "sparc64",
+	gate: sparc64UserGate, arch: "sparc64-glibc", lane: lanes.LaneSPARC64User, asmArch: "sparc64",
 	machine: []string{"-m64"}, cflags: sparc64UserCFlags,
 	emulator: "qemu-sparc64", sysroot: DefaultSPARC64Sysroot, bin: "sparc64_test",
 }
@@ -364,34 +359,9 @@ var sparcUser64 = sparcUserTarget{
 // 32-bit one. A freestanding slice skips with the reason: its SPARC lane
 // is the bare-metal LEON3.
 func RunLayer3SPARC64(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
-	t := sparcUser64
-	skip := func(summary string) (gateOutput, []TraceResult) {
-		return gateOutput{Gate: diag.GateResult{Name: t.gate, Status: diag.StatusSkipped, Summary: summary}},
-			[]TraceResult{{Gate: t.gate, Arch: t.skipArch, Skipped: true}}
-	}
-	if m.Triage == "foreign_quarantine" {
-		return skip("skipped (foreign_quarantine thin shell)")
-	}
-	if m.Env == "freestanding" {
-		return skip(sparc64FreestandingReason)
-	}
-	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, t.lane)) == 0 {
-		o, tr := asmSkip(t.gate, t.asmArch, t.skipArch)
-		return o, []TraceResult{tr}
-	}
-	progs := sizes.programs(testPrograms(sliceDir, m, t.lane))
-	outs := make([]gateOutput, len(progs))
-	var traces []TraceResult
-	for i, p := range progs {
-		sz := sizes
-		if i > 0 {
-			sz = nil // one size row per lane: the first program's
-		}
-		out, tr := runSPARCUserOn(ctx, t, sliceDir, m, sz, p, progSuffix(i))
-		outs[i] = out
-		traces = append(traces, labelTraces(p, tr)...)
-	}
-	return mergeProgramOutputs(t.gate, progs, outs), traces
+	return runSPARCPrograms(sliceDir, m, sizes, sparcUser64.gate, sparcUser64.lane, func(sz *sizeRun, p testProgram, suffix string) (gateOutput, TraceResult) {
+		return runSPARC64User(ctx, sliceDir, m, sz, p, suffix)
+	})
 }
 
 func runSPARCUser(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram, suffix string) (gateOutput, TraceResult) {
@@ -448,7 +418,7 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 		if len(ds) == 0 {
 			ds = []diag.Diagnostic{{
 				Gate: gateName, Tool: "sparc64-linux-gnu-gcc", RuleID: "T-L3-SPARC-COMPILE",
-				Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+				Severity: "error", Message: compRes.words(compRes.Stderr),
 			}}
 		}
 		return gateOutput{
@@ -462,11 +432,13 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 		return measuredOnly(gateName, compRes.Duration.Milliseconds()), TraceResult{Gate: gateName, Arch: archName}
 	}
 
-	rRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
+	calls := binPath + ".calls"
+	run := execSpec{ // CP 8.21e: keyed by the linked program
 		gate: gateName, step: "l3-user", timeout: ArchTimeout, dir: tmpDir, bin: t.emulator,
-		args:  []string{"-L", t.sysroot, binPath},
-		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
-	})
+		args:  []string{"-strace", "-D", calls, "-L", t.sysroot, binPath},
+		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}}, outputs: []string{calls}, calls: calls,
+	}
+	rRes := runExec(ctx, run)
 	totalMs := compRes.Duration.Milliseconds() + rRes.Duration.Milliseconds()
 	if rRes.TimedOut {
 		return gateOutput{
@@ -481,7 +453,7 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 	trace := TraceResult{
 		Gate:        gateName,
 		Arch:        archName,
-		Ran:         true,
+		Ran:         rRes.endedItself() && (rRes.Signaled || run.endedAs(rRes.ExitCode)),
 		ExitCode:    rRes.ExitCode,
 		DiffLines:   ExtractDiffLines(rRes.Stdout),
 		PagingState: parsePagingState(rRes.Stdout),
@@ -524,14 +496,18 @@ func runSPARCUserOn(ctx context.Context, t sparcUserTarget, sliceDir string, m *
 		}, trace
 	}
 
-	return gateOutput{
+	out := gateOutput{
 		Gate: diag.GateResult{
 			Name:       gateName,
-			Status:     diag.StatusPass,
+			Status:     statusRan,
 			DurationMs: totalMs,
 			Summary:    t.emulator + " glibc",
 		},
-	}, trace
+	}
+	if !run.endedAs(rRes.ExitCode) {
+		out.lost = []string{fmt.Sprintf("%s exited %d and lists no exit_group(%d) of the program", t.emulator, rRes.ExitCode, rRes.ExitCode)}
+	}
+	return out, trace
 }
 
 // leon3CFlags are the C flags of the bare-metal LEON3 build (L3-sparc-leon3),

@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -220,13 +221,38 @@ type execSpec struct {
 	derived map[string][]string
 	// outputs are files the run writes that the gate reads afterwards.
 	outputs []string
+	// calls is the file, if any, in which a user-mode emulator lists the
+	// program's system calls. Of it the run keeps the line of the program's end.
+	calls string
 	// pinned gives an input's identity outright (a kernel initramfs: the
 	// archive with each program's loaded image in place of its bytes).
 	pinned map[string]string
 }
 
 func (s execSpec) direct(ctx context.Context) cmdResult {
-	return runCmd(ctx, s.timeout, s.env, s.dir, s.bin, s.args...)
+	res := runCmd(ctx, s.timeout, s.env, s.dir, s.bin, s.args...)
+	if s.calls != "" {
+		raw, _ := os.ReadFile(s.calls)
+		if err := os.WriteFile(s.calls, exitCallRe.Find(raw), 0o600); err != nil {
+			res.Err, res.ExitCode = err, -1
+		}
+	}
+	return res
+}
+
+// exitCallRe is the system call that ends a program, as qemu's -strace lists it.
+var exitCallRe = regexp.MustCompile(`(?m)^\d+ exit_group\((-?\d+)\)$`)
+
+// endedAs reports whether the program itself ended with code, by the list of
+// its system calls: an emulator that ran nothing has none (CP 9.13i).
+func (s execSpec) endedAs(code int) bool {
+	raw, err := os.ReadFile(s.calls)
+	m := exitCallRe.FindSubmatch(raw)
+	if err != nil || m == nil {
+		return false
+	}
+	said, err := strconv.Atoi(string(m[1]))
+	return err == nil && said&0xff == code
 }
 
 // runExec runs one program through the session: an exact key replays the

@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -13,7 +14,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/itsAndrewHolder/Tartarus/docs"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
@@ -25,8 +25,13 @@ import (
 //     starts, from the manifest and the sources and never from a result;
 //   - the account holds what the ended tool shows that it looked at.
 //
-// Only account.settle says "pass", and only when the two are equal. A wrapper
-// returns a verdict, which has findings and no way to say it.
+// Only account.conclude says "pass", and only when the two are equal. A wrapper
+// of Layer 1 returns a verdict, which has findings and no way to say it; a lane,
+// a proof or a comparison returns its parts, which "ran" (CP 9.13i).
+
+// statusRan is how one part of a gate ends well: a program, a lane, a pair. It
+// is no result of a gate, and a report that holds it is refused.
+const statusRan = "ran"
 
 // accountRule is the finding of a gate that cannot show what it looked at.
 const accountRule = diag.AccountRuleID
@@ -40,34 +45,38 @@ type gatePlan struct {
 	none string
 	// idle: with nothing eligible the gate does not run, and says "skipped".
 	idle bool
+	// unmet says what the slice has for this gate that it cannot look at: no
+	// one wrote the harness, or the assembly for that CPU. It stands at the top
+	// of the report (diag.Report.NotRun) and is no failure.
+	unmet []string
+	// excuse is how the reason starts that a tool may give for not judging the
+	// slice, where a ruling allows that. Such a skip stands at the top too.
+	excuse string
+	// reads are the files of the slice that a compiler may open beside the
+	// items; nil when nobody planned them.
+	reads []string
 }
 
-// withoutAccount are the gates that still say "pass" without an account, from
-// docs/gates-without-account.json. A gate of the catalogue has a plan or stands
-// there (TestEveryGateHasAPlanOrIsListed), and the list can only shrink
-// (scripts/strictness-check.sh).
-var withoutAccount = sync.OnceValue(func() map[string]bool {
-	var doc struct {
-		Entries []struct {
-			Note string `json:"note"` // the gate, as scripts/check-shrink-only.sh counts it
-		} `json:"entries"`
-	}
-	if err := json.Unmarshal(docs.GatesWithoutAccount, &doc); err != nil {
-		panic("docs/gates-without-account.json: " + err.Error())
-	}
-	set := make(map[string]bool, len(doc.Entries))
-	for _, e := range doc.Entries {
-		set[e.Note] = true
-	}
-	return set
-})
+func idlePlan(reason string) gatePlan { return gatePlan{none: reason, idle: true} }
+
+// openPlan is idlePlan for a slice that does have something for the gate.
+func openPlan(reason string) gatePlan {
+	return gatePlan{none: reason, idle: true, unmet: []string{reason}}
+}
+
+// excused reports a skip that the plan allows its tool.
+func (p gatePlan) excused(g diag.GateResult) bool {
+	return p.excuse != "" && g.Status == diag.StatusSkipped && strings.HasPrefix(g.Summary, p.excuse)
+}
 
 // onlyFails are the gates that a report names only when they failed. A pass of
 // one is a new check under an old name.
-var onlyFails = map[string]bool{"L4-setup": true}
+var onlyFails = map[string]bool{
+	"L0-circuit-breaker": true, "L0-contract-lock": true, "L0-deps": true, "L0-lock": true, "L0-manifest": true,
+	"L0-ratchet-policy": true, "L0-sandbox": true, "L0-setup": true, "L0-state": true, "L0-version": true, "L4-setup": true,
+}
 
-// requireAccounts fails every gate that passed without an account although it
-// is not on the list. With plans, those of the gates that belong in this
+// requireAccounts fails every gate that passed without an account. With plans, those of the gates that belong in this
 // report, it also fails one whose result is not the answer to its plan, and one
 // that is missing. Before the tier matrix, which turns a failure of an advisory
 // gate into a pass of another kind.
@@ -82,12 +91,14 @@ func requireAccounts(rep *diag.Report, plans map[string]gatePlan) {
 		reported[g.Name] = true
 		plan, planned := plans[g.Name]
 		switch {
-		case g.Status == diag.StatusFail || withoutAccount()[g.Name]:
+		case g.Status == diag.StatusFail:
 			continue
 		case planned && !plan.keptBy(g):
 			refuse(g.Name, "says "+strconv.Quote(g.Status)+", which is not the answer to its plan")
 		case !planned && g.Status == diag.StatusPass && (g.Account == nil || plans != nil):
 			refuse(g.Name, "says that it passed, but not what it looked at")
+		case g.Status == statusRan, onlyFails[g.Name] && g.Status == diag.StatusPass:
+			refuse(g.Name, "says "+strconv.Quote(g.Status)+", which it cannot")
 		default:
 			continue
 		}
@@ -101,14 +112,19 @@ func requireAccounts(rep *diag.Report, plans map[string]gatePlan) {
 	}
 }
 
+// RequireAccounts is the last look at a report before it is printed, whatever
+// made it: a gate that says "pass" without saying what it looked at fails it.
+func RequireAccounts(rep *diag.Report) {
+	requireAccounts(rep, nil)
+	if rep.Status == diag.StatusPass && slices.ContainsFunc(rep.Gates, func(g diag.GateResult) bool { return g.Status == diag.StatusFail }) {
+		rep.Status = diag.StatusFail
+	}
+}
+
 // accountsHold reports whether stored results are still the answer to today's
-// plans: a gate that has a plan needs an account that equals it, and any other
-// gate has to be on the list.
+// plans.
 func accountsHold(gs []diag.GateResult, plans map[string]gatePlan) bool {
 	for _, g := range gs {
-		if withoutAccount()[g.Name] {
-			continue
-		}
 		if plan, ok := plans[g.Name]; !ok || !plan.keptBy(g) {
 			return false
 		}
@@ -137,15 +153,39 @@ func reportHolds(gs []diag.GateResult, plans map[string]gatePlan, tier string) b
 // planned gate is in the half "layer1".
 var layer1ToolGates = map[string]bool{"L1-gcc": true, "L1-clang": true, "L1-clang-tidy": true, "L1-cppcheck-misra": true, "L1-c23-forward": true}
 
-// halfIsWhole reports whether a stored half of Layer 1 has every gate that
-// today's plans expect in it. The inventory of a GNU slice is in neither: it is
-// made for every report (verify.go). Any other invocation has no plan yet.
-func halfIsWhole(invocation string, gs []diag.GateResult, plans map[string]gatePlan) bool {
-	if invocation != verifyInvocationNames[cacheLayer1Tools] && invocation != verifyInvocationNames[cacheLayer1] {
-		return true
+// invocationOf is the stored invocation that makes a gate. The inventory of a
+// GNU slice and the two gates that are built from the lanes are in none: they
+// are made for every report (verify.go).
+func invocationOf(gate string) int {
+	switch gate {
+	case gnuInventoryGate, sizeGate, diffGate:
+		return -1
+	case coreLockGate:
+		return cacheCoreLock
+	case execOracleGateName:
+		return cacheExecOracle
+	case kernelGate:
+		return cacheLayer3Kernel
+	case sparc64UserGate:
+		return cacheLayer3SPARC64
 	}
-	for gate := range plans {
-		if gate != gnuInventoryGate && layer1ToolGates[gate] == (invocation == verifyInvocationNames[cacheLayer1Tools]) &&
+	if layer1ToolGates[gate] {
+		return cacheLayer1Tools
+	}
+	for prefix, i := range map[string]int{"L1-": cacheLayer1, "L2-": cacheLayer2, "L3-": cacheLayer3, "L4-": cacheLayer4, "L5-": cacheLayer5} {
+		if strings.HasPrefix(gate, prefix) {
+			return i
+		}
+	}
+	return -1
+}
+
+// invocationIsWhole reports whether a stored invocation has every gate that
+// today's plans expect in it. One that has nothing to look at is not asked for:
+// the report adds the idle one of a C++ slice's two 32-bit SPARC gates.
+func invocationIsWhole(invocation string, gs []diag.GateResult, plans map[string]gatePlan) bool {
+	for gate, plan := range plans {
+		if i := invocationOf(gate); i >= 0 && verifyInvocationNames[i] == invocation && !plan.idle &&
 			!slices.ContainsFunc(gs, func(g diag.GateResult) bool { return g.Name == gate }) {
 			return false
 		}
@@ -180,7 +220,7 @@ func (p gatePlan) keptBy(g diag.GateResult) bool {
 	if p.idle {
 		return g.Status == newAccount(g.Name, "", p).result(nil).Gate.Status
 	}
-	return g.Status == diag.StatusPass && g.Account != nil && *g.Account == *p.record()
+	return p.excused(g) || g.Status == diag.StatusPass && g.Account != nil && *g.Account == *p.record()
 }
 
 // account collects what the tool of one gate shows that it looked at.
@@ -190,8 +230,16 @@ type account struct {
 
 	mu   sync.Mutex
 	seen map[string]bool
-	// lost says why something was not looked at, for the finding.
-	lost []string
+	// own are the files of the slice, for ownName.
+	ownOnce sync.Once
+	own     []ownFile
+	// lost says what was not looked at; hints, why that may be.
+	lost, hints []string
+}
+
+type ownFile struct {
+	name string
+	info os.FileInfo
 }
 
 func newAccount(gate, sliceDir string, plan gatePlan) *account {
@@ -207,7 +255,7 @@ func (a *account) saw(items ...string) {
 	}
 }
 
-// missed notes why something could not be looked at.
+// missed enters something that could not be looked at, which fails the gate.
 func (a *account) missed(why string) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -273,23 +321,145 @@ func (v verdict) because(err error) verdict {
 	return v
 }
 
-// compiled is the verdict of a compiler's syntax check. Silence and exit 0 are
-// its way to say "no error" for every file it was started with; anything it
-// prints beside exit 0 is no answer that we know.
-func (a *account) compiled(tool, rule, summary string, res cmdResult) verdict {
-	v := verdict{summary: summary, ms: res.Duration.Milliseconds()}
-	if res.broken() || res.ExitCode != 0 {
-		v.failed, v.diags = true, buildDiags(a.gate, tool, rule, res)
-		return v
+// compiled is the verdict of a compiler's syntax check of files, each in a call
+// of its own that also writes which files it read (-MD -MF, CP 9.13i: one call
+// for all of them leaves the list of the last). That list is what the account
+// takes, so a compiler that says nothing has to show that it read the file. It
+// also takes any other file of the slice on a list that nobody planned: a
+// header that no gate for text looks at. What a compiler prints beside exit 0
+// is no answer that we know. The calls together have the time that the one call
+// had: a slice may not take longer because it has more files.
+func (a *account) compiled(ctx context.Context, tool, bin, rule, summary string, args, files []string) verdict {
+	v := verdict{summary: summary}
+	dir, err := os.MkdirTemp("", "tartarus-reads-*")
+	if err != nil {
+		return a.fault(tool, rule, err.Error(), err.Error())
 	}
-	if said := strings.TrimSpace(res.Stdout + res.Stderr); said != "" {
-		a.missed(tool + " ended without an error but said: " + firstLine(said))
-		return v
+	defer os.RemoveAll(dir)
+	runs := make([]cmdResult, len(files))
+	var wg sync.WaitGroup
+	for i, f := range files {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			own := append(slices.Clone(args), "-MD", "-MF", filepath.Join(dir, strconv.Itoa(i)+".d"), f)
+			runs[i] = runCmd(ctx, CompileTimeout, nil, a.sliceDir, bin, own...)
+		}()
 	}
-	for _, tu := range res.translationUnits() {
-		a.saw(a.file(tu))
+	wg.Wait()
+	for i, res := range runs {
+		v.ms += res.Duration.Milliseconds()
+		if res.broken() || res.ExitCode != 0 {
+			v.failed = true
+			v.diags = append(v.diags, buildDiags(a.gate, tool, rule, res)...)
+			continue
+		}
+		if said := strings.TrimSpace(res.Stdout + res.Stderr); said != "" {
+			a.missed(tool + " ended without an error but said: " + firstLine(said))
+			continue
+		}
+		a.read(files[i], filepath.Join(dir, strconv.Itoa(i)+".d"))
+	}
+	if limit := compileLimit; !v.failed && v.ms > limit.Milliseconds() {
+		markCacheInterruption(ctx)
+		slow := a.fault(tool, rule, "timeout", fmt.Sprintf("%s took %d ms for %d files; all of them together have %s", tool, v.ms, len(files), limit))
+		slow.ms = v.ms
+		return slow
 	}
 	return v
+}
+
+var compileLimit = CompileTimeout // a test lowers it
+
+// read enters what a compiler's own list says that it read for file.
+func (a *account) read(file, list string) {
+	names, err := dependencies(list)
+	if err != nil {
+		a.missed(err.Error())
+		return
+	}
+	if !slices.Contains(names, file) {
+		a.missed("the compiler's list of the files that it read has no " + a.file(file))
+		return
+	}
+	a.saw(a.file(file))
+	for _, name := range names {
+		item := a.file(name)
+		if a.plan.reads != nil && (filepath.IsAbs(item) || strings.HasPrefix(item, "../")) {
+			item = a.ownName(item)
+		}
+		if a.plan.reads == nil || filepath.IsAbs(item) || strings.HasPrefix(item, "../") {
+			continue
+		}
+		if _, known := slices.BinarySearch(a.plan.reads, item); !known {
+			a.saw(item)
+			a.missed("no gate for the text of the slice knows that the compiler reads " + item)
+		}
+	}
+}
+
+// ownName is the slice's own name of a file that was read under another one,
+// such as /proc/self/cwd/x.h (CP 9.13i); a file outside the slice keeps its name.
+func (a *account) ownName(path string) string {
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(a.sliceDir, path)
+	}
+	read, err := os.Stat(path)
+	if err != nil {
+		return path
+	}
+	a.ownOnce.Do(func() {
+		_ = filepath.WalkDir(a.sliceDir, func(own string, d os.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if info, err := os.Stat(own); err == nil {
+					a.own = append(a.own, ownFile{a.file(own), info})
+				}
+			}
+			return nil
+		})
+	})
+	for _, own := range a.own {
+		if os.SameFile(read, own.info) {
+			return own.name
+		}
+	}
+	return path
+}
+
+// dependencies are the files of a rule that a compiler wrote with -MF, as make
+// reads them: "\" before a line's end joins lines, before a space or "#" it
+// keeps them in the name, and "$$" is one "$".
+func dependencies(path string) ([]string, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	_, list, ok := strings.Cut(strings.ReplaceAll(string(raw), "\\\n", " "), ": ")
+	if !ok {
+		return nil, fmt.Errorf("%s: no rule of make", filepath.Base(path))
+	}
+	list, _, _ = strings.Cut(list, "\n") // -MP would add more rules
+	var names []string
+	var name strings.Builder
+	end := func() {
+		if name.Len() > 0 {
+			names = append(names, name.String())
+			name.Reset()
+		}
+	}
+	for i := 0; i < len(list); i++ {
+		switch c := list[i]; {
+		case c == '\\' && i+1 < len(list) && strings.IndexByte(" #", list[i+1]) >= 0, c == '$' && i+1 < len(list) && list[i+1] == '$':
+			i++
+			name.WriteByte(list[i])
+		case c == ' ' || c == '\t':
+			end()
+		default:
+			name.WriteByte(c)
+		}
+	}
+	end()
+	return names, nil
 }
 
 func firstLine(text string) string {
@@ -309,37 +479,106 @@ func (a *account) readText(item, path string) (string, bool) {
 	return string(raw), true
 }
 
-// settle turns a wrapper's verdict into the gate's result. It is the only
-// place that says "pass" for a gate with a plan.
+// settle turns the verdict of a Layer 1 wrapper into the gate's result.
 func (a *account) settle(v verdict) gateOutput {
 	out := gateOutput{
-		Gate:      diag.GateResult{Name: a.gate, Status: diag.StatusFail, DurationMs: v.ms, Summary: v.summary},
+		Gate:      diag.GateResult{Name: a.gate, Status: statusRan, DurationMs: v.ms, Summary: v.summary},
 		Diags:     append(v.diags, v.records...),
 		LockOrder: v.lockOrder, Stack: v.stack,
 	}
 	if v.failed || slices.ContainsFunc(v.diags, blocksLayer1) {
-		return out
+		out.Gate.Status = diag.StatusFail
 	}
-	if why := a.gap(); why != "" {
-		out.Diags = append(out.Diags, diag.Diagnostic{
-			Gate: a.gate, Tool: "tartarus", RuleID: accountRule, Severity: "error",
-			Message: fmt.Sprintf("%s has no finding, but it cannot show that it looked at everything: %s", a.gate, why),
-		})
-		return out
+	out = a.conclude(out)
+	if len(v.diags) == 0 && out.Gate.Status == diag.StatusFail {
+		out.Gate.Account = nil // the tool ended badly and gave no finding that says how
 	}
-	out.Gate.Status, out.Gate.Account = diag.StatusPass, a.plan.record()
 	return out
+}
+
+// conclude gives the parts of a gate its result. It is the only place that says
+// "pass" for a gate: when every part ran and together they are the plan.
+func (a *account) conclude(out gateOutput) gateOutput {
+	a.saw(out.seen...)
+	for _, why := range out.lost {
+		a.missed(why)
+	}
+	a.hints = out.hints
+	out.seen, out.lost, out.hints = nil, nil, nil
+	why := a.gap()
+	if out.Gate.Status == diag.StatusFail || a.plan.excused(out.Gate) {
+		if why == "" && out.Gate.Status == diag.StatusFail {
+			// It looked at everything: only then can its findings be old ones
+			// that a baseline holds (Baselined).
+			out.Gate.Account = a.plan.record()
+		}
+		return out
+	}
+	if why == "" && out.Gate.Status == statusRan {
+		out.Gate.Status, out.Gate.Account = diag.StatusPass, a.plan.record()
+		return out
+	}
+	if out.Gate.Status != statusRan {
+		why = strings.Trim("it says "+strconv.Quote(out.Gate.Status)+" ("+out.Gate.Summary+"); "+why, "; ")
+	}
+	out.Gate.Status = diag.StatusFail
+	out.Diags = append(out.Diags, diag.Diagnostic{
+		Gate: a.gate, Tool: "tartarus", RuleID: accountRule, Severity: "error",
+		Message: fmt.Sprintf("%s has no finding, but it cannot show that it looked at everything: %s", a.gate, why),
+	})
+	return out
+}
+
+// concluded runs a gate that is made of parts against its plan; an idle one
+// does not run.
+func (p gatePlan) concluded(gate string, run func() gateOutput) gateOutput {
+	a := newAccount(gate, "", p)
+	if p.idle {
+		return a.idle()
+	}
+	return a.conclude(run())
+}
+
+// idle is the result of a gate that has nothing to look at.
+func (a *account) idle() gateOutput {
+	return gateOutput{Gate: diag.GateResult{Name: a.gate, Status: diag.StatusSkipped, Summary: a.plan.none}}
+}
+
+// Shown is the result of a check that Tartarus makes in this process: want is
+// what it has to look at, seen what it did, and none why want may be empty. The
+// status of g is empty, or already a failure (CP 9.13i).
+func Shown(g diag.GateResult, want, seen []string, none string) (diag.GateResult, []diag.Diagnostic) {
+	if g.Status == "" {
+		g.Status = statusRan
+	}
+	out := planOf(want, none).concluded(g.Name, func() gateOutput { return gateOutput{Gate: g, seen: seen} })
+	return out.Gate, out.Diags
+}
+
+// Baselined turns a failed gate into a pass when all its findings are known
+// debt of a baseline that only shrinks. A gate that failed before it had looked
+// at everything has no account and stays as it is.
+func Baselined(g *diag.GateResult, summary string) bool {
+	if g.Status != diag.StatusFail || g.Account == nil {
+		return false
+	}
+	g.Status, g.Summary = diag.StatusPass, summary
+	return true
+}
+
+// ran enters what a part looked at, if it ended well and has nothing lost.
+func (o gateOutput) ran(items ...string) gateOutput {
+	if o.Gate.Status == statusRan && len(o.lost) == 0 {
+		o.seen = append(o.seen, items...)
+	}
+	return o
 }
 
 // result runs the wrapper of the gate, unless its plan leaves it idle, and
 // settles what it says.
 func (a *account) result(run func(*account) verdict) gateOutput {
 	if a.plan.idle {
-		return gateOutput{Gate: diag.GateResult{
-			Name:    a.gate,
-			Status:  diag.StatusSkipped,
-			Summary: a.plan.none,
-		}}
+		return a.idle()
 	}
 	return a.settle(run(a))
 }
@@ -370,8 +609,9 @@ func (a *account) gap() string {
 	if len(extra) > 0 {
 		parts = append(parts, "looked at instead, without being planned: "+someOf(extra))
 	}
-	if len(parts) > 0 {
-		parts = append(parts, a.lost...)
+	// A miss is a gap also when every planned item was seen.
+	if parts = append(parts, a.lost...); len(parts) > 0 {
+		parts = append(parts, a.hints...)
 	}
 	return strings.Join(parts, "; ")
 }
@@ -402,21 +642,12 @@ func (r cmdResult) how() string {
 	return fmt.Sprintf("ended with exit code %d", r.ExitCode)
 }
 
-var sourceExts = []string{".c", ".cc", ".cpp", ".cxx"}
-
-// translationUnits are the source files a tool was started with: the arguments
-// before "--" that have the ending of a C or C++ file.
-func (r cmdResult) translationUnits() []string {
-	var out []string
-	for _, arg := range r.argv {
-		if arg == "--" {
-			break
-		}
-		if !strings.HasPrefix(arg, "-") && slices.Contains(sourceExts, filepath.Ext(arg)) {
-			out = append(out, arg)
-		}
+// words is what a tool that failed said, for a finding, which is never empty.
+func (r cmdResult) words(said string) string {
+	if said = strings.TrimSpace(said); said == "" {
+		return "it " + r.how() + " and said nothing"
 	}
-	return out
+	return said
 }
 
 // tidyProfiled are the files clang-tidy ran its checks on: it stores one

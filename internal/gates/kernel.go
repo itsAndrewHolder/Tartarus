@@ -116,65 +116,55 @@ const kernelNoOSReason = "skipped (no OS-calling code: no selected source or tes
 // programs. The gate is one result; each row's traces join L4-diff-exec
 // under the row's trace arch.
 func RunLayer3Kernel(ctx context.Context, sliceDir string, m *contract.Manifest) (gateOutput, []TraceResult) {
-	if m.Triage == "foreign_quarantine" {
-		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusSkipped, Summary: "skipped (foreign_quarantine thin shell)"}}, nil
-	}
+	var traces []TraceResult
+	return settled(kernelGate, sliceDir, m, func() gateOutput {
+		var rows []lanes.Lane
+		var outs []gateOutput
+		for _, row := range kernelRows(m) {
+			out, tr := runKernelRow(ctx, sliceDir, m, row)
+			rows, outs, traces = append(rows, row), append(outs, out), append(traces, tr...)
+		}
+		return mergeKernelRows(rows, outs)
+	}), traces
+}
+
+// kernelRows are the real-kernel lanes whose build of the slice calls the OS.
+func kernelRows(m *contract.Manifest) []lanes.Lane {
 	var rows []lanes.Lane
 	for _, row := range lanes.KernelLanes() {
 		if linksPosixOSCode(m, selectionLane(row.Name)) {
 			rows = append(rows, row)
 		}
 	}
-	if len(rows) == 0 {
-		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusSkipped, Summary: kernelNoOSReason}}, nil
-	}
-	outs := make([]gateOutput, len(rows))
-	var traces []TraceResult
-	for i, row := range rows {
-		var tr []TraceResult
-		outs[i], tr = runKernelRow(ctx, sliceDir, m, row)
-		traces = append(traces, tr...)
-	}
-	return mergeKernelRows(rows, outs), traces
+	return rows
 }
 
 // mergeKernelRows folds the rows' results into the gate's: it fails if any
-// row failed, is skipped only if every row was skipped, and passes
-// otherwise. Each row's summary and diagnostics carry the row's name.
+// row failed. Each row's summary and diagnostics carry the row's name; the
+// plan knows which rows have nothing to run.
 func mergeKernelRows(rows []lanes.Lane, outs []gateOutput) gateOutput {
-	merged := gateOutput{Gate: diag.GateResult{Name: kernelGate}}
-	var failed, passed, skipped []string
+	merged := gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: statusRan}}
+	var failed, rest []string
 	for i, o := range outs {
 		name := rows[i].Name
 		merged.Gate.DurationMs += o.Gate.DurationMs
+		merged.seen = append(merged.seen, o.seen...)
 		for _, d := range o.Diags {
 			d.Message = "[" + name + "] " + d.Message
 			merged.Diags = append(merged.Diags, d)
 		}
 		line := name + ": " + o.Gate.Summary
-		switch o.Gate.Status {
-		case diag.StatusFail:
-			if merged.RunClass == "" {
-				merged.RunClass = o.RunClass
-			}
-			failed = append(failed, line)
-		case diag.StatusSkipped:
-			skipped = append(skipped, line)
-		default:
-			passed = append(passed, line)
+		if o.Gate.Status != diag.StatusFail {
+			rest = append(rest, line)
+			continue
 		}
-	}
-	switch {
-	case len(failed) > 0:
+		if merged.RunClass == "" {
+			merged.RunClass = o.RunClass
+		}
 		merged.Gate.Status = diag.StatusFail
-		merged.Gate.Summary = strings.Join(append(append(failed, passed...), skipped...), "; ")
-	case len(passed) == 0:
-		merged.Gate.Status = diag.StatusSkipped
-		merged.Gate.Summary = strings.Join(skipped, "; ")
-	default:
-		merged.Gate.Status = diag.StatusPass
-		merged.Gate.Summary = strings.Join(append(passed, skipped...), "; ")
+		failed = append(failed, line)
 	}
+	merged.Gate.Summary = strings.Join(append(failed, rest...), "; ")
 	return merged
 }
 
@@ -215,9 +205,8 @@ var kernelNameUnsafe = regexp.MustCompile(`[^A-Za-z0-9_.+-]`)
 // kernel once and judges every program.
 func runKernelRow(ctx context.Context, sliceDir string, m *contract.Manifest, row lanes.Lane) (gateOutput, []TraceResult) {
 	arch := row.Kernel.TraceArch
-	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, row.Name)) == 0 {
-		o, tr := asmSkip(kernelGate, row.AsmArch, arch)
-		return o, []TraceResult{tr}
+	if plan := programPlan(sliceDir, m, row.Name, row.AsmArch); plan.idle {
+		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusSkipped, Summary: plan.none}}, nil
 	}
 	progs := testPrograms(sliceDir, m, row.Name)
 	// A row that fails as a whole leaves one trace per program that did not
@@ -232,9 +221,6 @@ func runKernelRow(ctx context.Context, sliceDir string, m *contract.Manifest, ro
 			traces = append(traces, labelTraces(p, TraceResult{Gate: kernelGate, Arch: arch})...)
 		}
 		return out, traces
-	}
-	if len(progs) == 0 {
-		return mergeProgramOutputs(kernelGate, progs, nil), []TraceResult{{Gate: kernelGate, Arch: arch, Skipped: true}}
 	}
 	tmpDir, err := mkdirTempFixed("tartarus-l3-kernel")
 	if err != nil {
@@ -279,11 +265,12 @@ func runKernelRow(ctx context.Context, sliceDir string, m *contract.Manifest, ro
 	for i, p := range progs {
 		var tr TraceResult
 		outs[i], tr = judgeKernelProgram(m, row, p, results[i])
+		outs[i] = outs[i].ran(kernelItem(row, programItem(sliceDir, p)))
 		traces = append(traces, labelTraces(p, tr)...)
 	}
 	merged := mergeProgramOutputs(kernelGate, progs, outs)
 	merged.Gate.DurationMs = totalMs
-	if merged.Gate.Status == diag.StatusPass {
+	if merged.Gate.Status == statusRan {
 		banner, _ := kernelBootBanner(run.output, run.token)
 		merged.Gate.Summary = fmt.Sprintf("%s on %s %s, %d test program(s), boot and run %.1f s",
 			banner, row.Emulator, strings.Join(row.Kernel.Machine, " "), len(progs), run.duration.Seconds())
@@ -316,7 +303,7 @@ func assembleKernelRow(ctx context.Context, sliceDir, tmpDir string, m *contract
 		if res := runCmd(ctx, CompileTimeout, nil, sliceDir, row.Toolchain, args...); res.ExitCode != 0 {
 			return nil, &diag.Diagnostic{
 				Gate: kernelGate, Tool: row.Toolchain, RuleID: "T-L3-KERNEL-ASM",
-				Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+				Severity: "error", File: filepath.Base(src), Message: res.words(res.Stderr),
 			}
 		}
 		objs = append(objs, obj)
@@ -356,7 +343,7 @@ func buildKernelProgram(ctx context.Context, sliceDir string, m *contract.Manife
 	if len(ds) == 0 {
 		ds = []diag.Diagnostic{{
 			Gate: kernelGate, Tool: row.Toolchain, RuleID: "T-L3-KERNEL-COMPILE",
-			Severity: "error", Message: strings.TrimSpace(res.Stderr),
+			Severity: "error", Message: res.words(res.Stderr),
 		}}
 	}
 	return ds
@@ -943,7 +930,7 @@ func judgeKernelProgram(m *contract.Manifest, row lanes.Lane, prog testProgram, 
 				RunClass: diag.FaultTestFailure,
 			}, trace
 		}
-		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusPass, Summary: fmt.Sprintf("exit %d", rc)}}, trace
+		return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: statusRan, Summary: fmt.Sprintf("exit %d", rc)}}, trace
 	}
 	summary := fmt.Sprintf("exited %d", rc)
 	detail := strings.TrimSpace(r.output)

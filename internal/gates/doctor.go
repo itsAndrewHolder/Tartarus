@@ -2,11 +2,13 @@ package gates
 
 import (
 	"context"
+	"debug/pe"
 	"fmt"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -49,9 +51,11 @@ func RunDoctor(ctx context.Context) diag.Report {
 		res := runCmd(ctx, 10*time.Second, nil, "", tc.Bin, tc.Args...)
 		firstLine := strings.Split(strings.TrimSpace(res.Stdout+"\n"+res.Stderr), "\n")[0]
 		g := diag.GateResult{Name: tc.Name, DurationMs: res.Duration.Milliseconds(), Summary: firstLine}
-		ok := res.ExitCode == 0 || (tc.Allow1 && (res.ExitCode == 1 || strings.Contains(res.Stdout+res.Stderr, "Open Watcom")))
-		if ok {
-			g.Status = diag.StatusPass
+		said := res.Stdout + res.Stderr
+		ok := res.ExitCode == 0 || (tc.Allow1 && (res.ExitCode == 1 || strings.Contains(said, "Open Watcom")))
+		// CP 9.13i: a tool that says nothing about itself is not there.
+		if ok = ok && toolBanner.MatchString(said); ok {
+			g = probed(tc.Name, time.Now().Add(-res.Duration), firstLine)
 		} else {
 			g.Status = diag.StatusFail
 			rep.Status = diag.StatusFail
@@ -76,32 +80,29 @@ func RunDoctor(ctx context.Context) diag.Report {
 
 	// 2. Verify Cppcheck MISRA addon loads cleanly
 	sampleC := filepath.Join(tmpDir, "ok.c")
-	_ = os.WriteFile(sampleC, []byte("int t_doc_ok(void) { return 0; }\n"), 0644)
-	anRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "gcc", "-fanalyzer", "-fsyntax-only", sampleC)
-	anGate := diag.GateResult{
-		Name:       "doc-gcc-analyzer",
-		Status:     diag.StatusPass,
-		DurationMs: anRes.Duration.Milliseconds(),
-		Summary:    "gcc -fanalyzer ok",
-	}
-	if anRes.ExitCode != 0 {
-		anGate.Status = diag.StatusFail
-		anGate.Summary = strings.TrimSpace(anRes.Stderr)
+	_ = os.WriteFile(sampleC, []byte("#include <stdlib.h>\nint t_doc_leak(void) { int *p = (int *)malloc(4U); return *p; }\n"), 0644)
+	anRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "gcc", append(slices.Clone(gccAnalyzerArgs), sampleC)...)
+	anGate := probed("doc-gcc-analyzer", time.Now().Add(-anRes.Duration), "gcc -fanalyzer caught a use of unchecked memory")
+	if anRes.ExitCode != 0 || !strings.Contains(anRes.Stderr, "[-Wanalyzer-") {
+		anGate = diag.GateResult{Name: anGate.Name, Status: diag.StatusFail, DurationMs: anGate.DurationMs, Summary: "gcc -fanalyzer found nothing in a function that has a fault"}
 		rep.Status = diag.StatusFail
+		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
+			Gate: anGate.Name, Tool: "gcc", RuleID: "T-DOCTOR-TOOL", Severity: "error",
+			Message: strings.TrimSpace(anGate.Summary + "; it " + anRes.how() + ": " + anRes.Stderr),
+		})
 	}
 	rep.Gates = append(rep.Gates, anGate)
 	_ = os.WriteFile(sampleC, []byte("int ok_fn(int x) { return x + 1; }\n"), 0644)
-	misraRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "cppcheck", "--cppcheck-build-dir="+tmpDir, cppcheckStdFlag(nil), "--addon=misra", "--xml", "--xml-version=2", sampleC)
+	misraRes := runCmd(ctx, 10*time.Second, nil, tmpDir, "cppcheck", "--cppcheck-build-dir="+tmpDir, cppcheckStdFlag(nil), "--enable=style", "--addon=misra", "--xml", "--xml-version=2", sampleC)
 	misraGate := diag.GateResult{Name: "doc-cppcheck-misra", DurationMs: misraRes.Duration.Milliseconds()}
-	if misraRes.ExitCode == 0 && strings.Contains(misraRes.Stderr, "<results") {
-		misraGate.Status = diag.StatusPass
-		misraGate.Summary = "misra addon active"
+	if misraRes.ExitCode == 0 && diag.NamesMisraFinding(misraRes.Stderr) {
+		misraGate = probed(misraGate.Name, time.Now().Add(-misraRes.Duration), "misra addon active")
 	} else {
 		misraGate.Status = diag.StatusFail
 		rep.Status = diag.StatusFail
 		rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 			Gate: "doc-cppcheck-misra", Tool: "cppcheck", RuleID: "T-DOCTOR-MISRA",
-			Severity: "error", Message: strings.TrimSpace(misraRes.Stderr),
+			Severity: "error", Message: misraRes.words(misraRes.Stderr),
 		})
 	}
 	rep.Gates = append(rep.Gates, misraGate)
@@ -202,7 +203,7 @@ int main(void) {
 			})
 			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 				Gate: sp.Gate, Tool: "clang-20", RuleID: "T-DOCTOR-SANITIZER-COMPILE",
-				Severity: "error", Message: strings.TrimSpace(cRes.Stderr),
+				Severity: "error", Message: cRes.words(cRes.Stderr),
 			})
 			continue
 		}
@@ -215,15 +216,14 @@ int main(void) {
 			DurationMs: cRes.Duration.Milliseconds() + rRes.Duration.Milliseconds(),
 		}
 		if detected {
-			g.Status = diag.StatusPass
-			g.Summary = fmt.Sprintf("%s runtime fault caught (exit %d)", sp.WantSubstr, rRes.ExitCode)
+			g = probed(g.Name, time.Now().Add(-cRes.Duration-rRes.Duration), fmt.Sprintf("%s runtime fault caught (exit %d)", sp.WantSubstr, rRes.ExitCode))
 		} else {
 			g.Status = diag.StatusFail
 			rep.Status = diag.StatusFail
 			g.Summary = fmt.Sprintf("expected %s detection, got exit %d", sp.WantSubstr, rRes.ExitCode)
 			rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 				Gate: sp.Gate, Tool: "clang-20", RuleID: "T-DOCTOR-SANITIZER-RUNTIME",
-				Severity: "error", Message: strings.TrimSpace(combined),
+				Severity: "error", Message: rRes.words(combined),
 			})
 		}
 		rep.Gates = append(rep.Gates, g)
@@ -294,6 +294,16 @@ int main(void) {
 	return rep
 }
 
+// probed is the pass of a doctor's probe: its tool found the planted fault, or
+// gave the answer that only the working tool gives (CP 9.13i).
+func probed(name string, start time.Time, summary string) diag.GateResult {
+	g, _ := Shown(diag.GateResult{Name: name, DurationMs: time.Since(start).Milliseconds(), Summary: summary}, []string{"probe"}, []string{"probe"}, "")
+	return g
+}
+
+// toolBanner is what each tool says about itself: a version, or how to use it.
+var toolBanner = regexp.MustCompile(`\d+\.\d+|\(GCC\) \d+|USAGE: tartarus-lint`)
+
 func runDoctorDOS(ctx context.Context, tmpDir string, rep *diag.Report) diag.GateResult {
 	const gateName = "doc-freedos-qemu"
 	start := time.Now()
@@ -317,10 +327,7 @@ func runDoctorDOS(ctx context.Context, tmpDir string, rep *diag.Report) diag.Gat
 			return res
 		}
 	}
-	return diag.GateResult{
-		Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: "16-bit and 32-bit Open Watcom + FreeDOS COM1 and timer ok",
-	}
+	return probed(gateName, start, "16-bit and 32-bit Open Watcom + FreeDOS COM1 and timer ok")
 }
 
 // doctorDOSModel is one DOS memory model the FreeDOS probe builds.
@@ -523,10 +530,7 @@ int main(void) {
 	sRes := run(stackElf)
 	if strings.Contains(qRes.Stdout, "T_DIFF:cycle_hi_2=0") && strings.Contains(qRes.Stdout, "T_DIFF:depth=210") &&
 		strings.Contains(qRes.Stdout, "T_LEON3_TRAP:UNALIGNED_ACCESS") && strings.Contains(sRes.Stdout, "T_LEON3_TRAP:STACK_OVERFLOW") {
-		return diag.GateResult{
-			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "LEON3 trap table caught live UNALIGNED_ACCESS and STACK_OVERFLOW faults; register windows spill and fill",
-		}
+		return probed(gateName, start, "LEON3 trap table caught live UNALIGNED_ACCESS and STACK_OVERFLOW faults; register windows spill and fill")
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
@@ -581,15 +585,12 @@ int main(void) {
 	rRun := runCmd(ctx, ArchTimeout, nil, udir, t.emulator, "-L", t.sysroot, binPath)
 	if rRun.ExitCode == 0 && strings.Contains(rRun.Stdout, "T_DIFF:msb=1\n") &&
 		strings.Contains(rRun.Stdout, fmt.Sprintf("T_DIFF:long_bytes=%d\n", longBytes)) {
-		return diag.GateResult{
-			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: okSummary,
-		}
+		return probed(gateName, start, okSummary)
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 		Gate: gateName, Tool: t.emulator, RuleID: runRule,
-		Severity: "error", Message: strings.TrimSpace(rRun.Stdout + "\n" + rRun.Stderr),
+		Severity: "error", Message: rRun.words(rRun.Stdout + "\n" + rRun.Stderr),
 	})
 	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
 }
@@ -614,10 +615,7 @@ int main(void) {
 	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(cbmcArgs, rtInputs...)...)
 	combined := res.Stdout + "\n" + res.Stderr
 	if res.ExitCode != 0 && strings.Contains(combined, "VERIFICATION FAILED") {
-		return diag.GateResult{
-			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "CBMC caught symbolic t_assert violation",
-		}
+		return probed(gateName, start, "CBMC caught symbolic t_assert violation")
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
@@ -633,15 +631,12 @@ func runDoctorCScan(ctx context.Context, tmpDir string, rep *diag.Report) diag.G
 	_ = os.WriteFile(probeC, []byte("#include <iconv.h>\nint wrap_fn(void) { return 0; }\n"), 0644)
 	res := runCmd(ctx, 10*time.Second, nil, tmpDir, cscanBinPath(), probeC)
 	if res.ExitCode == 0 && strings.Contains(res.Stdout, "\"triage\":\"foreign_quarantine\"") {
-		return diag.GateResult{
-			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "dogfooded C89 tartarus-cscan classifier active",
-		}
+		return probed(gateName, start, "dogfooded C89 tartarus-cscan classifier active")
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 		Gate: gateName, Tool: "tartarus-cscan", RuleID: "T-DOCTOR-CSCAN",
-		Severity: "error", Message: strings.TrimSpace(res.Stdout + "\n" + res.Stderr),
+		Severity: "error", Message: res.words(res.Stdout + "\n" + res.Stderr),
 	})
 	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
 }
@@ -675,16 +670,13 @@ int msvc_probe(t_u32 x) { return x > 0U ? 1 : 0; }
 		"/imsvc", filepath.Join(sdkDir, "sdk", "include", "um"),
 		"/imsvc", filepath.Join(sdkDir, "sdk", "include", "shared"),
 		"/Fo"+objPath, "--", cPath)
-	if res.ExitCode == 0 {
-		return diag.GateResult{
-			Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-			Summary: "clang-cl + host UCRT active",
-		}
+	if _, err := pe.Open(objPath); res.ExitCode == 0 && err == nil {
+		return probed(gateName, start, "clang-cl + host UCRT active")
 	}
 	rep.Status = diag.StatusFail
 	rep.Diagnostics = append(rep.Diagnostics, diag.Diagnostic{
 		Gate: gateName, Tool: "clang-cl", RuleID: "T-DOCTOR-MSVC",
-		Severity: "error", Message: strings.TrimSpace(res.Stdout + "\n" + res.Stderr),
+		Severity: "error", Message: res.words(res.Stdout + "\n" + res.Stderr),
 	})
 	return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds()}
 }
@@ -790,12 +782,7 @@ func runDoctorCore(ctx context.Context, tmpDir string, rep *diag.Report) diag.Ga
 		return diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: time.Since(start).Milliseconds(), Summary: "lock-verify failed"}
 	}
 
-	return diag.GateResult{
-		Name:       gateName,
-		Status:     diag.StatusPass,
-		DurationMs: time.Since(start).Milliseconds(),
-		Summary:    "unified C89 tartarus-core (cscan/diff/lock-verify/sha256) active",
-	}
+	return probed(gateName, start, "unified C89 tartarus-core (cscan/diff/lock-verify/sha256) active")
 }
 
 // kernelSmokeExit is the status the doctor's smoke program ends with: a
@@ -860,9 +847,6 @@ int main(void) {
 			"the booted kernel reports release %q (%s); the %s row pins %q (image %s)",
 			banner.release, banner.machine, row.Name, row.Kernel.Release, filepath.Join(kernelDir(), row.Kernel.Image)))
 	}
-	return diag.GateResult{
-		Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%s booted on %s %s and ran a static program (exit %d) in %.1f s",
-			banner, row.Emulator, strings.Join(row.Kernel.Machine, " "), kernelSmokeExit, run.duration.Seconds()),
-	}
+	return probed(gateName, start, fmt.Sprintf("%s booted on %s %s and ran a static program (exit %d) in %.1f s",
+		banner, row.Emulator, strings.Join(row.Kernel.Machine, " "), kernelSmokeExit, run.duration.Seconds()))
 }

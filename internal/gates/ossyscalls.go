@@ -140,8 +140,7 @@ func runDoctorOSSyscalls(_ context.Context) (diag.GateResult, []diag.Diagnostic)
 	if !bytes.Equal(got, want) {
 		return fail(fmt.Sprintf("committed numbers differ from the image's UAPI headers; derived:\n%s", want))
 	}
-	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d syscall and handler rows: numbers match the image's UAPI headers; SA_SIGINFO, SA_RESTORER, SOL_SOCKET and SO_ERROR match on %d CPUs", len(nums), len(osgen.CPUs))}, nil
+	return probed(gateName, start, fmt.Sprintf("%d syscall and handler rows: numbers match the image's UAPI headers; SA_SIGINFO, SA_RESTORER, SOL_SOCKET and SO_ERROR match on %d CPUs", len(nums), len(osgen.CPUs))), nil
 }
 
 // sanitizerLinkFlags are the -fsanitize sets of the L4 sanitizer profiles
@@ -242,7 +241,6 @@ func runDoctorOSHooks(ctx context.Context) (diag.GateResult, []diag.Diagnostic) 
 			without = append(without, s.sanitizer)
 		}
 	}
-	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d hooks match the image's sanitizer header; runtimes with them: %s; without: %s",
-			len(hooks), strings.Join(with, ", "), strings.Join(without, ", "))}, nil
+	return probed(gateName, start, fmt.Sprintf("%d hooks match the image's sanitizer header; runtimes with them: %s; without: %s",
+		len(hooks), strings.Join(with, ", "), strings.Join(without, ", "))), nil
 }

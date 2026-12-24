@@ -134,3 +134,16 @@ Detail: `details.md`, "The ARM64, RISC-V 64 and Thumb-2 lanes".
 | :- | :- | :- | :- |
 | ARM64 lane | The ARM64 user-mode lane (CP 12.5) returns to v0.4.1. Supersedes Rev 8.3 Q2 for this card. | With | m9 is the agent's proposal. Open: whether real Linux kernels come with it. Andrew: "Let's move the ARM64 lane to 0.4.1 plan". |
 | Thumb-2 and RISC-V 64 lanes | The Thumb-2 and RISC-V 64 user-mode lanes (CP 12.6, 12.7) return to v0.4.1 too. Supersedes Rev 8.3 Q2 for these cards. | Own | WebAssembly stays in v0.6.x. Andrew: "Why not throw Thumb-2 and RISC-V 64 user mode in 0.4.1 as well since they're cheap. The WebAssembly thing can wait." |
+
+## Later rulings (Andrew, 2026-12-23, during CP 9.13i)
+
+| Q# | Decision | Option | Notes / conditions |
+| :- | :- | :- | :- |
+| RISC-V 32 lane | `L3-riscv32-bare` lands in v0.4.1, not in v0.6.x. | Own | m9 is the agent's proposal. Andrew: "Let's add L3-riscv32-bare to 0.4.1." |
+| Three bug classes | Memory that is switched off, a shared value read twice, and a stack that grows upwards each get a check in v0.4.1. | With | Where each one lands is the agent's proposal. Andrew: "Also the three missing classes of bugs, we need to plan on catching those too. Put them on the plans where they make sense to put them on." |
+| Weak ordering | A gate that runs the tests of the concurrent cores under weak memory order lands in v0.4.1. `L3-aarch64be-bare` is dropped: byte order has nothing to do with it, and two lanes already run big-endian 64-bit code. | With | m7 is the agent's proposal. Andrew: "Yes on weak-ordering gate on 0.4.1." |
+| ARMv8-M lane | `L3-armv8m` lands in v0.4.1 with two bug classes of its own: a pointer from the less trusted side used unchecked, and secrets left in registers on return to it. | With | m9 is the agent's proposal. Andrew: "Yes on L3-armv8m and its two classes in 0.4.1." |
+| DOS boot pause | `SWITCHES=/F` goes into the image of CP 9.13i. | With | Andrew: "Yes on the FreeDOS line." |
+| Bare 16-bit x86 | `L2-x86-bare16` stays in v0.6.x. | With | Andrew: "Sure on delaying L2-x86-bare16." |
+| eBPF | Decided when Horkos is near, not after the C mastery gate: is a second judge of proofs worth it? | Own | Asked at the v0.5.1 grill-me. Andrew: "Sure on the eBPF, but I don't know what value it provides, but we can decide on that once we get closer to Horkos." |
+| Xtensa | Open until `L3-riscv32-bare` has shown whether it catches flash that is switched off. | Own | Tried the same day: it does (`details.md`). Andrew: "let's see if it does that before passing judgment on L3-xtensa." |

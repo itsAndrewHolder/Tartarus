@@ -271,7 +271,7 @@ func TestImageFilesStore(t *testing.T) {
 // was built from, and the audit compares only results built from the same ones.
 func TestNarrowedCache(t *testing.T) {
 	t.Setenv(envcfg.CacheAuditEnv, "0")
-	pass := []diag.GateResult{{Name: "L2-dos", Status: diag.StatusPass}}
+	pass := []diag.GateResult{testPass("L2-dos")}
 	lint := func(answer string) *LintUse {
 		return &LintUse{Tool: strings.Repeat("7", 64), Answers: map[string]string{nativeTopic: answer}}
 	}
@@ -279,7 +279,7 @@ func TestNarrowedCache(t *testing.T) {
 	otherLint := testImageFiles(func(f *ImageFiles) { f.Parts[partLint] = strings.Repeat("e", 64) })
 	otherBase := testImageFiles(func(f *ImageFiles) { f.Parts[partBase] = strings.Repeat("e", 64) })
 	in := func(image string, f *ImageFiles) CacheInput {
-		return CacheInput{Tree: "t", Image: image, Files: f}
+		return CacheInput{Tree: "t", Image: image, Files: f, Plans: testPlans("L2-dos")}
 	}
 	// run does one check and returns what it could replay and the audits.
 	run := func(cache GateCache, input CacheInput, resp VerifyCacheResponse) (VerifyInvocations, diag.Report) {

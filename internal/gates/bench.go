@@ -200,7 +200,12 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 		}
 		result := benchRatio(samples, o.Workload, mode, o.Minimum())
 		report.BenchOracle = &result
-		gate := diag.GateResult{Name: "L4-bench", Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
+		workload := "workload " + o.Workload + " against its reference"
+		var measured []string
+		if !slices.ContainsFunc(slices.Concat(samples[0][:], samples[1][:]), func(v float64) bool { return !(v > 0) || math.IsInf(v, 1) }) {
+			measured = []string{workload}
+		}
+		gate := diag.GateResult{Name: "L4-bench", DurationMs: time.Since(start).Milliseconds(),
 			Summary: fmt.Sprintf("%s: candidate median %.3f MB/s, oracle median %.3f MB/s, ratio %.4fx (minimum %.4fx)",
 				result.Workload, result.CandidateMedian, result.OracleMedian, result.Ratio, result.Minimum)}
 		if result.Ratio < result.Minimum {
@@ -210,6 +215,11 @@ func RunBench(ctx context.Context, slice string, m *contract.Manifest, aa bool) 
 				Severity: "error", File: "tartarus.json", Message: gate.Summary}}
 			diag.FingerprintAll(report.Diagnostics)
 			diag.FillFaultClasses(report.Diagnostics)
+		}
+		gate, unmeasured := Shown(gate, []string{workload}, measured, "")
+		if len(unmeasured) > 0 {
+			report.Status = diag.StatusFail
+			report.Diagnostics = append(report.Diagnostics, unmeasured...)
 		}
 		report.Gates = append(report.Gates, gate)
 	}

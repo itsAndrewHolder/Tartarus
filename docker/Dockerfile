@@ -97,8 +97,6 @@ COPY docs/cwe/embed.go docs/cwe/cwe-ids.json docs/cwe/tartarus-cwe.json ./docs/c
 # CP 7.19g: internal/gates embeds the generated L5 assert-form table via docs/bench.
 COPY docs/bench/embed.go docs/bench/l5-assert-forms.json ./docs/bench/
 COPY docs/impl/embed.go docs/impl/profile.json ./docs/impl/
-# CP 9.13h: internal/gates embeds the list of gates without an account.
-COPY docs/embed.go docs/gates-without-account.json ./docs/
 # CP 7.19: the doctor probe doc-spill builds from core slices embedded via core/embed.go.
 COPY core/embed.go ./core/
 COPY core/t_u64/ ./core/t_u64/
@@ -145,6 +143,8 @@ ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates wget unzip mtools python3 \
     && rm -rf /var/lib/apt/lists/*
+# SWITCHES=/F: the kernel does not wait two seconds for F5 or F8, which was
+# most of each boot of L2-dos (docs/research/bare-16bit-lane.md, section 7).
 RUN mkdir -p /out \
     && wget -qO /tmp/fd.zip https://www.ibiblio.org/pub/micro/pc-stuff/freedos/files/distributions/1.4/FD14-FloppyEdition.zip \
     && echo "${FREEDOS_SHA256}  /tmp/fd.zip" | sha256sum -c - \
@@ -152,7 +152,7 @@ RUN mkdir -p /out \
     && mv /out/x86BOOT.img /out/freedos-boot.img \
     && rm -f /tmp/fd.zip \
     && (mdel -i /out/freedos-boot.img ::/SETUP.BAT || true) \
-    && python3 -c 'open("/tmp/FDCONFIG.SYS","wb").write(b"!LASTDRIVE=Z\r\n!BUFFERS=20\r\n!FILES=40\r\nSHELL=\\FREEDOS\\BIN\\COMMAND.COM \\FREEDOS\\BIN /E:2048 /P=\\FDAUTO.BAT\r\n")' \
+    && python3 -c 'open("/tmp/FDCONFIG.SYS","wb").write(b"SWITCHES=/F\r\n!LASTDRIVE=Z\r\n!BUFFERS=20\r\n!FILES=40\r\nSHELL=\\FREEDOS\\BIN\\COMMAND.COM \\FREEDOS\\BIN /E:2048 /P=\\FDAUTO.BAT\r\n")' \
     && python3 -c 'open("/tmp/FDAUTO.BAT","wb").write(b"@ECHO OFF\r\nA:\\HALT.COM\r\n")' \
     && python3 -c 'open("/tmp/HALT.COM","wb").write(b"\xb0\x12\xe6\xf4\xeb\xfe")' \
     && mcopy -o -i /out/freedos-boot.img /tmp/FDCONFIG.SYS ::/FDCONFIG.SYS \

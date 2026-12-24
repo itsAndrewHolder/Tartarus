@@ -109,7 +109,11 @@ func TestApplyTierMatrixAdvisoryDowngraded(t *testing.T) {
 			Matrix[gate] = row
 		}
 	}()
-	results := []diag.GateResult{{Name: gate, Status: diag.StatusFail, Summary: "1 finding"}}
+	results := []diag.GateResult{testPass(gate)}
+	results[0].Status, results[0].Summary = diag.StatusFail, "1 finding"
+	if unread, _ := applyTierMatrix(compliance, []diag.GateResult{{Name: gate, Status: diag.StatusFail}}, nil); unread[0].Status != diag.StatusFail {
+		t.Fatal("an advisory gate that did not look at everything passes")
+	}
 	diags := []diag.Diagnostic{{Gate: gate, Tool: "tool", RuleID: "T-ADV", Severity: "error", Message: "informational finding"}}
 
 	gotGates, gotDiags := applyTierMatrix(compliance, results, diags)

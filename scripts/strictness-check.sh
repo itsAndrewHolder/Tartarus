@@ -11,9 +11,9 @@
 #   --root             repository to check (default: this script's repo)
 #   --base             commit to compare with (default: git merge-base HEAD main;
 #                      main moves only through PRs Andrew approves). Where that
-#                      is HEAD itself, on main, the last v* tag before HEAD, or
-#                      HEAD's parent, counts beside it (CP 9.13h): nothing that
-#                      is committed differs from HEAD.
+#                      is HEAD itself, on main, the last release or milestone
+#                      before HEAD counts beside it (CP 9.13h), by its annotated
+#                      tag; a clone without that tag exits 2 (CP 9.13i).
 #   --ledger           default <root>/docs/loosening-ledger.json
 #   --allowed-signers  default docs/allowed_signers as of the base commit when
 #                      it exists there (the key is pinned by main), else the
@@ -26,6 +26,8 @@
 #   TIGHTENED <kind> <path>:<line> <detail>   needs nothing
 #   UNSIGNED <id> | BAD SIGNATURE <id> | EXPIRED <id> | BAD LEDGER <detail>
 #   REFUSED <id>: <detail> | BAD TABLE <file>: <detail>   (core sizes, below)
+#   NOTHING READ <input>   an input of this check that is empty (CP 9.13i)
+#   READ <how many files of each input>
 # and a last line starting "OK: no loosening", "OK: no unsigned loosening"
 # or "FAIL:".
 #
@@ -33,16 +35,18 @@
 # sanitizer flag literal removed from internal/gates, d gate removed from the
 # registry or a new skip path, e slice manifest relaxed, f a done card's
 # Verify line lost or changed, g name-keyed rule/gate condition (absolute
-# inventory, every site needs an entry), h own-findings entry added, or a gate
-# in docs/gates-without-account.json that is missing in any version since the
-# base (CP 9.13h), a key there that hides one, or a list that Go does not read,
+# inventory, every site needs an entry), h own-findings entry added, or a file
+# docs/gates-without-account.json: no gate may pass without an account (CP
+# 9.13i), so the list that CP 9.13h had is gone and none may come back,
 # i verdict constant loosened, j declared semantic narrowing (ledger only),
 # k the guard itself changed, l a plan table or budget loosened (CP 8.21c,
 # Andrew 2026-12-17): in docs/bug-classes.json a class or catcher removed, a
-# new or changed exception, a new marker word, a stale phrase removed; in
+# new or changed exception, a new marker word, a stale phrase, a plan file or a
+# risk removed, a risk with another owner or a later deadline; in
 # docs/asm-budget.json a count raised; in docs/runtime-size-budget.json a
 # lane's size raised or a lane removed; in docs/bench/assert-baseline.json a
-# text_size row raised or removed; docs/core-size.json: see Core sizes below.
+# text_size row raised or removed; in scripts/runtime-sources.txt a runtime file
+# no longer linted (CP 9.13i); docs/core-size.json: see Core sizes below.
 #
 # Free dependency re-pins (CP 8.13): every new dep_refresh record, and every
 # slice lock whose dependency pins moved while everything the slice owns
@@ -63,7 +67,8 @@
 # Core sizes (CP 9.13g, kind l): in docs/core-size.json a core may grow with new
 # code and a reason of its own. A section that grew while the core's code and
 # the compiler stayed, and a removed row, are LOOSENINGS; every table since the
-# base counts. A new compiler version and every row that changed with it are one
+# base counts, and growth is owed until a later commit of the same line of
+# history takes it back (CP 9.13i). A new compiler version and every row that changed with it are one
 # group: one entry must list them all, and its "causes" ({"<core> <lane>":
 # "<why>"}) must explain each row of which a section grew by more than 5%, else
 # "REFUSED <id>: ...". "BAD TABLE ..." is a table that is not true of the tree
@@ -138,6 +143,7 @@ class Repo:
         self.base_files = set(p for p in out.decode("utf-8", "replace").split("\0") if p)
         self._base_cache = {}
         self._batch = None
+        self.read = set()  # the files of the working tree that a check has read
 
     def git(self, *args, check=True):
         proc = subprocess.run(["git", "-C", self.root, "-c", "core.quotepath=off"] + list(args),
@@ -158,6 +164,7 @@ class Repo:
         path = os.path.join(self.root, rel)
         if not os.path.isfile(path):
             return None
+        self.read.add(rel)
         with open(path, "rb") as fh:
             return fh.read()
 
@@ -1071,52 +1078,17 @@ def check_name_keyed(repo, f):
 
 # (h) docs/misra/own-findings.json
 GATES_WITHOUT_ACCOUNT = "docs/gates-without-account.json"
-EMBEDS_THE_LIST_RE = re.compile(r"(?m)^//go:embed gates-without-account\.json\nvar GatesWithoutAccount \[\]byte$")
 
 
 def check_own_findings(repo, f):
     rel = "docs/misra/own-findings.json"
     check_shrinking(f, rel, entry_counts(load_json(repo.base_text(rel))), repo.cur_text(rel))
+    # Until CP 9.13i a list named the gates that could pass without an account.
     rel = GATES_WITHOUT_ACCOUNT
-    now = repo.cur_text(rel)
-    for key in odd_keys(now, ("entries", "file", "note")):
-        f.loose("h", rel, line_of(now, '"%s"' % key), "key \"%s\" is unknown or stands there twice" % key)
-    # What stands in every version since the base may still stand there: the
-    # base's own, and one for each commit that changed the file, on side
-    # branches and in merges too. One without the file had an empty list.
-    changed = repo.git("rev-list", "--full-history", repo.base + "..HEAD", "--", rel).decode().split()
-    lists = [entry_counts(load_json((repo.bytes_at(c, rel) or b"{}").decode("utf-8", "replace")))
-             for c in changed]
-    if repo.base_text(rel) is not None:
-        lists.append(entry_counts(load_json(repo.base_text(rel))))
-    if now is None:
-        if lists:  # under another name nobody would compare it
-            f.loose("h", rel, 0, "gone")
-        return
-    embed = repo.cur_text("docs/embed.go") or ""
-    if embed.count("//go:embed") != 1 or not EMBEDS_THE_LIST_RE.search(embed):
-        f.loose("h", "docs/embed.go", 0, "does not embed " + rel)
-    if lists:
-        kept = lists[0]
-        for other in lists[1:]:
-            kept = kept & other
-        check_shrinking(f, rel, kept, now)
-
-
-def odd_keys(text, known):
-    """The keys of a JSON text that are not known, or twice in one object: a
-    reader that folds case, as Go's does, sees another document there."""
-    odd = []
-
-    def pairs(items):
-        keys = [k for k, _ in items]
-        odd.extend(k for i, k in enumerate(keys) if k not in known or k in keys[:i])
-        return dict(items)
-    try:
-        json.loads(text or "{}", object_pairs_hook=pairs)
-    except ValueError:
-        pass  # check_shrinking says so
-    return sorted(set(odd))
+    if repo.cur_bytes(rel) is not None:
+        f.loose("h", rel, 0, "a list of gates that may pass without an account")
+    elif rel in repo.base_files or repo.git("rev-list", "-1", "--full-history", repo.base + "..HEAD", "--", rel):
+        f.loose("h", rel, 0, "gone")
 
 
 def entry_counts(doc):
@@ -1358,6 +1330,53 @@ def check_bug_classes(repo, f):
         f.loose("l", rel, 0, "stale phrase %s removed" % json.dumps(text))
     for text in sorted(cs - bs):
         f.tight("l", rel, line_of(ctext, json.dumps(text)), "stale phrase %s added" % json.dumps(text))
+    bp, cp = strings(base, "plan_files"), strings(cur, "plan_files")
+    for text in sorted(bp - cp):
+        f.loose("l", rel, 0, "plan file %s removed" % text)
+    for text in sorted(cp - bp):
+        f.tight("l", rel, line_of(ctext, json.dumps(text)), "plan file %s added" % text)
+
+    def risks(doc):
+        return dict((x["id"], x) for x in doc.get("risks", []) or []
+                    if isinstance(x, dict) and isinstance(x.get("id"), str))
+
+    br, cr = risks(base), risks(cur)
+    # Both orders: one that this same change turned round says nothing.
+    orders = [[x for x in doc.get("releases", []) or [] if isinstance(x, str)] for doc in (base, cur)]
+    for rid, b in sorted(br.items()):
+        c, ln = cr.get(rid), line_of(ctext, '"id": "%s"' % rid)
+        if c is None:
+            f.loose("l", rel, 0, "risk %s removed" % rid)
+            continue
+        if c.get("owner") != b.get("owner"):
+            f.loose("l", rel, ln, "risk %s owner %s -> %s" % (rid, b.get("owner"), c.get("owner")))
+        was, now = b.get("by"), c.get("by")
+        if was != now:
+            sooner = all(was in o and now in o and o.index(now) < o.index(was) for o in orders)
+            (f.tight if sooner else f.loose)("l", rel, ln, "risk %s by %s -> %s" % (rid, was, now))
+    for rid in sorted(set(cr) - set(br)):
+        f.tight("l", rel, line_of(ctext, '"id": "%s"' % rid), "risk %s added" % rid)
+
+
+RUNTIME_SOURCES_REL = "scripts/runtime-sources.txt"
+
+
+def check_runtime_sources(repo, f):
+    # A runtime file that is linted as Tier 0 code stays so (CP 9.13i). One that
+    # is gone from the tree needs no line; lint-runtimes.sh holds the two equal.
+    texts = [repo.base_text(RUNTIME_SOURCES_REL), repo.cur_text(RUNTIME_SOURCES_REL)]
+    base, cur = [set(x[5:].strip() for x in (t or "").splitlines() if x.startswith("lint ")) for t in texts]
+    # The first list is where the rule begins; after it a file that is left out
+    # needs a signature, also under a new name.
+    was, now = [set(x.split()[1] for x in (t or "").splitlines() if x.startswith("other ") and len(x.split()) > 1) for t in texts]
+    for path in sorted(now - was if texts[0] is not None else []):
+        if path not in base:
+            f.loose("l", RUNTIME_SOURCES_REL, 0, "%s is not linted" % path)
+    for path in sorted(base - cur):
+        if repo.cur_bytes(path) is not None:
+            f.loose("l", RUNTIME_SOURCES_REL, 0, "%s is not linted any more" % path)
+    for path in sorted(cur - base):
+        f.tight("l", RUNTIME_SOURCES_REL, 0, "%s is linted" % path)
 
 
 RUNTIME_BUDGET_REL = "docs/runtime-size-budget.json"
@@ -1484,14 +1503,23 @@ def core_table(text):
     return {"compilers": compilers, "cores": out}
 
 
+# Growth of unchanged code (CP 9.13i). row: (core, lane, compiler, code); section:
+# its place in CORE_SECTIONS; least: the smallest sizes of that code until then;
+# before: the sizes the parents had; much: it needs a cause beside a new compiler.
+Owed = collections.namedtuple("Owed", "row section least before detail much")
+
+
 class CoreSizes:
     # What the tables up to a commit say. table: the table as read, or None.
     # codes: {core: digest}. rows: {(core, lane): (compiler, code, sizes)}; a row
     # that is left out stays known. least: {(core, lane, compiler, code): the
     # smallest sizes that code ever had there}. listed: {((core, lane), compiler,
     # code)}: the base's rows and what a listed change of the compiler made of them.
+    # owed: {Owed}: the growth of unchanged code that no later commit of this line
+    # of history took back.
     def __init__(self, table=None):
         self.table, self.codes, self.rows, self.least, self.listed = table, {}, {}, {}, set()
+        self.owed = set()
         if table:
             self.take(dict((name, core["code"]) for name, core in table["cores"].items()))
 
@@ -1508,15 +1536,16 @@ class CoreSizes:
 
 
 def core_size_step(parents, table, read, today, said):
-    # The sizes after a commit (or in the working tree) with these parents. said
-    # collects what the step owes: growth of unchanged code, and the rows a new
-    # compiler moved. today: the digests of the working tree.
+    # The sizes after a commit (or in the working tree) with these parents: they
+    # hold the growth it owes. said collects the rows a new compiler moved.
+    # today: the digests of the working tree.
     new = CoreSizes()
     for p in reversed(parents):
         new.rows.update(p.rows)
         for key, sizes in p.least.items():
             new.least[key] = tuple(map(min, new.least.get(key, sizes), sizes))
         new.listed |= p.listed
+        new.owed |= p.owed
     new.table = table
     if table is None:
         return new
@@ -1535,18 +1564,26 @@ def core_size_step(parents, table, read, today, said):
                 said["compilers"].setdefault((lane, olds[0][0], version), set()).add((key, olds[0][2], sizes))
                 if (key,) + olds[0][:2] in new.listed and olds[0][1] == codes[name]:
                     new.listed.add((key, version, codes[name]))
-            was = new.least.get(key + (version, codes[name]), sizes)
-            for section, w, n in zip(CORE_SECTIONS, was, sizes):
+            full = key + (version, codes[name])
+            here = [x for x in new.owed if x.row == full]
+            back = [x for x in here if sizes in x.before]
+            if back:  # the row from before the growth, as if that never was
+                new.least[full] = tuple(map(min, zip(*(x.least for x in back))))
+            new.owed -= set(back + [x for x in here if sizes[x.section] <= x.least[x.section]])
+            was = new.least.get(full, sizes)
+            before = frozenset(old[2] for old in olds if old[:2] == full[2:])
+            for i, (w, n) in enumerate(zip(was, sizes)):
                 if n > w:
-                    said["growth"]["core size %s %s %s %d -> %d, code %s unchanged"
-                                   % (name, lane, section, w, n, codes[name][:12])] = (key, much_larger((w,), (n,)))
+                    detail = "core size %s %s %s %d -> %d, code %s unchanged" % (
+                        name, lane, CORE_SECTIONS[i], w, n, codes[name][:12])
+                    new.owed.add(Owed(full, i, was, before, detail, much_larger((w,), (n,))))
     new.take(codes, parents)
     return new
 
 
 def core_size_history(repo, f, today):
     # (every table since the base, oldest first; the sizes at the base and at
-    # HEAD; what the commits owe). A merge is compared with all its parents. A
+    # HEAD; what new compilers owe). A merge is compared with all its parents. A
     # table that cannot be read says nothing: the rows before it stay known.
     log = repo.git("rev-list", "--reverse", "--topo-order", "--parents", "%s..HEAD" % repo.base).decode()
     commits = [line.split() for line in log.splitlines()]
@@ -1568,7 +1605,7 @@ def core_size_history(repo, f, today):
                 read[blob[c]] = None
     if blob[repo.base] and not read[blob[repo.base]]:
         f.loose("l", CORE_SIZE_REL, 0, "core-size.json of the base %s cannot be read" % repo.base[:12])
-    said = {"compilers": {}, "growth": {}}
+    said = {"compilers": {}}
     at = dict((c, CoreSizes(read[blob[c]])) for c in starts)
     def listed(sizes):
         sizes.listed = set((key,) + row[:2] for key, row in sizes.rows.items())
@@ -1757,7 +1794,7 @@ def check_core_size(repo, f):
     # What this table and every one since the base owe a signature for. A row
     # that is again what it was at the base, and a lane with the base's compiler,
     # owe nothing.
-    for detail, (key, much) in said["growth"].items():
+    for detail, key, much in sorted(set((x.detail, x.row[:2], x.much) for x in now.owed)):
         if key in base.rows and rows.get(key) == base.rows[key]:
             continue
         # Growth in a commit after the new compiler's needs its cause as well.
@@ -1990,11 +2027,70 @@ def run_checks(repo):
     f = Findings()
     for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
                   check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
-                  check_guard, check_bug_classes, check_asm_budget, check_runtime_budget,
+                  check_guard, check_bug_classes, check_asm_budget, check_runtime_sources, check_runtime_budget,
                   check_assert_baseline, check_obj_const_baseline, check_spent_amendments,
                   check_core_size):
         check(repo, f)
     return f
+
+
+# What a check cannot do without (CP 9.13i): each pattern is met by at least one
+# file that a check has read, else the list it goes over is empty, and it would
+# find nothing for ever. The files a check knows by name are here one by one.
+INPUTS = (
+    ("docs/misra/coverage.json", None), ("docs/misra/grp.json", None), ("docs/misra/own-findings.json", None),
+    ("docs/bug-classes.json", None), ("docs/asm-budget.json", None), ("docs/runtime-size-budget.json", None),
+    ("docs/bench/assert-baseline.json", None), ("docs/bench/obj-constants-baseline.json", None),
+    ("docs/allowed_signers", None), (RUNTIME_SOURCES_REL, None), ("gate sources", r"internal/gates/[^/]+\.go"),
+    ("contract sources", r"internal/contract/[^/]+\.go"), ("lint sources", r"tools/tartarus-lint/src/.+"),
+    ("manifests", r"(?:core|examples)/.+/tartarus\.json"), ("locks", r".+\.tartarus-lock\.json"),
+    ("card files", r"docs/v[^/]+/checkpoints/(?!index).+\.md"),
+)
+
+
+def check_inputs(repo, f):
+    # The account of this script: how many files of each input were read.
+    named, counted = 0, []
+    for what, pattern in INPUTS:
+        n = sum(1 for rel in repo.read if (re.fullmatch(pattern, rel) if pattern else rel == what))
+        if n == 0:
+            f.problem("NOTHING READ %s" % what)
+        if pattern:
+            counted.append("%s %d" % (what, n))
+        else:
+            named += n
+    return "%d tables, %s" % (named, ", ".join(counted))
+
+
+def earlier_base(root):
+    # On main: the newest commit of a release or a milestone before HEAD, or None
+    # when HEAD is the first commit. A name alone is no release, since any clone
+    # can hold any tag (CP 9.13i). What counts is an annotated tag at the head of
+    # a branch that main merged, "v<X.Y.Z>-m<N>", or at the commit with which main
+    # got its VERSION, "v<X.Y.Z>": both were judged by CI against the main of then.
+    def git(*args):
+        got = subprocess.run(["git", "-C", root] + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        return got.stdout.decode("utf-8", "replace").strip() if got.returncode == 0 else ""
+
+    def version(commit):
+        return git("show", commit + ":VERSION")
+    tags = collections.defaultdict(list)
+    for line in git("for-each-ref", "--format=%(objecttype) %(*objectname) %(refname:short)", "refs/tags").splitlines():
+        kind, commit, name = line.split(" ", 2)
+        if kind == "tag":
+            tags[commit].append(name)
+    line = [x.split() for x in git("rev-list", "--first-parent", "--parents", "HEAD^").splitlines()]
+    for commit, *parents in line:
+        for at in [commit] + parents[1:]:
+            for name in tags[at]:
+                if at != commit and re.fullmatch(r"v\d+\.\d+\.\d+-m\d+", name):
+                    return at
+                if name == "v" + version(at) and not (parents and version(parents[0]) == version(at)):
+                    return at
+    if line or git("rev-parse", "--is-shallow-repository") == "true":
+        raise Usage("this clone of main has no tag of a release or milestone before HEAD "
+                    "to compare with (git fetch --tags --unshallow); pass --base")
+    return None
 
 
 def main():
@@ -2025,15 +2121,7 @@ def main():
         head = subprocess.run(["git", "-C", root, "rev-parse", "HEAD"], stdout=subprocess.PIPE)
         if base_ref == head.stdout.decode().strip():
             pin = base_ref
-            for older in (["describe", "--tags", "--abbrev=0", "--match", "v*", "HEAD^"], ["rev-parse", "--verify", "HEAD^"]):
-                got = subprocess.run(["git", "-C", root] + older, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-                if got.returncode == 0:
-                    base_ref = got.stdout.decode().strip()
-                    break
-            else:
-                shallow = subprocess.run(["git", "-C", root, "rev-parse", "--is-shallow-repository"], stdout=subprocess.PIPE)
-                if shallow.stdout.strip() == b"true":
-                    raise Usage("this shallow clone of main has no earlier commit to compare with; pass --base")
+            base_ref = earlier_base(root) or base_ref
     rp = subprocess.run(["git", "-C", root, "rev-parse", "--verify", "--quiet", base_ref + "^{commit}"],
                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if rp.returncode != 0:
@@ -2052,6 +2140,7 @@ def main():
         f.problems.extend(x for x in also.problems if x not in f.problems)
     repins = []
     check_repins(repo, f, repins)
+    read = check_inputs(repo, f)
 
     ledger_path = args.ledger or os.path.join(root, LEDGER_REL)
     if args.signers:
@@ -2103,6 +2192,7 @@ def main():
             "covered": sorted(covered, key=order),
             "tightened": sorted(tightened, key=order),
             "problems": problems,
+            "read": read,
             "valid_entries": valid,
             "added_ids": added,
             "repins": repins,
@@ -2119,6 +2209,7 @@ def main():
         for r in repins:
             print("REPIN %s %s (moved: %s)%s" % (r["slice"], r["path"], ", ".join(r["moved"]),
                                                  "; " + r["note"] if r.get("note") else ""))
+        print("READ %s; %d files of the base" % (read, len(repo.base_files)))
         key = "base %s, signer %s from %s" % (base[:10], ",".join(fps) or "none", signers_source)
         if ok and not covered:
             print("OK: no loosening (%s)" % key)

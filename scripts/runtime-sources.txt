@@ -1,0 +1,28 @@
+# Every C file under include/ and arch/ (CP 9.13i): scripts/lint-runtimes.sh
+# lints the "lint" ones as Tier 0 code, and stops when a file of the tree is
+# missing here or the other way round. scripts/rule-inventory.sh reads it too.
+lint include/tartarus_runtime.c
+lint include/tartarus_rt_assert.c
+lint include/tartarus_rt_f64.c
+lint include/tartarus_sync_single.c
+lint arch/dos/tartarus_dos_runtime.c
+lint arch/dos/t_dos_fault16.c
+lint arch/dos/t_dos_fault32.c
+lint arch/dos/cycles.c
+lint arch/dos/t_rt_port.c
+lint arch/dos/t_dos_irq.c
+lint arch/dos/t_os_uart.c
+lint arch/leon3/leon3_runtime.c
+lint arch/leon3/cycles.c
+lint arch/leon3/t_os_uart.c
+lint arch/kernel/t_kernel_init.c
+# No part of a slice, a lane's program or an export:
+other include/tartarus_runtime_verify.c the prover's bodies of the runtime hooks
+other include/tartarus_cbmc_os.c the prover's model of an operating system
+other include/tartarus_bench.c runs the benchmarks of a slice
+other arch/linux/san/t_atomic_asan.c generated, for a sanitizer build of a test
+other arch/linux/san/t_atomic_msan.c generated, for a sanitizer build of a test
+other arch/linux/san/t_atomic_tsan.c generated, for a sanitizer build of a test
+other arch/linux/san/t_os_sys_k_san.c generated, for a sanitizer build of a test
+# Outside Tier 0 until CP 13.20, as its own first lines say:
+other include/tartarus_sync_pthreads.c calls the C library's threads

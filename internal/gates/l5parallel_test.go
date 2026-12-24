@@ -90,7 +90,9 @@ case "$(cat "$gb")" in
 *harness_b*) id=bbbbbbbb;;
 *) id=cccccccc;;
 esac
+echo "$(cat "$gb") function main"
 echo "[main.assertion.1] line 1 tartarus-site-$id: SUCCESS"
+echo "** 0 of 1 failed (1 iterations)"
 echo "VERIFICATION SUCCESSFUL"
 `)
 		t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
@@ -297,7 +299,10 @@ func TestL5SkipUnreached(t *testing.T) {
 func TestNoFormalInvocationNeverCached(t *testing.T) {
 	// CP 7.15a: only allow-listed skips are cacheable, so the precondition
 	// uses one; the Deferred flag alone must still block it.
-	deferred := skippedInvocation("L5-cbmc", "skipped (foreign_quarantine thin shell)")
+	skip := func(why string) VerifyInvocation {
+		return VerifyInvocation{Gates: []diag.GateResult{{Name: proofGate, Status: diag.StatusSkipped, Summary: why}}}
+	}
+	deferred := skip(quarantineSkip)
 	if !deferred.cacheable() {
 		t.Fatal("precondition: a plain skipped invocation is cacheable")
 	}
@@ -305,7 +310,7 @@ func TestNoFormalInvocationNeverCached(t *testing.T) {
 	if deferred.cacheable() {
 		t.Fatal("a deferred L5 invocation must not be cacheable")
 	}
-	if skippedInvocation("L5-cbmc", NoFormalSummary).cacheable() {
+	if skip(NoFormalSummary).cacheable() {
 		t.Fatal("the --no-formal summary is not an allow-listed skip")
 	}
 }

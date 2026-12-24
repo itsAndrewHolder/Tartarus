@@ -207,16 +207,19 @@ func reportAdoptedThreadCreation(rep *AdoptReport, tus []adoptTU) {
 	seen := make(map[string]bool)
 	var sites []threadCreateSite
 	unreadable := 0
+	var want, read []string
 	for _, tu := range tus {
 		if tu.lang != "c" || seen[tu.relFile] {
 			continue
 		}
 		seen[tu.relFile] = true
+		want = append(want, tu.relFile)
 		raw, err := os.ReadFile(tu.absFile)
 		if err != nil {
 			unreadable++
 			continue
 		}
+		read = append(read, tu.relFile)
 		sites = append(sites, adoptedThreadSites(tu.relFile, raw)...)
 	}
 	if len(seen) == 0 {
@@ -224,8 +227,8 @@ func reportAdoptedThreadCreation(rep *AdoptReport, tus []adoptTU) {
 	}
 	ds := checkThreadCreation(&contract.Manifest{Mode: contract.ModeAdopted}, nil, sites)
 	rep.Diagnostics = append(rep.Diagnostics, ds...)
-	rep.Gates = append(rep.Gates, diag.GateResult{
-		Name: "adopt-thread-create", Status: diag.StatusPass,
+	rep.shown(diag.GateResult{
+		Name:    "adopt-thread-create",
 		Summary: fmt.Sprintf("scanned %d adopted C TU(s), %d unreadable, %d informational site(s)", len(seen)-unreadable, unreadable, len(ds)),
-	})
+	}, want, read, nil)
 }

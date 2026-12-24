@@ -42,27 +42,34 @@ func dosSkippedForConcurrentHosted(m *contract.Manifest) bool {
 }
 
 func runLayer2DOSBoth(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun) (gateOutput, []TraceResult) {
-	// CP 7.13b: each test program the DOS lanes select runs in both modes.
-	progs := sizes.programs(testPrograms(sliceDir, m, lanes.LaneDOS16))
-	outs := make([]gateOutput, len(progs))
 	var traces []TraceResult
-	for i, p := range progs {
-		sz := sizes
-		if i > 0 {
-			sz = nil // one DOS size row per slice: the first program's
+	return settled(dosGate, sliceDir, m, func() gateOutput {
+		// CP 7.13b: each test program the DOS lanes select runs in both modes.
+		progs := sizes.programs(testPrograms(sliceDir, m, lanes.LaneDOS16))
+		outs := make([]gateOutput, len(progs))
+		for i, p := range progs {
+			sz := sizes
+			if i > 0 {
+				sz = nil // one DOS size row per slice: the first program's
+			}
+			out, trs := runLayer2DOSProgram(ctx, sliceDir, m, sz, p)
+			outs[i] = out
+			traces = append(traces, labelTraces(p, trs...)...)
 		}
-		out, trs := runLayer2DOSProgram(ctx, sliceDir, m, sz, p)
-		outs[i] = out
-		traces = append(traces, labelTraces(p, trs...)...)
-	}
-	return mergeProgramOutputs("L2-dos", progs, outs), traces
+		return mergeProgramOutputs(dosGate, progs, outs)
+	}), traces
 }
 
 // runLayer2DOSProgram runs one test program 16-bit first and, when that
 // passes, 32-bit too (CP 6.12a).
 func runLayer2DOSProgram(ctx context.Context, sliceDir string, m *contract.Manifest, sizes *sizeRun, prog testProgram) (gateOutput, []TraceResult) {
+	bits16, bits32 := dosItems(programItem(sliceDir, prog))
 	out16, tr16 := runLayer2DOS(ctx, sliceDir, m, dosModeAuto, sizes, prog)
-	if out16.Gate.Status != diag.StatusPass || tr16.Arch != lanes.LaneDOS16 {
+	if out16.Gate.Status != statusRan {
+		return out16, []TraceResult{tr16}
+	}
+	out16.seen = []string{bits16, bits32}
+	if tr16.Arch != lanes.LaneDOS16 { // the compiler refused it, so 32 bits ran
 		return out16, []TraceResult{tr16}
 	}
 	// The 32-bit run records no sizes on purpose: L4-size keeps one DOS row per
@@ -70,7 +77,7 @@ func runLayer2DOSProgram(ctx context.Context, sliceDir string, m *contract.Manif
 	// applied to a second DOS binary (a v0.4.1 decision, STATE.md CP 6.12a).
 	out32, tr32 := runLayer2DOS(ctx, sliceDir, m, dosModeSecond32, nil, prog)
 	traces := []TraceResult{tr16, tr32}
-	if out32.Gate.Status != diag.StatusPass {
+	if out32.Gate.Status != statusRan {
 		out32.Gate.DurationMs += out16.Gate.DurationMs
 		for i := range out32.Diags {
 			d := &out32.Diags[i]
@@ -103,30 +110,6 @@ const (
 
 func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mode int, sizes *sizeRun, prog testProgram) (gateOutput, TraceResult) {
 	force32 := mode == dosModeOnly32 || mode == dosModeSecond32
-	if m.Triage == "foreign_quarantine" {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:    "L2-dos",
-				Status:  diag.StatusSkipped,
-				Summary: "skipped (foreign_quarantine thin shell)",
-			},
-		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
-	}
-	if hasAsm(m) && len(laneAsmPaths(sliceDir, m, lanes.LaneDOS16)) == 0 && !hasLaneCBackend(m, lanes.LaneDOS16) {
-		// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm`
-		// variant or a C backend selected on asm_arch=dos (CP 9.5, A1).
-		return asmSkip("L2-dos", "dos", "dos")
-	}
-	if dosSkippedForConcurrentHosted(m) {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:    "L2-dos",
-				Status:  diag.StatusSkipped,
-				Summary: "skipped (concurrent hosted slice requires POSIX threads)",
-			},
-		}, TraceResult{Gate: "L2-dos", Arch: "dos", Skipped: true}
-	}
-
 	tmpDir, err := mkdirTempFixed("tartarus-l2")
 	if err != nil {
 		return gateOutput{
@@ -237,7 +220,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: "mcopy TEST.EXE failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "mtools", RuleID: "T-L2-FLOPPY",
-				Severity: "error", Message: strings.TrimSpace(mres.Stderr),
+				Severity: "error", Message: mres.words(mres.Stderr),
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
@@ -246,7 +229,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 			Gate: diag.GateResult{Name: "L2-dos", Status: diag.StatusFail, Summary: "mcopy FDAUTO.BAT failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: "L2-dos", Tool: "mtools", RuleID: "T-L2-FLOPPY",
-				Severity: "error", Message: strings.TrimSpace(mres.Stderr),
+				Severity: "error", Message: mres.words(mres.Stderr),
 			}},
 		}, TraceResult{Gate: "L2-dos", Arch: archTag}
 	}
@@ -365,7 +348,7 @@ func runLayer2DOS(ctx context.Context, sliceDir string, m *contract.Manifest, mo
 	return gateOutput{
 		Gate: diag.GateResult{
 			Name:       "L2-dos",
-			Status:     diag.StatusPass,
+			Status:     statusRan,
 			DurationMs: totalMs,
 			Summary:    modeLabel,
 		},
@@ -423,7 +406,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		res := runCmd(ctx, CompileTimeout, nil, tmpDir, cc, args...)
 		totalMs += res.Duration.Milliseconds()
 		if res.ExitCode != 0 {
-			combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+			combined := res.words(res.Stdout + "\n" + res.Stderr)
 			return &dosCompileErr{
 				DurationMs: totalMs,
 				Message:    combined,
@@ -542,7 +525,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 		res := runCmd(ctx, CompileTimeout, nil, tmpDir, "wasm", args...)
 		totalMs += res.Duration.Milliseconds()
 		if res.ExitCode != 0 {
-			combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+			combined := res.words(res.Stdout + "\n" + res.Stderr)
 			return &dosCompileErr{
 				DurationMs: totalMs,
 				Message:    combined,
@@ -568,7 +551,7 @@ func compileAndLinkDOS(ctx context.Context, sliceDir, tmpDir string, m *contract
 	lres := runCmd(ctx, CompileTimeout, nil, tmpDir, "wlink", linkArgs...)
 	totalMs += lres.Duration.Milliseconds()
 	if lres.ExitCode != 0 {
-		combined := strings.TrimSpace(lres.Stdout + "\n" + lres.Stderr)
+		combined := lres.words(lres.Stdout + "\n" + lres.Stderr)
 		rule := "T-L2-DOS-LINK"
 		if !use32 && len(dosUndefinedNon64(combined)) > 0 {
 			rule = "T-L2-DOS16-LINK"
@@ -616,6 +599,11 @@ func dosUndefinedNon64(msg string) []string {
 	return out
 }
 
+// dosNameRe matches what a message quotes, a path or file name, and an
+// identifier with an underscore, but not the linker's own segment names, which
+// begin with one.
+var dosNameRe = regexp.MustCompile(`'[^'\n]*'|"[^"\n]*"|\S*[/\\.]\S*|\b[A-Za-z0-9]\w*_\w*`)
+
 // is16BitOverflowOr64BitErr decides the 16->32-bit fallback. The stored
 // Layer 2 rule (grill-me 2026-12-04, CP 2.10a): fall back only on size or
 // segment overflow, or on undefined references to Watcom's 64-bit integer
@@ -628,7 +616,8 @@ func is16BitOverflowOr64BitErr(msg string) bool {
 	if dosUndefRe.MatchString(msg) {
 		return true // only __I8*/__U8* helpers are missing: 64-bit integer use
 	}
-	lower := strings.ToLower(msg)
+	// CP 9.13i: the names of files and of the slice's own symbols say nothing.
+	lower := strings.ToLower(dosNameRe.ReplaceAllString(msg, " "))
 	needles := []string{
 		"exceeds 64k",
 		"is 64k",

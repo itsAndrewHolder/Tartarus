@@ -48,7 +48,8 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | Item | Done when | Detail |
 | :- | :- | :- |
 | Guard-fire tests | Every own rule that a tool can check has a small bad file that makes it fire. The list of rules without one only shrinks. A rule that does not fire is fixed. The MISRA rows moved to v0.4.0, CP 13.6a to 13.6e (Andrew, 2026-12-22) | GUARD 1 |
-| Known holes | `#line` and `#pragma GCC system_header` no longer hide findings; the sparc64 user lane runs on the core slices; 9.4 and 18.8 apply on Tiers 1 to 3; the linter's self-test rules leave the release image | GUARD 2 |
+| Known holes | The sparc64 user lane runs on the core slices; 9.4 and 18.8 apply on Tiers 1 to 3; the linter's self-test rules leave the release image | GUARD 2 |
+| Leak baseline of `tartarus adopt` | A leak count that a person wrote into `.tartarus-adopted.json` is no baseline: the tool that made the entry signs for it, or the count comes from a build of the last commit (`docs/v0.4.0/research/verdict-integrity-2026-12-22.md`, below row 31) | GUARD 2 |
 | Catchers that really ran | The bug-class register fails if a catcher marked `exists` did not run on a core slice in the last full run | GUARD 2 |
 | Layer-skip audit (`audit:mode-aware`) | Each run samples the layers it really executes | RULINGS |
 | Honest verdicts | Every result is proved, refuted or not checked with a reason, and records what settled it. No gate reports `skipped` without a recorded reason | COST, EARLY |
@@ -149,7 +150,9 @@ The resource, work, state and call-order checks come after the vacuity gate, so 
 | Reproducibility (`gate:repro-contortion`) | Verdicts match across locales, time zones, paths and CPU counts | CONTORT |
 | Unsigned `char`, zero-fill, rounding modes and floating-point traps (`gate:L4-unsigned-char`, `rule:T-L1-MEMSET-NONZERO-REP`, `gate:L4-fp-modes`) | Each gate runs and has a failing example; `t_f64` passes with the traps on, or its contract says that the caller switches them off | `docs/roadmap.md`, "Bug-class closure gates" |
 | Constant time (`gate:constant-time`, B15) | A branch or index that depends on a marked secret fails | NEW |
+| Shared memory read twice (`gate:shared-refetch`) | Each read of memory that another program can write gives a new value in the proof; the example that checks a value and reads it again fails, the one that copies it first passes | RV32 |
 | Memory ordering (`lane:litmus`) | The concurrency primitives pass on the x86, ARMv8, RISC-V and POWER models | CONTORT |
+| Memory ordering in the cores (`gate:L4-weak-order`) | The tests of every concurrent core pass when a thread may read any old value that the rules allow; a core with one order weakened fails | RV32 |
 | Other compilers (`lane:tinycc`, `gate:mixed-link`) | TinyCC output matches, and mixed-compiler programs link and agree | RULINGS |
 | Fuzz and test hygiene | Generators seed exact limits and special bytes; containers test odd sizes | LATER |
 | Binary hardening and format strings | Release binaries are audited for hardening flags; format-string misuse has a rule | DOMAIN |
@@ -177,6 +180,9 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 | Legacy BIOS start on a PC (`lane:bios-x86`) | A PC BIOS in QEMU loads our generated boot sector, which starts the same 32-bit program as `lane:L2-x86-bare32`; the core tests pass on an emulated 486 | FIRMWARE |
 | ARM64 Linux programs (`lane:L3-aarch64-user`) | CP 12.5's card, brought back: every slice that runs freestanding passes on an emulated ARM64 processor that enforces landing marks, `t_atomic`, `t_spinlock` and `t_ctx` included, and `L4-diff-exec` compares the lane | ARM64 |
 | RISC-V 64 and Thumb-2 Linux programs (`lane:L3-riscv64-user`, `lane:L3-thumb2-user`) | CP 12.7 and 12.6, brought back: the same as for ARM64, on its runner; on Thumb-2 the startup provably runs in Thumb state | ARM64 |
+| 32-bit RISC-V without a system (`lane:L3-riscv32-bare`) | Every slice that runs freestanding passes under stock QEMU, with multiply, divide and floats in software; its startup is a row of the startup table | RV32 |
+| Memory that is switched off (`rule:reach-offline`) | What an interrupt handler can reach, constants included, lies in memory that stays on; a handler with a jump table in flash fails, by the rule and in a run of `lane:L3-riscv32-bare` | RV32 |
+| ARMv8-M with its two sides (`lane:L3-armv8m`) | Every slice that runs freestanding passes on a Cortex-M33; an unchecked pointer from the less trusted side, a secret left in a register and a length read twice are each caught at the border | RV32 |
 | ARMv5 bare (`lane:armv5`) | A misaligned load returns wrong data and the lane catches it | RULINGS |
 | SPARC follow-ups | LEON Linux boots or the reason is recorded; SPARC float modes have an independent check | RISKS, LAST |
 | Device register order and barriers | A rule and a failing example cover register byte order and missing barriers | DOMAIN |
@@ -185,7 +191,7 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 
 | Item | Done when | Detail |
 | :- | :- | :- |
-| TMS320C3x (`lane:c3x`) | Runs with a 32-bit byte and non-IEEE floats | DSP |
+| TMS320C3x (`lane:c3x`) | Runs with a 32-bit byte and non-IEEE floats; its stack grows upwards, and a stack that overflows on purpose is caught | DSP, RV32 |
 | SHARC gen 1 (`lane:sharc`) | Runs through our own assembler, linker and simulator | DSP |
 | C2000 compile lane (`lane:cl2000`) | Opt-in; compiles every slice with a 16-bit byte | NEW |
 | C28x (`lane:c28x`) | Opt-in; runs on our simulator | NEW, DSP |
@@ -322,6 +328,7 @@ Rulings before 2026-12-19 use the old numbers.
 | RISKS | Proposals from the CP 7.13 risk review |
 | RSI | RSI thread |
 | RULINGS | CP 8.21g rulings |
+| RV32 | RISC-V 32, ARMv8-M and the bug classes that were missing |
 | SCOPE | Candidate scope |
 | SHAPE | Function size and assertion strength |
 | SPLIT | Proposals from the CP 6.2 side quest |

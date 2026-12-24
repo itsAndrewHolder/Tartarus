@@ -101,6 +101,11 @@ func RunExportCheck(ctx context.Context, dir string, load func(sliceDir, depsDir
 				r.Diagnostics = []diag.Diagnostic{exportFinding(gate.Name, fmt.Sprintf("%s: status %q without a finding", gate.Summary, r.Status))}
 			}
 		}
+		if r.Status == diag.StatusPass { // its own accounts, or the steps below, say so
+			var ds []diag.Diagnostic
+			gate, ds = Shown(diag.GateResult{Name: gate.Name, Summary: gate.Summary}, []string{gate.Summary}, []string{gate.Summary}, "")
+			rep.Diagnostics = append(rep.Diagnostics, ds...)
+		}
 		rep.Gates = append(rep.Gates, gate)
 		for _, d := range r.Diagnostics {
 			if i < len(plan.Units) && d.File != "" {
@@ -144,6 +149,9 @@ func compileExport(ctx context.Context, dir string, m *contract.Manifest, c expo
 	}
 	rep := diag.Report{Status: diag.StatusPass}
 	inc := []string{"-I" + filepath.Join(dir, "export")}
+	if err := refusesNonsense(ctx, lane, m); err != nil {
+		return diag.Report{Status: diag.StatusFail, Diagnostics: []diag.Diagnostic{exportFinding(exportcheck.CompileGate, err.Error())}}
+	}
 	for _, f := range c.Files {
 		cc, args := laneSyntaxCommand(filepath.Join(dir, f), lane, m, inc)
 		tmp, err := os.MkdirTemp("", "export-compile-*")
@@ -161,6 +169,25 @@ func compileExport(ctx context.Context, dir string, m *contract.Manifest, c expo
 		rep.Diagnostics = append(rep.Diagnostics, d)
 	}
 	return rep
+}
+
+// refusesNonsense shows that a lane's compiler reads what it is given (CP
+// 9.13i): not every one can list its files, but all refuse a text that is no C.
+func refusesNonsense(ctx context.Context, lane lanes.Lane, m *contract.Manifest) error {
+	tmp, err := os.MkdirTemp("", "export-compile-*")
+	if err != nil {
+		return err
+	}
+	defer os.RemoveAll(tmp)
+	probe := filepath.Join(tmp, "nonsense.c")
+	if err := os.WriteFile(probe, []byte("this is no C\n"), 0o600); err != nil {
+		return err
+	}
+	cc, args := laneSyntaxCommand(probe, lane, m, nil)
+	if res := runCmd(ctx, CompileTimeout, nil, tmp, cc, args...); res.broken() || res.ExitCode == 0 {
+		return fmt.Errorf("%s %s on a file that is no C, so it cannot judge the export", cc, res.how())
+	}
+	return nil
 }
 
 // runExportProgram builds one test from the exported files and runs it.

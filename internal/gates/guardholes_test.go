@@ -67,6 +67,18 @@ func TestAmendedTestThatOnlyReturnsZeroIsVacuous(t *testing.T) {
 		"int main(void) { return '\\0'; }\n":                                            false,
 		"int main(void) { return '\\x00'; }\n":                                          false,
 		"int main(void) { return 0.0; }\n":                                              false,
+		// CP 9.13i: a zero in a cast or an expression.
+		"int main(void) { int r = 0; return r + 0; }\n":                             false,
+		"int main(void) { int r = 0; return (int)r; }\n":                            false,
+		"int main(void) { t_u32 r = 0U; return (int)(r); }\n":                       false,
+		"int main(void) { int r = 0; return r ? 1 : 0; }\n":                         false,
+		"int main(void) { int r = 0; return (int)EXIT_SUCCESS | r; }\n":             false,
+		"int main(void) { t_u32 fails = 0U; fails += run(); return (int)fails; }\n": true,
+		"int main(void) { int r = 0; return r + failed(); }\n":                      true,
+		"int main(void) { int r = 0; return (int)EXIT_FAILURE; }\n":                 true,
+		// A variable in brackets is no cast, whatever its name starts with.
+		"int main(void) { int t_fails = 0; t_fails += run(); return (t_fails); }\n": true,
+		"int main(void) { int t_fails = 0; run(); return (t_fails); }\n":            false,
 	} {
 		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
 			t.Fatal(err)
@@ -88,7 +100,9 @@ func TestDiffExecTracesEveryHostedLane(t *testing.T) {
 
 // Row 4.
 func TestDiffExecLoneTraceIsNoPass(t *testing.T) {
-	out := RunDiffExec([]TraceResult{{Gate: "L4-gcc-O2", Arch: "linux", Ran: true}}, nil)
+	out := planOf([]string{"L4-gcc-O2 on linux", "L4-clang-O2 on linux"}, "").concluded(diffGate, func() gateOutput {
+		return RunDiffExec([]TraceResult{{Gate: "L4-gcc-O2", Arch: "linux", Ran: true}}, nil)
+	})
 	if out.Gate.Status == diag.StatusPass {
 		t.Fatalf("passed with nothing compared: %+v", out.Gate)
 	}
@@ -117,9 +131,8 @@ func TestBrownfieldSilentBaselineFails(t *testing.T) {
 	bin := writeFakeTool(t, dir, "t.sh", "#!/bin/sh\nexit 0\n")
 	m := &contract.Manifest{Name: "s", Mode: "brownfield", Triage: "tartarus_core", Env: "freestanding", Compliance: contract.CompliancePortable}
 	rep := diag.Report{Status: diag.StatusPass}
-	runBrownfieldContractGate(context.Background(), dir, dir, bin, m, &rep)
-	if rep.Status != diag.StatusFail {
-		t.Fatalf("a silent baseline was accepted: %+v", rep.Gates)
+	if out := runBrownfieldContractGate(context.Background(), dir, dir, []builtProgram{{bin: bin}}, m, &rep); out.Gate.Status != diag.StatusFail {
+		t.Fatalf("a silent baseline was accepted: %+v", out.Gate)
 	}
 }
 
@@ -130,7 +143,8 @@ func TestAdoptAnalyzerKilledFails(t *testing.T) {
 		"compile_commands.json": `[{"directory":".","file":"a.c","arguments":["gcc","-c","a.c","-o","a.o"]}]`,
 		"a.c":                   "int main(void) { return 0; }\n",
 	})
-	fakeTool(t, "gcc", `for a in "$@"; do [ "$a" = -fanalyzer ] && kill -KILL $$; done; exit 0`)
+	fakeTool(t, "gcc", `for a in "$@"; do [ "$a" = -fanalyzer ] && kill -KILL $$; done
+while [ $# -gt 0 ]; do [ "$1" = -o ] && cp /bin/true "$2"; shift; done; exit 0`)
 	rep := RunAdopt(context.Background(), dir, AdoptOptions{})
 	for _, g := range rep.Gates {
 		if g.Name == "adopt-gcc-analyzer" {
@@ -146,13 +160,16 @@ func TestAdoptAnalyzerKilledFails(t *testing.T) {
 // Row 8.
 func TestGCCAnalyzerEveryWarningCounts(t *testing.T) {
 	m := &contract.Manifest{Name: "s", Compliance: "gnu11_linux", Sources: []string{"a.c"}}
+	// The list that the real one writes, so that only what it says can fail it.
+	const reads = `while [ $# -gt 1 ]; do [ "$1" = -MF ] && list=$2; shift; done; echo "a.o: $1" >"$list"; `
 	for script, want := range map[string]string{
-		"echo 'a.c:3:5: warning: use of uninitialized value [CWE-457] [-Wanalyzer-use-of-uninitialized-value]' >&2; exit 0": diag.StatusFail,
-		"kill -KILL $$": diag.StatusFail,
-		"exit 0":        diag.StatusPass,
+		reads + "exit 0": diag.StatusPass,
+		reads + "echo 'a.c:3:5: warning: use of uninitialized value [CWE-457] [-Wanalyzer-use-of-uninitialized-value]' >&2; exit 0": diag.StatusFail,
+		reads + "kill -KILL $$": diag.StatusFail,
+		"exit 0":                diag.StatusFail, // it names no file that it read
 	} {
 		fakeTool(t, "gcc", script)
-		if out := runL4GCCAnalyzer(context.Background(), t.TempDir(), m, nil); out.Gate.Status != want {
+		if out := runL4GCCAnalyzer(context.Background(), t.TempDir(), m, nil); planOf([]string{"a.c"}, "").concluded("L4-gcc-analyzer", func() gateOutput { return out }).Gate.Status != want {
 			t.Errorf("%s: %+v", script, out)
 		}
 	}

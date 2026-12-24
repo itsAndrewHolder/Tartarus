@@ -48,7 +48,7 @@ func TestLaneProfileFlag(t *testing.T) {
 		calls++
 		gotArgs, gotBypass = args, bypass
 		return diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Slice: m.Name, Gates: []diag.GateResult{
-			{Name: "L4-diff-exec", Status: diag.StatusPass},
+			shownGate("L4-diff-exec", "a run", "", ""),
 		}}, nil
 	}
 

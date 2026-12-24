@@ -2,6 +2,8 @@ package gates
 
 import (
 	"context"
+	"debug/elf"
+	"debug/pe"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -41,6 +43,10 @@ type buildProfile struct {
 	// build products ("" for the first program).
 	Program   testProgram
 	BinSuffix string
+	// Probe (CP 9.13i) is a program that has to fail: what it prints is no
+	// proof of how it failed, so the sanitizer's exit code or the signal of an
+	// assertion has to be there too.
+	Probe bool
 }
 
 // RunLayer4 executes all 64-bit Linux compiler, sanitizer, musl, and Windows LLP64 gates in parallel,
@@ -97,53 +103,9 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		return in
 	}
 
+	planners := lanePlanners(sliceDir, m, sdkPresent())
 	profiles := layer4ProfilesFor(m)
 	asmX86 := laneAsmPaths(sliceDir, m, lanes.LaneX8664GCC)
-	// The asm check runs after the compiler profiles: see the end.
-	asmCheck := func() ([]diag.GateResult, []diag.Diagnostic) {
-		if !want.wants(asmCheckGate) {
-			return nil, nil
-		}
-		o := runAsmCheck(ctx, sliceDir, tmpDir, m)
-		return []diag.GateResult{o.Gate}, o.Diags
-	}
-	if hasAsm(m) && len(asmX86) == 0 {
-		gates, diags := asmCheck()
-		// CP 3.4: no x86_64 variant, so every native build skips rather than
-		// failing to link.
-		names := []string{}
-		for _, p := range profiles {
-			names = append(names, p.Gate)
-		}
-		if m.Concurrency == "concurrent" {
-			names = append(names, "L4-tsan")
-		}
-		for _, n := range names {
-			o, _ := asmSkip(n, "x86_64", "x86_64")
-			gates = append(gates, o.Gate)
-		}
-		coverage, _ := asmSkip("L4-coverage", "x86_64", "x86_64")
-		gates = append(gates, coverage.Gate)
-		if want.wants(lanes.GateWinLLP64) {
-			o := runWindowsLLP64Gate(ctx, sliceDir, tmpDir, m, sizes)
-			gates = append(gates, o.Gate)
-			diags = append(diags, o.Diags...)
-		}
-		// CP 7.19: L4-spill builds on x86_64 too.
-		spillOut, applies := spillApplies(m)
-		if applies {
-			spillOut, _ = asmSkip(spillGate, "x86_64", "x86_64")
-		}
-		gates = append(gates, spillOut.Gate)
-		diags = append(diags, spillOut.Diags...)
-		if len(m.NegativeProbes) > 0 {
-			// No native profile is built, so every probe fails as unable to run.
-			o := runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, nil, nil, m)
-			gates = append(gates, o.Gate)
-			diags = append(diags, o.Diags...)
-		}
-		return gates, diags, nil
-	}
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
 		profiles[i].Sizes = sizes
@@ -183,7 +145,7 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 					q.Sizes = nil // one size row per lane: the first program's
 				}
 				out, tr := runProfile(ctx, sliceDir, tmpDir, profileArgs, inputsFor(prog), q, m.AssertSites)
-				outs[j] = out
+				outs[j] = out.ran(programItem(sliceDir, prog))
 				trs = append(trs, labelTraces(prog, tr)...)
 			}
 			return mergeProgramOutputs(p.Gate, progs, outs), trs
@@ -207,8 +169,12 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		probeInputs = append(probeInputs, runtimeSourcePath(), runtimeAssertSourcePath())
 		probeInputs = append(probeInputs, f64RuntimeFor(sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC), depSourcePaths(m, lanes.LaneX8664GCC))...)
 		probeInputs = append(probeInputs, syncBackendInputs(m, lanes.LaneX8664GCC)...)
+		built := profiles
+		if noAsmFor(sliceDir, m, lanes.LaneX8664GCC) {
+			built = nil // no native build exists, so every probe fails as unable to run
+		}
 		jobs = append(jobs, layer4Job{NegProbeGate, untraced(func() gateOutput {
-			return runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, profiles, m)
+			return runNegativeProbes(ctx, sliceDir, tmpDir, incArgs, probeInputs, built, m)
 		})})
 	}
 	if isGNUTier(m.EffectiveCompliance()) {
@@ -229,14 +195,25 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			outputs[i], traces[i] = j.run()
+			// CP 9.13i: against its plan; what has none, the assembly for
+			// another CPU alone among it, does not run (CP 3.4).
+			outputs[i] = planners[j.gate]().concluded(j.gate, func() (out gateOutput) {
+				out, traces[i] = j.run()
+				return out
+			})
 		}()
 	}
 	wg.Wait()
 
-	// Run the short object-only check after the compiler profiles so its
-	// tool invocations do not queue behind them on the sandbox CPU quota.
-	gates, diags := asmCheck()
+	var gates []diag.GateResult
+	var diags []diag.Diagnostic
+	if want.wants(asmCheckGate) {
+		// The short object-only check comes after the compiler profiles so its
+		// tool invocations do not queue behind them on the sandbox CPU quota.
+		outputs = append(outputs, planners[asmCheckGate]().concluded(asmCheckGate, func() gateOutput {
+			return runAsmCheck(ctx, sliceDir, tmpDir, m)
+		}))
+	}
 	for _, o := range outputs {
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
@@ -275,15 +252,6 @@ func cCompanionCompiler(cxxBin string) string {
 }
 
 func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs []string, p buildProfile, table ...*sites.Table) (gateOutput, TraceResult) {
-	if p.Compiler == "musl-gcc" {
-		for _, a := range p.CompileArgs {
-			if strings.HasPrefix(a, "-std=c++") || strings.HasPrefix(a, "-std=gnu++") {
-				return gateOutput{
-					Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusSkipped, Summary: reasonMuslNoCxxDriver},
-				}, TraceResult{Gate: p.Gate, Arch: p.Arch}
-			}
-		}
-	}
 	binPath := filepath.Join(tmpDir, p.Gate+p.BinSuffix)
 
 	// CP 3.4: assemble each x86_64 `.S` with the lane compiler, then link it.
@@ -313,7 +281,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Gate: diag.GateResult{Name: p.Gate, Status: diag.StatusFail, DurationMs: asmMs, Summary: "assemble failed"},
 				Diags: []diag.Diagnostic{{
 					Gate: p.Gate, Tool: asmCompiler, RuleID: p.RuleID + "-COMPILE",
-					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(ares.Stderr),
+					Severity: "error", File: filepath.Base(src), Message: ares.words(ares.Stderr),
 				}},
 				RunClass: buildFaultClass(ares),
 			}, TraceResult{Gate: p.Gate, Arch: p.Arch}
@@ -451,6 +419,10 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	if p.Sanitizer != "" {
 		runEnv = withSymbolizer(runEnv)
 	}
+	probeExit := 0
+	if p.Probe {
+		runEnv, probeExit = withProbeExit(runEnv, binPath)
+	}
 	runRes := runExec(ctx, execSpec{ // CP 8.21e: keyed by the linked program
 		gate: p.Gate, step: "l4-run", timeout: TestRunTimeout, env: runEnv, dir: tmpDir, bin: binPath,
 		roots: []proofRoot{{"work", tmpDir}, {"slice", sliceDir}},
@@ -462,7 +434,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		tr = TraceResult{
 			Gate:        p.Gate,
 			Arch:        p.Arch,
-			Ran:         true,
+			Ran:         runRes.endedItself(), // four lanes whose program could not be started agree too
 			ExitCode:    runRes.ExitCode,
 			DiffLines:   ExtractDiffLines(runRes.Stdout),
 			PagingState: parsePagingState(runRes.Stdout),
@@ -481,6 +453,13 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 		strings.Contains(combinedOut, "WARNING: ThreadSanitizer") {
 		sanHit = true
 	}
+	judged := runRes
+	if p.Probe {
+		sanHit = sanHit && runRes.ExitCode == probeExit
+		if !runRes.Signaled {
+			judged.Stdout, judged.Stderr = "", ""
+		}
+	}
 
 	if runRes.TimedOut {
 		return gateOutput{
@@ -494,7 +473,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	}
 
 	if runRes.ExitCode != p.Program.exit || sanHit {
-		runClass := runFaultClass(runRes, sanHit)
+		runClass := runFaultClass(judged, sanHit)
 		if runClass == "" && testExitMismatch(p.Program, runRes.ExitCode) {
 			// CP 7.13b: a clean run that missed its declared status.
 			return gateOutput{
@@ -519,7 +498,7 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 				Summary:    joinNote(fmt.Sprintf("failed (exit %d)", runRes.ExitCode), thunkNote),
 			},
 			Diags: []diag.Diagnostic{withFaultClass(sanitizerDiagnostic(p.Gate, p.Compiler, p.RuleID,
-				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, table...), runFaultClass(runRes, sanHit))},
+				runRes.Stdout, runRes.Stderr, runRes.ExitCode, tmpDir, table...), runFaultClass(judged, sanHit))},
 			RunClass: runClass,
 		}, tr
 	}
@@ -548,11 +527,54 @@ func runProfile(ctx context.Context, sliceDir, tmpDir string, incArgs, cInputs [
 	return gateOutput{
 		Gate: diag.GateResult{
 			Name:       p.Gate,
-			Status:     diag.StatusPass,
+			Status:     statusRan,
 			DurationMs: totalMs,
 			Summary:    passSummary,
 		},
+		lost: sanitizerMissing(p.Sanitizer, binPath),
 	}, tr
+}
+
+// sanitizerRuntimes name a function of each sanitizer's runtime, which a
+// program that was built with it holds.
+var sanitizerRuntimes = map[string]string{
+	"asan_ubsan": "__asan_init", "msan": "__msan_init", "tsan": "__tsan_init", "tysan": "__tysan_init",
+}
+
+// sanitizerHook is a function that a program defines to change what a sanitizer
+// reports (CP 9.13i).
+var sanitizerHook = regexp.MustCompile(`^__(?:a|l|m|t|ty|ub|h)san_(?:default_options|default_suppressions|is_turned_off)$`)
+
+// sanitizerMissing says that a program without a finding was built without the
+// sanitizer that would have found it (CP 9.13i). The runtime may be linked in or,
+// as gcc has it, be a library that the program asks for.
+func sanitizerMissing(sanitizer, bin string) []string {
+	name := sanitizerRuntimes[sanitizer]
+	if name == "" {
+		return nil
+	}
+	why := "the program holds no runtime of the sanitizer (" + name + ")"
+	f, err := elf.Open(bin)
+	if err != nil {
+		return []string{why + ": " + err.Error()}
+	}
+	defer f.Close()
+	symbols, err := f.Symbols()
+	if err != nil {
+		return []string{why + ": " + err.Error()}
+	}
+	// A runtime inside the program brings such functions of its own, which are
+	// weak; gcc's is a library, and then each one is the slice's.
+	inside := slices.ContainsFunc(symbols, func(s elf.Symbol) bool { return s.Name == name && s.Section != elf.SHN_UNDEF })
+	for _, s := range symbols {
+		if s.Section != elf.SHN_UNDEF && (!inside || elf.ST_BIND(s.Info) == elf.STB_GLOBAL) && sanitizerHook.MatchString(s.Name) {
+			return []string{"the program sets the sanitizer's own options with " + s.Name}
+		}
+	}
+	if slices.ContainsFunc(symbols, func(s elf.Symbol) bool { return s.Name == name }) {
+		return nil
+	}
+	return []string{why}
 }
 
 // hasC11OrLaterStdFlag reports whether compileArgs selects a C11/C17/C23 (or gnu11/gnu17) C standard.
@@ -705,19 +727,6 @@ func noWindowsAssembly(sliceDir string, m *contract.Manifest) string {
 
 func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contract.Manifest, sizes *sizeRun) gateOutput {
 	const gateName = "L4-win-llp64"
-	if windowsHasNoSource(sliceDir, m) {
-		o, _ := asmSkip(gateName, "win-llp64", "x86_64-win")
-		return o
-	}
-	if contract.IsCxxTier(m.EffectiveCompliance()) && !toolAvailable("x86_64-w64-mingw32-g++") {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:    gateName,
-				Status:  diag.StatusSkipped,
-				Summary: "x86_64-w64-mingw32-g++ not installed in image",
-			},
-		}
-	}
 	winTmp := filepath.Join(tmpDir, "win")
 	_ = os.MkdirAll(winTmp, 0755)
 	c11CompatDir := stageWinC11CompatHeaders(winTmp, m)
@@ -725,6 +734,18 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	var totalMs int64
 	var diags []diag.Diagnostic
 	var mingwObjs, msvcObjs []string
+	var seen, lost []string
+	// A compiler that says nothing shows that it read the file by the object it
+	// wrote, or, where it checks the syntax only, by its list of what it read.
+	wrote := func(lane, src, obj string) {
+		f, err := pe.Open(obj)
+		if err != nil {
+			lost = append(lost, lane+" wrote no object for "+filepath.Base(src)+": "+err.Error())
+			return
+		}
+		_ = f.Close()
+		seen = append(seen, windowsItem(lane, sliceItem(sliceDir, src)))
+	}
 
 	// 1. Always run open-source x86_64-w64-mingw32-gcc (Windows LLP64 ABI: sizeof(long)==4, sizeof(void*)==8)
 	mingwFiles := sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)
@@ -757,7 +778,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			if len(ds) == 0 {
 				ds = []diag.Diagnostic{{
 					Gate: gateName, Tool: "mingw-w64", RuleID: "T-L4-WIN-LLP64",
-					Severity: "error", File: filepath.Base(src), Message: strings.TrimSpace(res.Stderr),
+					Severity: "error", File: filepath.Base(src), Message: res.words(res.Stderr),
 				}}
 			} else {
 				for k := range ds {
@@ -767,6 +788,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			diags = append(diags, ds...)
 		} else {
 			mingwObjs = append(mingwObjs, obj)
+			wrote(lanes.LaneWinLLP64MinGW, src, obj)
 		}
 	}
 	if len(mingwObjs) == len(mingwFiles) {
@@ -793,6 +815,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 				"-D_UCRT_DISABLE_CLANG_WARNINGS=",
 				"-D_UCRT_RESTORE_CLANG_WARNINGS=",
 				"/clang:" + fpContractOff,
+				"/clang:-fdiagnostics-format=clang", // findings with file, line and column
 			}, clangClStdArgs(m)...)
 			clArgs = append(clArgs,
 				"/I"+laneIncludeDir(lanes.LaneWinLLP64ClangCL),
@@ -814,7 +837,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-cl-20", clArgs...)
 			totalMs += res.Duration.Milliseconds()
 			if res.ExitCode != 0 {
-				combined := strings.TrimSpace(res.Stdout + "\n" + res.Stderr)
+				combined := res.words(res.Stdout + "\n" + res.Stderr)
 				ds := diag.ParseCompilerDiagnostics(gateName, "clang-cl", combined)
 				if len(ds) == 0 {
 					ds = []diag.Diagnostic{{
@@ -829,6 +852,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 				diags = append(diags, ds...)
 			} else {
 				msvcObjs = append(msvcObjs, obj)
+				wrote(lanes.LaneWinLLP64ClangCL, src, obj)
 			}
 		}
 		if len(msvcObjs) == len(msvcFiles) {
@@ -838,13 +862,20 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		// Default public MIT image: run Clang targeting x86_64-pc-windows-msvc using
 		// mingw-w64 sysroot headers so MSVC AST / LLP64 warnings trigger cleanly.
 		mingwDropped := 0
-		for _, src := range sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL) {
-			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", winMSVCSyntaxArgs(m, sliceDir, depIncs, c11CompatDir, src)...)
+		for i, src := range sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64ClangCL) {
+			list := filepath.Join(winTmp, fmt.Sprintf("msvc_%d.d", i))
+			args := append([]string{"-MD", "-MF", list}, winMSVCSyntaxArgs(m, sliceDir, depIncs, c11CompatDir, src)...)
+			res := runCmd(ctx, CompileTimeout, nil, sliceDir, "clang-20", args...)
 			totalMs += res.Duration.Milliseconds()
 			if res.ExitCode != 0 {
 				ds, dropped := winMSVCDiagnostics(gateName, filepath.Base(src), res.Stderr)
 				mingwDropped += dropped
 				diags = append(diags, ds...)
+			}
+			if names, err := dependencies(list); res.broken() || err != nil || !slices.Contains(names, src) {
+				lost = append(lost, "clang-msvc "+res.how()+" and does not show that it read "+filepath.Base(src))
+			} else {
+				seen = append(seen, windowsItem(lanes.LaneWinLLP64ClangCL, sliceItem(sliceDir, src)))
 			}
 		}
 		summary = winMSVCSummary(summary, mingwDropped)
@@ -866,10 +897,11 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	return gateOutput{
 		Gate: diag.GateResult{
 			Name:       gateName,
-			Status:     diag.StatusPass,
+			Status:     statusRan,
 			DurationMs: totalMs,
 			Summary:    summary,
 		},
+		seen: seen, lost: lost,
 	}
 }
 
@@ -1065,6 +1097,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 	}
 	defer os.RemoveAll(tmpDir)
 
+	planners := lanePlanners(sliceDir, m, sdkPresent())
 	incArgs := cIncludeRuntimeArgs(sliceDir, m, lanes.LaneX8664GCC)
 	srcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664GCC)
 	tests := sliceTestPaths(sliceDir, m)
@@ -1135,7 +1168,7 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 				if len(ds) == 0 {
 					ds = []diag.Diagnostic{{
 						Gate: p.Gate, Tool: compTool, RuleID: p.RuleID + "-COMPILE",
-						Severity: "error", Message: strings.TrimSpace(compRes.Stderr),
+						Severity: "error", Message: compRes.words(compRes.Stderr),
 					}}
 				}
 				outputs[idx] = gateOutput{
@@ -1199,25 +1232,25 @@ func runQuarantineLayer4(ctx context.Context, sliceDir string, m *contract.Manif
 			}
 			outputs[idx] = gateOutput{
 				Gate: diag.GateResult{
-					Name: p.Gate, Status: diag.StatusPass, DurationMs: totalMs, Summary: dialect,
+					Name: p.Gate, Status: statusRan, DurationMs: totalMs, Summary: dialect,
 				},
-			}
+				lost: sanitizerMissing(p.Sanitizer, binPath),
+			}.ran(planners[p.Gate]().items...) // its one program
 		}(i, pf)
 	}
 	wg.Wait()
 
-	gates := make([]diag.GateResult, 0, len(outputs)+4)
+	for gate, plan := range planners { // what a thin shell leaves out
+		if p := plan(); p.idle && strings.HasPrefix(gate, "L4-") && gate != diffGate && gate != sizeGate {
+			outputs = append(outputs, gateOutput{Gate: diag.GateResult{Name: gate}})
+		}
+	}
+	gates := make([]diag.GateResult, 0, len(outputs))
 	var diags []diag.Diagnostic
 	for _, o := range outputs {
+		o = planners[o.Gate.Name]().concluded(o.Gate.Name, func() gateOutput { return o })
 		gates = append(gates, o.Gate)
 		diags = append(diags, o.Diags...)
-	}
-	for _, skipped := range []string{"L4-msan", "L4-tysan", "L4-musl", "L4-win-llp64", "L4-coverage", spillGate} {
-		gates = append(gates, diag.GateResult{
-			Name:    skipped,
-			Status:  diag.StatusSkipped,
-			Summary: "skipped (foreign_quarantine thin shell)",
-		})
 	}
 	return gates, diags, nil
 }
@@ -1229,6 +1262,7 @@ type covMetrics struct {
 	LinesCount       int
 	LinesPercent     float64
 	LowFiles         []string
+	Files            []string
 }
 
 type llvmCovExport struct {
@@ -1263,7 +1297,7 @@ type llvmCovExport struct {
 	} `json:"data"`
 }
 
-func evaluateLLVMCovSummary(gateName string, summaryJSON []byte) (covMetrics, []diag.Diagnostic, error) {
+func evaluateLLVMCovSummary(gateName string, summaryJSON []byte, sources ...string) (covMetrics, []diag.Diagnostic, error) {
 	var parsed llvmCovExport
 	if err := json.Unmarshal(summaryJSON, &parsed); err != nil {
 		return covMetrics{}, nil, fmt.Errorf("parse llvm-cov summary JSON: %w", err)
@@ -1280,7 +1314,13 @@ func evaluateLLVMCovSummary(gateName string, summaryJSON []byte) (covMetrics, []
 		LinesCount:       d.Totals.Lines.Count,
 		LinesPercent:     d.Totals.Lines.Percent,
 	}
+	// CP 9.13i: the lines of a header do not make up for those of a source.
+	own, ownCovered := 0, 0
 	for _, f := range d.Files {
+		metrics.Files = append(metrics.Files, f.Filename)
+		if slices.Contains(sources, f.Filename) {
+			own, ownCovered = own+f.Summary.Lines.Count, ownCovered+f.Summary.Lines.Covered
+		}
 		if f.Summary.Lines.Count > 0 && f.Summary.Lines.Percent < MinLineCoveragePercent {
 			metrics.LowFiles = append(metrics.LowFiles, fmt.Sprintf("%s (%.1f%%)", filepath.Base(f.Filename), f.Summary.Lines.Percent))
 		}
@@ -1308,6 +1348,9 @@ func evaluateLLVMCovSummary(gateName string, summaryJSON []byte) (covMetrics, []
 			Hint:     "Add unit tests covering every production function in the slice (including internal helpers and error paths).",
 		})
 	}
+	if own > 0 && 100*float64(ownCovered)/float64(own) < metrics.LinesPercent {
+		metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent = ownCovered, own, 100*float64(ownCovered)/float64(own)
+	}
 	if metrics.LinesPercent < MinLineCoveragePercent {
 		msg := fmt.Sprintf("Line coverage %d/%d (%.1f%%) is below required %.1f%%.", metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent, MinLineCoveragePercent)
 		if len(metrics.LowFiles) > 0 {
@@ -1325,14 +1368,25 @@ func evaluateLLVMCovSummary(gateName string, summaryJSON []byte) (covMetrics, []
 	return metrics, diags, nil
 }
 
-func extractUncoveredFunctions(fullJSON []byte) []string {
+// functionKey is the name of a function without the file that llvm-cov puts
+// before a static one.
+func functionKey(name string) string { return name[strings.LastIndexByte(name, ':')+1:] }
+
+func extractUncoveredFunctions(fullJSON []byte, counted []string) []string {
 	var parsed llvmCovExport
 	if err := json.Unmarshal(fullJSON, &parsed); err != nil || len(parsed.Data) == 0 {
 		return nil
 	}
+	// A static function of a header has a record for each file that includes it.
+	called := map[string]bool{}
+	for _, fn := range parsed.Data[0].Functions {
+		called[functionKey(fn.Name)] = called[functionKey(fn.Name)] || fn.Count > 0
+	}
 	var out []string
 	for _, fn := range parsed.Data[0].Functions {
-		if fn.Count == 0 && fn.Name != "" {
+		// llvm-cov lists the functions of every file, whichever it was asked for.
+		foreign := len(fn.Filenames) > 0 && !slices.Contains(counted, fn.Filenames[0])
+		if fn.Name != "" && !foreign && !called[functionKey(fn.Name)] && !slices.Contains(out, fn.Name) {
 			out = append(out, fn.Name)
 		}
 	}
@@ -1460,15 +1514,10 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 	covTmp := filepath.Join(tmpDir, "cov")
 	_ = os.MkdirAll(covTmp, 0755)
 	profdataPath := filepath.Join(covTmp, "default.profdata")
-	if len(progs) == 0 {
-		return gateOutput{Gate: diag.GateResult{Name: gateName, Status: diag.StatusSkipped,
-			Summary: "skipped (no test program selected on this lane)"}}
-	}
-
 	// CP 7.13b: one instrumented binary per test program; their counts are
 	// merged, and llvm-cov reads every binary at once (a function linked
 	// into several programs is one function).
-	var bins []string
+	var bins, seen, lost []string
 	var totalMs int64
 	for i, p := range progs {
 		bin, fail, ms, ok := coverageProgram(ctx, sliceDir, covTmp, m, incArgs, inputsFor(p), p, progSuffix(i))
@@ -1484,6 +1533,13 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			return fail
 		}
 		bins = append(bins, bin)
+		// CP 9.13i: the counts of a program that wrote none are missing.
+		counts, _ := filepath.Glob(filepath.Join(covTmp, "prog"+progSuffix(i)+".*profraw"))
+		if len(counts) == 1 {
+			seen = append(seen, programItem(sliceDir, p))
+		} else {
+			lost = append(lost, fmt.Sprintf("%s left %d files of counts", progName(p, i), len(counts)))
+		}
 	}
 	profraws, _ := filepath.Glob(filepath.Join(covTmp, "prog*.profraw"))
 	sort.Strings(profraws)
@@ -1500,14 +1556,19 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "profdata merge failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "llvm-profdata", RuleID: "T-L4-COVERAGE-PROFDATA",
-				Severity: "error", Message: strings.TrimSpace(mergeRes.Stderr),
+				Severity: "error", Message: mergeRes.words(mergeRes.Stderr),
 			}},
 		}
 	}
 
 	prodSrcs := sliceSourcePaths(sliceDir, m, lanes.LaneX8664Clang)
+	// CP 9.13i: code in a header of the slice is the slice's code.
+	counted := slices.Clone(prodSrcs)
+	for _, header := range includedFiles(sliceDir, m, prodSrcs) {
+		counted = append(counted, filepath.Join(sliceDir, header))
+	}
 	covArgs := append([]string{"export", "--summary-only", "-instr-profile=" + profdataPath}, objectArgs...)
-	covArgs = append(covArgs, prodSrcs...)
+	covArgs = append(covArgs, counted...)
 	covRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", covArgs...)
 	totalMs += covRes.Duration.Milliseconds()
 	if covRes.ExitCode != 0 {
@@ -1515,12 +1576,12 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "llvm-cov export failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: gateName, Tool: "llvm-cov", RuleID: "T-L4-COVERAGE-EXPORT",
-				Severity: "error", Message: strings.TrimSpace(covRes.Stderr),
+				Severity: "error", Message: covRes.words(covRes.Stderr),
 			}},
 		}
 	}
 
-	metrics, diags, err := evaluateLLVMCovSummary(gateName, []byte(covRes.Stdout))
+	metrics, diags, err := evaluateLLVMCovSummary(gateName, []byte(covRes.Stdout), prodSrcs...)
 	if err != nil {
 		return gateOutput{
 			Gate: diag.GateResult{Name: gateName, Status: diag.StatusFail, DurationMs: totalMs, Summary: "coverage parse failed"},
@@ -1533,11 +1594,11 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 
 	if metrics.FunctionsCovered < metrics.FunctionsCount {
 		fullArgs := append([]string{"export", "-instr-profile=" + profdataPath}, objectArgs...)
-		fullArgs = append(fullArgs, prodSrcs...)
+		fullArgs = append(fullArgs, counted...)
 		fullRes := runCmd(ctx, CompileTimeout, nil, sliceDir, "llvm-cov-20", fullArgs...)
 		totalMs += fullRes.Duration.Milliseconds()
 		if fullRes.ExitCode == 0 {
-			if uncov := extractUncoveredFunctions([]byte(fullRes.Stdout)); len(uncov) > 0 {
+			if uncov := extractUncoveredFunctions([]byte(fullRes.Stdout), counted); len(uncov) > 0 {
 				for idx := range diags {
 					if diags[idx].RuleID == "T-L4-COVERAGE-FN" {
 						diags[idx].Message += " Uncovered functions: " + strings.Join(uncov, ", ") + "."
@@ -1558,14 +1619,65 @@ func runCoverageGate(ctx context.Context, sliceDir, tmpDir string, m *contract.M
 			Diags: diags,
 		}
 	}
+	for _, src := range prodSrcs {
+		item := "source " + sliceItem(sliceDir, src)
+		if slices.ContainsFunc(metrics.Files, func(f string) bool { return sliceItem(sliceDir, f) == sliceItem(sliceDir, src) }) || definesNoFunction(ctx, sliceDir, covTmp, m, incArgs, src) {
+			seen = append(seen, item)
+		} else {
+			lost = append(lost, "llvm-cov says nothing about "+filepath.Base(src))
+		}
+	}
 	return gateOutput{
+		seen: seen, lost: lost,
 		Gate: diag.GateResult{
 			Name:       gateName,
-			Status:     diag.StatusPass,
+			Status:     statusRan,
 			DurationMs: totalMs,
-			Summary:    fmt.Sprintf("functions %d/%d (100.0%%), lines %d/%d (%.1f%%)", metrics.FunctionsCovered, metrics.FunctionsCount, metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent),
+			Summary:    fmt.Sprintf("functions %d/%d (100.0%%), lines %d/%d (%.1f%%)%s", metrics.FunctionsCovered, metrics.FunctionsCount, metrics.LinesCovered, metrics.LinesCount, metrics.LinesPercent, uncounted(sliceDir, m, prodSrcs)),
 		},
 	}
+}
+
+// uncounted names the C of other lanes, which the program that is counted does
+// not hold (CP 9.13i).
+func uncounted(sliceDir string, m *contract.Manifest, counted []string) string {
+	var other []string
+	for _, src := range m.Sources {
+		if isAsmPath(src) || slices.Contains(counted, filepath.Join(sliceDir, filepath.Clean(src))) {
+			continue
+		}
+		other = append(other, src)
+	}
+	if len(other) == 0 {
+		return ""
+	}
+	return "; not counted, since only other lanes build them: " + strings.Join(other, ", ")
+}
+
+// definesNoFunction reports that a source has no code to count (a table of
+// constants): llvm-cov leaves such a file out.
+func definesNoFunction(ctx context.Context, sliceDir, covTmp string, m *contract.Manifest, incArgs []string, src string) bool {
+	obj := filepath.Join(covTmp, "no-function.o")
+	std := cStdArgs(nil)
+	bin := "clang-20"
+	if isCppPath(src) || contract.IsCxxTier(m.EffectiveCompliance()) {
+		bin = "clang++-20"
+	}
+	if isCppPath(src) || !contract.IsCxxTier(m.EffectiveCompliance()) {
+		std = cStdArgs(m)
+	}
+	args := append(append(std, incArgs...), "-c", src, "-o", obj)
+	if res := runCmd(ctx, CompileTimeout, nil, sliceDir, bin, args...); res.ExitCode != 0 {
+		return false
+	}
+	defer os.Remove(obj)
+	f, err := elf.Open(obj)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	symbols, err := f.Symbols()
+	return err == nil && !slices.ContainsFunc(symbols, func(s elf.Symbol) bool { return elf.ST_TYPE(s.Info) == elf.STT_FUNC })
 }
 
 // layer4Profiles is the fixed L4 lane table (sanitizer and libc lanes); the
@@ -1587,9 +1699,16 @@ func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest
 	driver := driverForCompliance("gcc", m.EffectiveCompliance())
 	var totalMs int64
 	var allDiags []diag.Diagnostic
+	var seen, lost []string
 	failed := false
-	for _, f := range files {
-		args := append(append([]string{}, baseArgs...), f)
+	dir, err := os.MkdirTemp("", "tartarus-analyzer-*")
+	if err != nil {
+		return gateOutput{Gate: diag.GateResult{Name: "L4-gcc-analyzer", Status: diag.StatusFail, Summary: err.Error()}}
+	}
+	defer os.RemoveAll(dir)
+	for i, f := range files {
+		list := filepath.Join(dir, fmt.Sprintf("%d.d", i))
+		args := append(append([]string{}, baseArgs...), "-MD", "-MF", list, f)
 		res := runCmd(ctx, CompileTimeout, nil, sliceDir, driver, args...)
 		totalMs += res.Duration.Milliseconds()
 		// CP 9.13h: GCC exits 0 for a warning outside the four -Werror kinds,
@@ -1612,17 +1731,22 @@ func runL4GCCAnalyzer(ctx context.Context, sliceDir string, m *contract.Manifest
 		}
 		failed = failed || len(ds) > 0
 		allDiags = append(allDiags, ds...)
+		if names, err := dependencies(list); err != nil || !slices.Contains(names, f) {
+			lost = append(lost, driver+" "+res.how()+" and does not show that it read "+filepath.Base(f))
+		} else {
+			seen = append(seen, sliceItem(sliceDir, f))
+		}
 	}
 	g := diag.GateResult{
 		Name:       "L4-gcc-analyzer",
-		Status:     diag.StatusPass,
+		Status:     statusRan,
 		DurationMs: totalMs,
 		Summary:    stdFlagLabel(m) + " -fanalyzer",
 	}
 	if failed {
 		g.Status = diag.StatusFail
 	}
-	return gateOutput{Gate: g, Diags: allDiags}
+	return gateOutput{Gate: g, Diags: allDiags, seen: seen, lost: lost}
 }
 
 const tsanSanitizer = "-fsanitize=thread"

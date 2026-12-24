@@ -41,26 +41,19 @@ func (v *CBMCVerifier) Name() string { return "L5-cbmc" }
 var (
 	cbmcSitePropRe   = regexp.MustCompile(`^\s*\[[^\]]+\].*tartarus-site-([0-9a-f]{8}):\s*([A-Z_]+)\s*$`)
 	cbmcPropFailRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+line\s+(\d+)\s+(.+):\s+FAILURE\s*$`)
+	cbmcHoldsRe      = regexp.MustCompile(`^\s*\[[^\]]+\] .*: SUCCESS\s*$`)
 	cbmcFuncHeaderRe = regexp.MustCompile(`^(\S+)\s+function\s+\S+`)
 	cbmcFileLineRe   = regexp.MustCompile(`file\s+(\S+)\s+line\s+(\d+)(?:\s+function\s+\S+)?:\s*(.+)$`)
 	cbmcColonLocRe   = regexp.MustCompile(`^([^:\s]+):(\d+)(?::\d+)?:\s*(.+)$`)
 	cbmcInvFileRe    = regexp.MustCompile(`^\s*File:\s*(\S+:\d+)`)
-	cbmcInvReasonRe  = regexp.MustCompile(`^\s*Reason:\s*(.+)$`)
+	// cbmcCheckedRe is how CBMC counts the properties that it proved.
+	cbmcCheckedRe   = regexp.MustCompile(`(?m)^\*\* 0 of (\d+) failed`)
+	cbmcInvReasonRe = regexp.MustCompile(`^\s*Reason:\s*(.+)$`)
 )
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
 	origDir, origM := sliceDir, m
-	if len(origM.FormalHarnesses) == 0 && origM.Env == "hosted" && origM.Concurrency == "concurrent" {
-		return gateOutput{
-			Gate: diag.GateResult{
-				Name:    v.Name(),
-				Status:  diag.StatusSkipped,
-				Summary: "skipped (concurrent hosted slice without formal_harnesses)",
-			},
-		}
-	}
-
 	stages := newL5StageCache(origDir, origM)
 	defer stages.cleanup()
 
@@ -89,7 +82,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 				Gate: diag.GateResult{
 					Name:    v.Name(),
 					Status:  diag.StatusSkipped,
-					Summary: fmt.Sprintf("listed %d L5 programs", len(programs)),
+					Summary: fmt.Sprintf(listedPrograms+"%d L5 programs", len(programs)),
 				},
 			}
 		}
@@ -141,6 +134,10 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		return v.runProgramAt(ctx, stages, i, programs[i], false)
 	})
 	result.Gate.DurationMs = time.Since(start).Milliseconds()
+	result.seen = append(result.seen, first.unreached...)
+	if result.Gate.Status == diag.StatusSkipped {
+		return result // with the front end's reason (CP 4.6c)
+	}
 	result.Gate.ProvenAsserts = hotAssertRecordsForStages(ctx, origDir, origM, stages, first, result.Gate)
 	harnessCount := len(first.harnesses)
 	if len(origM.FormalHarnesses) <= 1 {
@@ -152,7 +149,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 			labels = append(labels, variant.label)
 		}
 		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
-			result.Gate.Status, harnessCount, len(first.variants), strings.Join(labels, ", "), first.stdLabel, origM.EffectiveCBMCUnwind())
+			l5Word(result), harnessCount, len(first.variants), strings.Join(labels, ", "), first.stdLabel, origM.EffectiveCBMCUnwind())
 		if len(first.skipped) > 0 {
 			result.Gate.Summary += fmt.Sprintf("; %d programs, %d skipped as unreachable [%s]",
 				first.total, len(first.skipped), strings.Join(first.skipped, ", "))
@@ -160,7 +157,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		return result
 	}
 	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
-		result.Gate.Status, harnessCount, first.stdLabel, origM.EffectiveCBMCUnwind())
+		l5Word(result), harnessCount, first.stdLabel, origM.EffectiveCBMCUnwind())
 	return result
 }
 
@@ -178,6 +175,7 @@ type l5Stage struct {
 	programs      []l5Program
 	total         int
 	skipped       []string
+	unreached     []string
 	scope         *proofScope
 }
 
@@ -189,7 +187,10 @@ type l5StageCache struct {
 	hasMask  bool
 	keptMask []bool
 	skipped  []string
-	total    int
+	// unreached are the skipped programs as the gate's plan names them: the
+	// sources show that the first backend's proof is theirs too.
+	unreached []string
+	total     int
 }
 
 func newL5StageCache(origDir string, origM *contract.Manifest) *l5StageCache {
@@ -365,6 +366,11 @@ func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAsse
 			if doubt == "" {
 				mask, kept, skipped := skipUnreachedMask(programs, reaches)
 				c.keptMask, c.skipped = mask, skipped
+				for i, p := range programs {
+					if !mask[i] {
+						c.unreached = append(c.unreached, proofItem(p.harness, p.backend))
+					}
+				}
 				programs = kept
 			}
 		}
@@ -385,7 +391,7 @@ func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAsse
 		form: form, sliceDir: sliceDir, m: m, tmpDir: tmpDir, stageCleanup: stageCleanup,
 		stdLabel: stdLabel, harnesses: harnesses, variants: variants,
 		variantArgs: variantArgs, variantInputs: variantInputs,
-		programs: programs, total: c.total, skipped: c.skipped, scope: scope,
+		programs: programs, total: c.total, skipped: c.skipped, unreached: c.unreached, scope: scope,
 	}, nil
 }
 
@@ -397,31 +403,36 @@ func initialL5Form(m *contract.Manifest) opencode.FormalAssertForm {
 			return form
 		}
 	}
+	for _, p := range l5Names(m) {
+		if assertFormForProgram(m.Name, p.harness, p.backend) == opencode.FormalAssertBare {
+			return opencode.FormalAssertBare
+		}
+	}
+	return opencode.FormalAssertHalting
+}
+
+// l5Names names every CBMC program of the slice from its manifest: each
+// declared formal harness, or (CP 7.13b) each test program used as a harness,
+// with each backend of the sources. buildLocked builds them.
+func l5Names(m *contract.Manifest) []l5Program {
 	harnesses := m.Tests
 	if len(m.FormalHarnesses) > 0 {
 		harnesses = m.FormalHarnesses
 	}
-	perHarness := len(m.FormalHarnesses) > 1 ||
-		(len(m.FormalHarnesses) == 0 && m.PerProgramTests() && len(harnesses) > 1)
+	names := make([]string, len(harnesses))
+	for i, h := range harnesses {
+		names[i] = filepath.Base(h)
+	}
+	if len(names) > 1 && len(m.FormalHarnesses) == 0 && !m.PerProgramTests() {
+		names = []string{strings.Join(names, "+")}
+	}
+	var out []l5Program
 	for _, variant := range backendVariants(m) {
-		backend := l5Backend(variant)
-		if !perHarness {
-			names := make([]string, len(harnesses))
-			for i, h := range harnesses {
-				names[i] = filepath.Base(h)
-			}
-			if assertFormForProgram(m.Name, strings.Join(names, "+"), backend) == opencode.FormalAssertBare {
-				return opencode.FormalAssertBare
-			}
-			continue
-		}
-		for _, h := range harnesses {
-			if assertFormForProgram(m.Name, filepath.Base(h), backend) == opencode.FormalAssertBare {
-				return opencode.FormalAssertBare
-			}
+		for _, name := range names {
+			out = append(out, l5Program{harness: name, backend: l5Backend(variant)})
 		}
 	}
-	return opencode.FormalAssertHalting
+	return out
 }
 
 // programArgs finds the program matching (idx, p.harness, p.backend) in st.
@@ -458,7 +469,7 @@ func (v *CBMCVerifier) runProgramAt(ctx context.Context, stages *l5StageCache, i
 			return cbmcSetupFailure(v.Name(), err), string(form)
 		}
 	}
-	out := v.verifyProgram(withProofScope(ctx, st.scope), st.sliceDir, work, st.stdLabel, pargs, st.m)
+	out := v.verifyProgram(withProofScope(ctx, st.scope), st.sliceDir, work, st.stdLabel, pargs, st.m).ran(proofItem(p.harness, p.backend))
 	noFallback := envcfg.L5OnlyProgram() != "" && envcfg.L5NoFallback()
 	if form == opencode.FormalAssertBare && out.Gate.Status == diag.StatusFail && !noFallback {
 		hst, herr := stages.get(ctx, opencode.FormalAssertHalting)
@@ -473,7 +484,7 @@ func (v *CBMCVerifier) runProgramAt(ctx context.Context, stages *l5StageCache, i
 		if err := os.MkdirAll(rerunWork, 0o700); err != nil {
 			return cbmcSetupFailure(v.Name(), err), "bare->halting"
 		}
-		out = v.verifyProgram(withProofScope(ctx, hst.scope), hst.sliceDir, rerunWork, hst.stdLabel, hargs, hst.m)
+		out = v.verifyProgram(withProofScope(ctx, hst.scope), hst.sliceDir, rerunWork, hst.stdLabel, hargs, hst.m).ran(proofItem(p.harness, p.backend))
 		return out, "bare->halting"
 	}
 	return out, string(form)
@@ -570,6 +581,14 @@ func l5Backend(v backendVariant) string {
 	return "default"
 }
 
+// l5Word is how a proof ended, for the summary and the timing file.
+func l5Word(out gateOutput) string {
+	if out.Gate.Status == statusRan {
+		return "pass"
+	}
+	return out.Gate.Status
+}
+
 // timeL5Program runs one program and records its start and end in the
 // run's timing file (CP 7.19f; l5timing: written per program, never parsed
 // from stdout). It returns the program's output and the wall time this run
@@ -588,7 +607,7 @@ func timeL5Program(slice string, p l5Program, run func() (gateOutput, string)) (
 	}
 	rec.EndMs = rec.StartMs + elapsed.Milliseconds()
 	rec.ElapsedMs = elapsed.Milliseconds()
-	rec.Status = out.Gate.Status
+	rec.Status = l5Word(out)
 	_ = l5timing.Append(path, rec)
 	return out, elapsed
 }
@@ -671,12 +690,13 @@ func runL5Programs(n, jobs int, run func(i int) gateOutput) []gateOutput {
 // site is pass only when every program that instantiated it passed it and
 // the gate passed.
 func mergeL5Programs(name string, labels []string, outs []gateOutput) gateOutput {
-	result := gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusPass}}
+	result := gateOutput{Gate: diag.GateResult{Name: name, Status: statusRan}}
 	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
 	for i, out := range outs {
-		if out.Gate.Status == diag.StatusFail || result.Gate.Status == diag.StatusPass {
-			result.Gate.Status = out.Gate.Status
+		if out.Gate.Status == diag.StatusFail || result.Gate.Status == statusRan {
+			result.Gate.Status, result.Gate.Summary = out.Gate.Status, out.Gate.Summary
 		}
+		result.seen = append(result.seen, out.seen...)
 		for id, row := range out.Gate.AssertProperties {
 			current := result.Gate.AssertProperties[id]
 			switch {
@@ -697,7 +717,7 @@ func mergeL5Programs(name string, labels []string, outs []gateOutput) gateOutput
 		}
 	}
 	for id, row := range result.Gate.AssertProperties {
-		if result.Gate.Status != diag.StatusPass && row.Status == diag.StatusPass {
+		if result.Gate.Status != statusRan && row.Status == diag.StatusPass {
 			row.Status = diag.StatusSkipped
 			result.Gate.AssertProperties[id] = row
 		}
@@ -867,6 +887,13 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 	}
 	combined := res.Stdout + "\n" + res.Stderr
 	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
+	if status == statusRan && !cbmcProvedIn(combined, args) {
+		status, summary = diag.StatusFail, "CBMC names no property of the program"
+		diags = append(diags, diag.Diagnostic{
+			Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-CBMC", Severity: "error",
+			Message: "CBMC says VERIFICATION SUCCESSFUL, but lists no property of a file that it was given.",
+		})
+	}
 	if len(m.AssertSites.Sites) == 0 {
 		locate := args
 		if len(asmSymbols(sliceDir, m)) > 0 {
@@ -876,7 +903,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		}
 		locateAssertFailures(ctx, sliceDir, tmpDir, locate, diags)
 	}
-	properties := cbmcSiteProperties(combined, m.AssertSites, status == diag.StatusPass)
+	properties := cbmcSiteProperties(combined, m.AssertSites, status == statusRan)
 	var failures []string
 	for id, property := range properties {
 		if property.Status == diag.StatusFail {
@@ -905,7 +932,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		summary = fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel)
 	}
 	// Only a program that passed is stored; failures always run again.
-	if status == diag.StatusPass && len(diags) == 0 {
+	if status == statusRan && len(diags) == 0 {
 		pending.commit(res)
 	}
 	return gateOutput{
@@ -1054,13 +1081,37 @@ func cbmcRelFile(path, sliceDir string) string {
 	return path
 }
 
+// cbmcProvedIn reports whether the results name a property that holds in one of
+// the C files among args (CP 9.13i): an answer that lists nothing is no proof.
+// The runtime is among them, so a proof that holds no property of the slice
+// itself still passes; CP 9.13m asks for one.
+func cbmcProvedIn(output string, args []string) bool {
+	own := false
+	for _, line := range strings.Split(output, "\n") {
+		if m := cbmcFuncHeaderRe.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
+			own = slices.ContainsFunc(args, func(arg string) bool {
+				return (isCSource(arg) || isCppPath(arg)) && filepath.Base(arg) == filepath.Base(m[1])
+			})
+		} else if own && cbmcHoldsRe.MatchString(line) {
+			return true
+		}
+	}
+	return false
+}
+
 // classifyCBMCOutput maps CBMC's exit code and combined output to an honest
 // pass, fail (real property failure with file:line), or skip (frontend crash,
 // invariant violation, parse error, or unsupported construct). In a Tier 0
 // slice (tier0) a front-end failure is a fail, never a skip (CP 8.11d).
 func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLabel string, unwind int, tier0 bool) (string, string, []diag.Diagnostic) {
 	if exitCode == 0 && strings.Contains(combined, "VERIFICATION SUCCESSFUL") {
-		return diag.StatusPass, fmt.Sprintf("VERIFICATION SUCCESSFUL (%s, unwind=%d)", stdLabel, unwind), nil
+		if m := cbmcCheckedRe.FindStringSubmatch(combined); m == nil || strings.Trim(m[1], "0") == "" {
+			return diag.StatusFail, "CBMC checked no property", []diag.Diagnostic{{
+				Gate: gateName, Tool: "cbmc", RuleID: "T-L5-CBMC", Severity: "error",
+				Message: "CBMC says VERIFICATION SUCCESSFUL, but not that it checked a property (\"** 0 of N failed\").",
+			}}
+		}
+		return statusRan, fmt.Sprintf("VERIFICATION SUCCESSFUL (%s, unwind=%d)", stdLabel, unwind), nil
 	}
 
 	var diags []diag.Diagnostic
@@ -1104,6 +1155,9 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 	}
 
 	detail := strings.TrimSpace(combined)
+	if detail == "" {
+		detail = fmt.Sprintf("cbmc ended with exit code %d and said nothing", exitCode)
+	}
 	if len(detail) > 2000 {
 		detail = detail[len(detail)-2000:]
 	}
@@ -1260,18 +1314,11 @@ func isTier0Manifest(m *contract.Manifest) bool {
 
 // RunLayer5 executes all configured formal verifiers for the slice.
 func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]diag.GateResult, []diag.Diagnostic) {
-	if m.Triage == "foreign_quarantine" {
-		return []diag.GateResult{{
-			Name:    "L5-cbmc",
-			Status:  diag.StatusSkipped,
-			Summary: "skipped (foreign_quarantine thin shell)",
-		}}, nil
-	}
 	verifiers := []FormalVerifier{&CBMCVerifier{}}
 	gates := make([]diag.GateResult, 0, len(verifiers))
 	var diags []diag.Diagnostic
 	for _, vf := range verifiers {
-		out := vf.Verify(ctx, sliceDir, m)
+		out := settled(vf.Name(), sliceDir, m, func() gateOutput { return vf.Verify(ctx, sliceDir, m) })
 		gates = append(gates, out.Gate)
 		diags = append(diags, out.Diags...)
 	}
@@ -1320,7 +1367,7 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 			Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: r.Duration.Milliseconds(), Summary: tool + " failed"},
 			Diags: []diag.Diagnostic{{
 				Gate: gate, Tool: tool, RuleID: "T-L5-SETUP",
-				Severity: "error", Message: strings.TrimSpace(r.Stdout + "\n" + r.Stderr),
+				Severity: "error", Message: r.words(r.Stdout + "\n" + r.Stderr),
 			}},
 		}
 	}

@@ -272,6 +272,14 @@ var plantedSites = map[string][]planted{
 	"140_tsan_plain_atomic":    {{"L4-tsan", "T-L4-TSAN", "plainatomic.c", 22, `data race`}},
 	"141_win_llp64_atomic_dep": {{"L4-win-llp64", "T-L4-WIN-LLP64", "asmdep.c", 7, `from pointer to integer of different size`}},
 	"142_c11_init_depth":       {{"L1-tartarus-lint", "T-L1-MISRA-22-14", "initdeep.c", 26, `Call to 'd1' uses synchronization object 'g_mtx' before initialization`}},
-	"143_lock_order_line":      {{"L1-tartarus-lint", "T-L1-CONCURRENT-LOCK", "lockline.c", 1, `lock order inversion around 'g_[ab]'`}},
+	"143_lock_order_line": {
+		{"L1-tartarus-lint", "T-L1-CONCURRENT-LOCK", "lockline.c", 18, `lock order inversion around 'g_[ab]'`},
+		{"L1-no-suppress", "T-L1-SUPPRESSION", "lockline.c", 8, `gives the code after it to a file outside the slice`},
+	},
+	"144_private_runtime_end":  {{"L1-no-suppress", "T-L1-RUNTIME-PRIVATE", "test_rtfinish.c", 4, `^t_dos_finish belongs to the runtime`}},
+	"145_sanitizer_off":        {{"L1-no-suppress", "T-L1-SUPPRESSION", "nosan.c", 4, `no_sanitize`}},
+	"146_addon_in_slice":       {{"L1-cppcheck-misra", "T-MISRA-7.1", "octal.c", 6, `^Octal`}},
+	"147_untested_header_code": {{"L4-coverage", "T-L4-COVERAGE-FN", "", 0, `^Function coverage 2/3 .*hdrcode_cap`}},
+	"148_sanitizer_hook":       {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
 	"134_cxx_bare_runtime":     {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
 }

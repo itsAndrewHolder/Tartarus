@@ -1,4 +1,5 @@
 #include "checks_pp.h"
+#include "slice_loc.h"
 #include "checks_misra25.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
@@ -65,12 +66,12 @@ void TartarusPPCallbacks::addDiag(const std::string &RuleID,
     clang::SourceManager &SM = PP_.getSourceManager();
     const auto SpellLoc = SM.getSpellingLoc(Loc);
     const bool OwnedMacro = RuleID == "T-L1-NO-FN-MACRO" || RuleID == "T-L1-PP-ALLOWLIST";
-    const auto PL = SM.getPresumedLoc(SpellLoc, !OwnedMacro);
+    const auto PL = OwnedMacro ? SM.getPresumedLoc(SpellLoc, false) : sliceLoc(SM, SpellLoc, Cfg_);
     if (PL.isInvalid()) {
         return;
     }
     const std::string file = PL.getFilename();
-    if (OwnedMacro ? !isTartarusOwnedPath(file, Cfg_) : !isPathInSlice(file, Cfg_)) {
+    if (OwnedMacro && !isTartarusOwnedPath(file, Cfg_)) {
         return;
     }
     LintDiagnostic d;

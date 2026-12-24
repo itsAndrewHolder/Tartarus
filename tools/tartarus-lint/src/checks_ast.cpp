@@ -1,4 +1,5 @@
 #include "checks_ast.h"
+#include "slice_loc.h"
 #include "checks_misra25.h"
 #include "checks_threads.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
@@ -333,14 +334,11 @@ void TartarusASTVisitor::addDiag(const std::string &RuleID,
                                  const std::string &Hint) {
     const clang::SourceManager &SM = Ctx_.getSourceManager();
     clang::SourceLocation ExpLoc = SM.getExpansionLoc(Loc);
-    clang::PresumedLoc PL = SM.getPresumedLoc(ExpLoc);
+    const clang::PresumedLoc PL = sliceLoc(SM, ExpLoc, Cfg_);
     if (PL.isInvalid()) {
         return;
     }
-    std::string file = PL.getFilename();
-    if (!isPathInSlice(file, Cfg_)) {
-        return;
-    }
+    const std::string file = PL.getFilename();
     LintDiagnostic d;
     d.rule_id = RuleID;
     d.severity = "error";
@@ -651,7 +649,7 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
         // Record & validate exported slice header functions (T-L1-PUBLIC-DOC, T-L1-API-PREFIX, T-L1-API-TESTED)
         if (endsWith(file, ".h") && FD->getStorageClass() != clang::SC_Static) {
             const clang::SourceManager &SM = Ctx_.getSourceManager();
-            clang::PresumedLoc PL = SM.getPresumedLoc(SM.getExpansionLoc(FD->getBeginLoc()));
+            clang::PresumedLoc PL = SM.getPresumedLoc(SM.getExpansionLoc(FD->getBeginLoc()), false);
             if (!PL.isInvalid()) {
                 ExportedFuncLoc &locEntry = CrossTU_.exported_header_funcs[fname];
                 if (locEntry.file.empty()) {
@@ -1814,13 +1812,7 @@ void TartarusASTVisitor::finalizeTranslationUnit() {
                 if (!reaches(next, held)) {
                     continue;
                 }
-                clang::SourceLocation loc = LockEdgeAt_[{held, next}];
-                // addDiag drops what lies outside the slice, as a #line can say.
-                // The finding stays: it then stands at the top of the file.
-                const clang::PresumedLoc shown = SM.getPresumedLoc(SM.getExpansionLoc(loc));
-                if (shown.isInvalid() || !isPathInSlice(shown.getFilename(), Cfg_)) {
-                    loc = SM.getLocForStartOfFile(SM.getMainFileID());
-                }
+                const clang::SourceLocation loc = LockEdgeAt_[{held, next}];
                 if (!taken || SM.isBeforeInTranslationUnit(at, loc)) {
                     at = loc;
                     taken = &next;

@@ -147,8 +147,8 @@ func TestCpioNewc(t *testing.T) {
 	}
 }
 
-// kernelRows returns the two rows of CP 7.13d by name.
-func kernelRows(t *testing.T) (sparc, i386 lanes.Lane) {
+// kernelRowPair returns the two rows of CP 7.13d by name.
+func kernelRowPair(t *testing.T) (sparc, i386 lanes.Lane) {
 	t.Helper()
 	s, ok1 := lanes.Get(lanes.LaneSPARCKernel)
 	i, ok2 := lanes.Get(lanes.LaneI386Kernel)
@@ -287,7 +287,7 @@ func TestKernelLaneSelection(t *testing.T) {
 // and the programs after "--"; the initramfs holds the init, both device
 // nodes, /tmp and the programs, directories first.
 func TestKernelBootPlan(t *testing.T) {
-	sparc, i386 := kernelRows(t)
+	sparc, i386 := kernelRowPair(t)
 	// The shipped rows cover both shapes: sun4u shares its console, the PC
 	// has a second port.
 	if !kernelSharedConsole(sparc) || kernelSharedConsole(i386) || !kernelSharedConsole(kernelRow64(t)) {
@@ -490,13 +490,13 @@ func TestKernelOutputParse(t *testing.T) {
 // in the order of the other lane gates, with the guest program's own exit
 // status in the trace (never the emulator's).
 func TestKernelJudge(t *testing.T) {
-	sparc, i386 := kernelRows(t)
+	sparc, i386 := kernelRowPair(t)
 	m := &contract.Manifest{Name: "t"}
 	declared := testProgram{label: "test_trace.c", exit: 3, declared: true}
 	plain := testProgram{}
 
 	out, tr := judgeKernelProgram(m, sparc, declared, kernelProgResult{exit: 3, output: "T_DIFF:a=1"})
-	if out.Gate.Status != diag.StatusPass || !tr.Ran || tr.ExitCode != 3 || tr.Gate != kernelGate ||
+	if out.Gate.Status != statusRan || !tr.Ran || tr.ExitCode != 3 || tr.Gate != kernelGate ||
 		tr.Arch != sparc.Kernel.TraceArch || !slices.Equal(tr.DiffLines, []string{"T_DIFF:a=1"}) {
 		t.Errorf("declared status met: %+v, trace %+v", out.Gate, tr)
 	}
@@ -510,7 +510,7 @@ func TestKernelJudge(t *testing.T) {
 		t.Errorf("undeclared non-zero status: %+v %+v", out.Gate, out.Diags)
 	}
 	out, _ = judgeKernelProgram(m, sparc, plain, kernelProgResult{exit: 0})
-	if out.Gate.Status != diag.StatusPass {
+	if out.Gate.Status != statusRan {
 		t.Errorf("clean run: %+v", out.Gate)
 	}
 	// An assert fails the program even when it then ends with the declared
@@ -565,11 +565,11 @@ func TestKernelJudge(t *testing.T) {
 
 	// Rows merge into one gate: any failure fails it, and each row is named.
 	rows := []lanes.Lane{sparc, i386}
-	pass := gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusPass, Summary: "ok", DurationMs: 5}}
+	pass := gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: statusRan, Summary: "ok", DurationMs: 5}}
 	fail := gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusFail, Summary: "exited 1", DurationMs: 7},
 		Diags: []diag.Diagnostic{{RuleID: "T-TEST-EXIT", Message: "m"}}, RunClass: diag.FaultTestFailure}
 	skip := gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusSkipped, Summary: "skipped (no i386 variant)"}}
-	if got := mergeKernelRows(rows, []gateOutput{pass, pass}); got.Gate.Status != diag.StatusPass ||
+	if got := mergeKernelRows(rows, []gateOutput{pass, pass}); got.Gate.Status != statusRan ||
 		got.Gate.Summary != "sparc-kernel: ok; i386-kernel: ok" || got.Gate.DurationMs != 10 {
 		t.Errorf("two passes: %+v", got.Gate)
 	}
@@ -577,21 +577,21 @@ func TestKernelJudge(t *testing.T) {
 		!strings.HasPrefix(got.Gate.Summary, "i386-kernel: exited 1") || got.Diags[0].Message != "[i386-kernel] m" {
 		t.Errorf("one failure: %+v %+v", got.Gate, got.Diags)
 	}
-	if got := mergeKernelRows(rows, []gateOutput{pass, skip}); got.Gate.Status != diag.StatusPass ||
+	if got := mergeKernelRows(rows, []gateOutput{pass, skip}); got.Gate.Status != statusRan ||
 		got.Gate.Summary != "sparc-kernel: ok; i386-kernel: skipped (no i386 variant)" {
 		t.Errorf("pass and skip: %+v", got.Gate)
 	}
-	if got := mergeKernelRows(lanes.KernelLanes(), []gateOutput{pass, pass, pass}); got.Gate.Status != diag.StatusPass ||
+	if got := mergeKernelRows(lanes.KernelLanes(), []gateOutput{pass, pass, pass}); got.Gate.Status != statusRan ||
 		got.Gate.Summary != "sparc-kernel: ok; i386-kernel: ok; sparc64-kernel: ok" || got.Gate.DurationMs != 15 {
 		t.Errorf("three passes: %+v", got.Gate)
 	}
 	// The 64-bit row's runs carry its own trace arch into L4-diff-exec.
-	if out, tr := judgeKernelProgram(m, kernelRow64(t), declared, kernelProgResult{exit: 3, output: "T_DIFF:a=1"}); out.Gate.Status != diag.StatusPass ||
+	if out, tr := judgeKernelProgram(m, kernelRow64(t), declared, kernelProgResult{exit: 3, output: "T_DIFF:a=1"}); out.Gate.Status != statusRan ||
 		tr.Arch != "sparc64-linux" || tr.Arch == sparc.Kernel.TraceArch || tr.ExitCode != 3 {
 		t.Errorf("sparc64-kernel declared status met: %+v, trace %+v", out.Gate, tr)
 	}
-	if got := mergeKernelRows(rows, []gateOutput{skip, skip}); got.Gate.Status != diag.StatusSkipped {
-		t.Errorf("two skips: %+v", got.Gate)
+	if got := mergeKernelRows(rows, []gateOutput{skip, skip}); len(got.seen) != 0 {
+		t.Errorf("two skips: %+v", got)
 	}
 
 	// An unfinished boot: a hung program is a timeout diagnostic naming it;
@@ -667,7 +667,7 @@ printf '\nT_KERNEL_DONE %s\n' "$token" >>"$out"
 // timeout; a missing kernel image is an infrastructure fault before
 // anything runs. Nothing is left in the boot directory's parent.
 func TestKernelBootWith(t *testing.T) {
-	sparc, _ := kernelRows(t)
+	sparc, _ := kernelRowPair(t)
 	dir := t.TempDir()
 	emu := filepath.Join(dir, "qemu-fake")
 	if err := os.WriteFile(emu, []byte(kernelFakeEmulator), 0o755); err != nil {

@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "name": "octal",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 146_addon_in_slice (CP 9.13i): the slice holds a file misra.py, which Cppcheck took for its MISRA addon as long as it ran in the slice's folder; the octal constant must still be found.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "octal.h",
+  "sources": [
+    "octal.c"
+  ],
+  "tests": [
+    "test_octal.c"
+  ],
+  "unverified_boundary": "Caller passes v < 1000",
+  "max_retries": 10,
+  "max_amendments": 3
+}

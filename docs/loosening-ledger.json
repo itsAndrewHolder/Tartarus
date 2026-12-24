@@ -1170,6 +1170,46 @@
       ],
       "reason": "Andrew 2026-12-22 and 2026-12-23: rulings after CP 9.13e, row 1, and after CP 9.13f (card CP 9.13h, steps 2 and 6): the known checks that pass when they saw nothing are closed, and the list of gates without an account can only shrink",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHiEKmWVVzCx0fd68bnFbXwwLhIHUSjcdqfl8UytOGREjX\nFk9lJRyt1Q5uTYNtptGM7uyZotIi8Xx85BiTsRXwc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-089",
+      "date": "2026-12-23",
+      "checkpoint": "9.13i",
+      "kind": "h",
+      "what": "docs/gates-without-account.json, the list of gates that could not show what they looked at, is deleted. It is empty: all 47 gates have a plan and an account, and TestEveryGateHasAPlan and TestOnlyTheAccountSaysPass hold every gate to it. A new list of that kind is a loosening from now on",
+      "paths": [
+        "docs/gates-without-account.json:0 gone"
+      ],
+      "reason": "Andrew 2026-12-22: ruling after CP 9.13e, row 1 (card CP 9.13i, step 5): the list only shrinks and goes when it is empty",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQI6tPIVQpJ80uTXunria7diGoJC2vOcmdab7G+YfyGA9+N\nbs6QSepP6kWRYGiiFP4HF1rsY25/fB/9glGGST/QU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-090",
+      "date": "2026-12-23",
+      "checkpoint": "9.13i",
+      "kind": "d",
+      "what": "Four lines that hand on a skip stand in new places; none skips anything that ran before. A gate with nothing to look at says so from its plan (account.go, idle), a gate whose tool could not run says why and stands in not_run at the top of the report (account.go, excused), the real-kernel lane says it for a slice without system calls (kernel.go), and L5-cbmc hands on the skip of a front-end error as before (layer5.go)",
+      "paths": [
+        "internal/gates/account.go:69 new skip path: return p.excuse != \"\" && g.Status == diag.StatusSkipped && strings.HasPrefix(g.Summary, p.excuse)",
+        "internal/gates/account.go:544 new skip path: return gateOutput{Gate: diag.GateResult{Name: a.gate, Status: diag.StatusSkipped, Summary: a.plan.none}}",
+        "internal/gates/kernel.go:209 new skip path: return gateOutput{Gate: diag.GateResult{Name: kernelGate, Status: diag.StatusSkipped, Summary: plan.none}}, nil",
+        "internal/gates/layer5.go:138 new skip path: if result.Gate.Status == diag.StatusSkipped {"
+      ],
+      "reason": "Andrew 2026-12-22: ruling after CP 9.13e, row 1 (card CP 9.13i, steps 1 and 3): every gate gets a plan, and a required gate that was skipped stands at the top of the report with its reason",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHcL0j0FIneiPaTQVm8pWkJjKHM38xZou6fsRihQn+g4Lj\n5zPDiVxeKyNSAhFVjLs4rgNtuXBneHPTisEAzedgc=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-091",
+      "date": "2026-12-23",
+      "checkpoint": "9.13i",
+      "kind": "k",
+      "what": "The strictness guard gets stricter in five places: any list of gates without an account is a loosening (kind h); a plan file or a risk taken off the plan register, a later deadline and a runtime file that leaves the lint list, also under a new name, are loosenings (kind l); on main only a release tag counts as the second base; an empty input fails, and the guard prints how many files of each kind it read. One rule gets more exact: a size that grew and was taken back in a later commit of the same line of history owes nothing (Andrew's ruling); growth that was not taken back, or only on another branch, still does. The guard suite covers each",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=8c7f1fbc4dae4ee3e9821e5e808ddd2834f0ecb6a3e7400b62e780b382fc942c",
+        "scripts/test-strictness-check.sh:0 sha256=fc24570079edeeb5ffadf8254cf5cd3b5bb17c3833d7ecfe9ea4ad7153bd7f61"
+      ],
+      "reason": "Andrew 2026-12-22 and 2026-12-23: rulings after CP 9.13e, row 1, after CP 9.13g and after CP 9.13h (card CP 9.13i, steps 2, 5 and 6)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQACgl8qJHXzHyYtjlP303bryzapJEaYiofEJhiU6kISnwA\n8Ukub8yy3mHrSoBy4aBkhA9ctCRUjatsq5W5leIww=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -388,6 +388,11 @@
       "checkpoint": "9.13h",
       "bytes": 14248,
       "reason": "Measured 2026-12-23 on tartarus:dev rebuilt for CP 9.13h (6b7fd6e934c4, 3684541324 bytes, up from 3684527076 on pre-9.13h 2990a0efd4f3). The files grew by 7793 bytes: tartarus-lint +4776 (judged.json, locks and thread objects at any call depth), arch/ +3017 (the exit markers and the halt of the DOS and LEON3 runtimes, the atomics under TSan). The other 6455 bytes are Docker's own accounting of the layers. No new component."
+    },
+    {
+      "checkpoint": "9.13i",
+      "bytes": -93,
+      "reason": "Measured 2026-12-23 on tartarus:dev rebuilt for CP 9.13i (771b98297bce, 3684541231 bytes, down from 3684541324 on pre-9.13i 6b7fd6e934c4). The files grew by 32 bytes: tartarus-lint +32. FDCONFIG.SYS inside the FreeDOS boot image has one line more (SWITCHES=/F), and that image keeps its size. The other -125 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

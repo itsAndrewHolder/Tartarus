@@ -107,7 +107,7 @@ func hotAssertRecords(ctx context.Context, origDir string, origM *contract.Manif
 			rec.Status, rec.Reason = hotproof.StatusFailed, "api_boundary_counterexample"
 		case row.incomplete:
 			rec.Reason = "api_boundary_incomplete"
-		case gate.Status != diag.StatusPass:
+		case gate.Status != statusRan:
 			rec.Reason = "l5_not_passed"
 		default:
 			rec.Status = hotproof.StatusProven

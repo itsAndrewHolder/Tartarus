@@ -176,7 +176,7 @@ func TestVerifyOnlyRunsItsGate(t *testing.T) {
 // lane it skips for a tier as it always did, for each env.
 func TestTierSkipKeepsItsGate(t *testing.T) {
 	for env, want := range map[string]string{"kernel": "L3-sparc-leon3", "freestanding": "L3-sparc-leon3", "hosted": "L3-sparc-user"} {
-		v := invokeLayer3(context.Background(), invocationArgs{m: &contract.Manifest{Env: env}, compliance: contract.ComplianceGNU11Kernel}, nil)
+		v := invokeLayer3(context.Background(), invocationArgs{m: &contract.Manifest{SchemaVersion: 2, Env: env, Compliance: contract.ComplianceGNU11Kernel}}, nil)
 		if len(v.Gates) != 1 || v.Gates[0].Name != want || v.Gates[0].Status != diag.StatusSkipped {
 			t.Errorf("env %s: %+v, want %s skipped", env, v.Gates, want)
 		}
@@ -207,7 +207,7 @@ func TestNegProbeMeasuresNoSize(t *testing.T) {
 	sizes.sizes = nil
 	m := &contract.Manifest{NegativeProbes: []contract.NegativeProbe{{ID: "bad", File: "p.c", Gate: "L4-gcc-O2", ExpectFaultClass: diag.FaultTestFailure}}}
 	out := runNegativeProbes(context.Background(), dir, t.TempDir(), nil, nil, []buildProfile{profile}, m)
-	if out.Gate.Status != diag.StatusPass {
+	if out.Gate.Status != statusRan {
 		t.Fatalf("the probe must be caught: %+v %+v", out.Gate, out.Diags)
 	}
 	if len(sizes.sizes) != 0 || len(sizes.diags) != 0 {

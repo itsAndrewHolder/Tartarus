@@ -37,6 +37,9 @@ for a; do
     sleep "$L5_FAKE_SLOW";;
   esac
 done
+echo "$a function main"
+echo "[main.assertion.1] line 1 x: SUCCESS"
+echo "** 0 of 1 failed (1 iterations)"
 echo "VERIFICATION SUCCESSFUL"
 `
 	if err := os.WriteFile(filepath.Join(tools, "cbmc"), []byte(fake), 0o755); err != nil {
@@ -68,7 +71,7 @@ echo "VERIFICATION SUCCESSFUL"
 
 		v := &CBMCVerifier{}
 		out := v.runPrograms(context.Background(), fixture, t.TempDir(), "C89", programs, m, 2)
-		if out.Gate.Status != diag.StatusPass || len(out.Diags) != 0 {
+		if out.Gate.Status != statusRan || len(out.Diags) != 0 {
 			t.Fatalf("slow-but-passing harness changed the verdict: status %s, diags %+v", out.Gate.Status, out.Diags)
 		}
 		if len(out.Gate.Notes) != 1 {
@@ -82,7 +85,8 @@ echo "VERIFICATION SUCCESSFUL"
 		}
 
 		// Not a diagnostic: the gate and the report stay cacheable.
-		out.Gate.Name = "L5-cbmc"
+		out.Gate = testPass("L5-cbmc")
+		out.Gate.Notes = []string{note}
 		rep := diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Gates: []diag.GateResult{out.Gate}}
 		if !cacheableGate(out.Gate) || !cacheableReport(rep) {
 			t.Fatal("a report whose only finding is a budget note must still be cached")

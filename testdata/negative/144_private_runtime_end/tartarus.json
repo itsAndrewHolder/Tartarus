@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "rtfinish",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 144_private_runtime_end (CP 9.13i): the test calls the DOS runtime's own end with status 0 before it returns 1, so the runtime itself prints the marker of a test that passed; L1-no-suppress must refuse the name.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "rtfinish.h",
+  "sources": [
+    "rtfinish.c"
+  ],
+  "tests": [
+    "test_rtfinish.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -2,7 +2,9 @@ package contract
 
 import (
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"sort"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
@@ -121,6 +123,11 @@ func (m *Manifest) validateTestPrograms() error {
 		}
 		if err := m.validateProgramInts("test_exit", m.TestExit, 0, 255, "status"); err != nil {
 			return err
+		}
+		for _, test := range slices.Sorted(maps.Keys(m.TestExit)) {
+			if m.TestExit[test] == 1 {
+				return fmt.Errorf("test_exit: %s expects status 1, which is what a test that failed returns; end the program with another status", test)
+			}
 		}
 	}
 	if len(m.OpenAtHalt) > 0 {

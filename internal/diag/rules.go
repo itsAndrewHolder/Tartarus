@@ -1063,12 +1063,22 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 	"T-L1-SUPPRESSION": {
 		ID:         "T-L1-SUPPRESSION",
 		FaultClass: FaultStatic, Layer: "L1",
-		Summary:           "A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) is in a Tier 0 slice.",
+		Summary:           "A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) or an attribute that switches a sanitizer off (no_sanitize) is in a slice.",
 		Rationale:         "Tier 0 is zero-deviation (Q39, Axiom 11): silencing a finding is itself a failure; only the GRP may Disapply a guideline.",
 		Hint:              "Delete the marker and fix the code it hid, or leave the finding visible.",
 		Example:           "Bad:  x = 0U; /* cppcheck-suppress unreadVariable */\nGood: remove the unread store (or use the value)",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "deleting the marker is mechanical, but the finding it hid needs a real code fix",
+	},
+	"T-L1-RUNTIME-PRIVATE": {
+		ID:         "T-L1-RUNTIME-PRIVATE",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "A slice or its test names a symbol that the runtime of a bare lane (DOS, LEON3) keeps to itself.",
+		Rationale:         "The runtime prints how a test ended. A test that calls the runtime's own end can print the marker of a pass, whatever the test found.",
+		Hint:              "Use what include/tartarus*.h declares; to end a test, return its status from main.",
+		Example:           "Bad:  extern void t_dos_finish(int code, int stack_ok);\nGood: return failures;  /* from main */",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "what the slice wanted from the runtime needs another way to get it",
 	},
 	"T-L1-STATIC-CHECK": {
 		ID:         "T-L1-STATIC-CHECK",

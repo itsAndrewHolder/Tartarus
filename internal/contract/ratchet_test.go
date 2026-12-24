@@ -11,13 +11,16 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
+// sawAll is the account of a gate that looked at everything (CP 9.13i).
+var sawAll = &diag.Account{Items: 1}
+
 func TestRatchetHardSafetyFloorAndShrinkOnly(t *testing.T) {
 	// 1. Non-ratchetable failures (e.g. ASan or GCC) MUST block baseline creation.
 	unsafeRep := diag.Report{
 		Status: diag.StatusFail,
 		Gates: []diag.GateResult{
 			{Name: "L1-gcc", Status: diag.StatusFail, Summary: "compile error"},
-			{Name: "L1-tartarus-lint", Status: diag.StatusFail},
+			{Name: "L1-tartarus-lint", Status: diag.StatusFail, Account: sawAll},
 		},
 		Diagnostics: []diag.Diagnostic{
 			{Gate: "L1-gcc", Tool: "gcc", RuleID: "T-GCC", Severity: "error", File: "a.c", Message: "err"},
@@ -33,8 +36,8 @@ func TestRatchetHardSafetyFloorAndShrinkOnly(t *testing.T) {
 		Status: diag.StatusFail,
 		Gates: []diag.GateResult{
 			{Name: "L1-gcc", Status: diag.StatusPass},
-			{Name: "L1-tartarus-lint", Status: diag.StatusFail},
-			{Name: "L1-cppcheck-misra", Status: diag.StatusFail},
+			{Name: "L1-tartarus-lint", Status: diag.StatusFail, Account: sawAll},
+			{Name: "L1-cppcheck-misra", Status: diag.StatusFail, Account: sawAll},
 		},
 		Diagnostics: []diag.Diagnostic{
 			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "a.c", Line: 5, Message: "m1"},
@@ -61,7 +64,7 @@ func TestRatchetHardSafetyFloorAndShrinkOnly(t *testing.T) {
 		Status: diag.StatusFail,
 		Gates: []diag.GateResult{
 			{Name: "L1-gcc", Status: diag.StatusPass},
-			{Name: "L1-tartarus-lint", Status: diag.StatusFail},
+			{Name: "L1-tartarus-lint", Status: diag.StatusFail, Account: sawAll},
 			{Name: "L1-cppcheck-misra", Status: diag.StatusPass},
 		},
 		Diagnostics: []diag.Diagnostic{
@@ -78,7 +81,7 @@ func TestRatchetHardSafetyFloorAndShrinkOnly(t *testing.T) {
 		Status: diag.StatusFail,
 		Gates: []diag.GateResult{
 			{Name: "L1-gcc", Status: diag.StatusPass},
-			{Name: "L1-tartarus-lint", Status: diag.StatusFail},
+			{Name: "L1-tartarus-lint", Status: diag.StatusFail, Account: sawAll},
 		},
 		Diagnostics: []diag.Diagnostic{
 			{Gate: "L1-tartarus-lint", Tool: "tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "a.c", Line: 5, Message: "m1"},
@@ -94,7 +97,7 @@ func TestRatchetHardSafetyFloorAndShrinkOnly(t *testing.T) {
 	asanRep := diag.Report{
 		Status: diag.StatusFail,
 		Gates: []diag.GateResult{
-			{Name: "L4-asan-ubsan", Status: diag.StatusFail},
+			{Name: "L4-asan-ubsan", Status: diag.StatusFail, Account: sawAll},
 		},
 		Diagnostics: []diag.Diagnostic{
 			{Gate: "L4-asan-ubsan", Tool: "asan", RuleID: "T-L4-ASAN-UBSAN", Severity: "error", Message: "heap overflow"},
@@ -103,6 +106,28 @@ func TestRatchetHardSafetyFloorAndShrinkOnly(t *testing.T) {
 	asanEval := EvaluateRatchet(rf, asanRep)
 	if asanEval.Passed || len(asanEval.UnsafeFailures) == 0 {
 		t.Fatalf("expected hard floor failure for ASan, got %+v", asanEval)
+	}
+}
+
+// TestRatchetNeedsTheWholeLook (CP 9.13i): a gate that failed before it had
+// looked at every file gives no baseline, and no comparison with one.
+func TestRatchetNeedsTheWholeLook(t *testing.T) {
+	seen := diag.Report{Status: diag.StatusFail,
+		Gates: []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusFail, Account: sawAll}},
+		Diagnostics: []diag.Diagnostic{
+			{Gate: "L1-tartarus-lint", RuleID: "T-L1-ASSERT-DENSITY", Severity: "error", File: "a.c", Message: "m1"},
+		}}
+	base, unsafe, err := BuildRatchetBaseline("demo", seen)
+	if err != nil || len(unsafe) != 0 || !EvaluateRatchet(base, seen).Passed {
+		t.Fatalf("the whole look: %v %v", err, unsafe)
+	}
+	cut := seen
+	cut.Gates = []diag.GateResult{{Name: "L1-tartarus-lint", Status: diag.StatusFail, Summary: "killed"}}
+	if _, unsafe, err := BuildRatchetBaseline("demo", cut); err == nil || len(unsafe) != 1 || unsafe[0].RuleID != "T-RATCHET-HARD-FLOOR" {
+		t.Errorf("a killed tool gave a baseline: %v %v", err, unsafe)
+	}
+	if eval := EvaluateRatchet(base, cut); eval.Passed || len(eval.UnsafeFailures) != 1 {
+		t.Errorf("a killed tool is within the baseline: %+v", eval)
 	}
 }
 

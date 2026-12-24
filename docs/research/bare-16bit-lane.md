@@ -117,3 +117,17 @@ Option 2 also works for a raw `wlink format raw` image.
 3. **bare16 (wave 2).** The B1–B5 checkpoints above. Its fallback goes to bare32 by the CP 2.10a rule (segment overflow or `__I8`/`__U8` helpers), with DOS lanes kept for hosted programs. The fallback must not change compiler (dos16 → dos32 stays Watcom today), so the Watcom bare32 build (item 2) is a prerequisite of the ladder, not of the bare32 lane itself. This spike settles §3's "no fallback unless a 32-bit bare sibling exists (PM trampoline)" risk: Multiboot under `qemu -kernel` already enters flat protected mode, so the sibling needs no trampoline.
 4. **crt0 placement is the open choice.** §5 proposes `arch/x86_16/crt0.asm`, and item 1 a port-kit `boot.S`. Both are lane plumbing; whether they count as port-kit files or Tier -1 slices is the Tier -1 grill-me question in the roadmap.
 5. **Cost rule.** Both lanes land as full-tier lanes ("Architecture lane plan"), so neither enters `check --fast`.
+
+## 7. Boot measured (2026-12-23)
+
+Three runs each in `tartarus:dev`, with the QEMU command of `L2-dos`:
+
+| What starts | Start to exit |
+| :- | :- |
+| The FreeDOS image as today, with a batch file that only ends QEMU | 2.23 s |
+| The same with the line `SWITCHES=/F` in `FDCONFIG.SYS` | 0.28 to 0.29 s |
+| A boot sector of our own that prints one letter and ends QEMU | 0.10 to 0.11 s |
+
+- **Boot versus work:** a core's run takes 2.23 to 2.47 s (§6), so nearly all of it is the boot. The question that waited for v0.5.1 is answered.
+- **Most of the boot is a pause.** The kernel waits two seconds for the F5 and F8 keys. `SWITCHES=/F` skips that. `L2-dos` boots twice for each test program, so the line saves almost 4 s for each.
+- **What is left for a bare lane:** about 0.2 s a boot, and the points of §2 that are not about speed: our own handlers for processor faults, and no FreeDOS in what we trust.

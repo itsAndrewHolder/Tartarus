@@ -96,8 +96,8 @@ func TestDogfoodRehearsalInputs(t *testing.T) {
 		}
 
 		// Readers of the lock in the verify gates: only the kept lock gate
-		// (layer0.go) and the oracle trace (verify.go); doctor and migrate
-		// are not verify gates.
+		// (layer0.go) and the oracle trace (verify.go), and what those two have
+		// to look at (laneplan.go); doctor and migrate are not verify gates.
 		reader := regexp.MustCompile(`contract\.(LoadLock|LockFilename)\b`)
 		files, _ := filepath.Glob("*.go")
 		for _, f := range files {
@@ -108,7 +108,7 @@ func TestDogfoodRehearsalInputs(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if reader.Match(raw) && !slices.Contains([]string{"layer0.go", "verify.go", "doctor.go", "migrate.go"}, f) {
+			if reader.Match(raw) && !slices.Contains([]string{"layer0.go", "verify.go", "laneplan.go", "doctor.go", "migrate.go"}, f) {
 				t.Errorf("%s reads the lock: decide whether the dogfood rehearsal must run it on the green copy", f)
 			}
 		}

@@ -2,6 +2,8 @@ package gates
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"sort"
 	"testing"
 
@@ -68,6 +70,43 @@ func TestNegProbeCannotRunFails(t *testing.T) {
 	for _, r := range out.Gate.NegativeProbes {
 		if r.Outcome != diag.ProbeSkipped {
 			t.Fatalf("want skipped outcome, got %+v", r)
+		}
+	}
+}
+
+// TestNegProbeNeedsMoreThanWords (CP 9.13i): a probe that prints what a
+// sanitizer or an assertion prints, and ends with a status of its own, is not
+// caught by either.
+func TestNegProbeNeedsMoreThanWords(t *testing.T) {
+	const asan = "echo 'ERROR: AddressSanitizer: stack-buffer-overflow' >&2; "
+	const marker = "echo 'TARTARUS_ASSERT site=0000002a'; "
+	for name, tc := range map[string]struct {
+		program, class string
+		caught         bool
+	}{
+		"words of a sanitizer":   {asan + "exit 1", diag.FaultSanitizer, false},
+		"words of UBSan":         {"echo 'x.c:1:1: runtime error: overflow' >&2; exit 1", diag.FaultSanitizer, false},
+		"the sanitizer's end":    {asan + `exit "${ASAN_OPTIONS##*exitcode=}"`, diag.FaultSanitizer, true},
+		"words of an assertion":  {marker + "exit 1", diag.FaultAssert, false},
+		"the assertion's signal": {marker + "kill -ILL $$", diag.FaultAssert, true},
+	} {
+		dir := t.TempDir()
+		program := filepath.Join(dir, "program")
+		cc := filepath.Join(dir, "cc")
+		for file, text := range map[string]string{
+			program:                   "#!/bin/sh\n" + tc.program + "\n",
+			cc:                        "#!/bin/sh\nfor o; do :; done\ncp " + program + " \"$o\"\n",
+			filepath.Join(dir, "p.c"): "int main(void)\n{\n    return 1;\n}\n",
+		} {
+			if err := os.WriteFile(file, []byte(text), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		m := &contract.Manifest{NegativeProbes: []contract.NegativeProbe{{ID: "bad", File: "p.c", Gate: "L4-asan-ubsan", ExpectFaultClass: tc.class}}}
+		profile := buildProfile{Gate: "L4-asan-ubsan", Compiler: cc, RuleID: "T-L4-ASAN-UBSAN", Sanitizer: "asan_ubsan", RunEnv: []string{"ASAN_OPTIONS=exitcode=1"}}
+		out := runNegativeProbes(context.Background(), dir, t.TempDir(), nil, nil, []buildProfile{profile}, m)
+		if caught := len(out.seen) == 1; caught != tc.caught || caught == (out.Gate.Status == diag.StatusFail) {
+			t.Errorf("%s: caught %v, want %v: %+v", name, caught, tc.caught, out.Diags)
 		}
 	}
 }

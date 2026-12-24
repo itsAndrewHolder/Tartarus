@@ -54,6 +54,9 @@
 # Invariants:
 #   - Read-only: never modifies any file (no auto-fixing).
 #   - Section-aware parsing only: never reads the first matching number in a file.
+#   - An OK line says how much its edge has compared; an edge that finds nothing
+#     to compare is DRIFT (CP 9.13i). UNCHECKED is left to the image's size,
+#     which needs Docker.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -540,6 +543,8 @@ def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
 
 def check_index_headings(root: Path, idx_data) -> tuple[str, str]:
     drifts: list[str] = []
+    if not idx_data["milestone_order"]:
+        return "DRIFT", "index.md has no milestone heading"
     for mname in idx_data["milestone_order"]:
         stated = idx_data["headings"].get(mname)
         actual = idx_data["section_counts"][mname]
@@ -733,21 +738,17 @@ def check_roadmap_decisions(root: Path) -> tuple[str, str]:
 
     # 3. Cross-check Cppcheck replace target against docs/foreign-deps.json
     fd_path = root / "docs/foreign-deps.json"
-    if roadmap_cppcheck is not None and fd_path.is_file():
+    if roadmap_cppcheck is None:
+        drifts.append("roadmap.md v0.5.0 has no 'Cppcheck replace target is v<X.Y.Z>'")
+    else:
         fd = json.loads(read_text_exact(fd_path))
-        deps_list = fd.get("dependencies", fd.get("entries", fd if isinstance(fd, list) else []))
-        cpp_target = None
-        for item in deps_list:
-            if isinstance(item, dict) and str(item.get("id", item.get("name", ""))).lower() == "cppcheck":
-                cpp_target = item.get("replace_target") or item.get("target")
-                break
-        if cpp_target and cpp_target != roadmap_cppcheck:
+        cpp_target = next((e.get("target_version") for e in fd["entries"] if e["id"] == "cppcheck"), None)
+        if cpp_target != roadmap_cppcheck:
             drifts.append(f"roadmap.md Cppcheck replace target {roadmap_cppcheck} != foreign-deps.json {cpp_target}")
 
     if drifts:
         return "DRIFT", "; ".join(drifts)
-    checked_cpp = f", cppcheck={roadmap_cppcheck}" if roadmap_cppcheck else ""
-    return "OK", f"L5 baseline={want_m} ({a3_label}, {len(found_brackets)} roadmap refs){checked_cpp}"
+    return "OK", f"L5 baseline={want_m} ({a3_label}, {len(found_brackets)} roadmap refs), cppcheck={roadmap_cppcheck}"
 
 
 def line_has_paired_rule(line: str, ceiling_pct: int) -> tuple[bool, str | None]:
@@ -874,6 +875,9 @@ def check_timing_wording(root: Path, idx_data) -> tuple[str, str]:
                 if not ok and cur_id not in overridden_cards:
                     drifts.append(f"todo card CP {cur_id} has bare >=1.00x without carry-forward override")
                     break
+    todo = sum(1 for r in rows.values() if r["status"] == "todo")
+    if checked_todo_cards != todo:
+        drifts.append(f"{checked_todo_cards} todo cards read, index.md has {todo}")
 
     if drifts:
         return "DRIFT", "; ".join(drifts)
@@ -885,8 +889,6 @@ def check_timing_wording(root: Path, idx_data) -> tuple[str, str]:
 
 def check_image_budget(root: Path, image: str, no_docker: bool) -> tuple[str, str]:
     budget_path = root / "docker/image-budget.json"
-    if not budget_path.exists() and not budget_path.is_symlink():
-        return "UNCHECKED", "docker/image-budget.json absent"
     try:
         data = json.loads(read_text_exact(budget_path))
     except (ReadError, json.JSONDecodeError) as exc:
@@ -1041,6 +1043,8 @@ def check_manifest_fields(root: Path) -> tuple[str, str]:
             comp_desc = cells[1]
 
     drifts: list[str] = []
+    if not mode_vals or not comp_vals:
+        drifts.append(f"{len(mode_vals)} Mode and {len(comp_vals)} Compliance values found in internal/contract/manifest.go")
     missing_in_doc = sorted(go_fields - doc_fields)
     extra_in_doc = sorted(doc_fields - go_fields)
     if missing_in_doc:
@@ -1048,16 +1052,14 @@ def check_manifest_fields(root: Path) -> tuple[str, str]:
     if extra_in_doc:
         drifts.append(f"unknown fields in docs/manifest.md: {','.join(extra_in_doc)}")
 
-    if mode_vals:
-        doc_modes = set(re.findall(r"`([a-z0-9_+-]+)`", mode_desc))
-        missing_modes = sorted(mode_vals - doc_modes)
-        if missing_modes:
-            drifts.append(f"docs/manifest.md mode row missing: {','.join(missing_modes)}")
-    if comp_vals:
-        doc_comps = set(re.findall(r"`([a-z0-9_+-]+)`", comp_desc))
-        missing_comps = sorted(comp_vals - doc_comps)
-        if missing_comps:
-            drifts.append(f"docs/manifest.md compliance row missing: {','.join(missing_comps)}")
+    doc_modes = set(re.findall(r"`([a-z0-9_+-]+)`", mode_desc))
+    missing_modes = sorted(mode_vals - doc_modes)
+    if missing_modes:
+        drifts.append(f"docs/manifest.md mode row missing: {','.join(missing_modes)}")
+    doc_comps = set(re.findall(r"`([a-z0-9_+-]+)`", comp_desc))
+    missing_comps = sorted(comp_vals - doc_comps)
+    if missing_comps:
+        drifts.append(f"docs/manifest.md compliance row missing: {','.join(missing_comps)}")
 
     if drifts:
         return "DRIFT", "; ".join(drifts)
@@ -1069,8 +1071,6 @@ STRICTNESS_TIMEOUT_S = 300
 
 def check_verify_globs(root: Path) -> tuple[str, str]:
     cards_dir = root / "docs/v0.4.0/checkpoints"
-    if not cards_dir.is_dir():
-        return "UNCHECKED", "docs/v0.4.0/checkpoints absent"
     heading = re.compile(r"^### CP ([0-9A-Za-z.]+):")
     bare = re.compile(r"(?<![\w/.])(core|examples)/\*(?![/\w.*])")
     fence = ("```", "~~~")
@@ -1110,6 +1110,8 @@ def check_verify_globs(root: Path) -> tuple[str, str]:
                     state = 3
                 elif bare.search(code_part(line)):
                     bad.append(f"CP {cid} ({path.name}:{ln})")
+    if blocks == 0:
+        return "DRIFT", "no card in docs/v0.4.0/checkpoints has a Verify block"
     if bad:
         return "DRIFT", f"{len(bad)} Verify line(s) list core/* or examples/* without a trailing slash: " + ", ".join(bad[:8]) + (f" (+{len(bad) - 8} more)" if len(bad) > 8 else "")
     return "OK", f"{blocks} Verify blocks list slice directories only"
@@ -1141,15 +1143,15 @@ def check_strictness(root: Path, strictness_sh: Path) -> tuple[str, str]:
 
     lines = [ln.strip() for ln in proc.stdout.splitlines() if ln.strip()]
     if proc.returncode == 0:
-        if not lines:
-            return "DRIFT", "cannot run (exit 0 with no stdout)"
+        if not lines or not lines[-1].startswith("OK: "):
+            return "DRIFT", f"cannot run (exit 0, and it says {(lines or ['nothing'])[-1]!r})"
         return "OK", lines[-1]
     if proc.returncode == 1:
         if not lines:
             return "DRIFT", "cannot run (exit 1 with no stdout)"
-        # Count failures only: TIGHTENED lines are informational and the
+        # Count failures only: the other lines are informational and the
         # last line is the FAIL summary.
-        bad = [ln for ln in lines if not ln.startswith(("TIGHTENED ", "FAIL", "OK"))]
+        bad = [ln for ln in lines if not ln.startswith(("TIGHTENED ", "REPIN ", "READ ", "FAIL", "OK"))]
         if not bad:
             return "DRIFT", lines[-1]
         return "DRIFT", f"{bad[0]} (+{len(bad) - 1} more)"

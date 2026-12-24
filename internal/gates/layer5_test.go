@@ -39,13 +39,13 @@ func TestCbmcCxx(t *testing.T) {
 	})
 
 	t.Run("classify_pass_cpp11_and_gcc", func(t *testing.T) {
-		out := "CBMC version 6.6.0\nVERIFICATION SUCCESSFUL\n"
+		out := "CBMC version 6.6.0\n** 0 of 3 failed (1 iterations)\nVERIFICATION SUCCESSFUL\n"
 		st, sum, diags := classifyCBMCOutput("L5-cbmc", 0, out, "/slice", "--cpp11", 4, false)
-		if st != diag.StatusPass || !strings.Contains(sum, "--cpp11") || len(diags) != 0 {
+		if st != statusRan || !strings.Contains(sum, "--cpp11") || len(diags) != 0 {
 			t.Fatalf("got (%s, %q, %d diags), want pass with --cpp11", st, sum, len(diags))
 		}
 		stG, sumG, diagsG := classifyCBMCOutput("L5-cbmc", 0, out, "/slice", "--gcc --c11", 4, false)
-		if stG != diag.StatusPass || !strings.Contains(sumG, "--gcc") || len(diagsG) != 0 {
+		if stG != statusRan || !strings.Contains(sumG, "--gcc") || len(diagsG) != 0 {
 			t.Fatalf("got (%s, %q, %d diags), want pass with --gcc", stG, sumG, len(diagsG))
 		}
 	})

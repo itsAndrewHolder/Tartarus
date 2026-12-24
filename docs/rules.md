@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 16aef07cde7341e65c3fcdce9bdd093a263931686fbc675b1db61a9403c4344e -->
+<!-- source-sha256: 59e35dc1c247ab055fbf387b8c5714da98e2eebf47e6e76617991fda3fb38cc0 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **312 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **313 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **312 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (136 rules)
+## Layer L1 (137 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -148,11 +148,12 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **312 static rules** a
 | `T-L1-QUARANTINE-LOC` | `L1` | foreign_quarantine thin shell exceeds logical LOC cap. | Extract pure logic into a Tartarus C89 core slice and keep only minimal adapter glue here. _(fix: `none`)_ | - |
 | `T-L1-QUARANTINE-UNJUSTIFIED` | `L1` | foreign_quarantine slice has no statically detected non-C89, OS, GNU, or C++ dependency. | Change triage to 'tartarus_core' or 'extract_core' and verify across all 19 gates. _(fix: `none`)_ | - |
 | `T-L1-RELAXED-PUBLISH` | `L1` | Atomic store or read-modify-write without release order publishes an earlier non-atomic write to shared data that a reader acquires. | Use t_atomic_u32_store_release (or the _acqrel read-modify-write; memory_order_release in C11 code) for the flag that publishes the data. _(fix: `none`)_ | - |
+| `T-L1-RUNTIME-PRIVATE` | `L1` | A slice or its test names a symbol that the runtime of a bare lane (DOS, LEON3) keeps to itself. | Use what include/tartarus*.h declares; to end a test, return its status from main. _(fix: `none`)_ | - |
 | `T-L1-SAFETY-COMMENT` | `L1` | Explicit pointer cast or pointer arithmetic lacks a nearby /* SAFETY: ... */ comment. | Prefer buf[idx] indexing, or add /* SAFETY: ... */ on the same line or within 2 lines above. _(fix: `none`)_ | - |
 | `T-L1-STACK-CALLGRAPH` | `L1` | Worst-case cumulative stack depth along a call chain exceeds the profile, manifest, or lane stack budget (or is unbounded). | Reduce local stack frames along the reported call chain, pass caller-owned buffers, or flatten deep call paths to stay within the stack ceiling. _(fix: `none`)_ | - |
 | `T-L1-STACK-FRAME` | `L1` | Function local stack variables exceed 2048 bytes in freestanding mode. | Move large local buffers to caller-owned arguments or static storage (in tests). _(fix: `none`)_ | - |
 | `T-L1-STATIC-CHECK` | `L1` | Manifest static check failed. | Fix the layout or the type, or correct the manifest entry. _(fix: `none`)_ | - |
-| `T-L1-SUPPRESSION` | `L1` | A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) is in a Tier 0 slice. | Delete the marker and fix the code it hid, or leave the finding visible. _(fix: `none`)_ | - |
+| `T-L1-SUPPRESSION` | `L1` | A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) or an attribute that switches a sanitizer off (no_sanitize) is in a slice. | Delete the marker and fix the code it hid, or leave the finding visible. _(fix: `none`)_ | - |
 | `T-L1-TAGGED-UNION` | `L1` | Unions are permitted only inside a tagged-variant struct with guarded reads and paired tag stores (replaces Disapplied Rule 19.2). | Wrap the union as the second field of a struct immediately after an enum or t_u8/t_u16 tag (no bit-fields), guard every payload read with switch(v.tag) or if(v.tag == ...), and set v.tag in the same compound statement as every payload store. _(fix: `none`)_ | - |
 | `T-L1-THREAD-CREATE` | `L1` | Thread creation bypasses the start-up pool policy (Dir 5.3). | Initialize the pool at start-up with t_threads_init and dispatch work with t_threads_start. _(fix: `none`)_ | - |
 | `T-L1-TIER0-U64OPT` | `L1` | A Tier 0 (portable) slice includes tartarus_u64opt.h. | Remove #include "tartarus_u64opt.h" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 in tartarus.json. _(fix: `none`)_ | - |

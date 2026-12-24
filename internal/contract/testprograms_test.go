@@ -115,6 +115,7 @@ func TestTestPrograms(t *testing.T) {
 		"exit_not_a_test":    {two(2, "greenfield", "tartarus_core", `, "test_exit": {"demo.c": 3}`), `test_exit: "demo.c" is not listed in tests`},
 		"exit_out_of_range":  {two(2, "greenfield", "tartarus_core", `, "test_exit": {"test_halt.c": 256}`), `status 256 is outside 0..255`},
 		"exit_negative":      {two(2, "greenfield", "tartarus_core", `, "test_exit": {"test_halt.c": -1}`), `status -1 is outside 0..255`},
+		"exit_of_a_failure":  {two(2, "greenfield", "tartarus_core", `, "test_exit": {"test_halt.c": 1}`), `test_halt.c expects status 1, which is what a test that failed returns`},
 		"exit_v1":            {two(1, "greenfield", "tartarus_core", `, "test_exit": {"test_halt.c": 3}`), `"test_exit" requires schema_version 2`},
 		"exit_brownfield":    {two(2, "brownfield", "tartarus_core", `, "test_exit": {"test_halt.c": 3}`), `test_exit needs each test to be its own program`},
 		"when_brownfield":    {two(2, "brownfield", "tartarus_core", `, "source_when": {"test_halt.c": {"os_backend": "posix"}}`), `may carry a predicate only where each test is its own program`},

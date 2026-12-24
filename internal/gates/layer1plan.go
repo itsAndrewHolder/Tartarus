@@ -72,9 +72,14 @@ func layer1Plans(sliceDir string, m *contract.Manifest, sdk, assertFixes bool) m
 		"L1-no-suppress":    planOf(suppressible, ""),
 		StampJustifiedGate:  stampPlan(sliceDir, m, compiled),
 	}
+	for _, gate := range []string{"L1-gcc", "L1-clang", "L1-c23-forward"} {
+		plan := plans[gate]
+		plan.reads = slices.Compact(slices.Sorted(slices.Values(cleanItems(every))))
+		plans[gate] = plan
+	}
 	for _, gate := range []string{"L1-c23-forward", "L1-cppcheck-misra"} {
 		if cell := Classify(gate, tier); contract.IsCxxTier(tier) || gate == "L1-cppcheck-misra" && cell.Mode == ModeSkip {
-			plans[gate] = gatePlan{none: cell.Reason, idle: true}
+			plans[gate] = idlePlan(cell.Reason)
 		}
 	}
 
@@ -121,7 +126,9 @@ func layer1Plans(sliceDir string, m *contract.Manifest, sdk, assertFixes bool) m
 
 // PlansFor are the plans a stored result of the slice is held against.
 func PlansFor(sliceDir string, m *contract.Manifest, sdk bool) map[string]gatePlan {
-	return layer1Plans(sliceDir, m, sdk, false)
+	plans := layer1Plans(sliceDir, m, sdk, false)
+	maps.Copy(plans, lanePlans(sliceDir, m, sdk))
+	return plans
 }
 
 func filePlan(none string, lists ...[]string) gatePlan {
@@ -286,7 +293,7 @@ func backendItem(label, file string) string {
 // those that cannot be read, since nobody knows what they claim.
 func stampPlan(sliceDir string, m *contract.Manifest, compiled []string) gatePlan {
 	if m.SchemaVersion < contract.ManifestSchemaV2 {
-		return gatePlan{none: "schema_version 1 slice: no Stamp v2 to justify", idle: true}
+		return idlePlan("schema_version 1 slice: no Stamp v2 to justify")
 	}
 	files := slices.Concat([]string{m.Header}, compiled, m.GeneratedHeaders())
 	for _, f := range m.SpillFiles() {

@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -71,17 +72,36 @@ func TestEvaluateLLVMCovSummary(t *testing.T) {
 	}
 }
 
+// TestHeaderLinesDoNotLiftTheSource (CP 9.13i): the lines of a header count, but
+// do not make up for a source below the limit.
+func TestHeaderLinesDoNotLiftTheSource(t *testing.T) {
+	const report = `{"data": [{"files": [
+  {"filename": "/s/a.c", "summary": {"lines": {"count": 20, "covered": %d, "percent": 80}}},
+  {"filename": "/s/a_impl.h", "summary": {"lines": {"count": 40, "covered": %d, "percent": 100}}}],
+  "totals": {"functions": {"count": 4, "covered": 4, "percent": 100}, "lines": {"count": 60, "covered": %d, "percent": %.1f}}}]}`
+	for _, tc := range []struct{ source, header, findings int }{{16, 40, 1}, {20, 40, 0}, {20, 20, 1}} {
+		all := tc.source + tc.header
+		_, diags, err := evaluateLLVMCovSummary("L4-coverage", fmt.Appendf(nil, report, tc.source, tc.header, all, 100*float64(all)/60), "/s/a.c")
+		if err != nil || len(diags) != tc.findings {
+			t.Errorf("%+v: %v %+v", tc, err, diags)
+		}
+	}
+}
+
 func TestExtractUncoveredFunctions(t *testing.T) {
 	fullJSON := `{
   "data": [{
     "functions": [
       {"name": "fn_covered", "count": 4},
       {"name": "fn_dead", "count": 0},
-      {"name": "fn_also_dead", "count": 0}
+      {"name": "fn_also_dead", "count": 0},
+      {"name": "a.c:fn_shared", "count": 3, "filenames": ["/workspace/src/t_demo.h"]},
+      {"name": "b.c:fn_shared", "count": 0, "filenames": ["/workspace/src/t_demo.h"]},
+      {"name": "fn_of_the_runtime", "count": 0, "filenames": ["/opt/tartarus/include/tartarus.h"]}
     ]
   }]
 }`
-	got := extractUncoveredFunctions([]byte(fullJSON))
+	got := extractUncoveredFunctions([]byte(fullJSON), []string{"/workspace/src/t_demo.c", "/workspace/src/t_demo.h"})
 	if len(got) != 2 || got[0] != "fn_dead" || got[1] != "fn_also_dead" {
 		t.Fatalf("unexpected uncovered functions: %v", got)
 	}

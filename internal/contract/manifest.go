@@ -13,6 +13,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -20,6 +21,7 @@ import (
 const (
 	DefaultMaxRetries    = 10
 	DefaultMaxAmendments = 3
+	amendmentsCeiling    = 20
 	ManifestFilename     = "tartarus.json"
 
 	DefaultQuarantineMaxShellLOC   = 150
@@ -528,6 +530,51 @@ func loadManifest(sliceDir string, resolveHostPaths, legacyMemory bool) (*Manife
 	return &m, nil
 }
 
+// validateLimits holds the two budgets of a slice below a ceiling (CP 9.13i): a
+// limit that its author can set to any number is none.
+func (m *Manifest) validateLimits() error {
+	if m.MaxRetries < 1 || m.MaxAmendments < 0 {
+		return fmt.Errorf("invalid retry/amendment limits")
+	}
+	if m.MaxRetries > DefaultMaxRetries {
+		return fmt.Errorf("max_retries is %d; it may be at most %d", m.MaxRetries, DefaultMaxRetries)
+	}
+	if ceiling := max(amendmentsCeiling, len(m.AllSources())); m.MaxAmendments > ceiling {
+		return fmt.Errorf("max_amendments is %d; it may be at most %d for this slice (%d, or one for each source file)", m.MaxAmendments, ceiling, amendmentsCeiling)
+	}
+	return nil
+}
+
+// runtimeHeaderRe and stdHeaderRe match the runtime's own headers and those of
+// the C standard library, in any case: DOS and Windows do not tell them apart.
+var (
+	runtimeHeaderRe = regexp.MustCompile(`(?i)^tartarus\w*\.h$`)
+	stdHeaderRe     = regexp.MustCompile(`(?i)^(?:assert|complex|ctype|errno|fenv|float|inttypes|iso646|limits|locale|math|setjmp|signal|std(?:align|arg|atomic|bit|bool|ckdint|def|int|io|lib|noreturn)|string|tgmath|threads|time|uchar|wchar|wctype)\.h$`)
+)
+
+// refuseHarnessHeaders refuses a slice that holds a file which the compilers
+// would read in place of the runtime's or the system's: its folders are searched
+// first, so a tartarus.h whose t_assert does nothing would pass every gate
+// (CP 9.13i). Foreign code in quarantine may bring its own stdint.h.
+func (m *Manifest) refuseHarnessHeaders(sliceDir string) error {
+	dirs := map[string]bool{".": true}
+	for _, f := range slices.Concat([]string{m.Header}, m.AllSources(), m.Tests, m.GeneratedHeaders(), m.SpillFiles(), m.FormalModels, m.FormalHarnesses, m.Benches) {
+		dirs[filepath.Dir(filepath.Clean(f))] = true
+	}
+	for dir := range dirs {
+		entries, err := os.ReadDir(filepath.Join(sliceDir, dir))
+		if err != nil {
+			continue // a folder that is not there holds no header; its files are missed elsewhere
+		}
+		for _, e := range entries {
+			if runtimeHeaderRe.MatchString(e.Name()) || m.Triage != "foreign_quarantine" && stdHeaderRe.MatchString(e.Name()) {
+				return fmt.Errorf("%s: a slice may not hold a file with the name of a runtime or standard header, which every compiler would read instead", filepath.ToSlash(filepath.Join(dir, e.Name())))
+			}
+		}
+	}
+	return nil
+}
+
 func validateRelPath(sliceDir, rel string) error {
 	if strings.TrimSpace(rel) == "" {
 		return fmt.Errorf("empty file path")
@@ -866,11 +913,14 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
-	if m.MaxRetries < 1 || m.MaxAmendments < 0 {
-		return fmt.Errorf("invalid retry/amendment limits")
+	if err := m.validateLimits(); err != nil {
+		return err
 	}
 	if err := validateRelPath(sliceDir, m.Header); err != nil {
 		return fmt.Errorf("header: %w", err)
+	}
+	if err := m.refuseHarnessHeaders(sliceDir); err != nil {
+		return err
 	}
 	isCxx := IsCxxTier(m.EffectiveCompliance())
 	if isCxx {
@@ -1165,8 +1215,8 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
-	if m.MaxRetries < 1 || m.MaxAmendments < 0 {
-		return fmt.Errorf("invalid retry/amendment limits")
+	if err := m.validateLimits(); err != nil {
+		return err
 	}
 	if len(m.Deps) > 0 {
 		seenDeps := make(map[string]struct{}, len(m.Deps))

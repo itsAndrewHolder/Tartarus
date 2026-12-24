@@ -130,7 +130,8 @@
     "timing": "secret-dependent timing",
     "ub-core": "core undefined behaviour on any machine",
     "resource": "resource exhaustion",
-    "harness": "Tartarus's own checks: a verdict that is wrong or missing"
+    "harness": "Tartarus's own checks: a verdict that is wrong or missing",
+    "trust": "the border to a less trusted side: its data, its pointers and what it may see"
   },
   "decisions": [
     {
@@ -532,6 +533,72 @@
       "source": "docs/v0.4.1/grill_me_questions_decisions.md",
       "anchor": "| BIOS | A PC with a legacy BIOS can start our program",
       "summary": "a legacy BIOS start lands in v0.4.1"
+    },
+    {
+      "id": "rev83-Q6",
+      "source": "docs/v0.4.0/STATE.md",
+      "anchor": "| Q6 | **Small trims, all three:**",
+      "summary": "audit --tiers and audit --ai-trace (CP 8.42, 8.43) move past v0.6.0"
+    },
+    {
+      "id": "rev9-reproducible",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "- **Re-scoped:** `L0-reproducible` and attestation",
+      "summary": "L0-reproducible covers the C slices and the seed path, in v0.6.0 / v0.6.1"
+    },
+    {
+      "id": "rev9-faultsweep",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "- **Fault sweeps** cover the C slices",
+      "summary": "the fault sweeps cover the C slices and the prover, in v0.6.0 / v0.6.1"
+    },
+    {
+      "id": "rev9-crucible",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "| v0.7.0 \"Crucible\", v0.7.1 |",
+      "summary": "all four gates of v0.7.0 stay there; their subject is the C slices and the seed path, then user slices"
+    },
+    {
+      "id": "rev9-firewall",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "| v0.8.0 \"Firewall\" |",
+      "summary": "test provenance, tautology detection and the other checks of v0.8.0 stay there"
+    },
+    {
+      "id": "v041-riscv32",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| RISC-V 32 lane |",
+      "summary": "L3-riscv32-bare lands in v0.4.1"
+    },
+    {
+      "id": "v041-three-classes",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Three bug classes |",
+      "summary": "memory that is switched off, a shared value read twice and a stack that grows upwards are caught in v0.4.1"
+    },
+    {
+      "id": "v041-weak-order",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Weak ordering |",
+      "summary": "the tests of the concurrent cores run under weak memory order in v0.4.1; L3-aarch64be-bare is dropped"
+    },
+    {
+      "id": "v041-armv8m",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| ARMv8-M lane |",
+      "summary": "L3-armv8m lands in v0.4.1 with two classes at the border between its two sides"
+    },
+    {
+      "id": "bare16-later",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Bare 16-bit x86 |",
+      "summary": "L2-x86-bare16 stays in v0.6.x"
+    },
+    {
+      "id": "ebpf-with-horkos",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| eBPF |",
+      "summary": "eBPF is asked at the v0.5.1 grill-me"
     }
   ],
   "items": [
@@ -968,7 +1035,10 @@
       "status": "planned",
       "home": "docs/v0.4.0/checkpoints/M12.md",
       "decision": "rev82-plan",
-      "note": "L4-win-exec Wine lane, msvcrt-only imports"
+      "note": "L4-win-exec Wine lane, msvcrt-only imports",
+      "names": [
+        "L4-win-exec"
+      ]
     },
     {
       "id": "card:12.9",
@@ -995,7 +1065,10 @@
       "status": "planned",
       "home": "docs/v0.4.0/checkpoints/M12.md",
       "decision": "rev82-plan",
-      "note": "L3-armv6m strict-alignment lane"
+      "note": "L3-armv6m strict-alignment lane",
+      "names": [
+        "L3-armv6m"
+      ]
     },
     {
       "id": "card:12.20",
@@ -1004,7 +1077,10 @@
       "status": "planned",
       "home": "docs/v0.4.0/checkpoints/M12.md",
       "decision": "rev82-plan",
-      "note": "L3-riscv64-virt bare lane"
+      "note": "L3-riscv64-virt bare lane",
+      "names": [
+        "L3-riscv64-virt"
+      ]
     },
     {
       "id": "lane:c3x",
@@ -1082,6 +1158,18 @@
       "note": "memory-model lane: x86-TSO, ARMv8, RVWMO, POWER; inputs include the CP 9.5 atomics generated from the ops table (asm-A1)"
     },
     {
+      "id": "gate:L4-weak-order",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-weak-order",
+      "names": [
+        "L4-weak-order"
+      ],
+      "note": "the tests of concurrent slices with a t_atomic that hands out old values, from a recorded seed"
+    },
+    {
       "id": "gate:dos-model-matrix",
       "kind": "gate",
       "release": "v0.4.1",
@@ -1114,6 +1202,28 @@
       "names": [
         "poison-fill"
       ]
+    },
+    {
+      "id": "gate:shared-refetch",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-three-classes",
+      "note": "proof with a new value at each read of memory that another program can write; examples first, no core has such memory"
+    },
+    {
+      "id": "rule:reach-offline",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-three-classes",
+      "after": [
+        "card:arch-facts",
+        "card:9.23"
+      ],
+      "note": "on the linked program: the functions and constants that a handler reaches, against the lane's memory map"
     },
     {
       "id": "gate:repro-contortion",
@@ -1228,7 +1338,8 @@
       "decision": "rev9-v041",
       "names": [
         "L5-weak-mm"
-      ]
+      ],
+      "note": "memory order of ARM64, RISC-V and POWER, which x86 hides"
     },
     {
       "id": "gate:L4-eval-order-diff",
@@ -1255,7 +1366,8 @@
       "decision": "rev9-v041",
       "names": [
         "L3-kernel-y2038"
-      ]
+      ],
+      "note": "system calls and times after 2038 on 32-bit kernels"
     },
     {
       "id": "gate:L4-objequiv",
@@ -1265,7 +1377,9 @@
       "home": "docs/v0.7.0/draft.md",
       "names": [
         "L4-objequiv"
-      ]
+      ],
+      "decision": "closure-gates-2026-12-13",
+      "note": "the builds of GCC and Clang at every level do the same"
     },
     {
       "id": "lane:L3-avr",
@@ -1361,30 +1475,44 @@
       "id": "lane:L3-aarch64be-bare",
       "kind": "lane",
       "release": "v0.6.x",
-      "status": "planned",
+      "status": "dropped",
       "home": "docs/roadmap.md",
+      "decision": "v041-weak-order",
       "names": [
         "L3-aarch64be-bare"
-      ]
+      ],
+      "note": "sparc64-user and ppc64be run big-endian 64-bit code"
     },
     {
       "id": "lane:L3-armv8m",
       "kind": "lane",
-      "release": "v0.6.x",
+      "release": "v0.4.1",
       "status": "planned",
-      "home": "docs/roadmap.md",
+      "home": "docs/v0.4.1/draft.md",
       "names": [
         "L3-armv8m"
+      ],
+      "note": "Cortex-M33 with a trusted and a less trusted side",
+      "decision": "v041-armv8m",
+      "after": [
+        "card:arch-facts",
+        "card:12.19"
       ]
     },
     {
       "id": "lane:L3-riscv32-bare",
       "kind": "lane",
-      "release": "v0.6.x",
+      "release": "v0.4.1",
       "status": "planned",
-      "home": "docs/roadmap.md",
+      "home": "docs/v0.4.1/draft.md",
       "names": [
         "L3-riscv32-bare"
+      ],
+      "note": "32-bit RISC-V without a system: multiply, divide and floats in software",
+      "decision": "v041-riscv32",
+      "after": [
+        "card:arch-facts",
+        "card:12.20"
       ]
     },
     {
@@ -1395,7 +1523,8 @@
       "home": "docs/roadmap.md",
       "names": [
         "L3-xtensa"
-      ]
+      ],
+      "note": "Xtensa: register windows, code in flash or in RAM"
     },
     {
       "id": "fe:stage1",
@@ -1491,7 +1620,8 @@
       "after": [
         "card:arch-facts"
       ],
-      "note": "CP 12.5: ARM64 programs under qemu-aarch64 -cpu max; generated t_atomic and t_ctx"
+      "note": "CP 12.5: ARM64 programs under qemu-aarch64 -cpu max; generated t_atomic and t_ctx",
+      "card": "12.5"
     },
     {
       "id": "lane:L3-riscv64-user",
@@ -1507,7 +1637,8 @@
         "card:arch-facts",
         "lane:L3-aarch64-user"
       ],
-      "note": "CP 12.7: RISC-V 64 programs under qemu-riscv64; its t_atomic and t_ctx rows come from CP 12.20"
+      "note": "CP 12.7: RISC-V 64 programs under qemu-riscv64; its t_atomic and t_ctx rows come from CP 12.20",
+      "card": "12.7"
     },
     {
       "id": "lane:L3-thumb2-user",
@@ -1523,7 +1654,8 @@
         "card:arch-facts",
         "lane:L3-aarch64-user"
       ],
-      "note": "CP 12.6: Thumb-2 (ARMv7-A) programs under qemu-arm; own t_atomic and t_ctx rows"
+      "note": "CP 12.6: Thumb-2 (ARMv7-A) programs under qemu-arm; own t_atomic and t_ctx rows",
+      "card": "12.6"
     },
     {
       "id": "lane:armv5",
@@ -1842,6 +1974,15 @@
       "note": "secret wipe rule"
     },
     {
+      "id": "card:9.23",
+      "kind": "card",
+      "release": "v0.4.0",
+      "status": "planned",
+      "home": "docs/v0.4.0/checkpoints/M9.md",
+      "decision": "rev82-plan",
+      "note": "the functions that an interrupt handler can reach, over all files"
+    },
+    {
       "id": "card:10.12",
       "kind": "card",
       "release": "v0.4.0",
@@ -1885,6 +2026,331 @@
       "home": "docs/v0.4.1/draft.md",
       "decision": "v041-A19",
       "note": "declared init, use and close order, broken on purpose"
+    },
+    {
+      "id": "tool:audit-tiers",
+      "kind": "tool",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q6",
+      "card": "8.42",
+      "note": "the report of tiers and of what one tier spreads to another"
+    },
+    {
+      "id": "tool:audit-ai-trace",
+      "kind": "tool",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q6",
+      "card": "8.43",
+      "note": "the report of which code an agent wrote"
+    },
+    {
+      "id": "lane:L4-wasm32",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.1",
+      "names": [
+        "L4-wasm32"
+      ]
+    },
+    {
+      "id": "gate:wasm-second-interpreter",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.2",
+      "after": [
+        "lane:L4-wasm32"
+      ],
+      "note": "a second interpreter tells a fault of the first from one of the slice"
+    },
+    {
+      "id": "tool:export-wasm",
+      "kind": "tool",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.3",
+      "names": [
+        "export --wasm"
+      ],
+      "after": [
+        "lane:L4-wasm32"
+      ]
+    },
+    {
+      "id": "gate:L4-accel-diff",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.23",
+      "names": [
+        "L4-accel-diff"
+      ],
+      "note": "the triage hpc_accel, held to a plain C89 reference"
+    },
+    {
+      "id": "library:simd-kernels",
+      "kind": "library",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.24",
+      "after": [
+        "gate:L4-accel-diff"
+      ],
+      "note": "hand-written SIMD kernels as Tier 0"
+    },
+    {
+      "id": "lane:neon-accel",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.25",
+      "after": [
+        "gate:L4-accel-diff",
+        "lane:L3-aarch64-user"
+      ],
+      "note": "hpc_accel with NEON under qemu-aarch64"
+    },
+    {
+      "id": "library:t_os-mpi",
+      "kind": "library",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.26",
+      "note": "the MPI adapter of t_os"
+    },
+    {
+      "id": "tool:gen-kernel",
+      "kind": "tool",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.27",
+      "names": [
+        "tartarus gen kernel"
+      ],
+      "note": "the GPU kernel subset and its generator",
+      "after": [
+        "gate:L4-accel-diff"
+      ]
+    },
+    {
+      "id": "gate:L1-kt-opencl",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.28",
+      "names": [
+        "L1-kt-opencl"
+      ],
+      "after": [
+        "tool:gen-kernel"
+      ]
+    },
+    {
+      "id": "gate:spirv-val",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.29",
+      "after": [
+        "gate:L1-kt-opencl"
+      ],
+      "note": "SPIR-V from the kernel subset, judged by spirv-val"
+    },
+    {
+      "id": "lane:gpu-opencl",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.30",
+      "after": [
+        "gate:spirv-val"
+      ],
+      "note": "kernels run on a real GPU, for those who have one"
+    },
+    {
+      "id": "library:opencl-wrapper",
+      "kind": "library",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.31",
+      "after": [
+        "lane:gpu-opencl"
+      ]
+    },
+    {
+      "id": "library:cuda-wrapper",
+      "kind": "library",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "12.32",
+      "after": [
+        "lane:gpu-opencl"
+      ]
+    },
+    {
+      "id": "example:hpc-fir-filter",
+      "kind": "example",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "13.1",
+      "after": [
+        "library:simd-kernels",
+        "lane:neon-accel"
+      ]
+    },
+    {
+      "id": "example:gpu-map",
+      "kind": "example",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev83-Q2",
+      "card": "13.5",
+      "after": [
+        "library:opencl-wrapper",
+        "library:cuda-wrapper"
+      ]
+    },
+    {
+      "id": "lane:L2-x86-bare16",
+      "kind": "lane",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "names": [
+        "L2-x86-bare16"
+      ],
+      "after": [
+        "lane:L2-x86-bare32"
+      ],
+      "note": "16-bit x86 without DOS; the boot takes 0.10 s",
+      "decision": "bare16-later"
+    },
+    {
+      "id": "lane:ebpf",
+      "kind": "lane",
+      "release": "v0.5.1",
+      "status": "planned",
+      "home": "docs/v0.5.1/draft.md",
+      "note": "the kernel's verifier as a second judge of our proofs; whether it is worth it is asked at the v0.5.1 grill-me",
+      "decision": "ebpf-with-horkos"
+    },
+    {
+      "id": "gate:L4-faultsweep",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev9-faultsweep",
+      "names": [
+        "L4-faultsweep"
+      ],
+      "note": "the N-th allocation, file or process call fails, for every N"
+    },
+    {
+      "id": "gate:L0-reproducible",
+      "kind": "gate",
+      "release": "v0.6.x",
+      "status": "planned",
+      "home": "docs/v0.6.1/draft.md",
+      "decision": "rev9-reproducible",
+      "names": [
+        "L0-reproducible"
+      ],
+      "note": "a release built twice is the same, bit for bit"
+    },
+    {
+      "id": "gate:L4-mcdc",
+      "kind": "gate",
+      "release": "v0.7.0",
+      "status": "planned",
+      "home": "docs/v0.7.0/draft.md",
+      "decision": "rev9-crucible",
+      "names": [
+        "L4-mcdc"
+      ],
+      "note": "every condition alone decides an outcome in some test, on what is exported"
+    },
+    {
+      "id": "gate:L0-export-parity",
+      "kind": "gate",
+      "release": "v0.7.0",
+      "status": "planned",
+      "home": "docs/v0.7.0/draft.md",
+      "decision": "rev9-crucible",
+      "names": [
+        "L0-export-parity"
+      ],
+      "note": "what is exported behaves as the slice that was verified"
+    },
+    {
+      "id": "gate:L4-crash",
+      "kind": "gate",
+      "release": "v0.7.0",
+      "status": "planned",
+      "home": "docs/v0.7.0/draft.md",
+      "decision": "rev9-crucible",
+      "names": [
+        "L4-crash"
+      ],
+      "note": "a crash at any point leaves the saved state whole"
+    },
+    {
+      "id": "gate:L0-test-provenance",
+      "kind": "gate",
+      "release": "v0.8.0",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "decision": "rev9-firewall",
+      "names": [
+        "L0-test-provenance"
+      ],
+      "note": "who wrote a test, and from what"
+    },
+    {
+      "id": "gate:T-L4-TAUTOLOGY",
+      "kind": "gate",
+      "release": "v0.8.0",
+      "status": "planned",
+      "home": "docs/roadmap.md",
+      "decision": "rev9-firewall",
+      "names": [
+        "T-L4-TAUTOLOGY"
+      ],
+      "note": "a test that cannot fail"
     }
   ],
   "classes": [
@@ -2370,6 +2836,10 @@
           "how": "litmus tests against the ARMv8 and RVWMO models"
         },
         {
+          "item": "gate:L4-weak-order",
+          "how": "runs the cores' own code with every old value that the rules allow"
+        },
+        {
           "item": "card:9.6",
           "how": "static atomic-ordering rules"
         }
@@ -2383,6 +2853,10 @@
         {
           "item": "lane:litmus",
           "how": "litmus tests against the POWER model"
+        },
+        {
+          "item": "gate:L4-weak-order",
+          "how": "runs the cores' own code with every old value that the rules allow"
         }
       ]
     },
@@ -2656,6 +3130,21 @@
       ]
     },
     {
+      "id": "ABI-STACKUP",
+      "axis": "abi",
+      "definition": "the stack assumed to grow towards lower addresses",
+      "catchers": [
+        {
+          "item": "lane:c3x",
+          "how": "its stack grows upwards; a planned overflow must be caught"
+        },
+        {
+          "item": "lane:c28x",
+          "how": "the same, for those who opt in"
+        }
+      ]
+    },
+    {
       "id": "TRAP-BEFORE-INIT",
       "axis": "abi",
       "definition": "a trap handler runs before static storage is initialised",
@@ -2690,6 +3179,58 @@
         "decision": "cp821g-P6a",
         "why": "constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system"
       }
+    },
+    {
+      "id": "MEM-OFFLINE",
+      "axis": "memspace",
+      "definition": "code or constants used while the memory that holds them is switched off",
+      "catchers": [
+        {
+          "item": "rule:reach-offline",
+          "how": "what an interrupt handler reaches lies in memory that stays on"
+        },
+        {
+          "item": "lane:L3-riscv32-bare",
+          "how": "runs a handler while its flash is being written"
+        }
+      ]
+    },
+    {
+      "id": "TRUST-REFETCH",
+      "axis": "trust",
+      "definition": "a value that the other side can change is checked and then read again",
+      "catchers": [
+        {
+          "item": "gate:shared-refetch",
+          "how": "each read of shared memory gives a new value in the proof"
+        },
+        {
+          "item": "lane:L3-armv8m",
+          "how": "the other side changes the value between two reads"
+        }
+      ]
+    },
+    {
+      "id": "TRUST-PTR",
+      "axis": "trust",
+      "definition": "a pointer from the less trusted side used without a check that it points into that side's memory",
+      "catchers": [
+        {
+          "item": "lane:L3-armv8m",
+          "how": "the other side passes a pointer into trusted memory"
+        }
+      ]
+    },
+    {
+      "id": "TRUST-REGS",
+      "axis": "trust",
+      "definition": "secrets left in registers when control returns to the less trusted side",
+      "catchers": [
+        {
+          "item": "lane:L3-armv8m",
+          "how": "the other side reads every register after the return"
+        }
+      ]
     },
     {
       "id": "MEM-TINY",

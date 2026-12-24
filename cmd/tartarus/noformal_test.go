@@ -34,7 +34,7 @@ func TestNoFormalNeverPasses(t *testing.T) {
 		// A runner that ignored the flag and proved everything: the host
 		// must still refuse to call it a pass.
 		return diag.Report{Status: diag.StatusPass, Phase: diag.PhaseVerify, Slice: m.Name, Gates: []diag.GateResult{
-			{Name: "L1-tartarus-lint", Status: diag.StatusPass},
+			shownGate("L1-tartarus-lint", "a.c", "", ""),
 			{Name: "L5-cbmc", Status: diag.StatusPass, Summary: "VERIFICATION SUCCESSFUL"},
 		}}, nil
 	}

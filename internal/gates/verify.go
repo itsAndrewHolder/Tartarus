@@ -26,12 +26,11 @@ func optionalInvocation(out gateOutput, ran bool) VerifyInvocation {
 	return VerifyInvocation{Gates: []diag.GateResult{out.Gate}, Diags: out.Diags}
 }
 
-func skippedInvocation(name, reason string) VerifyInvocation {
-	return optionalInvocation(gateOutput{Gate: diag.GateResult{Name: name, Status: diag.StatusSkipped, Summary: reason}}, true)
-}
-
 // NoFormalSummary is L5-cbmc's summary under check --no-formal (CP 7.12a).
 const NoFormalSummary = "deferred (--no-formal): not a pass"
+
+// deferredProof is the plan of L5-cbmc under check --no-formal.
+var deferredProof = openPlan(NoFormalSummary)
 
 // VerifyOptions changes what a verify run does.
 type VerifyOptions struct {
@@ -54,6 +53,9 @@ type VerifyOptions struct {
 	// host read it. With it, each narrowed invocation runs confined to the
 	// files its key names; without it none is narrowed.
 	LintTool string
+	// adopted: the slice is a unit of an adopted project, made for this run.
+	// It has no lock, so there is none to check.
+	adopted bool
 	// part limits the run to what one gate needs (RunVerifyOnly); nil runs
 	// every invocation. Such a run is never cached or replayed.
 	part *verifyPart
@@ -183,9 +185,6 @@ func invokeLayer1(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvoc
 }
 
 func invokeLayer2(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
-	if c := Classify("L2-dos", a.compliance); a.compliance != contract.CompliancePortable && c.Mode == ModeSkip {
-		return skippedInvocation("L2-dos", c.Reason)
-	}
 	out, traces := runLayer2DOSBoth(ctx, a.sliceDir, a.m, sizes)
 	v := optionalInvocation(out, true)
 	v.Traces = traces
@@ -193,13 +192,6 @@ func invokeLayer2(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyI
 }
 
 func invokeLayer3(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
-	if a.compliance != contract.CompliancePortable && Classify("L3-sparc-leon3", a.compliance).Mode == ModeSkip && Classify("L3-sparc-user", a.compliance).Mode == ModeSkip {
-		name := "L3-sparc-leon3"
-		if a.m.Env == "hosted" {
-			name = "L3-sparc-user"
-		}
-		return skippedInvocation(name, Classify(name, a.compliance).Reason)
-	}
 	out, traces := RunLayer3SPARC(ctx, a.sliceDir, a.m, sizes)
 	v := optionalInvocation(out, true)
 	v.Traces = traces
@@ -207,9 +199,6 @@ func invokeLayer3(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyI
 }
 
 func invokeLayer3Kernel(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
-	if c := Classify(kernelGate, a.compliance); a.compliance != contract.CompliancePortable && c.Mode == ModeSkip {
-		return skippedInvocation(kernelGate, c.Reason)
-	}
 	out, traces := RunLayer3Kernel(ctx, a.sliceDir, a.m)
 	v := optionalInvocation(out, true)
 	v.Traces = traces
@@ -217,9 +206,6 @@ func invokeLayer3Kernel(ctx context.Context, a invocationArgs, _ *sizeRun) Verif
 }
 
 func invokeLayer3SPARC64(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
-	if c := Classify(sparc64UserGate, a.compliance); a.compliance != contract.CompliancePortable && c.Mode == ModeSkip {
-		return skippedInvocation(sparc64UserGate, c.Reason)
-	}
 	out, traces := RunLayer3SPARC64(ctx, a.sliceDir, a.m, sizes)
 	v := optionalInvocation(out, true)
 	v.Traces = traces
@@ -237,9 +223,7 @@ func invokeLayer4(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyI
 
 func invokeLayer5(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
 	if a.opts.NoFormal {
-		v := skippedInvocation("L5-cbmc", NoFormalSummary)
-		v.Deferred = true
-		return v
+		return VerifyInvocation{Gates: []diag.GateResult{deferredProof.concluded(proofGate, nil).Gate}, Deferred: true}
 	}
 	gs, ds := RunLayer5(ctx, a.lockedDir, a.original)
 	return VerifyInvocation{Gates: gs, Diags: ds}
@@ -378,41 +362,23 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	}
 
 	reportCtx, reportInterrupted := trackCacheInterruption(ctx)
-	var diffOut gateOutput
-	if m.Triage == "foreign_quarantine" {
-		diffOut = gateOutput{
-			Gate: diag.GateResult{
-				Name:    "L4-diff-exec",
-				Status:  diag.StatusSkipped,
-				Summary: "skipped (foreign_quarantine thin shell)",
-			},
-		}
-	} else {
-		lf, lockErr := contract.LoadLock(sliceDir)
-		if lockErr == nil && len(lf.OracleDiffLines) > 0 {
-			allTraces = append(allTraces, TraceResult{
-				Gate:      "L0-brownfield-oracle",
-				Arch:      "legacy-oracle",
-				Ran:       true,
-				ExitCode:  0,
-				DiffLines: lf.OracleDiffLines,
-			})
-		}
-		diffOut = RunDiffExec(allTraces, emittingPrograms(sliceDir, m))
-		if lockErr == nil && m.Mode == contract.ModeBrownfield && len(lf.OracleDiffLines) == 0 {
-			// CP 9.13h: locked before Layer 0 refused a silent baseline.
-			diffOut.Gate.Status, diffOut.Gate.Summary = diag.StatusFail, "the lock holds no event of the legacy program"
-			diffOut.Diags = append(diffOut.Diags, diag.Diagnostic{
-				Gate: "L4-diff-exec", Tool: "tartarus-diff", RuleID: accountRule, Severity: "error",
-				Message: "The lock of this brownfield slice holds no T_DIFF event of the legacy program, so the rewrite is compared with nothing.",
-				Hint:    silentBaselineHint + " Then run the contract phase again.",
-			})
-		}
+	// CP 9.13i: a part runs no Layer 1, no proof and no exec oracle, so it is
+	// held to its own gate alone (RunVerifyOnly).
+	plans := PlansFor(lockedDir, original, sdkPresent())
+	if opts.NoFormal {
+		plans[proofGate] = deferredProof
 	}
+	if opts.adopted {
+		delete(plans, coreLockGate)
+	}
+	lane := failedLanes(results)
+	diffOut := plans[diffGate].concluded(diffGate, func() gateOutput {
+		return compareRuns(sliceDir, m, allTraces, lane)
+	})
 
 	for i, result := range results {
 		if i == cacheLayer5 {
-			sizeOut := sizes.result()
+			sizeOut := sizes.result(plans[sizeGate], lane)
 			rep.Gates = append(rep.Gates, sizeOut.Gate, diffOut.Gate)
 			rep.Diagnostics = append(rep.Diagnostics, sizeOut.Diags...)
 		}
@@ -431,7 +397,7 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 			if result.Gates[0].Name == other {
 				other = "L3-sparc-leon3"
 			}
-			rep.Gates = append(rep.Gates, skippedInvocation(other, Classify(other, compliance).Reason).Gates...)
+			rep.Gates = append(rep.Gates, plans[other].concluded(other, nil).Gate)
 		}
 	}
 	rep.Diagnostics = append(rep.Diagnostics, diffOut.Diags...)
@@ -442,9 +408,8 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 		addGNUInventory(&rep, sliceDir, m)
 	}
 
-	var plans map[string]gatePlan
-	if opts.part == nil { // a part runs no Layer 1
-		plans = PlansFor(lockedDir, original, sdkPresent())
+	if opts.part != nil {
+		plans = nil
 	}
 	judge(&rep, compliance, plans)
 
@@ -482,6 +447,46 @@ func RunVerifyInvocationsWith(ctx context.Context, sliceDir string, m *contract.
 	return response
 }
 
+// failedLanes says how the lanes failed, for a gate that is built from what
+// they leave: it then names the reason beside the run that is missing.
+func failedLanes(results []VerifyInvocation) []string {
+	var out []string
+	for _, i := range []int{cacheLayer2, cacheLayer3, cacheLayer3SPARC64, cacheLayer3Kernel, cacheLayer4} {
+		for _, g := range results[i].Gates {
+			if g.Status != diag.StatusFail || g.Summary == measuredSummary {
+				continue
+			}
+			why := g.Name + " failed: " + g.Summary
+			if at := slices.IndexFunc(results[i].Diags, func(d diag.Diagnostic) bool { return d.Gate == g.Name }); at >= 0 {
+				why += " (" + firstLine(results[i].Diags[at].Message) + ")"
+			}
+			out = append(out, why)
+		}
+	}
+	return out
+}
+
+// compareRuns is L4-diff-exec: the runs of this check, and the events of the
+// legacy program that a brownfield slice's lock holds.
+func compareRuns(sliceDir string, m *contract.Manifest, traces []TraceResult, failed []string) gateOutput {
+	lf, lockErr := contract.LoadLock(sliceDir)
+	if lockErr == nil && len(lf.OracleDiffLines) > 0 {
+		traces = append(traces, TraceResult{Gate: oracleTraceGate, Arch: oracleTraceArch, Ran: true, DiffLines: lf.OracleDiffLines})
+	}
+	out := RunDiffExec(traces, emittingPrograms(sliceDir, m))
+	out.hints = failed
+	if lockErr == nil && m.Mode == contract.ModeBrownfield && len(lf.OracleDiffLines) == 0 {
+		// CP 9.13h: locked before Layer 0 refused a silent baseline.
+		out.Gate.Status, out.Gate.Summary = diag.StatusFail, "the lock holds no event of the legacy program"
+		out.Diags = append(out.Diags, diag.Diagnostic{
+			Gate: diffGate, Tool: "tartarus-diff", RuleID: accountRule, Severity: "error",
+			Message: "The lock of this brownfield slice holds no T_DIFF event of the legacy program, so the rewrite is compared with nothing.",
+			Hint:    silentBaselineHint + " Then run the contract phase again.",
+		})
+	}
+	return out
+}
+
 // addGNUInventory runs L1-gnu-inventory and sets the claim it decides (U7).
 func addGNUInventory(rep *diag.Report, sliceDir string, m *contract.Manifest) {
 	var inv []diag.GNUInventoryEntry
@@ -512,6 +517,7 @@ func judge(rep *diag.Report, compliance string, plans map[string]gatePlan) {
 	if compliance != contract.CompliancePortable {
 		rep.Gates, rep.Diagnostics = applyTierMatrix(compliance, rep.Gates, rep.Diagnostics)
 	}
+	rep.NotRun = notRun(rep.Gates, plans)
 
 	for _, g := range rep.Gates {
 		if g.Status == diag.StatusFail {
@@ -527,6 +533,23 @@ func judge(rep *diag.Report, compliance string, plans map[string]gatePlan) {
 		// Advisory findings were downgraded to warnings; only errors fail.
 		rep.Status = diag.StatusFail
 	}
+}
+
+// notRun lists what the slice has for a gate that the gate could not look at,
+// for the top of the report (CP 9.13i). A gate that does not apply to the slice
+// or its tier is not in it.
+func notRun(gs []diag.GateResult, plans map[string]gatePlan) []diag.NotRun {
+	var out []diag.NotRun
+	for _, g := range gs {
+		plan := plans[g.Name]
+		for _, why := range plan.unmet {
+			out = append(out, diag.NotRun{Gate: g.Name, Reason: why})
+		}
+		if plan.excused(g) {
+			out = append(out, diag.NotRun{Gate: g.Name, Reason: g.Summary})
+		}
+	}
+	return out
 }
 
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
@@ -608,15 +631,16 @@ func runVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, a
 			rep.Stack = half.Stack
 		}
 	}
-	rep.Gates = append(rep.Gates, diag.GateResult{
-		Name:    "L0-fast-mode",
-		Status:  diag.StatusPass,
-		Summary: "fast L1 pre-flight only; run full --phase verify before sign-off",
-	})
-	rep.Diagnostics = append(rep.Diagnostics, l1Diags...)
 	plans := layer1Plans(sliceDir, m, sdkPresent(), assertFixes)
 	delete(plans, gnuInventoryGate) // the full check makes it, with the claim
+	const fast = "L0-fast-mode"
+	plans[fast] = planOf(nil, "a notice about this command: it looks at no file")
+	rep.Gates = append(rep.Gates, plans[fast].concluded(fast, func() gateOutput {
+		return gateOutput{Gate: diag.GateResult{Name: fast, Status: statusRan, Summary: "fast L1 pre-flight only; run full --phase verify before sign-off"}}
+	}).Gate)
+	rep.Diagnostics = append(rep.Diagnostics, l1Diags...)
 	requireAccounts(&rep, plans)
+	rep.NotRun = append(notRun(rep.Gates, plans), diag.NotRun{Gate: fast, Reason: "Layers 2 to 5 did not run"})
 
 	for _, g := range rep.Gates {
 		if g.Status == diag.StatusFail {

@@ -200,6 +200,7 @@ func breakerMessage(st *contract.State, maxRetries int) string {
 }
 
 func outputReport(rep diag.Report, asJSON bool) int {
+	gates.RequireAccounts(&rep)                   // CP 9.13i: whatever made the report
 	gates.StampHostProvenance(rep.Gates, Version) // CP 3.3: host-added gates
 	diag.EnrichHints(&rep)
 	diag.Stamp(&rep)
@@ -321,11 +322,12 @@ func cmdDoctor(args []string) int {
 				Message:  strings.Join(violations, "; "),
 			})
 		} else {
-			rep.Gates = append(rep.Gates, diag.GateResult{
-				Name:    "doc-cleanroom-visibility",
-				Status:  "pass",
-				Summary: "0 upstream reference clones inside " + wsRoot,
-			})
+			var seen []string // the check above says nothing about a folder it cannot list
+			if _, err := os.ReadDir(wsRoot); err == nil {
+				seen = []string{wsRoot}
+			}
+			g, ds := gates.Shown(diag.GateResult{Name: "doc-cleanroom-visibility", Summary: "0 upstream reference clones inside " + wsRoot}, []string{wsRoot}, seen, "")
+			rep.Gates, rep.Diagnostics = append(rep.Gates, g), append(rep.Diagnostics, ds...)
 		}
 	}
 	return outputReport(rep, *asJSON)
@@ -1407,6 +1409,7 @@ func cmdCheck(args []string) int {
 
 	// The fix planner needs every source range before diagnostic grouping.
 	if *fast && *assertFixes {
+		gates.RequireAccounts(&rep)
 		diag.Stamp(&rep)
 		if err := newJSONOut().Encode(rep); err != nil {
 			fmt.Fprintln(os.Stderr, err)
@@ -1458,9 +1461,8 @@ func cmdCheck(args []string) int {
 				}
 				rep.Diagnostics = keptInfo
 				for i := range rep.Gates {
-					if contract.IsRatchetableGate(rep.Gates[i].Name) && rep.Gates[i].Status == diag.StatusFail {
-						rep.Gates[i].Status = diag.StatusPass
-						rep.Gates[i].Summary = fmt.Sprintf("baselined via shrink-only ratchet (%d -> %d)", eval.BaselineBefore, eval.BaselineAfter)
+					if contract.IsRatchetableGate(rep.Gates[i].Name) { // EvaluateRatchet saw that it has its account
+						gates.Baselined(&rep.Gates[i], fmt.Sprintf("baselined via shrink-only ratchet (%d -> %d)", eval.BaselineBefore, eval.BaselineAfter))
 					}
 				}
 				if !noCount && eval.ShrunkBy > 0 {
@@ -1541,13 +1543,21 @@ func cmdCheck(args []string) int {
 // host-side, always passes, since a value above the host is clamped.
 func sandboxDoctorGate() diag.GateResult {
 	host, res := envcfg.HostResources(), envcfg.SandboxResources()
-	return diag.GateResult{
-		Name:   "doc-sandbox-resources",
-		Status: diag.StatusPass,
-		Summary: fmt.Sprintf("check container: %d CPUs, %s memory, up to %d L5 programs at once (host: %d CPUs, %d MiB; %s, %s, %s)",
+	return shownGate("doc-sandbox-resources", "", "a notice about this computer",
+		fmt.Sprintf("check container: %d CPUs, %s memory, up to %d L5 programs at once (host: %d CPUs, %d MiB; %s, %s, %s)",
 			res.CPUs, envcfg.FormatMemory(res.MemoryBytes), envcfg.L5Jobs(1<<20, res), host.CPUs, host.MemoryBytes>>20,
-			envcfg.SandboxCPUsEnv, envcfg.SandboxMemoryEnv, envcfg.L5JobsEnv),
+			envcfg.SandboxCPUsEnv, envcfg.SandboxMemoryEnv, envcfg.L5JobsEnv))
+}
+
+// shownGate is the pass of a check that this command makes itself: read is what
+// it read and judged, or none is why there is nothing (CP 9.13i).
+func shownGate(name, read, none, summary string) diag.GateResult {
+	var items []string
+	if read != "" {
+		items = []string{read}
 	}
+	g, _ := gates.Shown(diag.GateResult{Name: name, Summary: summary}, items, items, none)
+	return g
 }
 
 // Test seams for cmdCheck's sandbox steps.
@@ -1568,10 +1578,15 @@ func deferNoFormal(rep *diag.Report) {
 			rep.Gates[i].Summary = gates.NoFormalSummary
 			rep.Gates[i].AssertProperties = nil
 			rep.Gates[i].ProvenAsserts = nil
+			rep.Gates[i].Account = nil
 		}
 	}
 	if !found {
 		rep.Gates = append(rep.Gates, diag.GateResult{Name: "L5-cbmc", Status: diag.StatusSkipped, Summary: gates.NoFormalSummary})
+	}
+	deferred := diag.NotRun{Gate: "L5-cbmc", Reason: gates.NoFormalSummary}
+	if !slices.Contains(rep.NotRun, deferred) {
+		rep.NotRun = append(rep.NotRun, deferred)
 	}
 	if rep.Status == diag.StatusPass {
 		rep.Status = diag.StatusSkipped
@@ -1725,7 +1740,12 @@ func checkCacheInput(dir string, m *contract.Manifest, imageID string, files *ga
 		}
 	}
 	keyInput.Files = files
-	keyInput.Plans = gates.PlansFor(dir, m, keyInput.SDK != "")
+	// The plans name files of the dependencies too, as the sandbox finds them.
+	planned := *m
+	if planned.ResolvedDeps, err = contract.ResolveDeps(dir, m); err != nil {
+		return gates.CacheInput{}, err
+	}
+	keyInput.Plans = gates.PlansFor(dir, &planned, keyInput.SDK != "")
 	return keyInput, nil
 }
 
@@ -2329,6 +2349,9 @@ func cmdAdopt(args []string) int {
 	}
 
 	emitAdopt := func(ar gates.AdoptReport) int {
+		held := diag.Report{Status: ar.Status, Gates: ar.Gates, Diagnostics: ar.Diagnostics}
+		gates.RequireAccounts(&held)
+		ar.Status, ar.Gates, ar.Diagnostics = held.Status, held.Gates, held.Diagnostics
 		ar.ReportSchema = diag.ReportSchemaVersion
 		ar.Dir = dir
 		if ar.Units == nil {
@@ -2605,8 +2628,7 @@ func cmdAdopt(args []string) int {
 	// failed solely on T-ADOPT-LSAN within the recorded count, mark it pass and
 	// downgrade the baselined leak diagnostics to warnings.
 	if i, failed := adoptedSanitizerGateFailed(ar); failed && ar.LeakCount > 0 && ar.LeakCount <= existingBaseline.LeakCount && adoptedSanitizerOnlyLeaks(ar.Diagnostics) {
-		ar.Gates[i].Status = diag.StatusPass
-		ar.Gates[i].Summary = fmt.Sprintf("ASan/UBSan passed; LSan leaks baselined via shrink-only ratchet (%d -> %d)", existingBaseline.LeakCount, ar.LeakCount)
+		gates.Baselined(&ar.Gates[i], fmt.Sprintf("ASan/UBSan passed; LSan leaks baselined via shrink-only ratchet (%d -> %d)", existingBaseline.LeakCount, ar.LeakCount))
 		for j := range ar.Diagnostics {
 			if ar.Diagnostics[j].Gate == "adopt-sanitizers" && ar.Diagnostics[j].RuleID == "T-ADOPT-LSAN" {
 				ar.Diagnostics[j].Severity = "warning"
@@ -2673,18 +2695,13 @@ func cmdAdopt(args []string) int {
 				return emitAdopt(ar)
 			}
 		}
-		ar.Gates = append(ar.Gates, diag.GateResult{
-			Name: "adopt-ratchet", Status: diag.StatusPass,
-			Summary: fmt.Sprintf("adopted ratchet shrunk %d -> %d finding(s) (shrunk_by=%d); baseline updated",
-				eval.BaselineBefore, eval.BaselineAfter, eval.ShrunkBy),
-		})
+		ar.Gates = append(ar.Gates, shownGate("adopt-ratchet", contract.AdoptedBaselineFilename, "",
+			fmt.Sprintf("adopted ratchet shrunk %d -> %d finding(s) (shrunk_by=%d); baseline updated",
+				eval.BaselineBefore, eval.BaselineAfter, eval.ShrunkBy)))
 	} else {
 		ar.BaselinePath = baselinePath
-		ar.Gates = append(ar.Gates, diag.GateResult{
-			Name: "adopt-ratchet", Status: diag.StatusPass,
-			Summary: fmt.Sprintf("adopted ratchet unchanged (leak_count=%d, total_rules=%d)",
-				eval.LeakAfter, eval.TotalRulesAfter),
-		})
+		ar.Gates = append(ar.Gates, shownGate("adopt-ratchet", contract.AdoptedBaselineFilename, "",
+			fmt.Sprintf("adopted ratchet unchanged (leak_count=%d, total_rules=%d)", eval.LeakAfter, eval.TotalRulesAfter)))
 	}
 
 	return emitAdopt(ar)
@@ -2737,12 +2754,8 @@ func ratchetAdoptedStatus(slice, dir string, st *contract.State, asJSON bool) in
 			BaselineAfter:  total,
 			DebtCleared:    total == 0,
 		},
-		Gates: []diag.GateResult{{
-			Name:   "L1-ratchet",
-			Status: diag.StatusPass,
-			Summary: fmt.Sprintf("adopted baseline: leak_count=%d rules=%d total_debt=%d",
-				b.LeakCount, len(b.RuleCounts), total),
-		}},
+		Gates: []diag.GateResult{shownGate("L1-ratchet", contract.AdoptedBaselineFilename, "",
+			fmt.Sprintf("adopted baseline: leak_count=%d rules=%d total_debt=%d", b.LeakCount, len(b.RuleCounts), total))},
 	}, asJSON)
 }
 
@@ -2890,12 +2903,9 @@ func ratchetAdoptedInit(slice, dir, image string, st *contract.State, asJSON boo
 			BaselineAfter:  total,
 			DebtCleared:    total == 0,
 		},
-		Gates: []diag.GateResult{{
-			Name:   "L1-ratchet-init",
-			Status: diag.StatusPass,
-			Summary: fmt.Sprintf("initialized adopted shrink-only baseline (leak_count=%d rules=%d total_debt=%d) -> %s",
-				b.LeakCount, len(b.RuleCounts), total, filepath.Base(bPath)),
-		}},
+		Gates: []diag.GateResult{shownGate("L1-ratchet-init", "the report of adopt", "",
+			fmt.Sprintf("initialized adopted shrink-only baseline (leak_count=%d rules=%d total_debt=%d) -> %s",
+				b.LeakCount, len(b.RuleCounts), total, filepath.Base(bPath)))},
 	}, asJSON)
 }
 
@@ -2977,11 +2987,8 @@ func cmdRatchet(args []string) int {
 				BaselineAfter:  rf.TotalDebt,
 				DebtCleared:    rf.TotalDebt == 0,
 			},
-			Gates: []diag.GateResult{{
-				Name:    "L1-ratchet",
-				Status:  diag.StatusPass,
-				Summary: fmt.Sprintf("total_debt=%d buckets=%d", rf.TotalDebt, len(rf.Buckets)),
-			}},
+			Gates: []diag.GateResult{shownGate("L1-ratchet", contract.RatchetFilename, "",
+				fmt.Sprintf("total_debt=%d buckets=%d", rf.TotalDebt, len(rf.Buckets)))},
 		}, *asJSON)
 
 	case "init":
@@ -3081,11 +3088,8 @@ func cmdRatchet(args []string) int {
 				BaselineAfter:  rf.TotalDebt,
 				DebtCleared:    rf.TotalDebt == 0,
 			},
-			Gates: []diag.GateResult{{
-				Name:    "L1-ratchet-init",
-				Status:  diag.StatusPass,
-				Summary: fmt.Sprintf("initialized shrink-only baseline (total_debt=%d buckets=%d)", rf.TotalDebt, len(rf.Buckets)),
-			}},
+			Gates: []diag.GateResult{shownGate("L1-ratchet-init", "the report of verify", "",
+				fmt.Sprintf("initialized shrink-only baseline (total_debt=%d buckets=%d)", rf.TotalDebt, len(rf.Buckets)))},
 		}, *asJSON)
 
 	default:
@@ -3155,23 +3159,13 @@ func cmdCleanup(args []string) int {
 	return outputReport(diag.Report{
 		Status: diag.StatusPass,
 		Phase:  "cleanup",
-		Gates: []diag.GateResult{{
-			Name:    "docker-cleanup",
-			Status:  diag.StatusPass,
-			Summary: containerSummary,
-		}, {
-			Name:   "temp-cleanup",
-			Status: diag.StatusPass,
-			Summary: fmt.Sprintf("removed %d stale temp dir(s) (%.1f MB) idle over %s in %s; %d run cache(s) (%.1f MB) idle over %s",
+		Gates: []diag.GateResult{shownGate("docker-cleanup", "", "housekeeping: it judges nothing", containerSummary),
+			shownGate("temp-cleanup", "", "housekeeping: it judges nothing", fmt.Sprintf("removed %d stale temp dir(s) (%.1f MB) idle over %s in %s; %d run cache(s) (%.1f MB) idle over %s",
 				tmp.Removed, float64(tmp.Bytes)/1e6, gates.TempMaxIdle, os.TempDir(),
-				runs.Removed, float64(runs.Bytes)/1e6, gates.RunCacheMaxIdle),
-		}, {
-			Name:   "cache-cleanup",
-			Status: diag.StatusPass,
-			Summary: fmt.Sprintf("evicted %d gate-cache entries (%.1f MB) unused over %s; %d proof-store entries (%.1f MB) unused over %s or over %d GB",
+				runs.Removed, float64(runs.Bytes)/1e6, gates.RunCacheMaxIdle)),
+			shownGate("cache-cleanup", "", "housekeeping: it judges nothing", fmt.Sprintf("evicted %d gate-cache entries (%.1f MB) unused over %s; %d proof-store entries (%.1f MB) unused over %s or over %d GB",
 				cache.Removed, float64(cache.Bytes)/1e6, gates.GateCacheMaxAge,
-				proofs.Removed, float64(proofs.Bytes)/1e6, gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes>>30),
-		}},
+				proofs.Removed, float64(proofs.Bytes)/1e6, gates.ProofStoreMaxAge, gates.ProofStoreMaxBytes>>30))},
 	}, *asJSON)
 }
 

@@ -49,32 +49,56 @@ exit: 0
     {
       "name": "adopt-build",
       "status": "pass",
-      "summary": "built 2 TU(s) from compile_commands.json inside sandbox"
+      "summary": "built 2 TU(s) from compile_commands.json inside sandbox",
+      "account": {
+        "items": 3,
+        "digest": "3cc829b89a630ce1"
+      }
     },
     {
       "name": "adopt-oracle",
       "status": "pass",
-      "summary": "test_cmd exited 0"
+      "summary": "test_cmd exited 0",
+      "account": {
+        "items": 1,
+        "digest": "4fe81af02e7b955c"
+      }
     },
     {
       "name": "adopt-sanitizers",
       "status": "pass",
-      "summary": "ASan/UBSan/LSan passed (leak_count=0)"
+      "summary": "ASan/UBSan/LSan passed (leak_count=0)",
+      "account": {
+        "items": 3,
+        "digest": "3cc829b89a630ce1"
+      }
     },
     {
       "name": "adopt-gcc-analyzer",
       "status": "pass",
-      "summary": "analyzed 2 C TU(s), 0 analyzer finding(s) recorded"
+      "summary": "analyzed 2 C TU(s), 0 analyzer finding(s) recorded",
+      "account": {
+        "items": 2,
+        "digest": "e3a9c05a30ba56e9"
+      }
     },
     {
       "name": "adopt-thread-create",
       "status": "pass",
-      "summary": "scanned 2 adopted C TU(s), 0 unreadable, 0 informational site(s)"
+      "summary": "scanned 2 adopted C TU(s), 0 unreadable, 0 informational site(s)",
+      "account": {
+        "items": 2,
+        "digest": "e3a9c05a30ba56e9"
+      }
     },
     {
       "name": "adopt-ratchet",
       "status": "pass",
-      "summary": "adopted ratchet unchanged (leak_count=0, total_rules=0)"
+      "summary": "adopted ratchet unchanged (leak_count=0, total_rules=0)",
+      "account": {
+        "items": 1,
+        "digest": "a32e1f640f7f484a"
+      }
     }
   ],
   "diagnostics": [],

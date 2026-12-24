@@ -38,6 +38,9 @@ tartarus-lint)
 	echo "{\"judged\":[${list#,}]}" > "$out/judged.json"
 	echo '[]' ;;
 tartarus-core) echo '{"tier":1,"tier_name":"MODERN_C","feature_flags":1}' ;;
+*gcc*|*g++*|clang*) # a compiler lists what it read where -MF says
+	prev=
+	for a in "$@"; do case $prev in -MF) printf 'x.o: %s\n' "$(files "$@" | tr '\n' ' ')" > "$a" ;; esac; prev=$a; done ;;
 esac
 `
 

@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 104 classes, 175 items, 76 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -28,6 +28,7 @@ Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled except
 | ub-core | core undefined behaviour on any machine |
 | resource | resource exhaustion |
 | harness | Tartarus's own checks: a verdict that is wrong or missing |
+| trust | the border to a less trusted side: its data, its pointers and what it may see |
 
 ## byte-width
 
@@ -88,8 +89,8 @@ Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled except
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `ORD-WEAK` | sequentially consistent or TSO ordering assumed (ARM, RISC-V) | `lane:litmus` (v0.4.1): litmus tests against the ARMv8 and RVWMO models; `card:9.6` (v0.4.0): static atomic-ordering rules |  |  |  |
-| `ORD-NMCA` | multi-copy atomicity assumed (POWER, IRIW) | `lane:litmus` (v0.4.1): litmus tests against the POWER model |  |  |  |
+| `ORD-WEAK` | sequentially consistent or TSO ordering assumed (ARM, RISC-V) | `lane:litmus` (v0.4.1): litmus tests against the ARMv8 and RVWMO models; `gate:L4-weak-order` (v0.4.1): runs the cores' own code with every old value that the rules allow; `card:9.6` (v0.4.0): static atomic-ordering rules |  |  |  |
+| `ORD-NMCA` | multi-copy atomicity assumed (POWER, IRIW) | `lane:litmus` (v0.4.1): litmus tests against the POWER model; `gate:L4-weak-order` (v0.4.1): runs the cores' own code with every old value that the rules allow |  |  |  |
 | `ORD-RACE` | data race | `gate:L4-tsan` (v0.4.0): ThreadSanitizer |  |  |  |
 
 ## eval-order
@@ -123,6 +124,7 @@ Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled except
 | `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `card:9.14` (v0.4.0): L4-asm-check reads the first instruction of every global x86_64 function; `lane:L3-aarch64-user` (v0.4.1): its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function |  |  |  |
 | `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
 | `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
+| `ABI-STACKUP` | the stack assumed to grow towards lower addresses | `lane:c3x` (v0.4.1): its stack grows upwards; a planned overflow must be caught; `lane:c28x` (v0.4.1): the same, for those who opt in |  |  |  |
 | `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |
 | `KERNEL-FLOAT` | floating point used in kernel context | `rule:T-L1-KERNEL-NO-FLOAT` (v0.4.0): kernel slices use no float |  |  |  |
 
@@ -131,6 +133,7 @@ Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled except
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
 | `MEM-HARVARD` | constant data assumed in the data address space | none |  | `cp821g-P6a`: constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system |  |
+| `MEM-OFFLINE` | code or constants used while the memory that holds them is switched off | `rule:reach-offline` (v0.4.1): what an interrupt handler reaches lies in memory that stays on; `lane:L3-riscv32-bare` (v0.4.1): runs a handler while its flash is being written |  |  |  |
 | `MEM-TINY` | more RAM or a larger segment assumed than the target has | `lane:dos16` (v0.4.0): 64 KiB segments; `lane:L3-avr` (v0.4.1): a few KiB of SRAM; `gate:L4-size` (v0.4.0): size budget per lane; `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0 |  |  |  |
 | `MEM-LOCALSTORE` | one flat memory assumed (local store with explicit transfers, Cell SPU) | none |  | `cp821g-P6a`: Tier 0 keeps one flat memory; Ambrosia makes memory spaces part of its type system |  |
 
@@ -218,6 +221,14 @@ Counts: 99 classes, 145 items, 65 decisions, 4 risks; 3 classes are ruled except
 | `HARN-TIMING-BUSYHOST` | a timing step shares the host with other work and fails as inconclusive | `card:8.21k` (v0.4.0): exclusive quiet mode |  |  |  |
 | `HARN-WEAK-TEST` | the tests pass on code that computes a wrong result | `card:10.12` (v0.4.0): full mutation audit; `card:10.13` (v0.4.0): changed functions mutated on every verify |  |  |  |
 
+## trust
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `TRUST-REFETCH` | a value that the other side can change is checked and then read again | `gate:shared-refetch` (v0.4.1): each read of shared memory gives a new value in the proof; `lane:L3-armv8m` (v0.4.1): the other side changes the value between two reads |  |  |  |
+| `TRUST-PTR` | a pointer from the less trusted side used without a check that it points into that side's memory | `lane:L3-armv8m` (v0.4.1): the other side passes a pointer into trusted memory |  |  |  |
+| `TRUST-REGS` | secrets left in registers when control returns to the less trusted side | `lane:L3-armv8m` (v0.4.1): the other side reads every register after the return |  |  |  |
+
 ## Risks and their owners
 
 Design risks that must have an owner landing by a given point (`by`). `plan-coherence.sh` fails if the owner is missing or lands later.
@@ -298,3 +309,14 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `v041-thumb2-riscv64` | `docs/v0.4.1/grill_me_questions_decisions.md` | the Thumb-2 and RISC-V 64 user-mode lanes (CP 12.6, 12.7) return to v0.4.1; WebAssembly stays in v0.6.x |  |
 | `v041-bsd` | `docs/v0.4.1/grill_me_questions_decisions.md` | OpenBSD, FreeBSD and NetBSD lanes in v0.4.1, on a t_os that calls the C library |  |
 | `v041-bios` | `docs/v0.4.1/grill_me_questions_decisions.md` | a legacy BIOS start lands in v0.4.1 |  |
+| `rev83-Q6` | `docs/v0.4.0/STATE.md` | audit --tiers and audit --ai-trace (CP 8.42, 8.43) move past v0.6.0 |  |
+| `rev9-reproducible` | `docs/research/path-to-ambrosia_decisions.md` | L0-reproducible covers the C slices and the seed path, in v0.6.0 / v0.6.1 |  |
+| `rev9-faultsweep` | `docs/research/path-to-ambrosia_decisions.md` | the fault sweeps cover the C slices and the prover, in v0.6.0 / v0.6.1 |  |
+| `rev9-crucible` | `docs/research/path-to-ambrosia_decisions.md` | all four gates of v0.7.0 stay there; their subject is the C slices and the seed path, then user slices |  |
+| `rev9-firewall` | `docs/research/path-to-ambrosia_decisions.md` | test provenance, tautology detection and the other checks of v0.8.0 stay there |  |
+| `v041-riscv32` | `docs/v0.4.1/grill_me_questions_decisions.md` | L3-riscv32-bare lands in v0.4.1 |  |
+| `v041-three-classes` | `docs/v0.4.1/grill_me_questions_decisions.md` | memory that is switched off, a shared value read twice and a stack that grows upwards are caught in v0.4.1 |  |
+| `v041-weak-order` | `docs/v0.4.1/grill_me_questions_decisions.md` | the tests of the concurrent cores run under weak memory order in v0.4.1; L3-aarch64be-bare is dropped |  |
+| `v041-armv8m` | `docs/v0.4.1/grill_me_questions_decisions.md` | L3-armv8m lands in v0.4.1 with two classes at the border between its two sides |  |
+| `bare16-later` | `docs/v0.4.1/grill_me_questions_decisions.md` | L2-x86-bare16 stays in v0.6.x |  |
+| `ebpf-with-horkos` | `docs/v0.4.1/grill_me_questions_decisions.md` | eBPF is asked at the v0.5.1 grill-me |  |

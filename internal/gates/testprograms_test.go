@@ -15,7 +15,7 @@ import (
 // unchanged; several fold into one gate whose diagnostics carry the
 // program's name; no program selected skips the gate.
 func TestMergeProgramOutputs(t *testing.T) {
-	one := gateOutput{Gate: diag.GateResult{Name: "L4-gcc-O2", Status: diag.StatusPass, Summary: "ok", DurationMs: 7}}
+	one := gateOutput{Gate: diag.GateResult{Name: "L4-gcc-O2", Status: statusRan, Summary: "ok", DurationMs: 7}}
 	if got := mergeProgramOutputs("L4-gcc-O2", []testProgram{{}}, []gateOutput{one}); !reflect.DeepEqual(got, one) {
 		t.Fatalf("one program changed: %+v", got.Gate)
 	}
@@ -26,9 +26,8 @@ func TestMergeProgramOutputs(t *testing.T) {
 	if lone.Gate.Summary != "test_a.c: dos16 exited 1" || lone.Diags[0].Message != "[test_a.c] boom" {
 		t.Fatalf("lone labelled program: %+v", lone)
 	}
-	if got := mergeProgramOutputs("L2-dos", nil, nil); got.Gate.Status != diag.StatusSkipped ||
-		!strings.Contains(got.Gate.Summary, "no test program selected") {
-		t.Fatalf("no program: %+v", got.Gate)
+	if got := mergeProgramOutputs("L2-dos", nil, nil); len(got.seen) != 0 || planOf([]string{"program:a"}, "").concluded("L2-dos", func() gateOutput { return got }).Gate.Status != diag.StatusFail {
+		t.Fatalf("no program: %+v", got)
 	}
 	progs := []testProgram{{label: "test_a.c"}, {label: "test_b.c", exit: 3, declared: true}}
 	fail := gateOutput{
@@ -48,7 +47,7 @@ func TestMergeProgramOutputs(t *testing.T) {
 		t.Errorf("diags %+v", got.Diags)
 	}
 	pass := mergeProgramOutputs("L4-gcc-O2", progs, []gateOutput{one, one})
-	if pass.Gate.Status != diag.StatusPass || pass.Gate.Summary != "2 test programs: test_a.c: ok; test_b.c: ok" {
+	if pass.Gate.Status != statusRan || pass.Gate.Summary != "2 test programs: test_a.c: ok; test_b.c: ok" {
 		t.Errorf("merged pass: %+v", pass.Gate)
 	}
 	if testExitMismatch(progs[0], 1) || !testExitMismatch(progs[1], 0) || testExitMismatch(progs[1], 3) {
@@ -68,7 +67,7 @@ func TestRunDiffExecPrograms(t *testing.T) {
 		{Gate: "L2-dos", Arch: "dos16", Ran: true, DiffLines: same, Program: "test_a.c"},
 		{Gate: "L3-sparc-user", Arch: "sparc32", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=3"}, Program: "test_b.c"},
 	}, nil)
-	if ok.Gate.Status != diag.StatusPass || len(ok.Diags) != 0 {
+	if ok.Gate.Status != statusRan || len(ok.Diags) != 0 {
 		t.Fatalf("per-program diff: %+v", ok)
 	}
 	if !strings.Contains(ok.Gate.Summary, "test_a.c:") || !strings.Contains(ok.Gate.Summary, "test_b.c:") {
@@ -79,7 +78,7 @@ func TestRunDiffExecPrograms(t *testing.T) {
 		{Gate: "L2-dos", Arch: "dos16", Ran: true, DiffLines: same, Program: "test_a.c"},
 		{Gate: "L3-sparc-user", Arch: "sparc32", Ran: true, ExitCode: 3, DiffLines: []string{"T_DIFF:s=3"}, Program: "test_b.c"},
 	}, nil)
-	if lone.Gate.Status != diag.StatusPass || !strings.Contains(lone.Gate.Summary, "compared with nothing") {
+	if lone.Gate.Status != statusRan || !strings.Contains(lone.Gate.Summary, "compared with nothing") {
 		t.Errorf("lone program: %+v", lone.Gate)
 	}
 	bad := RunDiffExec([]TraceResult{

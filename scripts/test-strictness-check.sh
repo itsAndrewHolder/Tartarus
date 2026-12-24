@@ -55,11 +55,11 @@ fail() {
     exit 1
 }
 
-# --- 0. Syntax (+ shellcheck -s sh when installed) ---
+# --- 0. Syntax and shellcheck ---
 sh -n "$CHECK" "$SIGN" "$SCRIPT_DIR/test-strictness-check.sh" || fail "sh -n"
-if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -s sh "$CHECK" "$SIGN" "$SCRIPT_DIR/test-strictness-check.sh" || fail "shellcheck"
-fi
+rc=0
+"$SCRIPT_DIR/shellcheck.sh" "$CHECK" "$SIGN" "$SCRIPT_DIR/test-strictness-check.sh" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || fail "shellcheck.sh ended with $rc" # 3: it did not run, and said so
 command -v ssh-keygen >/dev/null 2>&1 || fail "ssh-keygen missing"
 command -v git >/dev/null 2>&1 || fail "git missing"
 
@@ -294,9 +294,14 @@ scripts/thing.sh --strict
 scripts/other.sh
 ```
 EOF
+mkdir -p "$B/scripts"
+printf 'lint include/a.c\n' >"$B/scripts/runtime-sources.txt"
 cat >"$B/docs/bug-classes.json" <<'EOF'
 {
  "schema": 1,
+ "releases": ["v1", "v2", "v3"],
+ "plan_files": ["docs/a.md", "docs/b.md"],
+ "risks": [{"id": "R1", "owner": "lane-a", "by": "v2"}],
  "markers": [
   "moved",
   "superseded"
@@ -389,6 +394,10 @@ cat >"$B/docs/bench/obj-constants-baseline.json" <<'EOF'
 }
 EOF
 printf 'andrew %s\n' "$(cut -d' ' -f1,2 "$WORK/key.pub")" >"$B/docs/allowed_signers"
+mkdir -p "$B/examples/ex" || fail "mkdir ex"
+printf '{"name": "ex"}\n' >"$B/examples/ex/tartarus.json" || fail "write ex"
+printf '{"slice": "ex", "lock_digest": "e1"}\n' >"$B/examples/ex/.tartarus-lock.json" || fail "write the lock of ex"
+echo 0.0.0 >"$B/VERSION" || fail "write VERSION"
 T="$B"
 gitc "$B" init -q -b main || fail "git init"
 gitc "$B" add -A || fail "git add"
@@ -400,9 +409,11 @@ gitc "$B" add -A || fail "git add ledger"
 gitc "$B" commit -qm ledger || fail "git commit ledger"
 
 # release: what T has committed is the base of what follows, as after a release
-# (CP 9.13h: on main the base is the last v* tag before HEAD).
+# (CP 9.13h: on main the base is the last release or milestone before HEAD).
 release() {
-    gitc "$T" tag -f v0.0.1 >/dev/null || fail "git tag"
+    { printf '0.0.%d\n' "$(($(cut -d. -f3 "$T/VERSION") + 1))" >"$WORK/VERSION" && cp "$WORK/VERSION" "$T/VERSION"; } || fail "VERSION"
+    { gitc "$T" add -A && gitc "$T" commit -qm release; } || fail "git commit release"
+    gitc "$T" tag -a -m release "v$(cat "$T/VERSION")" || fail "git tag"
     gitc "$T" commit -q --allow-empty -m next || fail "git commit next"
 }
 release
@@ -418,6 +429,19 @@ if [ "$PART" = rest ]; then
 fresh
 expect_pass "clean tree" "OK: no unsigned loosening"
 
+# --- 1b. An input that is empty says nothing, so it fails (CP 9.13i) ---
+expect_pass "what was read" "^READ 10 tables, gate sources 5, contract sources 1, lint sources 1, manifests 2, locks 1, card files 1; [1-9][0-9]* files of the base$"
+for x in "gate sources|internal/gates" "contract sources|internal/contract" "lint sources|tools/tartarus-lint" \
+    "manifests|core examples" "locks|examples" "card files|docs/v0.4.0" "docs/asm-budget.json|docs/asm-budget.json"; do
+    fresh; gitc "$T" checkout -qb work || fail "checkout work"
+    # shellcheck disable=SC2086 # two folders
+    { gitc "$T" rm -qr ${x#*|} && gitc "$T" commit -qm "without ${x%%|*}"; } || fail "commit without ${x%%|*}"
+    gitc "$T" branch -f main work || fail "main without ${x%%|*}"
+    # Its removal is signed and merged, so the base has none either.
+    "$CHECK" --root "$T" --base HEAD >"$WORK/out" 2>&1 && fail "no ${x%%|*} (not detected)"
+    grep -q "^NOTHING READ ${x%%|*}$" "$WORK/out" || fail "no ${x%%|*} (not said)"
+done
+
 # --- 2. Usage errors exit 2 ---
 fresh
 set +e
@@ -431,16 +455,36 @@ mkdir -p "$WORK/nogit"
 set -e
 
 # --- 2b. On main itself the last release is a base beside HEAD (CP 9.13h) ---
-fresh; gitc "$T" tag -d v0.0.1 || fail "tag -d"
-subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
-gitc "$T" commit -qam "loosen on main" || fail "commit on main"
-expect_fail "committed loosening on main" "LOOSENING a "
+fresh; gitc "$T" tag -d v0.0.1 >/dev/null || fail "tag -d"
+no_base() { # <name>
+    set +e
+    "$CHECK" --root "$T" >"$WORK/out" 2>&1; rc=$?
+    set -e
+    { [ "$rc" -eq 2 ] && grep -q "no tag of a release or milestone before HEAD" "$WORK/out"; } || fail "$1 (exit $rc)"
+}
+no_base "main without a release"
 fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
 gitc "$T" commit -qam "loosen on main" || fail "commit on main"
 gitc "$T" commit -q --allow-empty -m "one more" || fail "commit on main"
 expect_fail "older loosening on main" "LOOSENING a "
-gitc "$T" tag v0.0.2 || fail "tag"
-expect_fail "loosening under a new tag" "LOOSENING a "
+# Any clone can hold any tag (CP 9.13i): these are no release and no milestone.
+{ gitc "$T" tag v0.0.2 && gitc "$T" tag -a -m x v0.0.2-m1 && gitc "$T" tag -a -m x v9; } || fail "tag"
+expect_fail "loosening under tags of nothing" "LOOSENING a "
+gitc "$T" tag -f -a -m x v0.0.1 >/dev/null || fail "tag -f"; gitc "$T" commit -q --allow-empty -m "and one" || fail "commit on main"
+no_base "the tag of a release moved along"
+# The head of a branch that main merged is one, tagged as a milestone.
+fresh; gitc "$T" checkout -qb work || fail "checkout work"
+subst "$T/docs/misra/coverage.json" '"status": "partial"' '"status": "enforced"'
+{ gitc "$T" commit -qam "tighten in a milestone" && gitc "$T" checkout -q main; } || fail "commit on work"
+{ gitc "$T" merge -q --no-ff -m merge work && gitc "$T" commit -q --allow-empty -m next; } || fail "merge work"
+expect_pass "a merge without its tag" "TIGHTENED a .*Rule 2.2"
+gitc "$T" tag -a -m x v0.0.1-m1 work || fail "tag the milestone"
+expect_pass "a milestone is the base" "OK: no unsigned loosening"
+grep -q "TIGHTENED a" "$WORK/out" && fail "a milestone is the base (not taken)"
+gitc "$T" checkout -q HEAD~2 -- docs/misra/coverage.json || fail "checkout the old table"
+expect_fail "gain of a milestone taken back on main" "LOOSENING a .* enforced -> partial"
+fresh; subst "$T/docs/misra/coverage.json" '"status": "enforced"' '"status": "partial"'
+gitc "$T" commit -qam "loosen on main" || fail "commit on main"
 git clone -q --depth 1 "file://$T" "$WORK/shallow" 2>/dev/null || fail "shallow clone"
 set +e
 "$CHECK" --root "$WORK/shallow" >"$WORK/out" 2>&1; rc=$?
@@ -454,7 +498,7 @@ expect_fail "gain since the release taken back on main" "LOOSENING a .* enforced
 fresh; gitc "$T" rm -q docs/allowed_signers || fail "rm the signers"
 gitc "$T" commit -qm unsigned || fail "commit no signers"; release
 cp "$B/docs/allowed_signers" "$T/docs/allowed_signers"
-gitc "$T" add -A && gitc "$T" commit -qm signers || fail "commit the signers"
+{ gitc "$T" add -A && gitc "$T" commit -qm signers; } || fail "commit the signers"
 printf 'andrew %s\n' "$(cut -d' ' -f1,2 "$WORK/other.pub")" >"$T/docs/allowed_signers"
 expect_fail "signer key of main" "signer $(ssh-keygen -lf "$WORK/key.pub" | cut -d' ' -f2) from base"
 
@@ -711,13 +755,16 @@ grep -q 'LOOSENING g internal/gates/held.go:3 const heldSlice = "t_a"' "$WORK/ou
     || fail "kind g slice-name literal on a declaration still a site"
 in_base L-100; expect_pass "kind g const slice name in base" "OK: no unsigned loosening"
 # A const-held path passed to HasPrefix (the declaration itself is no operand).
-fresh; printf 'package gates\n\nimport "strings"\n\nconst (\n\theldDir = `/include/tartarus`\n)\n\nfunc d(p string) bool {\n\treturn strings.HasPrefix(p, heldDir)\n}\n' \
+fresh
+# shellcheck disable=SC2016
+printf 'package gates\n\nimport "strings"\n\nconst (\n\theldDir = `/include/tartarus`\n)\n\nfunc d(p string) bool {\n\treturn strings.HasPrefix(p, heldDir)\n}\n' \
     >"$T/internal/gates/held.go"
 expect_fail "kind g const path HasPrefix" \
     'LOOSENING g internal/gates/held.go:10 return strings.HasPrefix(p, heldDir) \[held: heldDir = "/include/tartarus"\]'
 grep -q 'held.go:6' "$WORK/out" && fail "kind g const declaration is not a site"
 in_base L-100; expect_pass "kind g const path in base" "OK: no unsigned loosening"
 # Repointing the signed constant to another path is a new site.
+# shellcheck disable=SC2016
 subst "$T/internal/gates/held.go" '`/include/tartarus`' '`/include/other`'
 expect_fail "kind g const repointed" 'LOOSENING g internal/gates/held.go:10 .*heldDir = "/include/other"'
 # A const in another file of the same package.
@@ -781,77 +828,19 @@ fresh; subst "$T/docs/misra/own-findings.json" ',
    "note": "runtime"
   }' ''
 expect_pass "kind h tightening" "TIGHTENED h"
-# The gates without an account (CP 9.13h): the base has no list yet, so every
-# version since then counts, and no later commit can add a gate to it.
+# No gate may pass without an account (CP 9.13i): the list that named such gates
+# (CP 9.13h) is gone, and none may come back, an empty or a committed one either.
+list=docs/gates-without-account.json
+fresh; printf '{"entries": []}\n' >"$T/$list"
+expect_fail "kind h a list of gates" "LOOSENING h $list:0 a list of gates that may pass"
 fresh; gitc "$T" checkout -qb work || fail "checkout work"
-list() {
-    printf '{"entries": [' >"$T/docs/gates-without-account.json"
-    sep=
-    for gate; do printf '%s{"file": "c.go", "note": "%s"}' "$sep" "$gate"; sep=', '; done >>"$T/docs/gates-without-account.json"
-    printf ']}\n' >>"$T/docs/gates-without-account.json"
-    printf '//go:embed gates-without-account.json\nvar GatesWithoutAccount []byte\n' >"$T/docs/embed.go"
-}
-commit_list() {
-    list "$@"; gitc "$T" add -A && gitc "$T" commit -qm "list $*" || fail "commit the list $*"
-}
-list L2-a L2-b; expect_pass "kind h first version of the gate list"
-gitc "$T" add -A && gitc "$T" commit -qm list || fail "commit the list"
-expect_pass "kind h committed gate list"
-list L2-a; expect_pass "kind h shorter gate list" "TIGHTENED h .*L2-b"
-list L2-a L2-b L2-c
-expect_fail "kind h gate added to the list" "LOOSENING h docs/gates-without-account.json:.*L2-c"
-gitc "$T" commit -qam longer || fail "commit the longer list"
-expect_fail "kind h committed longer gate list" "LOOSENING h docs/gates-without-account.json:.*L2-c"
-gitc "$T" rm -q docs/gates-without-account.json && gitc "$T" commit -qm gone || fail "commit no list"
-list L2-a L2-b L2-c; gitc "$T" add -A && gitc "$T" commit -qm again || fail "commit the list again"
-expect_fail "kind h gate list committed anew" "LOOSENING h docs/gates-without-account.json:.*L2-c"
-list L2-a L2-b; printf '%s\n' '}' >>"$T/docs/gates-without-account.json"
-expect_fail "kind h broken gate list" "LOOSENING h docs/gates-without-account.json:.*unparseable"
-list L2-a L2-b; subst "$T/docs/gates-without-account.json" ']}' '], "Entries": [{"file": "c.go", "note": "L2-c"}]}'
-expect_fail "kind h second gate list" 'LOOSENING h docs/gates-without-account.json:.*key "Entries"'
-list L2-a L2-b; subst "$T/docs/gates-without-account.json" '"note": "L2-b"' '"note": "L2-b", "Note": "L2-c"'
-expect_fail "kind h second gate in one entry" 'LOOSENING h docs/gates-without-account.json:.*key "Note"'
-list L2-a L2-b; subst "$T/docs/gates-without-account.json" '"note": "L2-b"' '"note": "L2-c", "note": "L2-b"'
-expect_fail "kind h one key twice" 'LOOSENING h docs/gates-without-account.json:.*key "note"'
-rm "$T/docs/gates-without-account.json"
-expect_fail "kind h gate list under another name" "LOOSENING h docs/gates-without-account.json:0 gone"
-list L2-a L2-b; subst "$T/docs/embed.go" gates-without gates-without-an
-expect_fail "kind h Go reads another list" "LOOSENING h docs/embed.go:0 does not embed"
-list L2-a L2-b
-{ echo '/*'; cat "$T/docs/embed.go"; printf '*/\n//go:embed other.json\nvar GatesWithoutAccount []byte\n'; } >"$WORK/embed.go"
-cp "$WORK/embed.go" "$T/docs/embed.go"
-expect_fail "kind h the right list in a comment" "LOOSENING h docs/embed.go:0 does not embed"
-sed 's/^var GatesWithoutAccount/var other/' "$T/docs/embed.go" | sed '/other.json/d' >"$WORK/embed.go"
-cp "$WORK/embed.go" "$T/docs/embed.go"
-expect_fail "kind h the right list for another name" "LOOSENING h docs/embed.go:0 does not embed"
-fresh; gitc "$T" checkout -qb work || fail "checkout work"
-commit_list L2-a L2-b; commit_list L2-a; list L2-a L2-b
-expect_fail "kind h gate back on the list" "LOOSENING h docs/gates-without-account.json:.*L2-b"
-gitc "$T" rm -qf docs/gates-without-account.json && gitc "$T" commit -qm gone || fail "commit no list"
-commit_list L2-a
-expect_fail "kind h list back after a commit without it" "LOOSENING h docs/gates-without-account.json:.*L2-a"
-fresh; gitc "$T" checkout -qb work || fail "checkout work"
-commit_list L2-a L2-b; gitc "$T" checkout -qb side || fail "checkout side"
-commit_list L2-a L2-b L2-c; gitc "$T" checkout -q work || fail "checkout work again"
-gitc "$T" merge -q --no-ff -m merge side || fail "merge side"
-expect_fail "kind h longer list from a side branch" "LOOSENING h docs/gates-without-account.json:.*L2-c"
-fresh; gitc "$T" checkout -qb work || fail "checkout work"
-commit_list L2-a L2-b; gitc "$T" branch side || fail "branch side"
-commit_list L2-a; gitc "$T" checkout -q side || fail "checkout side"
-gitc "$T" merge -q --no-ff -s ours -m merge work || fail "merge that keeps the older list"
-expect_fail "kind h older list kept by a merge" "LOOSENING h docs/gates-without-account.json:.*L2-b"
-fresh; gitc "$T" checkout -qb side || fail "checkout side"
-gitc "$T" commit -q --allow-empty -m side && gitc "$T" checkout -qb work HEAD^ || fail "two branches"
-gitc "$T" merge -q --no-ff --no-commit side || fail "merge without a commit"
-commit_list L2-a; expect_pass "kind h gate list born in a merge"
-list L2-a L2-b
-expect_fail "kind h gate added to a list born in a merge" "LOOSENING h docs/gates-without-account.json:.*L2-b"
-fresh; commit_list L2-a; release; gitc "$T" checkout -qb work || fail "checkout work"
-expect_pass "kind h gate list of the base"
-list L2-a L2-b
-expect_fail "kind h gate added to the list of the base" "LOOSENING h docs/gates-without-account.json:.*L2-b"
-rm "$T/docs/gates-without-account.json"
-expect_fail "kind h gate list of the base gone" "LOOSENING h docs/gates-without-account.json:0 gone"
+printf '{"entries": []}\n' >"$T/$list"; { gitc "$T" add -A && gitc "$T" commit -qm list; } || fail "commit a list"
+expect_fail "kind h a committed list of gates" "LOOSENING h $list:0 a list of gates that may pass"
+{ gitc "$T" rm -q "$list" && gitc "$T" commit -qm gone; } || fail "commit no list"
+expect_fail "kind h the list is gone" "LOOSENING h $list:0 gone"
+stage L-100 h; sign_all; expect_pass "kind h the list is gone, signed"
+printf '{"entries": []}\n' >"$T/$list"
+expect_fail "kind h the list is back" "LOOSENING h $list:0 a list of gates that may pass"
 
 # (i) verdict constants
 fresh; subst "$T/internal/gates/limits.go" '5 * time.Minute' '10 * time.Minute'
@@ -894,6 +883,38 @@ fresh; subst "$T/docs/bug-classes.json" '"superseded"' '"superseded", "obsolete"
 expect_fail "kind l new marker" 'LOOSENING l docs/bug-classes.json:.* new marker "obsolete"'
 fresh; subst "$T/docs/bug-classes.json" '"text": "old plan"' '"text": "older plan"'
 expect_fail "kind l stale phrase removed" 'LOOSENING l .*stale phrase "old plan" removed'
+# What the plan check reads, and the risks it holds to a date (CP 9.13i).
+fresh; subst "$T/docs/bug-classes.json" '"docs/b.md"' '"docs/c.md"'
+expect_fail "kind l plan file removed" "LOOSENING l docs/bug-classes.json:0 plan file docs/b.md removed"
+grep -q "TIGHTENED l .*plan file docs/c.md added" "$WORK/out" || fail "kind l plan file added"
+stage L-100 l; sign_all; expect_pass "kind l plan file removed, signed"
+fresh; subst "$T/docs/bug-classes.json" '"id": "R1"' '"id": "R2"'
+expect_fail "kind l risk removed" "LOOSENING l docs/bug-classes.json:0 risk R1 removed"
+grep -q "TIGHTENED l .*risk R2 added" "$WORK/out" || fail "kind l risk added"
+fresh; subst "$T/docs/bug-classes.json" '"owner": "lane-a"' '"owner": "lane-b"'
+expect_fail "kind l risk with another owner" "LOOSENING l docs/bug-classes.json:[1-9][0-9]* risk R1 owner lane-a -> lane-b"
+fresh; subst "$T/docs/bug-classes.json" '"by": "v2"' '"by": "v3"'
+expect_fail "kind l risk with more time" "LOOSENING l .*risk R1 by v2 -> v3"
+fresh; subst "$T/docs/bug-classes.json" '"by": "v2"' '"by": "v1"'
+expect_pass "kind l risk with less time" "TIGHTENED l .*risk R1 by v2 -> v1"
+fresh; subst "$T/docs/bug-classes.json" '"by": "v2"' '"by": "never"'
+expect_fail "kind l risk with no date" "LOOSENING l .*risk R1 by v2 -> never"
+fresh; subst "$T/docs/bug-classes.json" '"by": "v2"' '"by": "v3"'
+subst "$T/docs/bug-classes.json" '"v1", "v2", "v3"' '"v1", "v3", "v2"'
+expect_fail "kind l risk later in an order turned round" "LOOSENING l .*risk R1 by v2 -> v3"
+
+# --- 8a. A runtime file that leaves the lint list (CP 9.13i) ---
+fresh; mkdir -p "$T/include" "$T/scripts" && printf 'lint include/a.c\nlint include/b.c\n' >"$T/scripts/runtime-sources.txt"
+printf 'int a;\n' >"$T/include/a.c"; printf 'int b;\n' >"$T/include/b.c"; release
+printf 'lint include/a.c\nother include/b.c a reason\n' >"$T/scripts/runtime-sources.txt"
+expect_fail "kind l runtime file not linted" "LOOSENING l scripts/runtime-sources.txt:0 include/b.c is not linted any more"
+mv "$T/include/b.c" "$T/include/b2.c"; printf 'lint include/a.c\nother include/b2.c a reason\n' >"$T/scripts/runtime-sources.txt"
+expect_fail "kind l runtime file not linted under a new name" "LOOSENING l scripts/runtime-sources.txt:0 include/b2.c is not linted"
+mv "$T/include/b2.c" "$T/include/b.c"
+rm "$T/include/b.c"; printf 'lint include/a.c\n' >"$T/scripts/runtime-sources.txt"
+expect_pass "a runtime file that is gone" "OK: no unsigned loosening"
+printf 'int c;\n' >"$T/include/c.c"; printf 'lint include/a.c\nlint include/c.c\n' >"$T/scripts/runtime-sources.txt"
+expect_pass "a runtime file more" "TIGHTENED l .*include/c.c is linted"
 fresh; subst "$T/docs/bug-classes.json" '"id": "MEM-X"' '"id": "MEM-Y"'
 expect_fail "kind l class removed" "LOOSENING l docs/bug-classes.json:0 class MEM-X removed"
 grep -q 'LOOSENING l .*class MEM-Y new exception' "$WORK/out" || fail "kind l renamed class keeps its exception (no LOOSENING)"
@@ -1251,7 +1272,7 @@ recode() {
     "$CHECK" --root "$T" >"$WORK/recode" 2>&1 || true
     for recode_core in "$@"; do
         recode_new=$(sed -n "s/^BAD TABLE docs\/core-size.json: $recode_core: .*, its files give \([0-9a-f]\{64\}\)$/\1/p" "$WORK/recode")
-        [ -n "$recode_new" ] || fail "recode $recode_core"
+        [ -n "$recode_new" ] || { cp "$WORK/recode" "$WORK/out"; fail "recode $recode_core"; }
         table "cores.$recode_core.code=\"$recode_new\""
     done
 }
@@ -1264,7 +1285,7 @@ fresh_sizes() {
     T="$WORK/t"
 }
 keep() { # commit what is there
-    gitc "$T" add -A && gitc "$T" commit -qm "$1" || fail "commit $1"
+    { gitc "$T" add -A && gitc "$T" commit -qm "$1"; } || fail "commit $1"
 }
 # entry <id> <causes json> [<detail to leave out>]: sign one kind l entry over
 # every open finding.
@@ -1289,7 +1310,7 @@ json.dump(d, open(p, "w"), indent=2)
 T="$SZ"
 recode t_a t_b
 expect_pass "core sizes: a first table" "TIGHTENED l docs/core-size.json:0 core-size.json new, 2 cores, 4 rows"
-gitc "$T" add -A && gitc "$T" commit -qm sizes || fail "commit sizes"
+{ gitc "$T" add -A && gitc "$T" commit -qm sizes; } || fail "commit sizes"
 gitc "$T" checkout -q -B work || fail "branch work"
 fresh_sizes; expect_pass "core sizes unchanged" "(1 covered by 1 signed"
 
@@ -1360,13 +1381,48 @@ fresh_sizes; table 'cores.t_a.reason="\u200b"'
 expect_fail "core size: a reason nobody can see" "BAD TABLE docs/core-size.json: t_a: no reason"
 fresh_sizes; echo docs/core-size.json >"$T/.gitignore"; gitc "$T" rm -q --cached docs/core-size.json || fail "rm --cached"
 expect_fail "core size: a table git does not see" "BAD TABLE docs/core-size.json: git ignores it"
+# Growth that a later commit takes back owes nothing, whatever comes then (CP
+# 9.13i; Andrew, 2026-12-23); what is not taken back, or only elsewhere, does.
+fresh_sizes; table cores.t_a.lanes.dos16=1100/110/20/0; keep "a wrong size"
+table cores.t_a.lanes.dos16=1000/100/20/0; keep "put right"
+grown t_a 2; table cores.t_a.lanes.dos16=1200/100/20/0 'cores.t_a.reason="two"'; recode t_a
+expect_pass "core size: put right, then new code" "(1 covered by 1 signed"
+keep "new code"; expect_pass "core size: put right, then new code, committed" "(1 covered by 1 signed"
+fresh_sizes; table cores.t_a.lanes.dos16=1100/110/20/0; keep "a wrong size"
+table cores.t_a.lanes.dos16=1000/110/20/0; keep "half of it put right"
+grown t_a 2; table cores.t_a.lanes.dos16=1200/110/20/0 'cores.t_a.reason="two"'; recode t_a
+expect_fail "core size: half of it put right" "LOOSENING l .* core size t_a dos16 rodata 100 -> 110"
+grep -q "LOOSENING l .* core size t_a dos16 text" "$WORK/out" && fail "core size: the half that was put right"
+fresh_sizes; table cores.t_a.lanes.dos16=900/110/20/0; keep "less text, more rodata"
+table cores.t_a.lanes.dos16=1000/100/20/0; keep "put right"
+grown t_a 2; table 'cores.t_a.reason="two"'; recode t_a
+expect_pass "core size: the row from before" "(1 covered by 1 signed"
+fresh_sizes; grown t_a 2; table cores.t_a.lanes.dos16=1100/100/20/0 'cores.t_a.reason="two"'; recode t_a; keep "new code"
+table cores.t_a.lanes.dos16=900/100/20/0; keep smaller; table cores.t_a.lanes.dos16=1100/100/20/0
+expect_fail "core size: smaller, and as large as before" "LOOSENING l .* core size t_a dos16 text 900 -> 1100"
+fresh_sizes; table cores.t_a.lanes.dos16=1100/100/20/0; keep "a wrong size"
+grown t_a 2; table cores.t_a.lanes.dos16=1000/100/20/0 'cores.t_a.reason="two"'; recode t_a
+expect_fail "core size: smaller, but with other code" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
+# Put right on a side branch only: the work that goes on beside it still owes it.
+fresh_sizes; table cores.t_a.lanes.dos16=1100/100/20/0; keep "a wrong size"
+gitc "$T" checkout -q -b side; table cores.t_a.lanes.dos16=1000/100/20/0; keep "put right beside it"
+expect_pass "core size: put right on the side branch" "(1 covered by 1 signed"
+gitc "$T" checkout -q work; grown t_a 2; table 'cores.t_a.reason="two"'; recode t_a; keep "new code"
+gitc "$T" merge -q -s ours -m merged side || fail "merge side"
+expect_fail "core size: put right only on a side branch" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
+fresh_sizes; gitc "$T" checkout -q -b side; grown t_b 2; table 'cores.t_b.reason="two"'; recode t_b; keep "work beside it"
+gitc "$T" checkout -q work; table cores.t_a.lanes.dos16=1100/100/20/0; keep "a wrong size"
+gitc "$T" merge -q -m merged side >/dev/null || fail "merge side"
+expect_fail "core size: a side branch that never had it" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
+grown t_a 2; table cores.t_a.lanes.dos16=1100/100/20/0 'cores.t_a.reason="two"'; recode t_a; keep "new code"
+expect_fail "core size: the same, after new code" "LOOSENING l .* core size t_a dos16 text 1000 -> 1100"
 # What is again as it was at the base owes nothing.
 fresh_sizes; table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1100/100/20/0 cores.t_a.lanes.leon3-bare=1100/100/20/0; keep mistake
 gitc "$T" revert --no-edit HEAD >/dev/null || fail "revert"
 expect_pass "core size: a mistake taken back" "(1 covered by 1 signed"
 grown t_b 2; table cores.t_b.lanes.dos16=1100/100/20/0 'cores.t_b.reason="two"'; recode t_b
 expect_pass "core size: ordinary work after it" "(1 covered by 1 signed"
-fresh_sizes; mv "$T/docs/core-size.json" "$T/docs/rows.json" && ln -s rows.json "$T/docs/core-size.json" || fail "link"
+fresh_sizes; { mv "$T/docs/core-size.json" "$T/docs/rows.json" && ln -s rows.json "$T/docs/core-size.json"; } || fail "link"
 expect_fail "core size: a link for a table" "BAD TABLE docs/core-size.json: a symbolic link"
 # The one DOS row: new code may need 32 bits, the same code may not.
 fresh_sizes; table compilers.dos32='"wcc386: V1"' cores.t_a.lanes.dos16= cores.t_a.lanes.dos32=1500/100/20/0
@@ -1450,7 +1506,7 @@ grep -q "LOOSENING l .* core size t_a dos16 1000/100/20/0 -> 1010/100/20/0" "$WO
 # A side branch that still has the old compiler makes no second change of it.
 fresh_sizes; grown t_b 2; table 'cores.t_b.reason="two"'; recode t_b; gitc "$T" checkout -q -b side; keep side
 gitc "$T" checkout -q work; table 'compilers.dos16="wcc: V2"'; entry L-100 null; keep "new compiler"
-gitc "$T" merge -q -m merged side || fail "merge side"
+gitc "$T" merge -q -m merged side >/dev/null || fail "merge side"
 expect_pass "new compiler and a side branch" "(2 covered by 2 signed"
 # Nor does it when the new compiler comes to the branch that changed the core.
 fresh_sizes; gitc "$T" checkout -q -b tools; table 'compilers.dos16="wcc: V2"' cores.t_b.lanes.dos16=1010/100/20/0; entry L-100 null; keep "new compiler"

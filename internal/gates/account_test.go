@@ -2,14 +2,13 @@ package gates
 
 import (
 	"context"
-	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
 
-	"github.com/itsAndrewHolder/Tartarus/docs"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/gates/standin"
@@ -61,10 +60,6 @@ func accountSlice(t *testing.T, m *contract.Manifest) string {
 	return dir
 }
 
-// silentIsAnAnswer are the gates whose tool says "no error" by printing
-// nothing: a compiler's syntax check.
-var silentIsAnAnswer = []string{"L1-gcc", "L1-clang", "L1-c23-forward"}
-
 // accountTiers are slices that together give every Layer 1 gate work.
 func accountTiers() map[string]*contract.Manifest {
 	return map[string]*contract.Manifest{
@@ -99,14 +94,10 @@ func TestLayer1ToolsMustAnswer(t *testing.T) {
 						continue
 					}
 					tools++
-					want := diag.StatusFail
-					if answer.name == "silent" && slices.Contains(silentIsAnAnswer, g.Name) {
-						want = diag.StatusPass
+					if g.Status != diag.StatusFail {
+						t.Errorf("%s: %s, want %s", g.Name, g.Status, diag.StatusFail)
 					}
-					if g.Status != want {
-						t.Errorf("%s: %s, want %s", g.Name, g.Status, want)
-					}
-					if g.Status == diag.StatusFail && !slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Gate == g.Name && d.Message != "" }) {
+					if !slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return d.Gate == g.Name && d.Message != "" }) {
 						t.Errorf("%s fails without a finding", g.Name)
 					}
 				}
@@ -151,9 +142,9 @@ func TestLayer1Account(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			fakeTools(t, func(string) string { return strings.Replace(answering, "*.c|*.cpp)", twist+"*.c|*.cpp)", 1) })
 			gs, ds, _, _ := runLayer1WithReports(context.Background(), dir, m, nil)
-			want := []string{"L1-tartarus-lint"} // clang-tidy and cppcheck are given no test
+			want := []string{"L1-c23-forward", "L1-clang", "L1-gcc", "L1-tartarus-lint"} // clang-tidy and cppcheck are given no test
 			if name == "another" {
-				want = []string{"L1-clang-tidy", "L1-cppcheck-misra", "L1-tartarus-lint"}
+				want = []string{"L1-c23-forward", "L1-clang", "L1-clang-tidy", "L1-cppcheck-misra", "L1-gcc", "L1-tartarus-lint"}
 			}
 			if got := failing(gs); !slices.Equal(got, want) {
 				t.Fatalf("failing gates %v, want %v; %+v", got, want, ds)
@@ -256,51 +247,76 @@ func TestAccountIsExact(t *testing.T) {
 			a.saw(a.file(f))
 		}
 		out := a.settle(tc.v)
-		if out.Gate.Status != tc.want || (out.Gate.Account != nil) != (tc.want == diag.StatusPass) {
+		if out.Gate.Status != tc.want || (out.Gate.Account != nil) != (tc.want == diag.StatusPass || name == "finding") {
 			t.Errorf("%s: %+v, want %s", name, out.Gate, tc.want)
 		}
 	}
 	if a, b := planOf([]string{"a.c", "b.c"}, "").record(), planOf([]string{"a.c", "c.c"}, "").record(); *a == *b {
 		t.Error("the record does not tell two plans of one length apart")
 	}
+	a := newAccount("L1-x", "/s", planOf([]string{"a.c"}, ""))
+	a.saw("a.c")
+	a.missed("the tool left something out")
+	if out := a.settle(verdict{}); out.Gate.Status != diag.StatusFail {
+		t.Errorf("a miss beside a full account: %+v", out.Gate)
+	}
 }
 
-// TestEveryGateHasAPlanOrIsListed (CP 9.13h): a new gate has a plan, or its
-// author has to add it to a list that can only shrink.
-func TestEveryGateHasAPlanOrIsListed(t *testing.T) {
+// shownWhereMade are the gates that no check of a slice has: the command that
+// makes one says what it read (Shown), and RequireAccounts holds the report.
+var shownWhereMade = map[string]string{
+	"L0-fast-mode": "check --fast", "L4-bench": "bench", "L1-ratchet": "ratchet status", "L1-ratchet-init": "ratchet init",
+	"L0-cleanroom-spec": "audit --clean-room", "L0-cleanroom-similarity": "audit --clean-room",
+}
+
+// testPass is a gate that passed and shows that it looked at one thing, and
+// testPlans are the plans that such a result answers.
+func testPass(gate string) diag.GateResult {
+	g, _ := Shown(diag.GateResult{Name: gate}, []string{"a.c"}, []string{"a.c"}, "")
+	return g
+}
+
+func testPlans(gates ...string) map[string]gatePlan {
+	plans := map[string]gatePlan{}
+	for _, gate := range gates {
+		plans[gate] = planOf([]string{"a.c"}, "")
+	}
+	return plans
+}
+
+// TestEveryGateHasAPlan (CP 9.13i): a gate of the catalogue has a plan for some
+// slice, is made by another command that shows what it read, or can only fail.
+func TestEveryGateHasAPlan(t *testing.T) {
 	planned := map[string]bool{}
-	for _, m := range accountTiers() {
-		for gate := range layer1Plans(accountSlice(t, m), m, false, false) {
+	enter := func(plans map[string]gatePlan) {
+		for gate := range plans {
 			planned[gate] = true
 		}
 	}
+	for _, m := range accountTiers() {
+		dir := accountSlice(t, m)
+		m.ExecOracle, m.NegativeProbes = &contract.ExecOracle{}, []contract.NegativeProbe{{ID: "p"}}
+		for _, env := range []string{"hosted", "freestanding"} {
+			m.Env = env
+			enter(PlansFor(dir, m, false))
+		}
+		m.Mode = contract.ModeGreenfield
+		enter(contractPlans(dir, m, false))
+		enter(contractPlans(dir, m, true))
+		m.Mode = contract.ModeBrownfield
+		enter(contractPlans(dir, m, false))
+		m.LegacyOracle = &contract.LegacyOracle{}
+		enter(contractPlans(dir, m, false))
+	}
 	for _, gate := range AllGateNames() {
 		has := 0
-		for _, is := range []bool{planned[gate], withoutAccount()[gate], onlyFails[gate]} {
+		for _, is := range []bool{planned[gate], shownWhereMade[gate] != "", onlyFails[gate]} {
 			if is {
 				has++
 			}
 		}
 		if has != 1 {
-			t.Errorf("%s: planned %v, in docs/gates-without-account.json %v, never passes %v; want one of the three", gate, planned[gate], withoutAccount()[gate], onlyFails[gate])
-		}
-	}
-	var doc struct {
-		Entries []struct {
-			File string `json:"file"`
-			Note string `json:"note"`
-		} `json:"entries"`
-	}
-	if err := json.Unmarshal(docs.GatesWithoutAccount, &doc); err != nil {
-		t.Fatal(err)
-	}
-	// What scripts/strictness-check.sh compares is all that the list says.
-	if want, _ := json.MarshalIndent(doc, "", " "); string(want)+"\n" != string(docs.GatesWithoutAccount) || len(doc.Entries) != len(withoutAccount()) {
-		t.Errorf("docs/gates-without-account.json is not in its plain form, or %d entries became %d gates", len(doc.Entries), len(withoutAccount()))
-	}
-	for gate := range withoutAccount() {
-		if !slices.Contains(AllGateNames(), gate) {
-			t.Errorf("docs/gates-without-account.json names %s, which is no gate", gate)
+			t.Errorf("%s: planned %v, made by %q, never passes %v; want one of the three", gate, planned[gate], shownWhereMade[gate], onlyFails[gate])
 		}
 	}
 	plan := planOf([]string{"a.c"}, "")
@@ -314,7 +330,7 @@ func TestEveryGateHasAPlanOrIsListed(t *testing.T) {
 		"new_gate":           {diag.GateResult{Name: "L1-new", Status: diag.StatusPass}, nil, false},
 		"new_gate_own_word":  {diag.GateResult{Name: "L1-new", Status: diag.StatusPass, Account: other}, map[string]gatePlan{}, false},
 		"only_fails":         {diag.GateResult{Name: "L4-setup", Status: diag.StatusPass}, nil, false},
-		"on_the_list":        {diag.GateResult{Name: "L2-dos", Status: diag.StatusPass}, map[string]gatePlan{}, true},
+		"a_part_only":        {diag.GateResult{Name: "L1-gcc", Status: statusRan}, nil, false},
 		"as_planned":         {diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, Account: plan.record()}, map[string]gatePlan{"L1-gcc": plan}, true},
 		"other_account":      {diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, Account: other}, map[string]gatePlan{"L1-gcc": plan}, false},
 		"nothing_to_look_at": {diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass, Account: &diag.Account{None: "nothing to see"}}, map[string]gatePlan{"L1-gcc": plan}, false},
@@ -350,7 +366,7 @@ func TestStoredResultNeedsItsAccount(t *testing.T) {
 		"idle":         {diag.GateResult{Name: StampJustifiedGate, Status: diag.StatusSkipped}, true},
 		"idle_passed":  {diag.GateResult{Name: StampJustifiedGate, Status: diag.StatusPass, Account: idle.record()}, false},
 		"unknown_gate": {diag.GateResult{Name: "L1-new", Status: diag.StatusPass, Account: plan.record()}, false},
-		"on_the_list":  {diag.GateResult{Name: "L2-dos", Status: diag.StatusPass}, true},
+		"other_lane":   {diag.GateResult{Name: "L2-dos", Status: diag.StatusPass}, false},
 	} {
 		if got := accountsHold([]diag.GateResult{tc.gate}, map[string]gatePlan{"L1-gcc": plan, StampJustifiedGate: idle}); got != tc.want {
 			t.Errorf("%s: reused %v, want %v", name, got, tc.want)
@@ -397,17 +413,27 @@ func TestPlanIsTheSameOnTheHostAndInTheSandbox(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		abs, err := filepath.Abs(dir)
-		if err != nil {
+		// The sandbox has each dependency in a folder of its own, elsewhere.
+		if host.ResolvedDeps, err = contract.ResolveDeps(dir, host); err != nil {
 			t.Fatal(err)
 		}
-		if inside.ResolvedDeps, err = contract.ResolveDeps(abs, inside); err != nil {
-			t.Fatal(err)
+		root := t.TempDir()
+		move := func(from, to string) string {
+			to = filepath.Join(root, to)
+			if err := os.CopyFS(to, os.DirFS(from)); err != nil {
+				t.Fatal(err)
+			}
+			return to
 		}
-		want := layer1Plans(dir, host, false, false)
-		for gate, got := range layer1Plans(abs, inside, false, false) {
-			if !slices.Equal(got.items, want[gate].items) || got.none != want[gate].none {
-				t.Errorf("%s: %s: the sandbox plans %v, the host %v", host.Name, gate, got, want[gate])
+		in := move(dir, "src")
+		for _, d := range host.ResolvedDeps {
+			d.Dir = move(d.Dir, "deps/"+d.Name)
+			inside.ResolvedDeps = append(inside.ResolvedDeps, d)
+		}
+		want := PlansFor(dir, host, true)
+		for gate, got := range PlansFor(in, inside, true) {
+			if !reflect.DeepEqual(got, want[gate]) {
+				t.Errorf("%s: %s: the sandbox plans %+v, the host %+v", host.Name, gate, got, want[gate])
 			}
 			if strings.HasPrefix(strings.Join(got.items, ""), "backend ") {
 				several++
@@ -563,7 +589,7 @@ func TestCleanSliceOfEveryTier(t *testing.T) {
 			addGNUInventory(&full, dir, m)
 		}
 		full.Gates = slices.DeleteFunc(full.Gates, func(g diag.GateResult) bool { return g.Name == "L0-fast-mode" })
-		plans := PlansFor(dir, m, sdkPresent())
+		plans := layer1Plans(dir, m, sdkPresent(), false) // the lanes: lanes_account_test.go
 		judge(&full, tier, plans)
 		if !reportHolds(full.Gates, plans, tier) {
 			t.Errorf("%s: an equal full report is not reused", tier)

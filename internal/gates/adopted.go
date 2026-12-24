@@ -2,12 +2,15 @@ package gates
 
 import (
 	"context"
+	"debug/elf"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -349,10 +352,8 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 			rep.Diagnostics = append(rep.Diagnostics, adoptDiag("adopt-build-cmd", "sh", "T-ADOPT-BUILD", "", msg))
 			return finalizeAdoptReport(rep)
 		}
-		rep.Gates = append(rep.Gates, diag.GateResult{
-			Name: "adopt-build-cmd", Status: diag.StatusPass, DurationMs: dur,
-			Summary: "build_cmd succeeded inside sandbox",
-		})
+		rep.shown(diag.GateResult{Name: "adopt-build-cmd", DurationMs: dur, Summary: "build_cmd succeeded inside sandbox"},
+			[]string{"build_cmd"}, []string{"build_cmd"}, nil)
 	}
 
 	// Parse compile_commands.json inside workDir (rejecting path traversal).
@@ -412,9 +413,22 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 	targetBinRel := inferTargetBinaryRel(m.Adopted.TestCmd)
 	passengerStatus := map[string]bool{}
 	passengerErrMsg := map[string]string{}
-	var objs []string
+	var objs, built, unbuilt []string
 	var linkFlags []string
 	buildOK := true
+	want := make([]string, len(tus))
+	for i, tu := range tus {
+		want[i] = tu.relFile
+	}
+	// made holds a compiler that reports no error to the file it had to write.
+	made := func(item, path string, built, unbuilt *[]string) {
+		if f, err := elf.Open(path); err != nil {
+			*unbuilt = append(*unbuilt, "no error, but nothing was built from "+item+": "+err.Error())
+		} else {
+			_ = f.Close()
+			*built = append(*built, item)
+		}
+	}
 
 	objDir := filepath.Join(workDir, ".tartarus-adopt-obj")
 	if err := os.MkdirAll(objDir, 0o755); err != nil {
@@ -447,11 +461,13 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 		}
 		passengerStatus[tu.relFile] = true
 		objs = append(objs, obj)
+		made(tu.relFile, obj, &built, &unbuilt)
 		for _, lf := range tu.linkFlags {
 			linkFlags = adoptAppendUnique(linkFlags, lf)
 		}
 	}
 
+	buildWant := slices.Clone(want)
 	if buildOK && strings.TrimSpace(m.Adopted.BuildCmd) == "" {
 		linkDriver := "gcc"
 		if len(cxxTUs) > 0 {
@@ -473,20 +489,21 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 				rep.Diagnostics = append(rep.Diagnostics, adoptDiag("adopt-build", linkDriver, "T-ADOPT-BUILD", "",
 					fmt.Sprintf("link %s failed (exit %d): %s", targetBinRel, lRes.ExitCode, trimAdoptOutput(lRes.Stdout, lRes.Stderr))))
 			}
+			buildWant = append(buildWant, "program "+targetBinRel)
+			made("program "+targetBinRel, targetAbs, &built, &unbuilt)
 		}
 	}
 
-	buildGateStatus := diag.StatusPass
+	buildGateStatus := statusRan
 	buildGateSummary := fmt.Sprintf("built %d TU(s) from %s inside sandbox", len(tus), compdbRel)
 	if !buildOK {
 		buildGateStatus = diag.StatusFail
 		buildGateSummary = "compdb build failed inside sandbox"
 	}
-	rep.Gates = append(rep.Gates, diag.GateResult{
+	if !rep.shown(diag.GateResult{
 		Name: "adopt-build", Status: buildGateStatus, DurationMs: time.Since(buildStart).Milliseconds(),
 		Summary: buildGateSummary,
-	})
-	if !buildOK {
+	}, buildWant, built, unbuilt) {
 		return finalizeAdoptReport(rep)
 	}
 
@@ -494,7 +511,7 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 	oracleStart := time.Now()
 	oracleRes := runCmd(ctx, adoptCommandTimeout, baseEnv, workDir, "sh", "-c", m.Adopted.TestCmd)
 	rep.OracleExit = oracleRes.ExitCode
-	oracleStatus := diag.StatusPass
+	oracleStatus := statusRan
 	oracleSummary := fmt.Sprintf("test_cmd exited 0")
 	if oracleRes.ExitCode != 0 {
 		oracleStatus = diag.StatusFail
@@ -502,16 +519,21 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 		rep.Diagnostics = append(rep.Diagnostics, adoptDiag("adopt-oracle", "sh", "T-ADOPT-ORACLE", "",
 			fmt.Sprintf("test_cmd %q exited %d: %s", m.Adopted.TestCmd, oracleRes.ExitCode, trimAdoptOutput(oracleRes.Stdout, oracleRes.Stderr))))
 	}
-	rep.Gates = append(rep.Gates, diag.GateResult{
+	rep.shown(diag.GateResult{
 		Name: "adopt-oracle", Status: oracleStatus, DurationMs: time.Since(oracleStart).Milliseconds(),
 		Summary: oracleSummary,
-	})
+	}, []string{"test_cmd"}, []string{"test_cmd"}, nil)
 
 	// Stage 3: Rebuild C TUs with ASan/UBSan/LSan, link with C++ TUs, and run test_cmd.
 	sanStart := time.Now()
 	sanOK := true
+	var sanSeen, sanLost []string
 	sanWorkDir, serr := os.MkdirTemp("", "tartarus-adopt-san-*")
-	if serr != nil {
+	sanProof, perr := os.MkdirTemp("", "tartarus-adopt-ran-*")
+	if perr == nil {
+		defer os.RemoveAll(sanProof)
+	}
+	if serr = errors.Join(serr, perr); serr != nil {
 		sanOK = false
 		rep.Diagnostics = append(rep.Diagnostics, adoptDiag("adopt-sanitizers", "gcc", "T-ADOPT-BUILD", "", serr.Error()))
 	} else {
@@ -545,6 +567,7 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 					continue
 				}
 				sanObjs = append(sanObjs, obj)
+				made(tu.relFile, obj, &sanSeen, &sanLost)
 			}
 			if sanOK {
 				linkDriver := "gcc"
@@ -560,6 +583,11 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 					_ = os.MkdirAll(filepath.Dir(sanTarget), 0o755)
 					lArgs := []string{"-fsanitize=address,undefined"}
 					lArgs = append(lArgs, sanObjs...)
+					if mark, err := sanitizedRunMark(ctx, baseEnv, sanProof); err != nil {
+						sanLost = append(sanLost, err.Error())
+					} else {
+						lArgs = append(lArgs, mark)
+					}
 					lArgs = append(lArgs, "-o", sanTarget)
 					lArgs = append(lArgs, linkFlags...)
 					lRes := runCmd(ctx, CompileTimeout, baseEnv, sanWorkDir, linkDriver, lArgs...)
@@ -568,15 +596,40 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 						rep.Diagnostics = append(rep.Diagnostics, adoptDiag("adopt-sanitizers", linkDriver, "T-ADOPT-BUILD", "",
 							fmt.Sprintf("sanitizer link failed (exit %d): %s", lRes.ExitCode, trimAdoptOutput(lRes.Stdout, lRes.Stderr))))
 					}
+					if missing := sanitizerMissing("asan_ubsan", sanTarget); missing != nil {
+						sanLost = append(sanLost, missing...)
+					} else {
+						sanSeen = append(sanSeen, "program "+targetBinRel)
+					}
 				}
 			}
 			if sanOK {
+				// CP 9.13i: test_cmd may throw the program's output and status away.
+				report := ":log_path=" + filepath.Join(sanProof, "report")
 				sanEnv := withSymbolizer(setGateEnv(baseEnv, map[string]string{
-					"ASAN_OPTIONS":  "detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1",
+					"ASAN_OPTIONS":  "detect_leaks=1:strict_string_checks=1:detect_stack_use_after_return=1:exitcode=1" + report,
 					"UBSAN_OPTIONS": "print_stacktrace=1:halt_on_error=1",
-					"LSAN_OPTIONS":  "exitcode=1:report_objects=0",
+					"LSAN_OPTIONS":  "exitcode=1:report_objects=0" + report,
 				}))
 				sRes := runCmd(ctx, adoptCommandTimeout, sanEnv, sanWorkDir, "sh", "-c", m.Adopted.TestCmd)
+				reports, _ := filepath.Glob(filepath.Join(sanProof, "report.*"))
+				for _, path := range reports {
+					text, err := os.ReadFile(path)
+					if err != nil {
+						sanLost = append(sanLost, err.Error())
+					}
+					if said := string(text); strings.TrimSpace(said) != "" && !strings.Contains(said, "ERROR: ") && !strings.Contains(said, "runtime error:") {
+						sanLost = append(sanLost, "a sanitizer could not judge the program: "+firstLine(strings.TrimSpace(said)))
+					}
+					sRes.Stderr = string(text) + "\n" + sRes.Stderr
+				}
+				if _, err := os.Stat(filepath.Join(sanProof, "ran")); err != nil {
+					sanOK = false
+					d := adoptDiag("adopt-sanitizers", "tartarus", "T-ADOPT-ORACLE", "",
+						fmt.Sprintf("test_cmd %q did not run the program %q as it was built with the sanitizers, so they judged nothing", m.Adopted.TestCmd, targetBinRel))
+					d.Hint = "Start test_cmd with the path of the program, such as \"./test_kv\", and do not let it build the program again."
+					rep.Diagnostics = append(rep.Diagnostics, d)
+				}
 				combined := sRes.Stdout + "\n" + sRes.Stderr
 				rep.LeakCount = ParseLSanLeakCount(combined)
 				hasASan := strings.Contains(combined, "ERROR: AddressSanitizer")
@@ -611,22 +664,25 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 			}
 		}
 	}
-	sanStatus := diag.StatusPass
+	sanStatus := statusRan
 	sanSummary := fmt.Sprintf("ASan/UBSan/LSan passed (leak_count=%d)", rep.LeakCount)
 	if !sanOK {
 		sanStatus = diag.StatusFail
 		sanSummary = fmt.Sprintf("sanitizer check failed (leak_count=%d)", rep.LeakCount)
 	}
-	rep.Gates = append(rep.Gates, diag.GateResult{
+	sanOK = rep.shown(diag.GateResult{
 		Name: "adopt-sanitizers", Status: sanStatus, DurationMs: time.Since(sanStart).Milliseconds(),
 		Summary: sanSummary,
-	})
+	}, append(slices.Clone(want), "program "+targetBinRel), sanSeen, sanLost)
 
 	// Stage 4: GCC -fanalyzer on C TUs (findings recorded in rule_counts for CP 4.10 ratchet).
 	anStart := time.Now()
 	analyzerCount, analyzerBroken := 0, 0
-	for _, tu := range cTUs {
-		args := buildCompileArgs(tu, workDir, opts.HostDir, []string{"-fanalyzer", "-S", "-o", "/dev/null"})
+	var anWant, anSeen, anLost []string
+	for i, tu := range cTUs {
+		list := filepath.Join(objDir, fmt.Sprintf("analyzer_%03d.d", i))
+		anWant = append(anWant, tu.relFile)
+		args := buildCompileArgs(tu, workDir, opts.HostDir, append(slices.Clone(gccAnalyzerArgs), "-MD", "-MF", list))
 		args = append(args, tu.absFile)
 		res := runCmd(ctx, CompileTimeout, baseEnv, tu.absDir, "gcc", args...)
 		if res.ExitCode != 0 { // killed, out of time, or the file does not compile here
@@ -637,6 +693,10 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 				d.FaultClass = c
 			}
 			rep.Diagnostics = append(rep.Diagnostics, d)
+		} else if names, err := dependencies(list); err != nil || !slices.Contains(names, tu.absFile) {
+			anLost = append(anLost, "gcc -fanalyzer ended without an error and does not show that it read "+tu.relFile)
+		} else {
+			anSeen = append(anSeen, tu.relFile)
 		}
 		parsed := diag.ParseCompilerDiagnostics("adopt-gcc-analyzer", "gcc", res.Stderr)
 		for _, d := range parsed {
@@ -651,14 +711,14 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 		}
 	}
 	anGate := diag.GateResult{
-		Name: "adopt-gcc-analyzer", Status: diag.StatusPass, DurationMs: time.Since(anStart).Milliseconds(),
+		Name: "adopt-gcc-analyzer", Status: statusRan, DurationMs: time.Since(anStart).Milliseconds(),
 		Summary: fmt.Sprintf("analyzed %d C TU(s), %d analyzer finding(s) recorded", len(cTUs)-analyzerBroken, analyzerCount),
 	}
 	if analyzerBroken > 0 {
 		anGate.Status = diag.StatusFail
 		anGate.Summary += fmt.Sprintf(", %d not analyzed", analyzerBroken)
 	}
-	rep.Gates = append(rep.Gates, anGate)
+	analyzerOK := rep.shown(anGate, anWant, anSeen, anLost)
 	// CP 9.13: informational Dir 5.3 thread-creation inventory over adopted C TUs
 	// (never blocks verification or enters the shrink-only ratchet baseline).
 	reportAdoptedThreadCreation(&rep, cTUs)
@@ -772,7 +832,7 @@ func RunAdopt(ctx context.Context, projectDir string, opts AdoptOptions) AdoptRe
 		fuzzOK = ok
 	}
 
-	if rep.OracleExit == 0 && sanOK && rep.LeakCount == 0 && passengersOK && fuzzOK {
+	if rep.OracleExit == 0 && sanOK && rep.LeakCount == 0 && passengersOK && fuzzOK && analyzerOK {
 		rep.Status = diag.StatusPass
 	} else {
 		rep.Status = diag.StatusFail
@@ -837,7 +897,7 @@ func RunCpp17ConsumerCheck(ctx context.Context, bundleDir, hppFile string) (diag
 
 	res := runCmd(ctx, CompileTimeout, os.Environ(), tmpDir, "g++",
 		"-std=c++17", "-Wall", "-Wextra", "-Werror", "-pedantic-errors",
-		"-I"+bundleDir, "-fsyntax-only", consumerPath)
+		"-I"+bundleDir, "-fsyntax-only", "-MD", "-MF", consumerPath+".d", consumerPath)
 	dur := time.Since(start).Milliseconds()
 	if res.ExitCode != 0 {
 		msg := trimAdoptOutput(res.Stdout, res.Stderr)
@@ -848,10 +908,17 @@ func RunCpp17ConsumerCheck(ctx context.Context, bundleDir, hppFile string) (diag
 			Summary: fmt.Sprintf("C++17 consumer check failed for %s", cleanHpp),
 		}, []diag.Diagnostic{d}
 	}
-	return diag.GateResult{
-		Name: "adopt-cpp17-consumer", Status: diag.StatusPass, DurationMs: dur,
+	var read []string
+	if names, err := dependencies(consumerPath + ".d"); err == nil {
+		for _, name := range names {
+			read = append(read, sliceItem(bundleDir, name))
+		}
+	}
+	header := toSlash(cleanHpp)
+	return Shown(diag.GateResult{
+		Name: "adopt-cpp17-consumer", DurationMs: dur,
 		Summary: fmt.Sprintf("g++ -std=c++17 -fsyntax-only passed for direct include of %s", cleanHpp),
-	}, nil
+	}, []string{header}, slices.DeleteFunc(read, func(f string) bool { return f != header }), "")
 }
 
 func classifyAdoptedCxxTU(ctx context.Context, workDir string, env []string, tu adoptTU) (tier string, isPassenger bool, reason string) {
@@ -1010,7 +1077,7 @@ func verifyAdoptedCxxSlice(ctx context.Context, workDir, hostDir, projectName, s
 		MaxAmendments:      contract.DefaultMaxAmendments,
 	}
 
-	sRep := RunVerify(ctx, sliceDir, sm)
+	sRep := RunVerifyInvocationsWith(ctx, sliceDir, sm, nil, VerifyOptions{adopted: true}).Report
 	unit.Status = sRep.Status
 	unit.Gates = sRep.Gates
 	unit.Diagnostics = sRep.Diagnostics
@@ -1191,7 +1258,15 @@ func runAdoptedFuzz(ctx context.Context, workDir, hostDir string, baseEnv []stri
 	}
 
 	fRep.Summary = fmt.Sprintf("fuzz passed: %d runs, 0 crashes (delta=%+d)", fRep.Runs, diff.DeltaCrashes)
-	return fRep, diag.GateResult{Name: "adopt-fuzz", Status: diag.StatusPass, DurationMs: dur, Summary: fRep.Summary}, nil, true
+	// CP 9.13i: a library fuzzer counts its runs, and another harness holds the
+	// sanitizer that would have stopped it.
+	var ran []string
+	item := "harness " + normHarness
+	if fRep.Runs > 0 && sanitizerMissing("asan_ubsan", fuzzBin) == nil {
+		ran = []string{item}
+	}
+	gate, diags := Shown(diag.GateResult{Name: "adopt-fuzz", DurationMs: dur, Summary: fRep.Summary}, []string{item}, ran, "")
+	return fRep, gate, diags, gate.Status == diag.StatusPass
 }
 
 func resolveFuzzHarnessFiles(workDir, cleanRel string) ([]string, error) {
@@ -1377,13 +1452,26 @@ func adoptAppendUnique(list []string, item string) []string {
 	return append(list, item)
 }
 
+var assignmentRe = regexp.MustCompile(`^[A-Za-z_]\w*=`)
+
+// inferTargetBinaryRel is the program that test_cmd starts: its first word,
+// after any NAME=value and `cd <folder> &&`.
 func inferTargetBinaryRel(testCmd string) string {
 	toks, err := splitShellCommand(testCmd)
-	if err == nil && len(toks) > 0 {
-		first := toks[0]
+	if err != nil {
+		return "a.out"
+	}
+	dir := ""
+	for len(toks) > 0 && assignmentRe.MatchString(toks[0]) {
+		toks = toks[1:]
+	}
+	if len(toks) > 3 && toks[0] == "cd" && toks[2] == "&&" && !filepath.IsAbs(toks[1]) {
+		dir, toks = toks[1], toks[3:]
+	}
+	if len(toks) > 0 {
+		first := strings.TrimSuffix(toks[0], ";")
 		if strings.HasPrefix(first, "./") || (strings.Contains(first, "/") && !filepath.IsAbs(first)) {
-			clean := filepath.Clean(first)
-			if clean != "." && !strings.HasPrefix(clean, "..") {
+			if clean := filepath.Join(dir, first); clean != "." && !strings.HasPrefix(clean, "..") {
 				return clean
 			}
 		}
@@ -1460,6 +1548,34 @@ func tuHasMain(path string) bool {
 		return false
 	}
 	return mainDefRe.Match(b)
+}
+
+// sanitizedRunMark builds an object that leaves the file "ran" in dir when the
+// program that holds it starts (CP 9.13i): a test_cmd that builds the program
+// anew, or runs none, says nothing about the sanitizers. It also gives UBSan the
+// file for its reports: beside ASan, GCC's UBSan reads no log_path.
+func sanitizedRunMark(ctx context.Context, env []string, dir string) (string, error) {
+	src, obj := filepath.Join(dir, "mark.c"), filepath.Join(dir, "mark.o")
+	text := fmt.Sprintf(`#include <dlfcn.h>
+#include <stdio.h>
+static void __attribute__((constructor)) mark(void)
+{
+    void *lib = dlopen("libubsan.so.1", RTLD_NOW | RTLD_NOLOAD);
+    void (*report)(const char *) = lib ? (void (*)(const char *))dlsym(lib, "__sanitizer_set_report_path") : NULL;
+    FILE *f;
+    if (lib && !report) { return; }
+    if (report) { report(%q); }
+    f = fopen(%q, "a");
+    if (f) { fclose(f); }
+}
+`, filepath.Join(dir, "report.ubsan"), filepath.Join(dir, "ran"))
+	if err := os.WriteFile(src, []byte(text), 0o600); err != nil {
+		return "", err
+	}
+	if res := runCmd(ctx, CompileTimeout, env, dir, "gcc", "-c", src, "-o", obj); res.ExitCode != 0 {
+		return "", fmt.Errorf("gcc %s on the mark that shows that the program ran: %s", res.how(), trimAdoptOutput(res.Stdout, res.Stderr))
+	}
+	return obj, nil
 }
 
 func mergeAdoptEnv(base []string, extra map[string]string) []string {
@@ -1658,6 +1774,18 @@ func adoptFail(rep AdoptReport, gate, ruleID, file, msg string) AdoptReport {
 	rep.Gates = append(rep.Gates, diag.GateResult{Name: gate, Status: diag.StatusFail, Summary: msg})
 	rep.Diagnostics = append(rep.Diagnostics, adoptDiag(gate, "tartarus-runner", ruleID, file, msg))
 	return finalizeAdoptReport(rep)
+}
+
+// shown adds a stage: want is what it has to look at, seen what it did, and
+// lost why something is missing. It says whether the stage passed (CP 9.13i).
+func (r *AdoptReport) shown(g diag.GateResult, want, seen, lost []string) bool {
+	if g.Status == "" {
+		g.Status = statusRan
+	}
+	out := planOf(want, "the project has no C file").concluded(g.Name, func() gateOutput { return gateOutput{Gate: g, seen: seen, lost: lost} })
+	r.Gates = append(r.Gates, out.Gate)
+	r.Diagnostics = append(r.Diagnostics, out.Diags...)
+	return out.Gate.Status == diag.StatusPass
 }
 
 func finalizeAdoptReport(rep AdoptReport) AdoptReport {

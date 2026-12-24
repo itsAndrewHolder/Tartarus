@@ -62,15 +62,18 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	if m == nil || m.ExecOracle == nil {
 		return gateOutput{}, false
 	}
-	cfg := m.ExecOracle
+	return settled(execOracleGateName, sliceDir, m, func() gateOutput { return runExecOracleCases(ctx, sliceDir, m.ExecOracle) }), true
+}
+
+func runExecOracleCases(ctx context.Context, sliceDir string, cfg *contract.ExecOracle) gateOutput {
 
 	start := time.Now()
-	gate := diag.GateResult{Name: execOracleGateName, Status: diag.StatusPass}
+	gate := diag.GateResult{Name: execOracleGateName, Status: statusRan}
 
 	// runFail builds a failing gate plus a T-L0-EXEC-ORACLE-RUN diagnostic: the
 	// corpus or a command could not be executed at all (timeout, start failure,
 	// unusable case directory). That is never a behavioural difference.
-	runFail := func(file string, format string, args ...any) (gateOutput, bool) {
+	runFail := func(file string, format string, args ...any) gateOutput {
 		gate.Status = diag.StatusFail
 		gate.Summary = "exec_oracle could not run: " + fmt.Sprintf(format, args...)
 		gate.DurationMs = time.Since(start).Milliseconds()
@@ -85,7 +88,7 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 				Message:  fmt.Sprintf(format, args...),
 				Hint:     "Every corpus case is a direct child directory of corpus_dir holding a regular args file; reference_cmd and candidate_cmd must start and finish within the exec_oracle timeout.",
 			}},
-		}, true
+		}
 	}
 
 	if strings.TrimSpace(cfg.ReferenceCmd) == "" || strings.TrimSpace(cfg.CandidateCmd) == "" {
@@ -115,6 +118,8 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	defer gateCancel()
 
 	var diags []diag.Diagnostic
+	var seen []string
+	spoke := false // some case had an answer to compare
 	matched, failed := 0, 0
 	recordRunErr := func(file, format string, args ...any) {
 		failed++
@@ -203,6 +208,11 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 				runErr = true
 				break
 			}
+			if why := neverAnswered(rr.run.ExitCode); why != "" {
+				recordRunErr(diagFile, "exec_oracle case %q: %s command %s", caseName, rr.side, why)
+				runErr = true
+				break
+			}
 			if rr.run.StdoutTruncated || rr.run.StderrTruncated {
 				recordRunErr(diagFile, "exec_oracle case %q: %s command output exceeded %d byte limit (refusing to compare truncated streams)", caseName, rr.side, execOracleMaxOutput)
 				runErr = true
@@ -243,6 +253,8 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		if refErr != candErr {
 			record("stderr", formatExecOracleStreamDiff(refErr, candErr))
 		}
+		spoke = spoke || refRun.ExitCode != 0 || strings.TrimSpace(refOut+refErr) != ""
+		seen = append(seen, "case "+caseName)
 		if caseOK {
 			matched++
 		} else {
@@ -251,6 +263,9 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 	}
 
 	gate.DurationMs = time.Since(start).Milliseconds()
+	if failed == 0 && !spoke {
+		return runFail(cfg.CorpusDir, "neither command printed anything or ended with another status than 0 in any of the %d cases, so nothing was compared", len(cases))
+	}
 	if failed > 0 {
 		gate.Status = diag.StatusFail
 		gate.Summary = fmt.Sprintf("%d of %d corpus cases differ from the reference (stdout, stderr, exit status)", failed, len(cases))
@@ -258,7 +273,21 @@ func RunExecOracle(ctx context.Context, sliceDir string, m *contract.Manifest) (
 		gate.Summary = fmt.Sprintf("%d corpus cases match the reference (stdout, stderr, exit status; normalize=%s)",
 			matched, execOracleNormalizeLabel(cfg.Normalize))
 	}
-	return gateOutput{Gate: gate, Diags: diags}, true
+	return gateOutput{Gate: gate, Diags: diags, seen: seen}
+}
+
+// neverAnswered says why a status is no answer of the command (CP 9.13i): two
+// commands that were killed, or that the shell could not start, end alike.
+func neverAnswered(status int) string {
+	switch {
+	case status < 0:
+		return "was killed by a signal"
+	case status > 128 && status <= 128+64: // as the shell reports it
+		return fmt.Sprintf("was killed by signal %d (status %d)", status-128, status)
+	case status == 126 || status == 127:
+		return fmt.Sprintf("could not be started (status %d)", status)
+	}
+	return ""
 }
 
 // execOracleCaseDirs lists the direct child case directories of corpus_dir,

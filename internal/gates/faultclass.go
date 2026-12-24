@@ -53,7 +53,7 @@ func buildDiags(gate, tool, rule string, res cmdResult) []diag.Diagnostic {
 	}
 	d := diag.Diagnostic{
 		Gate: gate, Tool: tool, RuleID: rule,
-		Severity: "error", Message: strings.TrimSpace(res.Stderr),
+		Severity: "error", Message: res.words(res.Stderr),
 	}
 	if class != diag.FaultCompile {
 		d.FaultClass = class

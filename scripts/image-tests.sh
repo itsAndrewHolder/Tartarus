@@ -32,6 +32,7 @@ mapfile -t PKGS < <(grep -rl --include='*_test.go' 'TARTARUS_IMAGE' cmd internal
 if [ "${1:-}" = --list ]; then printf '%s\n' "${PKGS[@]}"; exit 0; fi
 
 : "${TARTARUS_IMAGE:?image-tests: set TARTARUS_IMAGE (make test-image does)}"
+printf 'image-tests: reads %s\n' "${PKGS[*]}"
 LOG=$(mktemp)
 trap 'rm -f "$LOG" "$LOG.named" "$LOG.named2"' EXIT
 rc=0
@@ -42,6 +43,11 @@ go test -v -count=1 -timeout 30m ./internal/gates -run "^(${BY_NAME// /|})\$" >"
 # CP 7.12a: the parallel L5 merge under the race detector.
 go test -race -v -count=1 -timeout 15m ./internal/gates -run '^TestL5ParallelMatchesSerial$' >"$LOG.named2" 2>&1 || { cat "$LOG.named2"; echo "image-tests: the race-detector run failed" >&2; exit 1; }
 bad=0
+# A package whose tests all left ends "ok ... [no tests to run]".
+for p in "${PKGS[@]}"; do
+	{ grep -qE -- "^ok[[:space:]]+[^[:space:]]*${p#./}[[:space:]]+[0-9.]+s" "$LOG" && ! grep -qE -- "^ok[[:space:]]+[^[:space:]]*${p#./}[[:space:]].*no tests to run" "$LOG"; } ||
+		{ echo "image-tests: no test of $p ran" >&2; bad=1; }
+done
 # A name that matches no test, and a test that skips, both exit 0.
 for name in $BY_NAME TestL5ParallelMatchesSerial; do
 	grep -qE -- "^--- PASS: $name " "$LOG.named" "$LOG.named2" || { echo "image-tests: $name did not run and pass" >&2; bad=1; }
@@ -68,4 +74,4 @@ if grep -hE -- '--- SKIP: ' "$LOG.named" "$LOG.named2" >&2; then
 	bad=1
 fi
 [ "$bad" -eq 0 ] || exit 1
-echo "image-tests: ${#PKGS[@]} packages passed, no unlisted skip"
+echo "image-tests: ${#PKGS[@]} packages passed, $(grep -cE '^--- PASS: ' "$LOG") tests and $(cat "$LOG.named" "$LOG.named2" | grep -cE '^--- PASS: ') by name, no unlisted skip"

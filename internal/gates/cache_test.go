@@ -31,12 +31,15 @@ func TestGateCache(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		input.Plans = testPlans("L2-dos")
 		return input, path
 	}
+	shown := testPass("L2-dos")
+	shown.DurationMs = 123
 	pass := func() VerifyCacheResponse {
 		return VerifyCacheResponse{Report: diag.Report{
 			Phase: diag.PhaseVerify, Status: diag.StatusPass,
-			Gates: []diag.GateResult{{Name: "L2-dos", Status: diag.StatusPass, DurationMs: 123}},
+			Gates: []diag.GateResult{shown},
 		}}
 	}
 
@@ -153,7 +156,7 @@ func TestGateCache(t *testing.T) {
 				}
 				check()
 				hit := check()
-				if runs != 1 || hit.Gates[0].Summary != "cached" || hit.Gates[0].DurationMs != 123 {
+				if runs != 1 || !strings.HasSuffix(hit.Gates[0].Summary, "cached") || hit.Gates[0].DurationMs != 123 {
 					t.Fatalf("warm result did not retain timing: %+v, runs=%d", hit.Gates, runs)
 				}
 				mutate(t, &in, path)

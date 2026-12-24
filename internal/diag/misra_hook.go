@@ -82,7 +82,8 @@ func FormatMisraNote(note string) string {
 // readable. It always passes: the hook is optional. The summary never
 // includes the file's content.
 func MisraTextsDoctorGate(path string) GateResult {
-	g := GateResult{Name: MisraTextsGate, Status: StatusPass, Summary: "absent (optional)"}
+	g := GateResult{Name: MisraTextsGate, Status: StatusPass, Summary: "absent (optional)",
+		Account: &Account{None: "a notice: the file is optional"}}
 	if path == "" {
 		return g
 	}

@@ -512,6 +512,12 @@ var negativeFixtures = []struct {
 	{"141_win_llp64_atomic_dep", "L4-win-llp64", "T-L4-WIN-LLP64"},
 	{"142_c11_init_depth", "L1-tartarus-lint", "T-L1-MISRA-22-14"},
 	{"143_lock_order_line", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	// CP 9.13i: ways to keep a finding out of a gate's sight.
+	{"144_private_runtime_end", "L1-no-suppress", "T-L1-RUNTIME-PRIVATE"},
+	{"145_sanitizer_off", "L1-no-suppress", "T-L1-SUPPRESSION"},
+	{"146_addon_in_slice", "L1-cppcheck-misra", "T-MISRA-7.1"},
+	{"147_untested_header_code", "L4-coverage", "T-L4-COVERAGE-FN"},
+	{"148_sanitizer_hook", "L4-msan", "T-GATE-ACCOUNT"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 

@@ -513,7 +513,8 @@ func TestCacheAudit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		passGate := diag.GateResult{Name: "L3-sparc-leon3", Status: diag.StatusPass}
+		in.Plans = testPlans("L3-sparc-leon3")
+		passGate := testPass("L3-sparc-leon3")
 		failGate := diag.GateResult{Name: "L3-sparc-leon3", Status: diag.StatusFail}
 		// The planted entry claims layer3 passed; the fresh run fails it.
 		plant := func(c GateCache) {
@@ -565,7 +566,7 @@ func TestCacheAudit(t *testing.T) {
 	t.Run("verify_run_reads_the_log", func(t *testing.T) {
 		// CP 9.13e: a fixture that must fail hides one more error in its
 		// report, so the last step of make verify-run reads the audit log.
-		in := CacheInput{Tree: "t", Image: "sha256:one"}
+		in := CacheInput{Tree: "t", Image: "sha256:one", Plans: testPlans("L3-sparc-leon3")}
 		t.Setenv(envcfg.CacheAuditEnv, "100")
 		stage := scripttest.Stage(t, "../..", "scripts/cache-audit-check.sh")
 		check := func(t *testing.T, root, percent string) (string, bool) {
@@ -588,9 +589,10 @@ func TestCacheAudit(t *testing.T) {
 			t.Run(tc.name, func(t *testing.T) {
 				root := t.TempDir()
 				c := GateCache{Dir: filepath.Join(root, "gates")}
-				c.write(Key(in, "layer3"), VerifyInvocation{Gates: []diag.GateResult{{Name: "L3-sparc-leon3", Status: diag.StatusPass}}})
+				c.write(Key(in, "layer3"), VerifyInvocation{Gates: []diag.GateResult{testPass("L3-sparc-leon3")}})
 				report, err := RunVerifyCached(ctx, c, func() (CacheInput, error) { return in, nil }, "verify", func(VerifyInvocations) (VerifyCacheResponse, error) {
-					l3 := []diag.GateResult{{Name: "L3-sparc-leon3", Status: tc.fresh}}
+					l3 := []diag.GateResult{testPass("L3-sparc-leon3")}
+					l3[0].Status = tc.fresh
 					return VerifyCacheResponse{
 						Report:      diag.Report{Phase: diag.PhaseVerify, Slice: "must_fail", Status: diag.StatusFail, Gates: append([]diag.GateResult{{Name: "L1-gcc", Status: diag.StatusFail}}, l3...)},
 						Invocations: VerifyInvocations{"layer3": {Gates: l3, Stack: tc.stack, Traces: tc.traces}},
@@ -639,8 +641,8 @@ func TestCacheAudit(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		l1 := diag.GateResult{Name: "L1-gcc", Status: diag.StatusPass}
-		l3 := diag.GateResult{Name: "L3-sparc-leon3", Status: diag.StatusPass}
+		in.Plans = testPlans("L1-gcc", "L3-sparc-leon3")
+		l1, l3 := testPass("L1-gcc"), testPass("L3-sparc-leon3")
 		t.Setenv(envcfg.CacheAuditEnv, "100")
 		for _, tc := range []struct {
 			name  string

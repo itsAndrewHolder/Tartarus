@@ -62,6 +62,19 @@
     "summary": {
       "$ref": "#/$defs/summary"
     },
+    "not_run": {
+      "description": "CP 9.13i: gates that had something to look at in this slice and could not (a proof that the prover's front end refused, a hosted concurrent slice without a harness, assembly for another CPU), with the reason. A gate that does not apply to the slice or its tier is not listed.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["gate", "reason"],
+        "properties": {
+          "gate": {"type": "string", "minLength": 1},
+          "reason": {"type": "string", "minLength": 1}
+        }
+      }
+    },
     "gates": {
       "type": "array",
       "items": {
@@ -284,7 +297,7 @@
           }
         },
         "account": {
-          "description": "CP 9.13h: what the gate shows that it looked at: how many things its plan names and a digest over their names, or why nothing was eligible. A Layer 1 gate cannot pass without it.",
+          "description": "CP 9.13h: what the gate shows that it looked at: how many things its plan names and a digest over their names, or why nothing was eligible. No gate can pass without it (CP 9.13i); a failed gate has it when it looked at everything and has findings.",
           "type": "object",
           "additionalProperties": false,
           "required": ["items"],

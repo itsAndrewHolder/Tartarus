@@ -183,6 +183,12 @@ type GateResult struct {
 	Account *Account `json:"account,omitempty"`
 }
 
+// NotRun is a gate, or a part of one, that did not judge the slice, and why.
+type NotRun struct {
+	Gate   string `json:"gate"`
+	Reason string `json:"reason"`
+}
+
 // Account is the short form of a gate's account: how many things its plan
 // names, a digest over their names, and, with none, why nothing was eligible.
 type Account struct {
@@ -297,9 +303,12 @@ type Report struct {
 	OracleDiffLines []string        `json:"oracle_diff_lines,omitempty"`
 	Ratchet         *RatchetSummary `json:"ratchet,omitempty"`
 	Summary         *Summary        `json:"summary,omitempty"`
-	Gates           []GateResult    `json:"gates"`
-	Diagnostics     []Diagnostic    `json:"diagnostics"`
-	AssertSites     *sites.Table    `json:"assert_sites,omitempty"`
+	// NotRun (CP 9.13i) names each gate that had something to look at in this
+	// slice and could not. The gates below it did not judge that part.
+	NotRun      []NotRun     `json:"not_run,omitempty"`
+	Gates       []GateResult `json:"gates"`
+	Diagnostics []Diagnostic `json:"diagnostics"`
+	AssertSites *sites.Table `json:"assert_sites,omitempty"`
 	// ComplianceReport (CP 3.11, D2): always set by check for the contract
 	// and verify phases once the manifest loads.
 	ComplianceReport *ComplianceReport `json:"compliance_report,omitempty"`
@@ -1049,6 +1058,9 @@ func (r *Report) FormatHuman() string {
 		fmt.Fprintf(&b, " attempt=%d/%d amendments=%d/%d", r.Attempt, r.MaxRetries, r.Amendments, r.MaxAmendments)
 	}
 	b.WriteByte('\n')
+	for _, n := range r.NotRun {
+		fmt.Fprintf(&b, "  NOT RUN: %s: %s\n", n.Gate, n.Reason)
+	}
 	if c := r.ComplianceReport; c != nil && !c.Loud() {
 		fmt.Fprintf(&b, "  portable_ratio=%d%%\n", c.RatioPercent())
 	}
@@ -1424,8 +1436,7 @@ func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string, depDirs ..
 	for _, e := range parsed.Errors {
 		// Suppress informational setup/system-include notices and intentionally overridden rules.
 		if e.ID == "missingIncludeSystem" || e.ID == "misra-config" ||
-			e.ID == "unmatchedSuppression" || e.ID == "toomanyconfigs" ||
-			e.ID == "checkersReport" || e.ID == "normalCheckLevelMaxBranches" {
+			e.ID == "unmatchedSuppression" || e.ID == "checkersReport" {
 			continue
 		}
 		if IsMisraNotApplicable(e.ID) {
@@ -1472,7 +1483,9 @@ func ParseCppcheckXMLForSlice(gate, sliceDir, header, xmlData string, depDirs ..
 
 		ruleID, msg, hint := TranslateCppcheckID(e.ID, e.Msg)
 		sev := "error"
-		if e.Severity == "information" {
+		// CP 9.13i: a note that a file was not analyzed to its end is a finding.
+		if e.Severity == "information" && e.ID != "noValidConfiguration" && e.ID != "cppcheckLimit" &&
+			e.ID != "toomanyconfigs" && e.ID != "normalCheckLevelMaxBranches" {
 			continue
 		}
 		diags = append(diags, Diagnostic{

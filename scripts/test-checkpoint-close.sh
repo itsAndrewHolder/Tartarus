@@ -25,13 +25,12 @@ fail() {
     exit 1
 }
 
-# --- 0. Shell syntax check (+ shellcheck -s sh when available) ---
+# --- 0. Shell syntax check and shellcheck ---
 sh -n "$CLOSE_SH" "$SCRIPT_DIR/test-checkpoint-close.sh" \
     || fail "sh -n syntax check failed"
-if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -s sh "$CLOSE_SH" "$SCRIPT_DIR/test-checkpoint-close.sh" \
-        || fail "shellcheck -s sh failed"
-fi
+rc=0
+"$SCRIPT_DIR/shellcheck.sh" "$CLOSE_SH" "$SCRIPT_DIR/test-checkpoint-close.sh" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || fail "shellcheck.sh ended with $rc" # 3: it did not run, and said so
 
 # --- CP 8.21j: the trailing-verify gate runs the REAL scripts/trailing-verify.sh
 # against each fixture, so its stamp dir and poll interval are per-suite, under
@@ -97,13 +96,15 @@ PY
     SLEEPERS="$SLEEPERS $sleep_pid"
 }
 
-# --- Helper: commit a fixture as branch main (CP 8.11a: checkpoint-close runs
+# --- Helper: commit a fixture as a branch from main (CP 8.11a: checkpoint-close runs
 # scripts/strictness-check.sh, which compares the tree with merge-base HEAD main)
 git_base() {
+    "$SCRIPT_DIR/strictness-inputs.sh" "$1" || fail "git_base inputs $1"
     git -C "$1" init -q -b main || fail "git_base init $1"
     git -C "$1" add -A || fail "git_base add $1"
     git -C "$1" -c user.name=t -c user.email=t@example.invalid \
         -c commit.gpgsign=false commit -qm base || fail "git_base commit $1"
+    git -C "$1" checkout -q -b work || fail "git_base branch $1"
 }
 
 # --- Helper: append a card that may close (CP 9.13c) to its milestone file ---
@@ -658,7 +659,7 @@ if [ -n "$todo_pair" ]; then
         "$F12/docs/v0.4.0/checkpoints/M${live_cp%%.*}.md"; then
         rc=0
         err=$("$CLOSE_SH" "$live_cp" --next "$live_next" --root "$F12" 2>&1 >/dev/null) || rc=$?
-        [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -q "open box" \
+        { [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -q "open box"; } \
             || fail "Test 12: the live card $live_cp closed with open boxes (exit $rc): $err"
     fi
     python3 - "$F12/docs/v0.4.0/checkpoints/M${live_cp%%.*}.md" "$live_cp" <<'PY'
@@ -722,7 +723,7 @@ assert_unchanged "$F13" "$WORK/f13_snap" "Test 13"
 # Test 13b (CP 9.13h): a close that cannot refresh docs/path.md closes nothing
 # =============================================================================
 mkdir -p "$WORK/s"
-cp -r "$(dirname "$CLOSE_SH")" "$WORK/s/scripts"
+cp -R "$(dirname "$CLOSE_SH")" "$WORK/s/scripts"
 printf '#!/bin/sh\necho "no table" >&2\nexit 1\n' >"$WORK/s/scripts/plan-coherence.sh"
 F13B="$WORK/f13b"
 make_fixture "$F13B"
@@ -1001,6 +1002,7 @@ card_refused all-open 't = t.replace("- [x]", "- [ ]", 2)' "CP 7.1 has 2 open bo
 card_refused no-box 't = t.replace("- [x]", "-", 2)' "CP 7.1 has no ticked box"
 card_refused no-evidence 't = t.replace("**Evidence.** Proven by a test.", "Proven by a test.", 1)' 'has no "**Evidence.**" paragraph'
 card_refused empty-evidence 't = t.replace("**Evidence.** Proven by a test.", "**Evidence.**", 1)' 'has no "**Evidence.**" paragraph'
+# shellcheck disable=SC2016
 card_refused fenced-evidence 't = t.replace("**Evidence.** Proven by a test.", "```text\n**Evidence.** Proven by a test.\n```", 1)' 'has no "**Evidence.**" paragraph'
 card_refused no-card 't = t.replace("### CP 7.1:", "### CP 7.1b:", 1)' "has no card for CP 7.1"
 card_refused two-cards 't = t.replace("### CP 7.2:", "### CP 7.1:", 1)' "a second card for CP 7.1"

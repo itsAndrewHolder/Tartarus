@@ -22,6 +22,12 @@ func TestDOS16FallbackRule(t *testing.T) {
 		"Error! E2020: segment _DATA exceeds 64K":                                                                                    true,
 		"Error! E1098: 'buf' object size too large":                                                                                  true,
 		"Error! E2030: multiple starting addresses found":                                                                            false,
+		// CP 9.13i: words in the name of a file or of a symbol say nothing.
+		"/tmp/x/segment_tree/segment_tree.c(9): Warning! W106: Constant out of range - truncated":          false,
+		"segment.c(9): Error! E1011: Symbol 'object size' has not been declared":                           false,
+		"too large/a.c(9): Error! E1009: Expecting ';' but found 'dgroup'":                                 false,
+		"/tmp/x/a.c(9): Error! E1011: Symbol segment_64k has not been declared":                            false,
+		"segment_tree.obj(/tmp/segment_tree.c): Error! E2021: size of segment _DATA exceeds 64k by 1 byte": true,
 	} {
 		if got := is16BitOverflowOr64BitErr(msg); got != want {
 			t.Errorf("fallback(%q) = %v, want %v", msg, got, want)

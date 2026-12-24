@@ -212,8 +212,8 @@ func TestRunSpillHost(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
 			out := RunSpill(ctx, dir, t.TempDir(), m)
-			if out.Gate.Status != diag.StatusPass {
-				t.Fatalf("%s: %+v\n%+v", s, out.Gate, out.Diags)
+			if out.Gate.Status != statusRan || len(out.seen) == 0 || len(out.lost) != 0 {
+				t.Fatalf("%s: %+v\n%+v, seen %v, lost %v", s, out.Gate, out.Diags, out.seen, out.lost)
 			}
 			if !strings.HasPrefix(out.Gate.Summary, "11 runs match the all-resident trace") {
 				t.Errorf("summary %q", out.Gate.Summary)

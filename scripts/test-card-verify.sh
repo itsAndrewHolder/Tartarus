@@ -25,12 +25,12 @@ fail() {
 
 command -v python3 >/dev/null 2>&1 || fail "python3 is required for test-card-verify.sh"
 
-# 0. Syntax checks on both scripts (plus shellcheck if available).
+# 0. Syntax checks on both scripts and shellcheck.
 sh -n "$CV" || fail "sh -n failed on $CV"
 sh -n "$0" || fail "sh -n failed on $0"
-if command -v shellcheck >/dev/null 2>&1; then
-    shellcheck -s sh "$CV" "$0" || fail "shellcheck failed"
-fi
+rc=0
+"$SCRIPT_DIR/shellcheck.sh" "$CV" "$0" || rc=$?
+[ "$rc" -eq 0 ] || [ "$rc" -eq 3 ] || fail "shellcheck.sh ended with $rc" # 3: it did not run, and said so
 
 # Helpers to capture stdout, stderr, and exit code without losing lines.
 RC=0

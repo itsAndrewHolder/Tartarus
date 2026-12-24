@@ -118,12 +118,15 @@ func testFileName(p testProgram) string {
 
 // mergeProgramOutputs folds one gate's per-program results into one. The
 // one result of a one-program slice is returned unchanged; a lone labelled
-// program (one of several tests, the only one this lane selects) is named. With none (no test selected on the lane)
-// the gate is skipped. Otherwise the gate fails if any program failed (its
-// diagnostics are prefixed with the program's name, and the first failure
-// gives the run class), is skipped only if every program was skipped, and
-// passes otherwise; the first result's provenance and sizes are kept.
+// program (one of several tests, the only one this lane selects) is named.
+// Otherwise the gate fails if any program failed (its diagnostics are prefixed
+// with the program's name, and the first failure gives the run class); the
+// first result's provenance and sizes are kept. A lane without a program has an
+// idle plan and does not come here.
 func mergeProgramOutputs(gate string, progs []testProgram, outs []gateOutput) gateOutput {
+	if len(outs) == 0 {
+		return gateOutput{Gate: diag.GateResult{Name: gate, Status: statusRan}}
+	}
 	if len(outs) == 1 {
 		if progs[0].label == "" {
 			return outs[0] // a one-program slice reports exactly as before
@@ -141,16 +144,14 @@ func mergeProgramOutputs(gate string, progs []testProgram, outs []gateOutput) ga
 		}
 		return o
 	}
-	if len(outs) == 0 {
-		return gateOutput{Gate: diag.GateResult{Name: gate, Status: diag.StatusSkipped,
-			Summary: "skipped (no test program selected on this lane)"}}
-	}
 	merged := gateOutput{Gate: outs[0].Gate}
 	merged.Gate.DurationMs = 0
-	var failed, passed, skipped []string
+	var failed, rest []string
 	for i, o := range outs {
 		name := progName(progs[i], i)
 		merged.Gate.DurationMs += o.Gate.DurationMs
+		merged.seen = append(merged.seen, o.seen...)
+		merged.lost = append(merged.lost, o.lost...)
 		for _, d := range o.Diags {
 			d.Message = "[" + name + "] " + d.Message
 			merged.Diags = append(merged.Diags, d)
@@ -159,28 +160,20 @@ func mergeProgramOutputs(gate string, progs []testProgram, outs []gateOutput) ga
 		if o.Gate.Summary != "" {
 			line += ": " + o.Gate.Summary
 		}
-		switch o.Gate.Status {
-		case diag.StatusFail:
-			if merged.RunClass == "" {
-				merged.RunClass = o.RunClass
-			}
-			failed = append(failed, line)
-		case diag.StatusSkipped:
-			skipped = append(skipped, line)
-		default:
-			passed = append(passed, line)
+		if o.Gate.Status != diag.StatusFail {
+			rest = append(rest, line)
+			continue
 		}
+		if merged.RunClass == "" {
+			merged.RunClass = o.RunClass
+		}
+		failed = append(failed, line)
 	}
-	switch {
-	case len(failed) > 0:
+	merged.Gate.Status = statusRan
+	merged.Gate.Summary = fmt.Sprintf("%d test programs: %s", len(outs), strings.Join(rest, "; "))
+	if len(failed) > 0 {
 		merged.Gate.Status = diag.StatusFail
 		merged.Gate.Summary = fmt.Sprintf("%d of %d test programs failed: %s", len(failed), len(outs), strings.Join(failed, "; "))
-	case len(passed) == 0:
-		merged.Gate.Status = diag.StatusSkipped
-		merged.Gate.Summary = strings.Join(skipped, "; ")
-	default:
-		merged.Gate.Status = diag.StatusPass
-		merged.Gate.Summary = fmt.Sprintf("%d test programs: %s", len(outs), strings.Join(append(passed, skipped...), "; "))
 	}
 	return merged
 }

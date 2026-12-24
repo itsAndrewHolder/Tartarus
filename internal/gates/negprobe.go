@@ -2,6 +2,7 @@ package gates
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -25,7 +26,8 @@ func runNegativeProbes(ctx context.Context, sliceDir, tmpDir string, incArgs, pr
 		byGate[p.Gate] = p
 	}
 	compliance := m.EffectiveCompliance()
-	gr := diag.GateResult{Name: NegProbeGate, Status: diag.StatusPass}
+	gr := diag.GateResult{Name: NegProbeGate, Status: statusRan}
+	var seen []string
 	var ds []diag.Diagnostic
 	caught, failed, skipped, advisory := 0, 0, 0, 0
 	for _, np := range m.NegativeProbes {
@@ -56,6 +58,7 @@ func runNegativeProbes(ctx context.Context, sliceDir, tmpDir string, incArgs, pr
 			continue
 		}
 		prof.RecordTrace = false
+		prof.Probe = true
 		prof.Sizes = nil // the budget caps the slice's program, never a faulty one (CP 9.13c)
 		dir, err := os.MkdirTemp(tmpDir, "negprobe-*")
 		if err != nil {
@@ -75,7 +78,7 @@ func runNegativeProbes(ctx context.Context, sliceDir, tmpDir string, incArgs, pr
 
 		var d diag.Diagnostic
 		switch {
-		case out.Gate.Status == diag.StatusPass:
+		case out.Gate.Status == statusRan:
 			run.Outcome = diag.ProbeBlind
 			d = diag.Diagnostic{
 				RuleID: "T-L4-NEGPROBE-PASSED",
@@ -91,6 +94,7 @@ func runNegativeProbes(ctx context.Context, sliceDir, tmpDir string, incArgs, pr
 			}
 		default:
 			run.Outcome = diag.ProbeCaught
+			seen = append(seen, "probe "+np.ID)
 			caught++
 		}
 		gr.NegativeProbes = append(gr.NegativeProbes, run)
@@ -118,7 +122,24 @@ func runNegativeProbes(ctx context.Context, sliceDir, tmpDir string, incArgs, pr
 	if advisory > 0 {
 		gr.Summary += fmt.Sprintf(" (%d failure(s) on gates advisory for %s, reported as warnings)", advisory, compliance)
 	}
-	return gateOutput{Gate: gr, Diags: ds}
+	return gateOutput{Gate: gr, Diags: ds, seen: seen}
+}
+
+// withProbeExit tells the sanitizers of a probe's run to end it with an exit
+// code that follows from the linked program, which cannot know it. The stored
+// run of the same program has the same code.
+func withProbeExit(env []string, bin string) ([]string, int) {
+	raw, _ := os.ReadFile(bin) // a program that is not there does not run either
+	sum := sha256.Sum256(raw)
+	code := 80 + int(sum[0])%40
+	out := make([]string, 0, len(env))
+	for _, e := range env {
+		if k, _, ok := strings.Cut(e, "="); ok && strings.HasSuffix(k, "SAN_OPTIONS") {
+			e += fmt.Sprintf(":exitcode=%d", code)
+		}
+		out = append(out, e)
+	}
+	return out, code
 }
 
 // firstMessage returns " Gate output: <first line>" for context, or "".

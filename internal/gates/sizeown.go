@@ -35,31 +35,36 @@ func ownSourcePaths(sliceDir string, m *contract.Manifest, lane string) []string
 	return out
 }
 
+// sizeLaneGates are the gates that build what L4-size measures on a lane.
+var sizeLaneGates = map[string]string{
+	lanes.LaneX8664GCC:        "L4-gcc-O2",
+	lanes.LaneX8664Clang:      "L4-clang-O2",
+	lanes.LaneX8664Musl:       "L4-musl",
+	lanes.LaneDOS16:           dosGate,
+	lanes.LaneLeon3Bare:       "L3-sparc-leon3",
+	lanes.LaneSPARCUser:       "L3-sparc-user",
+	lanes.LaneSPARC64User:     sparc64UserGate,
+	lanes.LaneWinLLP64MinGW:   lanes.GateWinLLP64,
+	lanes.LaneWinLLP64ClangCL: lanes.GateWinLLP64,
+}
+
 // SizeLanes are the lanes L4-size must have a row for: the lanes the gate is
-// registered for, less those the slice has no program on. DOS has one row:
-// dos16, or dos32 for a program that does not fit 16 bits.
+// registered for, less those whose own gate has nothing to build (CP 9.13i:
+// the tier, a quarantined slice, no test program, no assembly for that CPU).
+// DOS has one row: dos16, or dos32 for a program that does not fit 16 bits.
 func SizeLanes(sliceDir string, m *contract.Manifest, sdk bool) []string {
+	planners := lanePlanners(sliceDir, m, sdk)
 	var out []string
 	for _, lane := range lanes.ForGate(sizeGate, sdk) {
-		switch lane {
-		case lanes.LaneDOS16:
-			if dosSkippedForConcurrentHosted(m) || hasAsm(m) && len(laneAsmPaths(sliceDir, m, lane)) == 0 && !hasLaneCBackend(m, lane) {
-				continue
-			}
-		case lanes.LaneDOS32:
+		if lane == lanes.LaneDOS32 {
 			continue // the DOS row above
-		case lanes.LaneLeon3Bare:
-			if m.Env != "freestanding" {
-				continue
-			}
-		case lanes.LaneSPARCUser, lanes.LaneSPARC64User:
-			if m.Env == "freestanding" {
-				continue
-			}
-		case lanes.LaneWinLLP64MinGW, lanes.LaneWinLLP64ClangCL:
-			if windowsHasNoSource(sliceDir, m) {
-				continue
-			}
+		}
+		plan, ok := planners[sizeLaneGates[lane]]
+		if !ok || plan().idle {
+			continue
+		}
+		if lane == lanes.LaneWinLLP64ClangCL && len(sliceSourcePaths(sliceDir, m, lane)) == 0 {
+			continue // it compiles the sources and no test
 		}
 		out = append(out, lane)
 	}

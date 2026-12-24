@@ -258,7 +258,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13i | Make every gate, lane, proof and script show what it looked at | E1 | `v0.4.1.guards` | no gate is left that can pass without showing what it looked at |
 | 9.13j | Repair the 13 cores whose code and header disagree | E2 | `v0.5.1.cores` | a core does what each sentence of its header says |
 | 9.13k | Add 64-bit handles to `t_pool` and `t_list` | E2 | `olympos-poc.memory` | a pool runs for years, and no handle is ever used twice |
 | 9.13l | Prove by itself every function a harness can be generated for | E1 | `v0.4.1.guards` | a slice whose author wrote no proof is still asked about every input |
@@ -342,3 +341,41 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | 14.9 | Run the README commands verbatim in CI | E10 | `v0.4.1.release` | a release installs with the commands it prints |
 | 14.10 | Sync EverOS and run the release walkthrough | E1 | `v0.4.1.release` | the release walkthrough |
 | 14.11 | Re-run the full `check-all`, then tag and push `v0.4.0` after the go-ahead | E1 | `v0.4.1.release` | the tag |
+
+## Lanes, gates and moved cards after v0.4.1
+
+Read this list at every close: what stands here waits for a later release, and nothing else says so.
+
+| Item | Card | What | Release | Decided by |
+| :- | :- | :- | :- | :- |
+| `check:refinement` |  | S5(d): refinement-only contract changes from the freeze | v0.5.1 | `cp821g-P10`: S5 unverified-path rule, S7 Kampe-tax test, R1 owned compiler role, R2 caller preconditions ([source](research/cp8.21g-plan-coherence_decisions.md)) |
+| `lane:ebpf` |  | the kernel's verifier as a second judge of our proofs; whether it is worth it is asked at the v0.5.1 grill-me | v0.5.1 | `ebpf-with-horkos`: eBPF is asked at the v0.5.1 grill-me ([source](v0.4.1/grill_me_questions_decisions.md)) |
+| `example:gpu-map` | 13.5 | Build `examples/gpu_map` | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `example:hpc-fir-filter` | 13.1 | Build `examples/hpc_fir_filter` (scalar, SIMD `.S`, NEON, `t_threads`) | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `gate:L0-reproducible` |  | a release built twice is the same, bit for bit | v0.6.x | `rev9-reproducible`: L0-reproducible covers the C slices and the seed path, in v0.6.0 / v0.6.1 ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:L1-kt-opencl` | 12.28 | Add the `L1-kt-opencl` OpenCL C validity check for map-lane kernels | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `gate:L3-kernel-y2038` |  | system calls and times after 2038 on 32-bit kernels | v0.6.x | `rev9-v041`: Rev 9 v0.4.1 placements: kept-in-v0.6.x items with covering catchers; additions ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:L4-accel-diff` | 12.23 | the triage hpc_accel, held to a plain C89 reference | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `gate:L4-faultsweep` |  | the N-th allocation, file or process call fails, for every N | v0.6.x | `rev9-faultsweep`: the fault sweeps cover the C slices and the prover, in v0.6.0 / v0.6.1 ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:L5-weak-mm` |  | memory order of ARM64, RISC-V and POWER, which x86 hides | v0.6.x | `rev9-v041`: Rev 9 v0.4.1 placements: kept-in-v0.6.x items with covering catchers; additions ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:spirv-val` | 12.29 | SPIR-V from the kernel subset, judged by spirv-val | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `gate:wasm-second-interpreter` | 12.2 | a second interpreter tells a fault of the first from one of the slice | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `lane:L2-x86-bare16` |  | 16-bit x86 without DOS; the boot takes 0.10 s | v0.6.x | `bare16-later`: L2-x86-bare16 stays in v0.6.x ([source](v0.4.1/grill_me_questions_decisions.md)) |
+| `lane:L4-wasm32` | 12.1 | Add the `L4-wasm32` lane (lane record) | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `lane:gpu-opencl` | 12.30 | kernels run on a real GPU, for those who have one | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `lane:neon-accel` | 12.25 | hpc_accel with NEON under qemu-aarch64 | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `library:cuda-wrapper` | 12.32 | Add the CUDA/NVRTC wrapper in `hpc_accel` (ledger entry, scalar-reference diff) | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `library:opencl-wrapper` | 12.31 | Add the OpenCL wrapper in `hpc_accel` (ledger entry, scalar-reference diff) | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `library:simd-kernels` | 12.24 | hand-written SIMD kernels as Tier 0 | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `library:t_os-mpi` | 12.26 | the MPI adapter of t_os | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `tool:audit-ai-trace` | 8.43 | the report of which code an agent wrote | v0.6.x | `rev83-Q6`: audit --tiers and audit --ai-trace (CP 8.42, 8.43) move past v0.6.0 ([source](v0.4.0/STATE.md)) |
+| `tool:audit-tiers` | 8.42 | the report of tiers and of what one tier spreads to another | v0.6.x | `rev83-Q6`: audit --tiers and audit --ai-trace (CP 8.42, 8.43) move past v0.6.0 ([source](v0.4.0/STATE.md)) |
+| `tool:export-wasm` | 12.3 | Add `export --wasm` | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `tool:gen-kernel` | 12.27 | the GPU kernel subset and its generator | v0.6.x | `rev83-Q2`: 18 breadth cards (WASM, user-mode lanes, HPC/GPU) to wave 2 ([source](v0.4.0/STATE.md)) |
+| `gate:L0-export-parity` |  | what is exported behaves as the slice that was verified | v0.7.0 | `rev9-crucible`: all four gates of v0.7.0 stay there; their subject is the C slices and the seed path, then user slices ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:L4-crash` |  | a crash at any point leaves the saved state whole | v0.7.0 | `rev9-crucible`: all four gates of v0.7.0 stay there; their subject is the C slices and the seed path, then user slices ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:L4-mcdc` |  | every condition alone decides an outcome in some test, on what is exported | v0.7.0 | `rev9-crucible`: all four gates of v0.7.0 stay there; their subject is the C slices and the seed path, then user slices ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:L4-objequiv` |  | the builds of GCC and Clang at every level do the same | v0.7.0 | `closure-gates-2026-12-13`: bug-class closure gates table ([source](roadmap.md)) |
+| `gate:L0-test-provenance` |  | who wrote a test, and from what | v0.8.0 | `rev9-firewall`: test provenance, tautology detection and the other checks of v0.8.0 stay there ([source](research/path-to-ambrosia_decisions.md)) |
+| `gate:T-L4-TAUTOLOGY` |  | a test that cannot fail | v0.8.0 | `rev9-firewall`: test provenance, tautology detection and the other checks of v0.8.0 stay there ([source](research/path-to-ambrosia_decisions.md)) |
+| `lane:L3-xtensa` |  | Xtensa: register windows, code in flash or in RAM | c-mastery-gate | **no ruling** |

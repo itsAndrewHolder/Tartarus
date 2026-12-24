@@ -63,6 +63,5 @@ func runDoctorKernelABI(ctx context.Context) (diag.GateResult, []diag.Diagnostic
 	if len(bad) > 0 {
 		return fail(strings.Join(bad, "\n"))
 	}
-	return diag.GateResult{Name: gateName, Status: diag.StatusPass, DurationMs: time.Since(start).Milliseconds(),
-		Summary: fmt.Sprintf("%d kernel ABI constants match the image on %d kernel rows", gen.KernelABICount(), len(rows))}, nil
+	return probed(gateName, start, fmt.Sprintf("%d kernel ABI constants match the image on %d kernel rows", gen.KernelABICount(), len(rows))), nil
 }

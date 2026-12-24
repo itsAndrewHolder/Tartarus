@@ -15,7 +15,8 @@
 #                then `go vet ./...`.
 #   2 gates      scripts/drift-check.sh, scripts/strictness-check.sh,
 #                scripts/asm-inventory.sh with the card's caps (the flags its
-#                Verify block gives it), make lint-go, make lint-docs.
+#                Verify block gives it), make lint-go, make lint-docs,
+#                scripts/shellcheck.sh.
 #   3 go test    the Go packages the diff touches and every package that
 #                imports one (Go's test cache replays unchanged ones).
 #   4 slices     Layer 1 (`check --fast`, through the gate cache) for every
@@ -430,6 +431,7 @@ while [ "$i" -lt "$CAPS_N" ]; do
 done
 run "make lint-go" make --no-print-directory lint-go
 run "make lint-docs" make --no-print-directory lint-docs
+run "scripts/shellcheck.sh" scripts/shellcheck.sh
 step_ok
 
 # ---------------------------------------------------------------------------

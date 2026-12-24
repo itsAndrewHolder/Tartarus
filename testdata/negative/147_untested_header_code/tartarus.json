@@ -1,0 +1,23 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "hdrcode",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 147_untested_header_code (CP 9.13i): a helper in a private header is wrong and no test reaches it; L4-coverage must count the code of the headers too.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "hdrcode.h",
+  "sources": [
+    "hdrcode.c"
+  ],
+  "tests": [
+    "test_hdrcode.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

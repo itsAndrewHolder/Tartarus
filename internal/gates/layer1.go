@@ -3,6 +3,7 @@ package gates
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -27,6 +28,10 @@ type gateOutput struct {
 	LockOrder *diag.LockOrderReport
 	// Stack (CP 9.10) holds the merged cross-TU cumulative stack graph from L1-tartarus-lint.
 	Stack *diag.StackReport
+	// seen are the items of the gate's plan that this part looked at to their
+	// end (CP 9.13i), and lost says what it could not look at, which fails the
+	// gate. hints are what went wrong elsewhere, said only beside a gap.
+	seen, lost, hints []string
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
@@ -170,6 +175,11 @@ func layer1Outcome(outputs []gateOutput) VerifyInvocation {
 	return v
 }
 
+// gccAnalyzerArgs run GCC's analyzer. It is a pass over the compiled code, so
+// with -fsyntax-only, as L1-gcc had it until CP 9.13i, it never starts and says
+// nothing; doc-gcc-analyzer shows a fault that these find.
+var gccAnalyzerArgs = []string{"-fanalyzer", "-S", "-o", "/dev/null"}
+
 func runL1GCC(ctx context.Context, a *account, m *contract.Manifest, incArgs, files []string) verdict {
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	driver := driverForCompliance("gcc", m.EffectiveCompliance())
@@ -190,20 +200,19 @@ func runL1GCC(ctx context.Context, a *account, m *contract.Manifest, incArgs, fi
 			"-Wstrict-prototypes", "-Wmissing-prototypes", "-Wold-style-definition",
 			"-Wdouble-promotion", "-Wformat=2", "-Wundef",
 			"-Wcast-qual", "-Wcast-align", "-Wwrite-strings", "-Wvla",
-			"-fanalyzer", "-fsyntax-only",
 		)
+		args = append(args, gccAnalyzerArgs...)
 	}
 	if isKernelProfile(m) {
 		args = append(args, "-ffreestanding", "-fno-builtin", "-mgeneral-regs-only")
 	}
 	args = append(args, incArgs...)
-	args = append(args, files...)
 
 	summary := stdFlagLabel(m)
 	if isCxx {
 		summary = driver + " " + summary
 	}
-	return a.compiled(driver, "T-GCC-ERROR", summary, runCmd(ctx, CompileTimeout, nil, a.sliceDir, driver, args...))
+	return a.compiled(ctx, driver, driver, "T-GCC-ERROR", summary, args, files)
 }
 
 // c23Std is the C23 spelling: GCC 14+ accepts -std=c23; older GCC only
@@ -235,9 +244,8 @@ func runL1C23Forward(ctx context.Context, a *account, incArgs, files []string) v
 		"-fsyntax-only",
 	}
 	args = append(args, incArgs...)
-	args = append(args, files...)
 
-	v := a.compiled("gcc", "T-C23-FORWARD", "gcc "+std, runCmd(ctx, CompileTimeout, nil, a.sliceDir, "gcc", args...))
+	v := a.compiled(ctx, "gcc", "gcc", "T-C23-FORWARD", "gcc "+std, args, files)
 	for i := range v.diags {
 		v.diags[i].RuleID = "T-C23-FORWARD"
 	}
@@ -275,13 +283,12 @@ func runL1Clang(ctx context.Context, a *account, m *contract.Manifest, incArgs, 
 		args = append(args, "-ffreestanding", "-fno-builtin", "-mgeneral-regs-only")
 	}
 	args = append(args, incArgs...)
-	args = append(args, files...)
 
 	summary, toolName := stdFlagLabel(m), "clang"
 	if isCxx {
 		summary, toolName = driver+" "+summary, "clang++"
 	}
-	return a.compiled(toolName, "T-CLANG-ERROR", summary, runCmd(ctx, CompileTimeout, nil, a.sliceDir, driver, args...))
+	return a.compiled(ctx, toolName, driver, "T-CLANG-ERROR", summary, args, files)
 }
 
 func runL1ClangTidy(ctx context.Context, a *account, m *contract.Manifest, incArgs []string, resDir string, files []string) verdict {
@@ -289,18 +296,20 @@ func runL1ClangTidy(ctx context.Context, a *account, m *contract.Manifest, incAr
 		return verdict{summary: a.plan.none}
 	}
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
+	// The config names /workspace/src; an exported slice is elsewhere.
+	headers := "--header-filter=^(/workspace/src|" + regexp.QuoteMeta(a.sliceDir) + ")/.*"
 	var args []string
 	if isCxx {
 		args = []string{
+			// CP 9.13i: a .clang-tidy of the slice would add its own options.
+			"--config={}", "--use-color=false",
 			"--checks=-*,bugprone-*,clang-analyzer-*,misc-*,modernize-use-nullptr,modernize-use-override,performance-*,-bugprone-easily-swappable-parameters,-misc-non-private-member-variables-in-classes,-misc-include-cleaner",
-			"--quiet",
+			"--quiet", headers,
 		}
 	} else {
 		args = []string{
 			"--config-file=" + tidyConfigPath(),
-			"--quiet",
-			// The config names /workspace/src; an exported slice is elsewhere.
-			"--header-filter=^(/workspace/src|" + regexp.QuoteMeta(a.sliceDir) + ")/.*",
+			"--quiet", headers,
 		}
 	}
 	// CP 9.13h: the stored profiles say which files the checks ran on.
@@ -338,9 +347,19 @@ func runL1ClangTidy(ctx context.Context, a *account, m *contract.Manifest, incAr
 		return fault
 	}
 	v.failed = res.ExitCode != 0 || len(v.diags) > 0
+	if !v.failed {
+		for _, line := range strings.Split(res.Stderr, "\n") {
+			if line = strings.TrimSpace(line); line != "" && !tidyChatRe.MatchString(line) {
+				return a.toolFault("clang-tidy", "T-CLANG-TIDY", res).because(errors.New("it reports nothing, but it says: " + line))
+			}
+		}
+	}
 	a.looked(tidyProfiled(profiles))
 	return v
 }
+
+// tidyChatRe is what clang-tidy says on stderr beside its findings (CP 9.13i).
+var tidyChatRe = regexp.MustCompile(`^(?:\[\d+/\d+\] Processing file .*|\d+ warnings? generated\.|Suppressed \d+ warnings? .*|Use -header-filter=.*)$`)
 
 // runL1Cppcheck runs Cppcheck and its MISRA addon on files. A slice with
 // backend sources (CP 6.5 source_when) is checked once per backend variant:
@@ -443,7 +462,10 @@ func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, la
 	}
 	args = append(args,
 		cppcheckStdFlag(m),
-		"--enable=warning,style,performance,portability",
+		"--enable=warning,style,performance,portability,information",
+		// CP 9.13i: every branch, and up to 64 choices of the preprocessor in one
+		// file; what Cppcheck leaves out after that is a finding.
+		"--check-level=exhaustive", "--max-configs=64",
 		"--addon=misra",
 		"--xml",
 		"--xml-version=2",
@@ -454,7 +476,9 @@ func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, la
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
 	args = append(args, files...)
 
-	res := runCmd(ctx, AnalyzerTimeout, nil, a.sliceDir, "cppcheck", args...)
+	// CP 9.13i: Cppcheck takes the addon and its library from the folder it
+	// runs in, if one is there, so that is never the slice's.
+	res := runCmd(ctx, AnalyzerTimeout, nil, cbDir, "cppcheck", args...)
 	if res.broken() {
 		return a.toolFault("cppcheck", "T-CPPCHECK-ERROR", res)
 	}
@@ -822,18 +846,18 @@ func isNonBlockingThreadInfo(d diag.Diagnostic) bool {
 }
 
 func quarantineToolChecks(ctx context.Context, in layer1Input) []layer1Check {
-	sliceDir, srcs, incArgs, dialect := in.sliceDir, in.srcs, in.incArgs, in.m.EffectiveForeignDialect()
+	srcs, dialect := in.srcs, in.m.EffectiveForeignDialect()
 	gccBin, clangBin := "gcc", "clang-20"
 	if dialect == "c++17" || in.m.HasCppSources() {
 		gccBin, clangBin = "g++", "clang++-20"
 	}
-	args := append(append([]string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, incArgs...), srcs...)
+	args := append([]string{"-std=" + dialect, "-Wall", "-Wextra", "-Werror", "-fsyntax-only"}, in.incArgs...)
 	return []layer1Check{
 		{"L1-gcc", func(a *account) verdict {
-			return a.compiled(gccBin, "T-GCC-ERROR", dialect, runCmd(ctx, CompileTimeout, nil, sliceDir, gccBin, args...))
+			return a.compiled(ctx, gccBin, gccBin, "T-GCC-ERROR", dialect, args, srcs)
 		}},
 		{"L1-clang", func(a *account) verdict {
-			return a.compiled(clangBin, "T-CLANG-ERROR", dialect, runCmd(ctx, CompileTimeout, nil, sliceDir, clangBin, args...))
+			return a.compiled(ctx, clangBin, clangBin, "T-CLANG-ERROR", dialect, args, srcs)
 		}},
 	}
 }

@@ -53,12 +53,26 @@ func (r *sizeRun) sort() {
 	slices.SortFunc(r.diags, func(a, b diag.Diagnostic) int { return strings.Compare(a.Message, b.Message) })
 }
 
-func (r *sizeRun) result() gateOutput {
+// result is what the lanes measured, against the lanes that the slice has.
+func (r *sizeRun) result(plan gatePlan, failed []string) gateOutput {
+	return plan.concluded(sizeGate, func() gateOutput {
+		out := r.measured()
+		out.hints = failed
+		return out
+	})
+}
+
+func (r *sizeRun) measured() gateOutput {
 	r.sort()
-	out := gateOutput{Gate: diag.GateResult{Name: sizeGate, Status: diag.StatusPass, Sizes: r.sizes}}
+	out := gateOutput{Gate: diag.GateResult{Name: sizeGate, Status: statusRan, Sizes: r.sizes}}
 	out.Diags = append(out.Diags, r.diags...)
 	var summaries []string
 	for _, s := range r.sizes {
+		if s.Text+s.ROData+s.Data+s.BSS == 0 {
+			out.lost = append(out.lost, s.Lane+": every section is empty")
+		} else {
+			out.seen = append(out.seen, sizeItem(s.Lane))
+		}
 		detail := fmt.Sprintf("%s .text=%d .rodata=%d .data=%d .bss=%d bytes", s.Lane, s.Text, s.ROData, s.Data, s.BSS)
 		for _, region := range slices.Sorted(maps.Keys(s.Regions)) {
 			detail += fmt.Sprintf(", %s=%d bytes", region, s.Regions[region])
@@ -71,9 +85,6 @@ func (r *sizeRun) result() gateOutput {
 	}
 	if len(out.Diags) != 0 {
 		out.Gate.Status = diag.StatusFail
-	} else if len(r.sizes) == 0 {
-		out.Gate.Status = diag.StatusSkipped
-		out.Gate.Summary = "no lane produced a measurable artifact"
 	}
 	return out
 }
@@ -267,11 +278,13 @@ func (r *sizeRun) programs(progs []testProgram) []testProgram {
 	return progs
 }
 
+const measuredSummary = "linked and measured, not run (only L4-size was asked for)"
+
 // measuredOnly is the result of a lane that measureOnly stopped before its run.
 // Only L4-size is reported then. The lane reads as failed, so that it could
 // never pass for a run if it did get into a report.
 func measuredOnly(gate string, ms int64) gateOutput {
-	return gateOutput{Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: ms, Summary: "linked and measured, not run (only L4-size was asked for)"}}
+	return gateOutput{Gate: diag.GateResult{Name: gate, Status: diag.StatusFail, DurationMs: ms, Summary: measuredSummary}}
 }
 
 func (r *sizeRun) elf(lane, path, regionMap string, own *ownLink) {

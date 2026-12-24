@@ -104,10 +104,26 @@ func ratchetable(d diag.Diagnostic) bool {
 		class != diag.FaultInfrastructure && class != diag.FaultTimeout
 }
 
+// lookedAway reports a ratchetable gate that failed without having looked at
+// every file (CP 9.13i): what it found is no measure of the debt.
+func lookedAway(g diag.GateResult) (diag.Diagnostic, bool) {
+	if g.Status != diag.StatusFail || !IsRatchetableGate(g.Name) || g.Account != nil {
+		return diag.Diagnostic{}, false
+	}
+	return diag.Diagnostic{
+		Gate: g.Name, Tool: "tartarus-ratchet", RuleID: "T-RATCHET-HARD-FLOOR", Severity: "error",
+		Message: fmt.Sprintf("Gate %s failed before it had looked at every file (%s), so its findings are no measure of the debt.", g.Name, g.Summary),
+		Hint:    "Fix what stopped the tool, then run the check again.",
+	}, true
+}
+
 // BuildRatchetBaseline validates the hard safety floor on rep and snapshots ratchetable L1 debt.
 func BuildRatchetBaseline(slice string, rep diag.Report) (*RatchetFile, []diag.Diagnostic, error) {
 	var unsafe []diag.Diagnostic
 	for _, g := range rep.Gates {
+		if d, bad := lookedAway(g); bad {
+			unsafe = append(unsafe, d)
+		}
 		if g.Status == diag.StatusFail && !IsRatchetableGate(g.Name) {
 			unsafe = append(unsafe, diag.Diagnostic{
 				Gate:     g.Name,
@@ -180,6 +196,10 @@ func EvaluateRatchet(base *RatchetFile, rep diag.Report) RatchetEval {
 
 	// 1. Hard safety floor: any non-ratchetable gate failure or diagnostic always fails.
 	for _, g := range rep.Gates {
+		if d, bad := lookedAway(g); bad {
+			eval.Passed = false
+			eval.UnsafeFailures = append(eval.UnsafeFailures, d)
+		}
 		if g.Status == diag.StatusFail && !IsRatchetableGate(g.Name) {
 			eval.Passed = false
 			eval.UnsafeFailures = append(eval.UnsafeFailures, diag.Diagnostic{

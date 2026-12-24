@@ -40,7 +40,7 @@ func TestTestFileLooksNonVacuous(t *testing.T) {
 func TestVerifyLockIntegrityWithCore(t *testing.T) {
 	sliceDir := t.TempDir()
 	lockPath := filepath.Join(sliceDir, contract.LockFilename)
-	if err := os.WriteFile(lockPath, []byte(`{"slice":"demo"}`), 0644); err != nil {
+	if err := os.WriteFile(lockPath, []byte(`{"slice":"demo","lock_digest":"abcd","test_hashes":{"test_a.c":"0"},"dep_locks":{"a.h":"1","b.h":"2"}}`), 0644); err != nil {
 		t.Fatal(err)
 	}
 
