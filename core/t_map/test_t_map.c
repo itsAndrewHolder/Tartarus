@@ -116,8 +116,10 @@ static t_u32 test_args(void)
     raw.n_pages = 0U;
     raw.n_frames = 0U;
     raw.n_used = 0U;
-    raw.tick = 0U;
-    raw.epoch = 0U;
+    raw.tick.hi = 0U;
+    raw.tick.lo = 0U;
+    raw.epoch.hi = 0U;
+    raw.epoch.lo = 0U;
     raw.stats.hits = 0U;
     raw.stats.misses = 0U;
     raw.stats.evictions = 0U;
@@ -511,7 +513,8 @@ static t_u32 test_limits(void)
 
     f += start(&m, &sp, table);
     f += m_is("e_pa", t_map_put(&m, map_view(k_a, 1U), &x), 0U);
-    sp.epoch = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.hi = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.lo = (t_u32)0xFFFFFFFFUL;
     f += m_is("e_it", t_map_iter_begin(&m, &it), 0U);
     f += m_is("e_pn", t_map_put(&m, map_view(k_b, 1U), &x), 7U);
     f += m_is("e_de", t_map_del(&m, map_view(k_a, 1U)), 7U);
@@ -540,6 +543,66 @@ static t_u32 test_limits(void)
     return f;
 }
 
+/* Fill m to its capacity with keys 0, 1, ..., then delete key 0: the next new key must compact. */
+static t_u32 fill_hole(t_map_u32_t *m)
+{
+    t_u32 f = 0U;
+    t_u32 i;
+
+    for (i = 0U; i < (t_u32)T_MAP_U32_CAPACITY; ++i) {
+        f += u_is("h_pu", t_map_u32_put(m, i, &i), 0U);
+    }
+    f += u_is("h_de", t_map_u32_del(m, 0U), 0U);
+    return f;
+}
+
+/*
+ * A put that compacts takes two epoch steps: one step before the last value
+ * it is refused and changes nothing, while a put that needs one step still
+ * goes in; just below 2^32 both steps are there and the epoch carries.
+ */
+static t_u32 test_epoch_room(void)
+{
+    const t_u32 top = (t_u32)0xFFFFFFFFUL;
+    t_map_u32_t m;
+    t_page_space_t sp;
+    t_page_entry_t table[T_MAP_U32_PAGES];
+    t_map_u32_iter_t old;
+    t_u32 k = 0U;
+    t_u32 x = 77U;
+    t_u32 o = 0U;
+    t_u32 f = 0U;
+
+    f += start_u(&m, &sp, table);
+    f += fill_hole(&m);
+    sp.epoch.hi = top;
+    sp.epoch.lo = top - 1U;
+    f += u_is("r_two", t_map_u32_put(&m, 900U, &x), 7U);
+    f += v_is("r_len", t_map_u32_len(&m), (t_u32)T_MAP_U32_CAPACITY - 1U);
+    f += v_is("r_same", sp.epoch.lo, top - 1U);
+    f += u_is("r_g1", t_map_u32_get(&m, 1U, &o), 0U);
+    f += u_is("r_de", t_map_u32_del(&m, 1U), 0U);
+    f += u_is("r_de2", t_map_u32_del(&m, 2U), 7U);
+    /* The same put with the epoch just below 2^32: two steps, one carry. */
+    f += start_u(&m, &sp, table);
+    f += fill_hole(&m);
+    sp.epoch.lo = top;
+    f += u_is("r_ob", t_map_u32_iter_begin(&m, &old), 0U);
+    f += u_is("r_pu", t_map_u32_put(&m, 900U, &x), 0U);
+    f += v_is("r_hi", sp.epoch.hi, 1U);
+    f += v_is("r_lo", sp.epoch.lo, 1U);
+    f += u_is("r_on", t_map_u32_iter_next(&m, &old, &k, &o), 5U);
+    f += u_is("r_g9", t_map_u32_get(&m, 900U, &o), 0U);
+    f += v_is("r_o9", o, 77U);
+    /* Every later border is the same: only the last value of both words refuses. */
+    f += u_is("r_d9", t_map_u32_del(&m, 900U), 0U);
+    sp.epoch.lo = top - 1U;
+    f += u_is("r_p3", t_map_u32_put(&m, 901U, &x), 0U);
+    f += v_is("r_hi3", sp.epoch.hi, 2U);
+    f += v_is("r_lo3", sp.epoch.lo, 0U);
+    f += v_is("r_ln3", t_map_u32_len(&m), (t_u32)T_MAP_U32_CAPACITY);
+    return f;
+}
 
 /*
  * clear needs no page (CP 7.19a): with the map's page at the pin limit it
@@ -592,6 +655,7 @@ int main(void)
     fails += test_u32();
     fails += test_u32_churn();
     fails += test_limits();
+    fails += test_epoch_room();
     fails += test_clear_fault();
     t_emit_u32("fails", fails);
     return (int)fails;

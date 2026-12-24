@@ -54,7 +54,7 @@
   "cbmc_unwind": 4,
   "unverified_boundary": "Caller owns the page table and the space and touches the maps' pages only through t_map calls. CBMC proves six bounded programs (unwind 4): put and get, delete, and iteration for each map, with two symbolic keys, byte keys 1 byte long and t_u32 keys below 256 (a longer key or the full 32-bit key domain exceeds the L5 time and memory budget), on the reference geometry of one page per region. Longer keys, full maps, compaction, FULL on key bytes, EPOCH_LIMIT and PAGE_FAULT are covered by test_t_map.c, the fuzz model and TestMapStress only.",
   "max_retries": 10,
-  "max_amendments": 5,
+  "max_amendments": 7,
   "spill": {
     "workload": "spill_t_map.c",
     "generated": [

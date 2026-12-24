@@ -188,7 +188,7 @@ var cliCommands = []cliCommandDoc{
 		Name:    "gen",
 		Summary: "Generate plain C89 files from registered templates and verify with gen check",
 		Usage: []string{
-			"tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes|u32] --name <name> --resident-cap <N> [--shared] [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]",
+			"tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes|u32] --name <name> --resident-cap <N> [--handle packed|wide] [--shared] [--codec <encode,decode|none>] [--out <dir>] [--slice <dir>] [--force] [--json]",
 			"tartarus gen check <slice> [--json]",
 			"tartarus gen check --all [--json]",
 			"tartarus gen lanetypes [--force] [--json]",
@@ -196,6 +196,7 @@ var cliCommands = []cliCommandDoc{
 			"tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]",
 			"tartarus gen const --rows <file.json> [--std c89|c99] [--u64] [--json]",
 		},
+		Note: "--handle is for --kind pool and list. packed (the default) is one t_u32, and a slot ends after 4,095 uses; wide is a structure of two t_u32, and a slot ends after 4,294,967,295. docs/handles.md says when to choose which.",
 	},
 	{
 		Name:    "guide",

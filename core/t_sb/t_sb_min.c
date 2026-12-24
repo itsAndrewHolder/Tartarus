@@ -279,10 +279,10 @@ t_sb_min_status_t t_sb_min_init_paged(t_sb_min_t *sb, t_page_space_t *space)
     t_sb_min_status_t st = T_SB_MIN_ERR_ARG;
 
     if ((sb != NULL) && (space != NULL)) {
-        if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* The one read of a space field: t_page has no page-count accessor. */
-            t_u32 pages = space->n_pages;
+        t_u32 pages = t_page_pages(space);
 
+        /* An initialised space has at least one page. */
+        if (pages > 0U) {
             if (pages > (t_u32)65536UL) {
                 pages = (t_u32)65536UL;
             }

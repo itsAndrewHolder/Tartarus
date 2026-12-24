@@ -44,22 +44,28 @@ func TestStandaloneImageChecks(t *testing.T) {
 	}
 }
 
-// TestFuzzModels (CP 7.2, 7.8): the fuzz harnesses of t_arena and t_map agree
-// with their reference models over 10,000 random operations, under ASan and
-// UBSan. Only the cards' own Verify blocks started them.
+// TestFuzzModels (CP 7.2, 7.8, 9.13k): the fuzz harnesses of these slices
+// agree with their reference models over 10,000 random operations, under ASan
+// and UBSan. Only the cards' own Verify blocks started them. The "-wide" rows
+// are the pool and the list with handles of two words.
 func TestFuzzModels(t *testing.T) {
 	for _, tool := range []string{"make", "cc"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not on PATH", tool)
 		}
 	}
-	for _, slice := range []string{"t_arena", "t_map"} {
-		t.Run(slice, func(t *testing.T) {
+	for _, name := range []string{"t_arena", "t_map", "t_page", "t_vec", "t_pool", "t_pool-wide", "t_list", "t_list-wide"} {
+		t.Run(name, func(t *testing.T) {
+			slice, wide := strings.CutSuffix(name, "-wide")
+			target := "fuzz-model"
+			if wide {
+				target = "fuzz-model-wide"
+			}
 			t.Parallel()
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 			defer cancel()
-			out, err := exec.CommandContext(ctx, "make", "--no-print-directory", "-C", "../../core/"+slice, "fuzz-model", "STEPS=10000").CombinedOutput()
-			if err != nil || !strings.Contains(string(out), "fuzz-model: 10000 steps, seed 1, 0 mismatches") {
+			out, err := exec.CommandContext(ctx, "make", "--no-print-directory", "-C", "../../core/"+slice, target, "STEPS=10000").CombinedOutput()
+			if err != nil || !strings.Contains(string(out), target+": 10000 steps, seed 1, 0 mismatches") {
 				t.Fatalf("%v\n%s", err, out)
 			}
 		})

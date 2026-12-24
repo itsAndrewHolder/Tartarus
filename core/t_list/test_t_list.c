@@ -7,9 +7,10 @@
  * 100-access sequence, stale/null handle rejections, a slot that retires at
  * generation 4095 and a list used up that way, short-space FULL,
  * foreign-frame PAGE_FAULT, EPOCH_LIMIT, mid-operation undo rollback on
- * PAGE_FAULT, and the undo a stale handle still replays. Uses automatic t_list_t objects
- * inside tests (with static tables) so clang 20 TypeSanitizer stays clean
- * and every function frame stays well below 2048 bytes.
+ * PAGE_FAULT, the undo a stale handle still replays, and a space whose
+ * counters pass 2^32. Uses automatic t_list_t objects inside tests (with
+ * static tables) so clang 20 TypeSanitizer stays clean and every function
+ * frame stays well below 2048 bytes.
  */
 
 static void status_is(const char *tag, t_list_status_t got, t_list_status_t want)
@@ -337,12 +338,19 @@ static void test_iter_retire_and_faults(void)
 
     /* EPOCH_LIMIT on push/pop/remove/move_to_front. */
     t_assert((t_list_push_back(&l, &v, &h1) == T_LIST_OK) ? T_TRUE : T_FALSE);
-    sp.epoch = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.hi = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.lo = (t_u32)0xFFFFFFFFUL;
     status_is("e_pf", t_list_push_front(&l, &v, &h0), T_LIST_EPOCH_LIMIT);
     status_is("e_pof", t_list_pop_front(&l, &got), T_LIST_EPOCH_LIMIT);
     status_is("e_pob", t_list_pop_back(&l, &got), T_LIST_EPOCH_LIMIT);
     status_is("e_rem", t_list_remove(&l, h1), T_LIST_EPOCH_LIMIT);
     status_is("e_mtf", t_list_move_to_front(&l, h1), T_LIST_EPOCH_LIMIT);
+    status_is("e_ins", t_list_insert_after(&l, h1, &v, &h0), T_LIST_EPOCH_LIMIT);
+    u32_is("e_len", t_list_len(&l), 2U);
+    /* One step before the last value there is still one change to count. */
+    sp.epoch.lo = (t_u32)0xFFFFFFFEUL;
+    status_is("e_rem1", t_list_remove(&l, h1), T_LIST_OK);
+    status_is("e_pf1", t_list_push_front(&l, &v, &h0), T_LIST_EPOCH_LIMIT);
 
     /* Pin limit -> PAGE_FAULT and mid-op undo rollback when page 1 is saturated. */
     t_assert((start_list(&l, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
@@ -481,6 +489,51 @@ static void test_pending_undo(void)
     u32_is("n_first", t_list_first(&l), h);
 }
 
+/*
+ * A space whose epoch and access counter pass 2^32 goes on: every change
+ * works on both sides, and an iterator from before the border is refused
+ * after it, also one whose low word is the same again.
+ */
+static void test_epoch_carry(void)
+{
+    static t_page_space_t sp;
+    static t_page_entry_t tbl[T_LIST_PAGES];
+    t_list_t l;
+    t_list_iter_t old;
+    t_list_iter_t it;
+    t_u32 v = 1U;
+    t_u32 a = 0U;
+    t_u32 b = 0U;
+    t_u32 h = 0U;
+
+    status_is("y_ok", start_list(&l, &sp, tbl), T_LIST_OK);
+    sp.epoch.lo = (t_u32)0xFFFFFFFEUL;
+    sp.tick.lo = (t_u32)0xFFFFFFFEUL;
+    status_is("y_a", t_list_push_back(&l, &v, &a), T_LIST_OK);
+    status_is("y_ob", t_list_iter_begin(&l, &old), T_LIST_OK);
+    u32_is("y_olo", old.epoch.lo, (t_u32)0xFFFFFFFFUL);
+    v = 2U;
+    status_is("y_b", t_list_push_back(&l, &v, &b), T_LIST_OK);
+    status_is("y_on", t_list_iter_next(&l, &old, &h), T_LIST_ITER_INVALIDATED);
+    status_is("y_ib", t_list_iter_begin(&l, &it), T_LIST_OK);
+    u32_is("y_hi", it.epoch.hi, 1U);
+    u32_is("y_lo", it.epoch.lo, 0U);
+    status_is("y_mv", t_list_move_to_front(&l, b), T_LIST_OK);
+    status_is("y_in", t_list_iter_next(&l, &it, &h), T_LIST_ITER_INVALIDATED);
+    status_is("y_ib2", t_list_iter_begin(&l, &it), T_LIST_OK);
+    status_is("y_n1", t_list_iter_next(&l, &it, &h), T_LIST_OK);
+    u32_is("y_h1", h, b);
+    status_is("y_n2", t_list_iter_next(&l, &it, &h), T_LIST_OK);
+    u32_is("y_h2", h, a);
+    status_is("y_n3", t_list_iter_next(&l, &it, &h), T_LIST_END);
+    status_is("y_pop", t_list_pop_front(&l, &v), T_LIST_OK);
+    u32_is("y_v", v, 2U);
+    old.epoch.lo = sp.epoch.lo;
+    status_is("y_ol", t_list_iter_next(&l, &old, &h), T_LIST_ITER_INVALIDATED);
+    u32_is("y_len", t_list_len(&l), 1U);
+    u32_is("y_tk", sp.tick.hi, 1U);
+}
+
 int main(void)
 {
     test_handles();
@@ -490,5 +543,6 @@ int main(void)
     test_iter_retire_and_faults();
     test_used_up();
     test_pending_undo();
+    test_epoch_carry();
     return 0;
 }

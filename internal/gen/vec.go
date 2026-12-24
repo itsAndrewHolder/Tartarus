@@ -171,21 +171,22 @@ typedef struct @N@_s {
 /* An iterator: the next index to read and the epoch it was taken at. */
 typedef struct @N@_iter_s {
     t_u32 index;
-    t_u32 epoch;
+    t_page_count_t epoch;
 } @N@_iter_t;
 
 /*
  * Make v an empty vector over space, an initialised page space with at
  * most @U@_PAGES frames that no other container uses. ERR_ARG when v is
- * NULL or space is not an initialised space.
+ * NULL or space is not an initialised space. Drop every iterator from before
+ * an init first: the epoch of a space set up again starts at 0.
  */
 @N@_status_t @N@_init(@N@_t *v, t_page_space_t *space);
 
 /*
- * Append a copy of *in. FULL when len equals the capacity; EPOCH_LIMIT
- * when the space's epoch cannot advance; PAGE_FAULT when the page cannot
- * be pinned or the space gives it a frame past @U@_PAGES; ERR_ARG when v
- * is not an initialised vector or in is NULL.
+ * Append a copy of *in. FULL when len equals the capacity, checked before
+ * EPOCH_LIMIT; EPOCH_LIMIT when the space's epoch cannot advance; PAGE_FAULT
+ * when the page cannot be pinned or the space gives it a frame past
+ * @U@_PAGES; ERR_ARG when v is not an initialised vector or in is NULL.
  */
 @N@_status_t @N@_push(@N@_t *v, const @E@ *in);
 
@@ -270,9 +271,6 @@ const vecSourceBody = `#include "@N@.h"
  * and every internal pin is released before the function returns.
  */
 
-/* The largest epoch: a structural change at this epoch is refused. */
-static const t_u32 vec_epoch_max = (t_u32)0xFFFFFFFFUL;
-
 /* The page that holds element i. */
 static t_u32 vec_page(t_u32 i)
 {
@@ -332,6 +330,14 @@ static void vec_unpin_page(@N@_t *v, t_u32 i)
     t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 }
 
+/* T_TRUE when space's epoch is at its last value (both words 0xFFFFFFFF): no change fits. */
+static t_bool vec_epoch_spent(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+
+    return ((now.hi & now.lo) == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE;
+}
+
 /* Advance the space's epoch after a structural change (checked beforehand). */
 static void vec_bump(@N@_t *v)
 {
@@ -369,7 +375,7 @@ static void vec_bump(@N@_t *v)
     if ((vec_valid(v) == T_TRUE) && (in != NULL)) {
         if (v->len >= v->cap) {
             st = @U@_FULL;
-        } else if (t_page_epoch(v->space) == vec_epoch_max) {
+        } else if (vec_epoch_spent(v->space) == T_TRUE) {
             st = @U@_EPOCH_LIMIT;
         } else {
             t_u32 i = v->len;
@@ -395,7 +401,7 @@ static void vec_bump(@N@_t *v)
     if ((vec_valid(v) == T_TRUE) && (out != NULL)) {
         if (v->len == 0U) {
             st = @U@_EMPTY;
-        } else if (t_page_epoch(v->space) == vec_epoch_max) {
+        } else if (vec_epoch_spent(v->space) == T_TRUE) {
             st = @U@_EPOCH_LIMIT;
         } else {
             t_u32 i = v->len - 1U;
@@ -538,7 +544,7 @@ t_u32 @N@_cap(const @N@_t *v)
     @N@_status_t st = @U@_ERR_ARG;
 
     if (vec_valid(v) == T_TRUE) {
-        if (t_page_epoch(v->space) == vec_epoch_max) {
+        if (vec_epoch_spent(v->space) == T_TRUE) {
             st = @U@_EPOCH_LIMIT;
         } else {
             v->len = 0U;

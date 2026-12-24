@@ -126,7 +126,7 @@ typedef struct t_list_s {
 /* An iterator: the next node handle to yield and the epoch at begin. */
 typedef struct t_list_iter_s {
     t_u32 cur;
-    t_u32 epoch;
+    t_page_count_t epoch;
 } t_list_iter_t;
 
 /*

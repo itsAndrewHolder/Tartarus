@@ -131,6 +131,9 @@ Checked against the cards on 2026-12-22. `docs/path.md` lists what the proof of 
 | `memory` | CP 13.3 gives the allocator and the page-table entries, not an address space |
 | `devices` | Finding devices at run time is not needed here; fixed addresses are enough |
 
-Do not use `t_pool` handles as rights. Since CP 9.13j a slot retires after 4,095 uses, so a handle never comes back
-while the pool lives; but an `init` starts the numbers again, anyone can write such a number, and a release does not compare it with the live one (`core/t_pool/t_pool.h`). A right needs a number that is never used twice, in a
-table only the kernel can write.
+Do not use the handles of `t_pool` as rights. The packed form gives no handle out twice between two `init`s (a slot
+ends after 4,095 uses, CP 9.13j). The wide form (`--handle wide`, CP 9.13k) keeps that promise for 4,294,967,295 uses
+of a slot, so at a thousand allocations a second a pool of 4,096 slots lasts over 500 years, and its `release` refuses
+a stale handle too. Two things are still missing for a right, in either form: anyone can write such a number, and an
+`init` starts the generations again. A right needs a table that only the kernel can write; a wide handle may name a
+row in it, but is never the right itself.

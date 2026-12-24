@@ -1558,7 +1558,8 @@
   "lanes": {
    "(parse-only)": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1566,12 +1567,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "analysis": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1579,12 +1582,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "dos16": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1592,12 +1597,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "dos32": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1605,12 +1612,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "i386-gcc": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1618,12 +1627,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "leon3-bare": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1631,12 +1642,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "sparc-user": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1644,12 +1657,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "win-llp64-clang-cl": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1657,12 +1672,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "win-llp64-mingw": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1670,12 +1687,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "x86_64-clang": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1683,12 +1702,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "x86_64-gcc": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1696,12 +1717,14 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    },
    "x86_64-musl": {
     "slice": [
-     "core/t_list/t_list.c"
+     "core/t_list/t_list.c",
+     "core/t_list/t_list_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -1709,7 +1732,8 @@
      "core/t_page/t_page_lane.c"
     ],
     "all_kinds": [
-     "t_list.c"
+     "t_list.c",
+     "t_list_wide.c"
     ]
    }
   }
@@ -4320,7 +4344,8 @@
   "lanes": {
    "(parse-only)": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4333,12 +4358,14 @@
      "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "analysis": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4350,12 +4377,14 @@
      "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "dos16": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4368,12 +4397,14 @@
      "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "dos32": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4386,12 +4417,14 @@
      "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "i386-gcc": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4406,12 +4439,14 @@
      "core/t_atomic/t_atomic.i386.S"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "leon3-bare": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4426,12 +4461,14 @@
      "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "sparc-user": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4446,12 +4483,14 @@
      "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "win-llp64-clang-cl": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4463,12 +4502,14 @@
      "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "win-llp64-mingw": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4480,12 +4521,14 @@
      "core/t_page_shared/t_page_shared.c"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "x86_64-clang": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4500,12 +4543,14 @@
      "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "x86_64-gcc": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4520,12 +4565,14 @@
      "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    },
    "x86_64-musl": {
     "slice": [
-     "core/t_pool/t_pool.c"
+     "core/t_pool/t_pool.c",
+     "core/t_pool/t_pool_wide.c"
     ],
     "deps": [
      "core/t_page/t_page.c",
@@ -4540,7 +4587,8 @@
      "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
-     "t_pool.c"
+     "t_pool.c",
+     "t_pool_wide.c"
     ]
    }
   }

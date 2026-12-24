@@ -7,11 +7,12 @@
 
 /*
  * Pool of t_u32 records (CP 7.5); the contract is in t_sd_min.h. Invariants of an
- * initialised pool: high <= T_SD_MIN_PAGES * T_SD_MIN_PER_PAGE; every slot below
- * high is either live or on the free list, exactly once, and slots at or
- * above high were never touched; the free list runs from free_head through
- * next words to 0xFFFFFFFF; live counts the live slots; every touched slot
- * has a generation in 1..T_SD_MIN_GEN_MAX. Slots are reached only as
+ * initialised pool: high <= 2^20; every slot below
+ * high is live, on the free list exactly once, or retired (its metadata
+ * word is 0: generation 0, not live, on no list), and slots at or above
+ * high were never touched; the free list runs from free_head through next
+ * words to 0xFFFFFFFF; live counts the live slots; a live or free slot has
+ * a generation in 1..T_SD_MIN_GEN_MAX. Slots are reached only as
  * p->frames[frame][pool_index(slot)] with the frame a pin returned (always
  * through the pool, never through a slot pointer), and every internal pin
  * is released before the function returns.
@@ -146,6 +147,14 @@ static t_sd_min_status_t pool_open(t_sd_min_t *p, t_u32 h, t_bool for_write, t_u
     return st;
 }
 
+/* T_TRUE when space's epoch is at its last value (both words 0xFFFFFFFF): no change fits. */
+static t_bool pool_epoch_spent(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+
+    return ((now.hi & now.lo) == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE;
+}
+
 /* Advance the space's epoch after a structural change (checked beforehand). */
 static void pool_bump(t_sd_min_t *p)
 {
@@ -178,7 +187,7 @@ t_u32 t_sd_min_handle_gen(t_u32 h)
 
 t_u32 t_sd_min_gen_next(t_u32 gen)
 {
-    t_u32 g = 1U;
+    t_u32 g = 0U;
 
     if ((gen >= 1U) && (gen < (t_u32)T_SD_MIN_GEN_MAX)) {
         g = gen + 1U;
@@ -209,7 +218,7 @@ t_sd_min_status_t t_sd_min_alloc(t_sd_min_t *p, t_u32 *h)
     t_sd_min_status_t st = T_SD_MIN_ERR_ARG;
 
     if ((pool_valid(p) == T_TRUE) && (h != NULL)) {
-        if (t_page_epoch(p->space) == pool_nil) {
+        if (pool_epoch_spent(p->space) == T_TRUE) {
             st = T_SD_MIN_EPOCH_LIMIT;
         } else if ((p->free_head == pool_nil) && (p->high >= pool_slots())) {
             st = T_SD_MIN_FULL;
@@ -261,15 +270,18 @@ t_sd_min_status_t t_sd_min_free(t_sd_min_t *p, t_u32 h)
         if (st == T_SD_MIN_OK) {
             t_u32 i = pool_index(slot);
 
-            if (t_page_epoch(p->space) == pool_nil) {
+            if (pool_epoch_spent(p->space) == T_TRUE) {
                 pool_unpin(p, slot);
                 st = T_SD_MIN_EPOCH_LIMIT;
             } else {
-                t_u32 gen = pool_meta_gen(p->frames[f][i].meta);
+                t_u32 gen = t_sd_min_gen_next(pool_meta_gen(p->frames[f][i].meta));
 
-                p->frames[f][i].meta = pool_meta(t_sd_min_gen_next(gen), 0U);
-                p->frames[f][i].next = p->free_head;
-                p->free_head = slot;
+                /* Generation 0: none is left, the slot retires off the free list. */
+                p->frames[f][i].meta = pool_meta(gen, 0U);
+                if (gen != 0U) {
+                    p->frames[f][i].next = p->free_head;
+                    p->free_head = slot;
+                }
                 pool_unpin(p, slot);
                 t_assert((p->live >= 1U) ? T_TRUE : T_FALSE);
                 p->live = p->live - 1U;

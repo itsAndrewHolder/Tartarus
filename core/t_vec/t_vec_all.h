@@ -97,21 +97,22 @@ typedef struct t_vec_all_s {
 /* An iterator: the next index to read and the epoch it was taken at. */
 typedef struct t_vec_all_iter_s {
     t_u32 index;
-    t_u32 epoch;
+    t_page_count_t epoch;
 } t_vec_all_iter_t;
 
 /*
  * Make v an empty vector over space, an initialised page space with at
  * most T_VEC_ALL_PAGES frames that no other container uses. ERR_ARG when v is
- * NULL or space is not an initialised space.
+ * NULL or space is not an initialised space. Drop every iterator from before
+ * an init first: the epoch of a space set up again starts at 0.
  */
 t_vec_all_status_t t_vec_all_init(t_vec_all_t *v, t_page_space_t *space);
 
 /*
- * Append a copy of *in. FULL when len equals the capacity; EPOCH_LIMIT
- * when the space's epoch cannot advance; PAGE_FAULT when the page cannot
- * be pinned or the space gives it a frame past T_VEC_ALL_PAGES; ERR_ARG when v
- * is not an initialised vector or in is NULL.
+ * Append a copy of *in. FULL when len equals the capacity, checked before
+ * EPOCH_LIMIT; EPOCH_LIMIT when the space's epoch cannot advance; PAGE_FAULT
+ * when the page cannot be pinned or the space gives it a frame past
+ * T_VEC_ALL_PAGES; ERR_ARG when v is not an initialised vector or in is NULL.
  */
 t_vec_all_status_t t_vec_all_push(t_vec_all_t *v, const t_u32 *in);
 

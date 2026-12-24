@@ -1336,6 +1336,19 @@
       ],
       "reason": "CP 9.13j: t_topo depends on t_vec, whose lock moved for its repaired header; a re-pin is free, but the guard cannot tell the pins of CP 9.9 from new ones",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQEsZ7EmLlAxKslib/c62SKIIMU77gw1Qdzap0j470n8kKw\niaorTE77vJ8ODwWixDzK+XPAuyqwkuyWcxRZK/kw8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-097",
+      "date": "2026-12-24",
+      "checkpoint": "9.13k",
+      "kind": "e",
+      "what": "One pin in the locks of t_page_policy and t_spill that the guard names as added: t_atomic joined both in CP 9.13j, in the amendments that L-092 names (the page policy became one atomic word). Both cores were pinned again in this checkpoint because t_page moved, without an amendment, and the guard compares a re-pin with the start of the branch, where neither had the pin. No pin was added or dropped in this checkpoint",
+      "paths": [
+        "core/t_page_policy/.tartarus-lock.json:0 dependency re-pin added or dropped t_atomic",
+        "core/t_spill/.tartarus-lock.json:0 dependency re-pin added or dropped t_atomic"
+      ],
+      "reason": "CP 9.13k: t_page's lock moved for its 64-bit counts (L-092); a re-pin is free, but the guard cannot tell a pin that a signed amendment added earlier on the branch from a new one. The same case as L-096",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBJd2b61tUo8Y/jTjBgOuAYTD8zeJcD+m5y8mQeaWfQVEz\nH12AlPMFiaru9PUDgzzNVv4uOwHzyDNVtGjJ1drA0=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

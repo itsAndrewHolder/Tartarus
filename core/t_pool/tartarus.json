@@ -4,7 +4,7 @@
   "name": "t_pool",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Generated typed pool of fixed-size records over a caller's resident t_page space, addressed by packed generational t_u32 handles (20-bit slot, 12-bit generation, 0 = null): alloc, free, pinned and by-value access, is_live and epoch-checked iteration, with stale handles and double frees refused.",
+  "purpose": "Generated typed pool of fixed-size records over a caller's resident t_page space, addressed by generational handles: packed in one t_u32 (t_pool: 20-bit slot, 12-bit generation, 0 = null) or, with --handle wide, two t_u32 words (t_pool_wide: 32-bit generation): alloc, free, pinned and by-value access, is_live and epoch-checked iteration, with stale handles and double frees refused.",
   "env": "freestanding",
   "concurrency": "concurrent",
   "memory": "paged",
@@ -22,24 +22,38 @@
         "t_pool.c"
       ],
       "command": "tartarus gen container --kind pool --type t_u32 --name t_pool --resident-cap 2 --codec none --shared --out ."
+    },
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_pool_wide.h",
+        "t_pool_wide.c"
+      ],
+      "command": "tartarus gen container --kind pool --type t_u32 --name t_pool_wide --resident-cap 2 --codec none --handle wide --shared --out ."
     }
   ],
   "tests": [
     "test_t_pool.c",
+    "test_t_pool_wide.c",
     "test_t_pool_tsan.c"
   ],
   "benches": [
-    "bench_t_pool.c"
+    "bench_t_pool.c",
+    "bench_t_pool_wide.c"
   ],
   "deps": [
     "../t_page",
     "../t_page_shared"
   ],
   "formal_harnesses": [
-    "formal_t_pool.c"
+    "formal_t_pool.c",
+    "formal_t_pool_wide.c",
+    "formal_t_pool_wide_gen.c"
   ],
   "cbmc_unwind": 6,
-  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the pool's pages only through t_pool calls (one release per successful get). CBMC covers a space with T_POOL_PAGES frames; the short-space FULL path, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only. The shared owner (t_pool_shared_*) runs each by-value call inside one t_page_shared lock; pointer access goes through t_pool_shared_enter and t_pool_shared_leave on one thread, which refuses to unlock while a page is pinned. Only the entering thread may leave (t_spinlock has no owner identity) and entry is not recursive. Four hosted threads share it under L4-tsan; the 4096-slot, 8-frame cross-thread workload and its fault plans run as ThreadSanitizer builds under L4-spill.",
+  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the pool's pages only through t_pool calls (one release per successful get). CBMC covers a space with T_POOL_PAGES frames; the short-space FULL path, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only. That no wide handle is given out twice is proven as an induction step from any state with up to two used slots, for the calls after one init: a second init starts the generations again. The packed and the wide form have their own proofs and tests; L4-spill evicts pages of the packed instances only; a wide pool is run against a resident twin over eight frames and a file kept in memory by the harness test TestSpillBackedWide, on the host. The shared owner (t_pool_shared_*) runs each by-value call inside one t_page_shared lock; pointer access goes through t_pool_shared_enter and t_pool_shared_leave on one thread, which refuses to unlock while a page is pinned. Only the entering thread may leave (t_spinlock has no owner identity) and entry is not recursive. Four hosted threads share the packed form under L4-tsan and two the wide one; the 4096-slot, 8-frame cross-thread workload and its fault plans run as ThreadSanitizer builds under L4-spill.",
   "max_retries": 10,
   "max_amendments": 9,
   "spill": {

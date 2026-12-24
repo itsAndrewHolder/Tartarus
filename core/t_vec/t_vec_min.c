@@ -14,9 +14,6 @@
  * and every internal pin is released before the function returns.
  */
 
-/* The largest epoch: a structural change at this epoch is refused. */
-static const t_u32 vec_epoch_max = (t_u32)0xFFFFFFFFUL;
-
 /* The page that holds element i. */
 static t_u32 vec_page(t_u32 i)
 {
@@ -76,6 +73,14 @@ static void vec_unpin_page(t_vec_min_t *v, t_u32 i)
     t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 }
 
+/* T_TRUE when space's epoch is at its last value (both words 0xFFFFFFFF): no change fits. */
+static t_bool vec_epoch_spent(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+
+    return ((now.hi & now.lo) == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE;
+}
+
 /* Advance the space's epoch after a structural change (checked beforehand). */
 static void vec_bump(t_vec_min_t *v)
 {
@@ -113,7 +118,7 @@ t_vec_min_status_t t_vec_min_push(t_vec_min_t *v, const t_u32 *in)
     if ((vec_valid(v) == T_TRUE) && (in != NULL)) {
         if (v->len >= v->cap) {
             st = T_VEC_MIN_FULL;
-        } else if (t_page_epoch(v->space) == vec_epoch_max) {
+        } else if (vec_epoch_spent(v->space) == T_TRUE) {
             st = T_VEC_MIN_EPOCH_LIMIT;
         } else {
             t_u32 i = v->len;
@@ -139,7 +144,7 @@ t_vec_min_status_t t_vec_min_pop(t_vec_min_t *v, t_u32 *out)
     if ((vec_valid(v) == T_TRUE) && (out != NULL)) {
         if (v->len == 0U) {
             st = T_VEC_MIN_EMPTY;
-        } else if (t_page_epoch(v->space) == vec_epoch_max) {
+        } else if (vec_epoch_spent(v->space) == T_TRUE) {
             st = T_VEC_MIN_EPOCH_LIMIT;
         } else {
             t_u32 i = v->len - 1U;
@@ -282,7 +287,7 @@ t_vec_min_status_t t_vec_min_clear(t_vec_min_t *v)
     t_vec_min_status_t st = T_VEC_MIN_ERR_ARG;
 
     if (vec_valid(v) == T_TRUE) {
-        if (t_page_epoch(v->space) == vec_epoch_max) {
+        if (vec_epoch_spent(v->space) == T_TRUE) {
             st = T_VEC_MIN_EPOCH_LIMIT;
         } else {
             v->len = 0U;

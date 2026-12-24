@@ -26,9 +26,6 @@
  * one that only reads pins for reading; a job always writes.
  */
 
-/* The largest epoch: a structural change at this epoch is refused. */
-static const t_u32 t_map_u32_epoch_max = (t_u32)0xFFFFFFFFUL;
-
 /* Jobs: none, a compaction moving entries down, the index wipe, the index rebuild. */
 static const t_u32 t_map_u32_job_none = 0U;
 static const t_u32 t_map_u32_job_move = 1U;
@@ -147,6 +144,22 @@ static void t_map_u32_release(t_map_u32_t *m, t_map_u32_held_t *h)
 {
     (void)m;
     h->write = T_FALSE;
+}
+
+/*
+ * The epoch steps space still has, counted to 2: 0 at the last value (both
+ * words 0xFFFFFFFF), 1 just before it, else 2 (the most one call takes).
+ */
+static t_u32 t_map_u32_epoch_room(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+    t_u32 room = 2U;
+
+    if ((now.hi == (t_u32)0xFFFFFFFFUL) && (now.lo >= (t_u32)0xFFFFFFFEUL)) {
+        room = (t_u32)0xFFFFFFFFUL - now.lo;
+    }
+    t_assert((room <= 2U) ? T_TRUE : T_FALSE);
+    return room;
 }
 
 /* Advance the space's epoch after a structural change (checked beforehand). */
@@ -551,12 +564,12 @@ static t_map_u32_status_t t_map_u32_insert(t_map_u32_t *m, const t_map_u32_held_
     t_map_u32_status_t st = T_MAP_U32_OK;
     t_u32 s = slot;
 
-    if (t_page_epoch(m->space) == t_map_u32_epoch_max) {
+    if (t_map_u32_epoch_room(m->space) == 0U) {
         st = T_MAP_U32_EPOCH_LIMIT;
     } else if (t_map_u32_live_room(m) == T_FALSE) {
         st = T_MAP_U32_FULL;
     } else if (t_map_u32_tail_room(m) == T_FALSE) {
-        if (t_page_epoch(m->space) == (t_map_u32_epoch_max - 1U)) {
+        if (t_map_u32_epoch_room(m->space) == 1U) {
             st = T_MAP_U32_EPOCH_LIMIT;
         } else {
             t_map_u32_job_start(m, t_map_u32_job_move);
@@ -699,7 +712,7 @@ t_map_u32_status_t t_map_u32_del(t_map_u32_t *m, t_u32 key)
             st = t_map_u32_find(m, &hd, &k, &pr);
             if ((st == T_MAP_U32_OK) && (pr.found == T_FALSE)) {
                 st = T_MAP_U32_NOT_FOUND;
-            } else if ((st == T_MAP_U32_OK) && (t_page_epoch(m->space) == t_map_u32_epoch_max)) {
+            } else if ((st == T_MAP_U32_OK) && (t_map_u32_epoch_room(m->space) == 0U)) {
                 st = T_MAP_U32_EPOCH_LIMIT;
             } else if (st == T_MAP_U32_OK) {
                 t_map_u32_entry_t e;
@@ -752,7 +765,7 @@ t_map_u32_status_t t_map_u32_clear(t_map_u32_t *m)
     t_map_u32_status_t st = T_MAP_U32_ERR_ARG;
 
     if (t_map_u32_valid(m) == T_TRUE) {
-        if (t_page_epoch(m->space) == t_map_u32_epoch_max) {
+        if (t_map_u32_epoch_room(m->space) == 0U) {
             st = T_MAP_U32_EPOCH_LIMIT;
         } else {
             m->used = 0U;

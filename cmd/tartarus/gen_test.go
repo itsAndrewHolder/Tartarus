@@ -158,6 +158,32 @@ func TestCmdGenCLI(t *testing.T) {
 		}
 	})
 
+	t.Run("handle_option", func(t *testing.T) {
+		args := func(kind, handle, out string) []string {
+			return []string{"gen", "container", "--kind", kind, "--type", "t_u32", "--name", "h", "--resident-cap", "2", "--codec", "none", "--handle", handle, "--out", out}
+		}
+		for _, tc := range [][2]string{{"pool", "narrow"}, {"vec", "wide"}} {
+			tmp := t.TempDir()
+			out, errOut, rc := captureStreams(t, func() int { return runCLI(args(tc[0], tc[1], tmp)) })
+			if rc != 2 || !strings.Contains(errOut, "--handle") {
+				t.Errorf("%s --handle %s: rc=%d want 2 with a message about --handle (stdout=%q stderr=%q)", tc[0], tc[1], rc, out, errOut)
+			}
+			if left, err := os.ReadDir(tmp); err != nil || len(left) != 0 {
+				t.Errorf("%s --handle %s wrote %v (%v)", tc[0], tc[1], left, err)
+			}
+		}
+		for _, kind := range []string{"pool", "list"} {
+			tmp := t.TempDir()
+			if out, errOut, rc := captureStreams(t, func() int { return runCLI(args(kind, "wide", tmp)) }); rc != 0 {
+				t.Fatalf("%s --handle wide: rc=%d (stdout=%q stderr=%q)", kind, rc, out, errOut)
+			}
+			raw, err := os.ReadFile(filepath.Join(tmp, "h.h"))
+			if err != nil || !strings.Contains(string(raw), "h_handle_t") {
+				t.Errorf("%s --handle wide: no h_handle_t in h.h (%v)", kind, err)
+			}
+		}
+	})
+
 	t.Run("gen_check_missing_manifest_exits_1", func(t *testing.T) {
 		empty := t.TempDir()
 		_, _, rc := captureStreams(t, func() int {

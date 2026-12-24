@@ -53,6 +53,14 @@ static t_vec_status_t start(t_vec_t *v, t_page_space_t *sp, t_page_entry_t *tabl
     return t_vec_init(v, sp);
 }
 
+/* The epoch bumps from e0 to now; 0xFFFFFFFF when the high word moved. */
+static t_u32 bumps(const t_page_space_t *sp, t_page_count_t e0)
+{
+    t_page_count_t now = t_page_epoch(sp);
+
+    return (now.hi == e0.hi) ? t_wrap_sub_u32(now.lo, e0.lo) : (t_u32)0xFFFFFFFFUL;
+}
+
 /* The sum of the pin counts in table (0 after every t_vec call). */
 static t_u32 pins(const t_page_entry_t *table)
 {
@@ -82,8 +90,10 @@ static void test_bad_args(void)
     raw.n_pages = 0U;
     raw.n_frames = 0U;
     raw.n_used = 0U;
-    raw.tick = 0U;
-    raw.epoch = 0U;
+    raw.tick.hi = 0U;
+    raw.tick.lo = 0U;
+    raw.epoch.hi = 0U;
+    raw.epoch.lo = 0U;
     raw.stats.hits = 0U;
     raw.stats.misses = 0U;
     raw.stats.evictions = 0U;
@@ -158,7 +168,7 @@ static void test_fill(void)
     t_u32 ok = 0U;
     t_u32 good = 0U;
     t_u32 x = 0U;
-    t_u32 e0;
+    t_page_count_t e0;
 
     status_is("f_ok", start(&v, &sp, table), 0U);
     u32_is("f_cap", t_vec_cap(&v), slots());
@@ -176,7 +186,7 @@ static void test_fill(void)
     x = 99U;
     status_is("f_full", t_vec_push(&v, &x), 1U);
     u32_is("f_lenf", t_vec_len(&v), slots());
-    u32_is("f_ep", t_page_epoch(&sp), e0);
+    u32_is("f_ep", bumps(&sp, e0), 0U);
     u32_is("f_f0", table[0].frame, 0U);
     u32_is("f_f1", table[1].frame, 1U);
     for (i = 0U; i < slots(); ++i) {
@@ -192,7 +202,7 @@ static void test_fill(void)
     status_is("f_empty", t_vec_pop(&v, &x), 2U);
     u32_is("f_x", x, 5U);
     u32_is("f_len0", t_vec_len(&v), 0U);
-    u32_is("f_ep2", t_page_epoch(&sp), e0 + slots());
+    u32_is("f_ep2", bumps(&sp, e0), slots());
     u32_is("f_pins", pins(table), 0U);
 }
 
@@ -204,7 +214,7 @@ static void test_get_set(void)
     t_page_entry_t table[T_VEC_PAGES];
     t_u32 i;
     t_u32 x;
-    t_u32 e0;
+    t_page_count_t e0;
 
     status_is("g_ok", start(&v, &sp, table), 0U);
     x = 4U;
@@ -218,7 +228,7 @@ static void test_get_set(void)
     e0 = t_page_epoch(&sp);
     x = 777U;
     status_is("g_s17", t_vec_set(&v, 17U, &x), 0U);
-    u32_is("g_ep", t_page_epoch(&sp), e0);
+    u32_is("g_ep", bumps(&sp, e0), 0U);
     x = 0U;
     status_is("g_g17", t_vec_get(&v, 17U, &x), 0U);
     u32_is("g_v17", x, 777U);
@@ -278,7 +288,7 @@ static void test_clear_reserve(void)
     t_page_space_t sp;
     t_page_entry_t table[T_VEC_PAGES];
     t_u32 x = 3U;
-    t_u32 e0;
+    t_page_count_t e0;
 
     status_is("r_ok", start(&v, &sp, table), 0U);
     status_is("r_pu", t_vec_push(&v, &x), 0U);
@@ -290,9 +300,9 @@ static void test_clear_reserve(void)
     e0 = t_page_epoch(&sp);
     status_is("r_cl", t_vec_clear(&v), 0U);
     u32_is("r_len0", t_vec_len(&v), 0U);
-    u32_is("r_ep", t_page_epoch(&sp), e0 + 1U);
+    u32_is("r_ep", bumps(&sp, e0), 1U);
     status_is("r_cl2", t_vec_clear(&v), 0U);
-    u32_is("r_ep2", t_page_epoch(&sp), e0 + 2U);
+    u32_is("r_ep2", bumps(&sp, e0), 2U);
     status_is("r_get", t_vec_get(&v, 0U, &x), 3U);
     status_is("r_rsa", t_vec_reserve(&v, slots()), 0U);
 }
@@ -352,7 +362,7 @@ static void test_pin_limit(void)
     t_vec_iter_t it;
     const t_u32 *rp = NULL;
     t_u32 x = 8U;
-    t_u32 e0;
+    t_page_count_t e0;
 
     status_is("l_ok", start(&v, &sp, table), 0U);
     status_is("l_pu", t_vec_push(&v, &x), 0U);
@@ -368,7 +378,7 @@ static void test_pin_limit(void)
     status_is("l_pr", t_vec_pin_read(&v, 0U, &rp), 6U);
     u32_is("l_rp", (rp == NULL) ? 1U : 0U, 1U);
     u32_is("l_len", t_vec_len(&v), 1U);
-    u32_is("l_ep", t_page_epoch(&sp), e0);
+    u32_is("l_ep", bumps(&sp, e0), 0U);
     u32_is("l_pins", table[0].pins, (t_u32)T_PAGE_PIN_MAX);
     table[0].pins = 0U;
     status_is("l_po2", t_vec_pop(&v, &x), 0U);
@@ -382,11 +392,14 @@ static void test_epoch_limit(void)
     t_page_space_t sp;
     t_page_entry_t table[T_VEC_PAGES];
     t_vec_iter_t it;
+    t_page_count_t e0;
     t_u32 x = 6U;
 
     status_is("e_ok", start(&v, &sp, table), 0U);
     status_is("e_pu", t_vec_push(&v, &x), 0U);
-    sp.epoch = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.hi = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.lo = (t_u32)0xFFFFFFFFUL;
+    e0 = t_page_epoch(&sp);
     status_is("e_it", t_vec_iter_begin(&v, &it), 0U);
     status_is("e_pu2", t_vec_push(&v, &x), 7U);
     status_is("e_po", t_vec_pop(&v, &x), 7U);
@@ -397,7 +410,44 @@ static void test_epoch_limit(void)
     x = 0U;
     status_is("e_nx", t_vec_iter_next(&v, &it, &x), 0U);
     u32_is("e_x", x, 12U);
-    u32_is("e_ep", t_page_epoch(&sp), (t_u32)0xFFFFFFFFUL);
+    u32_is("e_ep", bumps(&sp, e0), 0U);
+}
+
+/*
+ * A space whose epoch and access counter pass 2^32 goes on: push, pop and
+ * clear work on both sides, and an iterator from before the border is
+ * refused after it, also one whose low word is the same again.
+ */
+static void test_epoch_carry(void)
+{
+    t_vec_t v;
+    t_page_space_t sp;
+    t_page_entry_t table[T_VEC_PAGES];
+    t_vec_iter_t old;
+    t_vec_iter_t it;
+    t_u32 x = 6U;
+
+    status_is("y_ok", start(&v, &sp, table), 0U);
+    sp.epoch.lo = (t_u32)0xFFFFFFFEUL;
+    sp.tick.lo = (t_u32)0xFFFFFFFEUL;
+    status_is("y_p1", t_vec_push(&v, &x), 0U);
+    status_is("y_ob", t_vec_iter_begin(&v, &old), 0U);
+    u32_is("y_olo", old.epoch.lo, (t_u32)0xFFFFFFFFUL);
+    x = 9U;
+    status_is("y_p2", t_vec_push(&v, &x), 0U);
+    status_is("y_on", t_vec_iter_next(&v, &old, &x), 5U);
+    status_is("y_ib", t_vec_iter_begin(&v, &it), 0U);
+    u32_is("y_hi", it.epoch.hi, 1U);
+    u32_is("y_lo", it.epoch.lo, 0U);
+    status_is("y_n1", t_vec_iter_next(&v, &it, &x), 0U);
+    u32_is("y_x1", x, 6U);
+    status_is("y_po", t_vec_pop(&v, &x), 0U);
+    u32_is("y_x2", x, 9U);
+    status_is("y_cl", t_vec_clear(&v), 0U);
+    old.epoch.lo = sp.epoch.lo;
+    status_is("y_ol", t_vec_iter_next(&v, &old, &x), 5U);
+    u32_is("y_len", t_vec_len(&v), 0U);
+    u32_is("y_tk", sp.tick.hi, 1U);
 }
 
 /* The space decides the capacity; a frame past the vector's is PAGE_FAULT. */
@@ -524,6 +574,7 @@ int main(void)
     test_iter();
     test_pin_limit();
     test_epoch_limit();
+    test_epoch_carry();
     test_space_shapes();
     test_worklist();
     test_shared_null();

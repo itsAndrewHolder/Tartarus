@@ -16,21 +16,26 @@ import (
 
 func runSpill(t *testing.T, mode string) string {
 	t.Helper()
+	const codec = "t_spill_encode_u32,t_spill_decode_u32"
+	return runSpillHarness(t, "testdata/spill_harness.c", mode, []gen.ContainerRequest{
+		{Kind: gen.VecKind, Name: "sv", ElemType: "t_u32", ResidentCap: 8, Codec: codec},
+		{Kind: gen.VecKind, Name: "rv", ElemType: "t_u32", ResidentCap: 256, Codec: "none"},
+		{Kind: gen.PoolKind, Name: "sp", ElemType: "t_u32", ResidentCap: 8, Codec: codec},
+		{Kind: gen.PoolKind, Name: "rp", ElemType: "t_u32", ResidentCap: 256, Codec: "none"},
+	})
+}
+
+// runSpillHarness generates the containers, builds them with the harness,
+// the spill code and a file kept in memory, and runs it in mode.
+func runSpillHarness(t *testing.T, harness, mode string, reqs []gen.ContainerRequest) string {
+	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "spill")
 	args := []string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + dir, "-o", bin}
 	for _, p := range []string{"include/lanes/x86_64-gcc", "include", "core/t_os", "core/t_u64", "core/t_page", "core/t_spill", "core/t_page_policy", "core/t_atomic"} {
 		args = append(args, "-I"+filepath.Join(f64Repo, p))
 	}
-	for _, name := range []string{"sv", "rv", "sp", "rp"} {
-		req := gen.ContainerRequest{Kind: gen.VecKind, Name: name, ElemType: "t_u32", ResidentCap: 256, Codec: "none"}
-		if name[1] == 'p' {
-			req.Kind = gen.PoolKind
-		}
-		if name[0] == 's' {
-			req.ResidentCap = 8
-			req.Codec = "t_spill_encode_u32,t_spill_decode_u32"
-		}
+	for _, req := range reqs {
 		files, _, err := gen.RenderFiles(gen.DefaultRegistry, req, ".")
 		if err != nil {
 			t.Fatal(err)
@@ -40,12 +45,12 @@ func runSpill(t *testing.T, mode string) string {
 				t.Fatal(err)
 			}
 		}
-		args = append(args, filepath.Join(dir, name+".c"))
+		args = append(args, filepath.Join(dir, req.Name+".c"))
 	}
 	for _, p := range []string{"core/t_page/t_page.c", "core/t_page/t_page_release.c", "core/t_page/t_page_lane.c", "core/t_spill/t_spill.c", "core/t_spill/t_codec.c", "core/t_page_policy/t_page_policy.c", "core/t_atomic/t_atomic.x86_64.S", "include/tartarus_sync_pthreads.c", "core/t_rtmath/t_rtmath.c", "include/tartarus_runtime.c", "include/tartarus_rt_assert.c", "arch/linux/t_os_sys.x86_64.S"} {
 		args = append(args, filepath.Join(f64Repo, p))
 	}
-	args = append(args, "testdata/spill_harness.c", "testdata/spill_os.c")
+	args = append(args, harness, "testdata/spill_os.c")
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	if out, err := exec.CommandContext(ctx, "gcc", args...).CombinedOutput(); err != nil {
@@ -75,6 +80,28 @@ func TestSpillBacked(t *testing.T) {
 		}
 	})
 }
+
+// TestSpillBackedWide (CP 9.13k): a pool and a list with handles of two
+// words keep every generation, link and record across their spill file, and
+// releasing a stale handle whose page is in the file leaves the caller's pin
+// alone.
+func TestSpillBackedWide(t *testing.T) {
+	const codec = "t_spill_encode_u32,t_spill_decode_u32"
+	reqs := []gen.ContainerRequest{
+		{Kind: gen.PoolKind, Name: "sw", ElemType: "t_u32", ResidentCap: 8, Codec: codec, Handle: gen.HandleWide},
+		{Kind: gen.PoolKind, Name: "rw", ElemType: "t_u32", ResidentCap: 256, Codec: "none", Handle: gen.HandleWide},
+		{Kind: gen.ListKind, Name: "sl", ElemType: "t_u32", ResidentCap: 8, Codec: codec, Handle: gen.HandleWide},
+		{Kind: gen.ListKind, Name: "rl", ElemType: "t_u32", ResidentCap: 256, Codec: "none", Handle: gen.HandleWide},
+	}
+	for _, mode := range []string{"pool", "list"} {
+		t.Run(mode, func(t *testing.T) {
+			if out := runSpillHarness(t, "testdata/spill_wide_harness.c", mode, reqs); parsePagingState(out) != "SPILL_ALLOWED" {
+				t.Fatal(out)
+			}
+		})
+	}
+}
+
 func TestSpillFaults(t *testing.T) {
 	t.Run("write_fault_stays_resident", func(t *testing.T) { runSpill(t, "fault") })
 }

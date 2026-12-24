@@ -173,7 +173,8 @@ static void bytes_churn(void)
     t_u32 hi = 0U;
     t_u32 compactions = 0U;
     t_u32 bad = 0U;
-    t_u32 epoch;
+    t_page_count_t epoch;
+    t_page_count_t now;
 
     for (i = 0U; i < 200U; ++i) {
         bad += (sput(i, i) == SM_OK) ? 0U : 1U;
@@ -189,7 +190,8 @@ static void bytes_churn(void)
     printf("cap %lu\n", (unsigned long)sm_cap(&sm));
     printf("full %d\n", (int)sput(hi, hi));
     printf("len_after_full %lu\n", (unsigned long)sm_len(&sm));
-    printf("epoch_moved %lu\n", (unsigned long)(t_page_epoch(&sspace) - epoch));
+    now = t_page_epoch(&sspace);
+    printf("epoch_moved %d\n", (now.hi != epoch.hi || now.lo != epoch.lo) ? 1 : 0);
     printf("intact %lu\n", (unsigned long)check_window(0U, hi, hi + 1U));
     printf("overwrite_full %d\n", (int)sput(3U, 3U));
     v = 0U;

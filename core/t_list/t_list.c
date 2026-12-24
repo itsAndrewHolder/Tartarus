@@ -120,6 +120,14 @@ static void list_unpin(t_list_t *l, t_u32 slot)
     t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 }
 
+/* T_TRUE when space's epoch is at its last value (both words 0xFFFFFFFF): no change fits. */
+static t_bool list_epoch_spent(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+
+    return ((now.hi & now.lo) == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE;
+}
+
 /* Advance the space epoch after a structural change (checked beforehand). */
 static void list_bump(t_list_t *l)
 {
@@ -257,7 +265,7 @@ static t_list_status_t list_alloc_prepare(t_list_t *l, list_alloc_t *al)
 {
     t_list_status_t st = T_LIST_OK;
 
-    if (t_page_epoch(l->space) == list_nil) {
+    if (list_epoch_spent(l->space) == T_TRUE) {
         st = T_LIST_EPOCH_LIMIT;
     } else if (l->free_head == list_nil) {
         if ((l->high >= list_slots()) || (list_page(l->high) >= t_page_pages(l->space))) {
@@ -498,7 +506,7 @@ t_list_status_t t_list_pop_front(t_list_t *l, t_u32 *out)
         if (st == T_LIST_OK) {
             if (l->head == 0U) {
                 st = T_LIST_EMPTY;
-            } else if (t_page_epoch(l->space) == list_nil) {
+            } else if (list_epoch_spent(l->space) == T_TRUE) {
                 st = T_LIST_EPOCH_LIMIT;
             } else {
                 t_u32 h = l->head;
@@ -543,7 +551,7 @@ t_list_status_t t_list_pop_back(t_list_t *l, t_u32 *out)
         if (st == T_LIST_OK) {
             if (l->tail == 0U) {
                 st = T_LIST_EMPTY;
-            } else if (t_page_epoch(l->space) == list_nil) {
+            } else if (list_epoch_spent(l->space) == T_TRUE) {
                 st = T_LIST_EPOCH_LIMIT;
             } else {
                 t_u32 h = l->tail;
@@ -639,7 +647,7 @@ t_list_status_t t_list_remove(t_list_t *l, t_u32 h)
 
             st = list_read_links(l, h, &lnk);
             if (st == T_LIST_OK) {
-                if (t_page_epoch(l->space) == list_nil) {
+                if (list_epoch_spent(l->space) == T_TRUE) {
                     st = T_LIST_EPOCH_LIMIT;
                 } else {
                     t_assert((l->live >= 1U) ? T_TRUE : T_FALSE);
@@ -685,7 +693,7 @@ t_list_status_t t_list_move_to_front(t_list_t *l, t_u32 h)
 
             st = list_read_links(l, h, &lnk);
             if ((st == T_LIST_OK) && (lnk.prev != 0U)) {
-                if (t_page_epoch(l->space) == list_nil) {
+                if (list_epoch_spent(l->space) == T_TRUE) {
                     st = T_LIST_EPOCH_LIMIT;
                 } else {
                     t_u32 old_head = l->head;

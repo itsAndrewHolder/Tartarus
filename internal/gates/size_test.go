@@ -3,9 +3,11 @@ package gates
 import (
 	"context"
 	"debug/elf"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 
@@ -76,6 +78,40 @@ func hasSizeSDK(rep diag.Report) bool {
 		}
 	}
 	return false
+}
+
+// TestSizeFirstProgram (CP 9.13k): a slice with two test programs that link
+// on their own is measured with the first one, as on the ELF lanes; before,
+// the mingw lane linked both and L4-size failed on their two mains.
+func TestSizeFirstProgram(t *testing.T) {
+	objs := []string{"own_a.o", "own_b.o", "test_a.o", "test_b.o"}
+	two := map[string]any{"schema_version": 2, "mode": "greenfield", "name": "x", "tests": []string{"test_a.c", "test_b.c"}}
+	for _, tc := range []struct {
+		name      string
+		manifest  map[string]any
+		have, own int
+		want      int
+	}{
+		{"two programs of one file each", two, 4, 2, 3},
+		{"one own file more", two, 4, 1, 2},
+		{"a lane that compiles no test", two, 2, 2, 2},
+		{"schema 1 links its tests into one program", map[string]any{"name": "x", "tests": []string{"test_a.c", "test_b.c"}}, 4, 2, 4},
+		{"brownfield links its tests into one program", map[string]any{"schema_version": 2, "name": "x", "mode": "brownfield", "tests": []string{"test_a.c", "test_b.c"}}, 4, 2, 4},
+		{"no test at all", map[string]any{"schema_version": 2, "name": "x"}, 2, 2, 2},
+	} {
+		raw, err := json.Marshal(tc.manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var m contract.Manifest
+		if err := json.Unmarshal(raw, &m); err != nil {
+			t.Fatal(err)
+		}
+		got := firstProgram(objs[:tc.have], tc.own, testPrograms("/s", &m, lanes.LaneWinLLP64MinGW))
+		if !slices.Equal(got, objs[:tc.want]) {
+			t.Errorf("%s: %v, want the first %d", tc.name, got, tc.want)
+		}
+	}
 }
 
 func TestSizeBudget(t *testing.T) {

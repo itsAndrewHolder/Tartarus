@@ -133,14 +133,16 @@ static t_i32 run_trial(const t_u8 *data, size_t size)
             }
         } else {
             if (held == T_TRUE) {
-                t_u32 before = t_page_epoch(&space);
+                t_page_count_t before = t_page_epoch(&space);
+                t_page_count_t now;
 
                 if (t_page_epoch_bump(&space) != T_PAGE_OK) {
                     rc = 8;
-                } else if (t_page_epoch(&space) != (before + 1U)) {
+                }
+                /* The epoch advanced by exactly one (a run stays below 2^32 steps). */
+                now = t_page_epoch(&space);
+                if ((now.hi != before.hi) || (now.lo != (before.lo + 1U))) {
                     rc = 8;
-                } else {
-                    /* The epoch advanced by exactly one. */
                 }
             }
         }

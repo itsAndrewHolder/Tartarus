@@ -3,39 +3,49 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_list",
-  "locked_at": "2026-12-24T06:15:07Z",
-  "manifest_hash": "b39a532c813647f42de6905a4551f8629b4055695f27a63c947afc97ab528369",
+  "locked_at": "2026-12-24T14:42:37Z",
+  "manifest_hash": "efd789b64497afeddeaf5b2ea7a215408c14e1c806431c996d3d01327576ec29",
   "header_file": "t_list.h",
-  "header_hash": "ad73f879ec158755eb0e6628fc9e924cec7d8d837673b2c496147099a8cccf3b",
+  "header_hash": "0d0db6b479c93b8b1532d5b07a0c21cd0396fc599088e3a8a50fa6a56eababae",
   "test_hashes": {
-    "test_t_list.c": "9aadd6c0baea2e45ed58de8eccd70553ec1c80ab61bfc3b1260dcee8faf3d173"
+    "test_t_list.c": "fe63602164f3fb4807caf6f72e17d6b8b70ad3f109fc696acfb6783fc0f96ee8",
+    "test_t_list_wide.c": "bb2675a64093687c7fdd53aa2e3ec0f931f643bbee08cc9d91e15f7784c42a3c"
   },
   "formal_hashes": {
     "formal_t_list_lru.c": "d3502574d0fa4a4acdbd0441646c8fa02951c83c9cc647f34c78435b99ad788d",
     "formal_t_list_ops.c": "6b8b8fd9b0a6507f6097d976d68eb0c5bf535731120e74803f48899cd1d587c1",
     "formal_t_list_remove.c": "8713de44978a1f7cbbb1ada71cecb4fab3a78b7f17873f49073c76468265fb79",
     "formal_t_list_retire.c": "4d896a8744e4b90cd8b4f2e402b593474a82510665967b004cd2ea71af5b4b05",
-    "formal_t_list_stale.c": "105342896b7c29486ef07e026c3c2e9779e4a4bbbad550319ae8739583843848"
+    "formal_t_list_stale.c": "105342896b7c29486ef07e026c3c2e9779e4a4bbbad550319ae8739583843848",
+    "formal_t_list_wide_gen.c": "abfac95192423d6376c55909df95d57623c6846d5cd526448a3667beac19f1ea",
+    "formal_t_list_wide_leave.c": "59ab1b66ff49f78621b20cf5db1e490dc29e7ab3d11789b451c5182e903a7a8e",
+    "formal_t_list_wide_lru.c": "073929b374a3da08791e8b20dfe2b133307775f3eed89f553c0de23cd69fe09e",
+    "formal_t_list_wide_ops.c": "67c7a18d738eea29e22e90495175f675a0c95c25fc01ebdb3afb281e5e491c8e",
+    "formal_t_list_wide_remove.c": "fa9b129aaa91314f63eb56e068eeedf3c4978a5ac5daf0ee49b2f82381aebd13",
+    "formal_t_list_wide_stale.c": "bf38b6567a75b7c0babec4ee2c49fd4a3a743a32cb573a65a18a48341ded986f"
   },
   "bench_hashes": {
-    "bench_t_list.c": "033d743508eedc9e8dd80226f57c182e6f07417233758fdac10b02ee35107c95"
+    "bench_t_list.c": "3293c3dbdd3fe112d0ef08e0efdef0ab03c7b7eb076d9c97d3c93d8c3713e5bd",
+    "bench_t_list_wide.c": "b06003932d8d4a8d3432455b3b30a1de1d20f20797264c09f9ecac470bc44475"
   },
   "dep_locks": {
-    "t_page": "2c2cd88d5d4ab7557c8d0629ad2cc30c2501a4eda7ee11827bc03a2f62bd24f3"
+    "t_page": "0ab54404f947ab331d390a380b80c59bc37d70387a52783deee910f4356a4f21"
   },
   "generated_output_hashes": {
-    "t_list.c": "a7831a1153de99eb23d2b9a6947351beb455cd74a6644f7f902ec6f809672dcb",
-    "t_list.h": "ad73f879ec158755eb0e6628fc9e924cec7d8d837673b2c496147099a8cccf3b"
+    "t_list.c": "6cf8854e1637dca39e15294a0fa248625c9e342e3781c987b9075791f57205b5",
+    "t_list.h": "0d0db6b479c93b8b1532d5b07a0c21cd0396fc599088e3a8a50fa6a56eababae",
+    "t_list_wide.c": "300c8995b72d162bf08723946756b8f082dea77455f17f3c5a7b4e0267f8343c",
+    "t_list_wide.h": "ec6c97a19ec95e5431545306ba3bf75002e9114e4c185941d970169b925336eb"
   },
   "spill_hashes": {
     "spill_t_list.c": "7d5842fe1fe4d60085e33460e515059150c182f6d27e591e58d010b7c7ee5b2c",
-    "t_list_all.c": "d19fcf2323b085a6716b8d042c75dcf487c3d45f42fa0ae191aa900c35e787fb",
-    "t_list_all.h": "8c9c29d98156e2274c06e9d491d48e8ea8bdfbde0ac61726912715d0c17ecb2c",
-    "t_list_min.c": "03725547132f8150e784b195d9fa71b0377d2afe05c48556bf5234576a46c14d",
-    "t_list_min.h": "0de2dc82e80d75652590e0565f21ca454f9ad5f596ededf6c6c5eecc091dd20e"
+    "t_list_all.c": "283150ca049b38cca2324f3441aadae1707524608de64544131e9c28077390e4",
+    "t_list_all.h": "f51f0555359b217e4ae5f0fa707dfe7425e14c3b41546210a2ebbdc9bababfe1",
+    "t_list_min.c": "06e55149fe4900a2245ff5dbb9f3378b8c2dcad1ef8028ff3cb7cc7404949b74",
+    "t_list_min.h": "b43a73a2a4625493aa18a1624dca7062dd31128cc93f05484450b0236dde855f"
   },
   "compliance": "portable",
   "memory": "paged",
-  "amendments_spent": 5,
-  "lock_digest": "ed1c690a4f358885cad125926a5c216905e93f81d3bc760e161bf7f8d7d1cbb0"
+  "amendments_spent": 6,
+  "lock_digest": "9c194b75134a4759c9d5b406909bb891a7fe0ea70db9b7e5ba861dc23d12cebf"
 }

@@ -131,7 +131,7 @@ typedef struct t_map_u32_s {
 /* An iterator: the next entry to look at and the epoch it was taken at. */
 typedef struct t_map_u32_iter_s {
     t_u32 pos;
-    t_u32 epoch;
+    t_page_count_t epoch;
 } t_map_u32_iter_t;
 
 /*
@@ -141,7 +141,8 @@ typedef struct t_map_u32_iter_s {
  * used yet, and wipe its index. ERR_ARG when m or space is NULL, space is
  * not an initialised space, it has too few pages or a page is already in
  * a frame; PAGE_FAULT when a stripe cannot be pinned or the space gives a
- * frame past T_MAP_U32_PAGES (m is then not initialised).
+ * frame past T_MAP_U32_PAGES (m is then not initialised). Drop every iterator
+ * from before an init first: the epoch of a space set up again starts at 0.
  */
 t_map_u32_status_t t_map_u32_init(t_map_u32_t *m, t_page_space_t *space);
 

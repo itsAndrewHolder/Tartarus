@@ -473,7 +473,8 @@ static void test_shared_null(void)
     t_u32 x = 7U;
 
     it.slot = 0U;
-    it.epoch = 0U;
+    it.epoch.hi = 0U;
+    it.epoch.lo = 0U;
     status_is("n_in", t_pool_shared_init(NULL, &sp), 7U);
     status_is("n_al", t_pool_shared_alloc(NULL, &x), 7U);
     status_is("n_fr", t_pool_shared_free(NULL, 0x00100000UL), 7U);
@@ -540,7 +541,8 @@ static void test_epoch_limit(void)
 
     status_is("x_ok", start(&p, &sp, table), 0U);
     status_is("x_al", t_pool_alloc(&p, &h), 0U);
-    sp.epoch = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.hi = (t_u32)0xFFFFFFFFUL;
+    sp.epoch.lo = (t_u32)0xFFFFFFFFUL;
     status_is("x_al2", t_pool_alloc(&p, &h2), 6U);
     u32_is("x_h2", h2, 0U);
     status_is("x_fr", t_pool_free(&p, h), 6U);
@@ -550,6 +552,54 @@ static void test_epoch_limit(void)
     status_is("x_b", t_pool_iter_begin(&p, &it), 0U);
     status_is("x_n", t_pool_iter_next(&p, &it, &got), 0U);
     u32_is("x_got", got, h);
+    /* One step before the last value there is still one change to count. */
+    sp.epoch.lo = (t_u32)0xFFFFFFFEUL;
+    status_is("x_fr1", t_pool_free(&p, h), 0U);
+    status_is("x_al3", t_pool_alloc(&p, &h), 6U);
+    u32_is("x_cn0", t_pool_live_count(&p), 0U);
+}
+
+/*
+ * A space whose epoch and access counter pass 2^32 goes on: records are
+ * allocated, read and freed on both sides, and an iterator from before the
+ * border is refused after it, also one whose low word is the same again.
+ */
+static void test_epoch_carry(void)
+{
+    t_pool_t p;
+    static t_page_space_t sp;
+    static t_page_entry_t table[T_POOL_PAGES];
+    t_pool_iter_t old;
+    t_pool_iter_t it;
+    t_u32 a = 0U;
+    t_u32 b = 0U;
+    t_u32 x = 41U;
+    t_u32 got = 0U;
+
+    status_is("y_ok", start(&p, &sp, table), 0U);
+    sp.epoch.lo = (t_u32)0xFFFFFFFEUL;
+    sp.tick.lo = (t_u32)0xFFFFFFFEUL;
+    status_is("y_a", t_pool_alloc(&p, &a), 0U);
+    status_is("y_pa", t_pool_put(&p, a, &x), 0U);
+    status_is("y_ob", t_pool_iter_begin(&p, &old), 0U);
+    u32_is("y_olo", old.epoch.lo, (t_u32)0xFFFFFFFFUL);
+    status_is("y_b", t_pool_alloc(&p, &b), 0U);
+    status_is("y_on", t_pool_iter_next(&p, &old, &got), 4U);
+    status_is("y_ib", t_pool_iter_begin(&p, &it), 0U);
+    u32_is("y_hi", it.epoch.hi, 1U);
+    u32_is("y_lo", it.epoch.lo, 0U);
+    status_is("y_n1", t_pool_iter_next(&p, &it, &got), 0U);
+    u32_is("y_g1", got, a);
+    status_is("y_n2", t_pool_iter_next(&p, &it, &got), 0U);
+    u32_is("y_g2", got, b);
+    status_is("y_n3", t_pool_iter_next(&p, &it, &got), 3U);
+    status_is("y_gc", t_pool_get_copy(&p, a, &x), 0U);
+    u32_is("y_x", x, 41U);
+    status_is("y_fb", t_pool_free(&p, b), 0U);
+    old.epoch.lo = sp.epoch.lo;
+    status_is("y_ol", t_pool_iter_next(&p, &old, &got), 4U);
+    u32_is("y_cnt", t_pool_live_count(&p), 1U);
+    u32_is("y_tk", sp.tick.hi, 1U);
 }
 
 /*
@@ -610,6 +660,7 @@ int main(void)
     test_used_up();
     test_pin_limit();
     test_epoch_limit();
+    test_epoch_carry();
     test_space_shapes();
     test_shared_null();
     return 0;

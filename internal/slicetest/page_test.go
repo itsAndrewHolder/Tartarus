@@ -16,7 +16,7 @@ import (
 // gives the same victim sequence on two runs in one process, in two
 // separate processes, and on x86_64 and i386 (when the host links -m32).
 // Nothing in t_page reads a clock, so the sequence is a function of the
-// seed alone. CBMC proves the rule itself in formal_t_page.c.
+// seed alone. CBMC proves the rule itself in formal_t_page_count.c.
 func TestPageEvictionDeterminism(t *testing.T) {
 	gcc, err := exec.LookPath("gcc")
 	if err != nil {

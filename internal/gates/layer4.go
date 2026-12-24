@@ -751,7 +751,7 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 	mingwFiles := sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)
 	if m.Concurrency != "concurrent" {
 		// CP 7.13b: compile-only, so every test the lane selects is one more
-		// object; nothing links two mains.
+		// object; L4-size links the first of them (firstProgram).
 		mingwFiles = append(mingwFiles, selectedTestPaths(sliceDir, m, lanes.LaneWinLLP64MinGW)...)
 	}
 	depIncs := depIncludeArgs(m)
@@ -792,7 +792,8 @@ func runWindowsLLP64Gate(ctx context.Context, sliceDir, tmpDir string, m *contra
 		}
 	}
 	if len(mingwObjs) == len(mingwFiles) {
-		sizes.coff(ctx, lanes.LaneWinLLP64MinGW, winTmp, mingwObjs, len(sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW)))
+		own := len(sliceSourcePaths(sliceDir, m, lanes.LaneWinLLP64MinGW))
+		sizes.coff(ctx, lanes.LaneWinLLP64MinGW, winTmp, firstProgram(mingwObjs, own, testPrograms(sliceDir, m, lanes.LaneWinLLP64MinGW)), own)
 	}
 
 	// 2. If host user configured MSVC SDK via `tartarus setup-msvc --accept-ms-eula`,

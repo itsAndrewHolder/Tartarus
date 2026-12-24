@@ -201,7 +201,7 @@ When reimplementing an open-source reference C library cleanly under Tartarus (`
 ## 7. CLI Command Reference
 
 <!-- BEGIN GENERATED: skill-commands (source: tartarus help --json; generator: scripts/gen-skill-commands.sh; do not edit) -->
-<!-- source-sha256: ebd04af07264015b156e2ed5f258082972b931508855693d623430100b7d7cd4 -->
+<!-- source-sha256: fa1c05e91d13ea2e90ba415c5ab47131cd22fedf20eba123aec5f87079d96b14 -->
 
 Generated from `tartarus help --json` (26 commands). Run `tartarus help <command>` for detailed usage or `scripts/gen-skill-commands.sh` after changing CLI commands or flags.
 
@@ -226,7 +226,7 @@ Generated from `tartarus help --json` (26 commands). Run `tartarus help <command
 | `repin` | Re-lock a slice on its dependencies' amended locks (own contract unchanged; no budget spent) | `tartarus repin <dir> --deps --reason "<why>" [--json]`<br>_Refuses unless the slice's own contract matches its lock byte for byte, every dependency matches its own lock, and each moved pin follows that dependency's logged amendment chain. Re-pin bottom-up._ |
 | `migrate` | Migrate a slice toward a stricter tier with shrink-only TierRatchet | `tartarus migrate --to <tier> <dir> [--dry-run] [--extract] [--image tartarus:dev] [--format text\|json] [--json]` |
 | `build` | Compile a slice for a target lane (native\|dos\|sparc) with BUILD.json provenance | `tartarus build <dir> [--target native\|dos\|sparc] [--out <dir>] [--image tartarus:dev] [--format text\|json] [--json]` |
-| `gen` | Generate plain C89 files from registered templates and verify with gen check | `tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes\|u32] --name <name> --resident-cap <N> [--shared] [--codec <encode,decode\|none>] [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen check <slice> [--json]`<br>`tartarus gen check --all [--json]`<br>`tartarus gen lanetypes [--force] [--json]`<br>`tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]`<br>`tartarus gen const --rows <file.json> [--std c89\|c99] [--u64] [--json]` |
+| `gen` | Generate plain C89 files from registered templates and verify with gen check | `tartarus gen container --kind <kind> --type <elem_type> [--type-header <file.h>] [--key bytes\|u32] --name <name> --resident-cap <N> [--handle packed\|wide] [--shared] [--codec <encode,decode\|none>] [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen check <slice> [--json]`<br>`tartarus gen check --all [--json]`<br>`tartarus gen lanetypes [--force] [--json]`<br>`tartarus gen table --spec <file.json> [--out <dir>] [--slice <dir>] [--force] [--json]`<br>`tartarus gen table --from-xmacro <file> --spec <file.json> [--force] [--json]`<br>`tartarus gen const --rows <file.json> [--std c89\|c99] [--u64] [--json]`<br>_--handle is for --kind pool and list. packed (the default) is one t_u32, and a slot ends after 4,095 uses; wide is a structure of two t_u32, and a slot ends after 4,294,967,295. docs/handles.md says when to choose which._ |
 | `guide` | Print the compact built-in Tartarus C89 & workflow playbook | `tartarus guide [--persona <name>\|list] [--json]` |
 | `mcp` | Run the stdio MCP server or print client config for a coding harness | `tartarus mcp [--print-config claude\|gemini\|cursor\|codex]` |
 | `cleanup` | Remove any orphaned ephemeral Tartarus sandbox containers | `tartarus cleanup [--job <job>] [--json]` |

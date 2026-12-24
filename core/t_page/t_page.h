@@ -35,9 +35,11 @@
  * function of the table alone: the same table always gives the same victim.
  *
  * Every function that can fail returns t_page_status_t. A failed call
- * changes nothing and writes no output. Counters never wrap: the access
- * counter and the statistics stop at 0xFFFFFFFF, and the epoch refuses to
- * pass it (T_PAGE_EPOCH_LIMIT).
+ * changes nothing and writes no output. Counters never wrap. The access
+ * counter and the epoch have 64 bits (t_page_count_t), so a space that takes
+ * a million pins and changes a second runs for more than 500,000 years; at
+ * the last value the access counter stops and the epoch refuses to advance
+ * (T_PAGE_EPOCH_LIMIT). The statistics have 32 bits and stop at 0xFFFFFFFF.
  */
 
 /* Status codes. */
@@ -80,6 +82,15 @@ enum {
 };
 
 /*
+ * A 64-bit count in two words: the value is hi * 2^32 + lo. Tier 0 has no
+ * 64-bit integer on every lane. Two counts are equal when both words are.
+ */
+typedef struct t_page_count_s {
+    t_u32 hi;
+    t_u32 lo;
+} t_page_count_t;
+
+/*
  * One page table entry. The caller allocates the table (usually a static
  * array) and the space writes it; t_page_space_init clears every entry.
  * flags holds the state and the reference bit, frame the frame index
@@ -90,7 +101,7 @@ typedef struct t_page_entry_s {
     t_u32 flags;
     t_u32 frame;
     t_u32 pins;
-    t_u32 access;
+    t_page_count_t access;
 } t_page_entry_t;
 
 /*
@@ -125,8 +136,8 @@ typedef struct t_page_space_s {
     t_u32 n_pages;
     t_u32 n_frames;
     t_u32 n_used;
-    t_u32 tick;
-    t_u32 epoch;
+    t_page_count_t tick;
+    t_page_count_t epoch;
     t_page_stats_t stats;
     t_u32 flags;
     t_u32 *secret;
@@ -136,10 +147,12 @@ typedef struct t_page_space_s {
 /*
  * Start a space over table[0 .. n_pages-1] with n_frames resident frames
  * and backend ops. Every entry becomes ABSENT with no pins; the epoch, the
- * access counter and the statistics start at 0. ERR_ARG when sp, table or
- * ops is NULL, n_pages or n_frames is 0, or ops is incomplete;
- * NEEDS_BACKEND for NONE when n_pages > n_frames (the pages do not all fit and
- * there is nowhere to spill). Nothing changes unless the result is OK.
+ * access counter and the statistics start at 0, so an epoch taken before can
+ * look current again: drop it first. ERR_ARG when sp, table or ops is NULL,
+ * n_pages or n_frames is 0, or ops lacks one operation; NO_CODEC when ops is
+ * not T_PAGE_OPS_NONE and lacks both; NEEDS_BACKEND for NONE when
+ * n_pages > n_frames (the pages do not all fit and there is nowhere to
+ * spill). Nothing changes unless the result is OK.
  */
 t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_entry_t *table,
                                   t_u32 n_pages, const t_page_ops_t *ops);
@@ -181,13 +194,13 @@ t_page_status_t t_page_pin(t_page_space_t *sp, t_u32 page, t_bool for_write, t_u
  */
 t_page_status_t t_page_unpin(t_page_space_t *sp, t_u32 page);
 
-/* The current epoch of sp; 0 when sp is not an initialised space. */
-t_u32 t_page_epoch(const t_page_space_t *sp);
+/* The current epoch of sp; both words 0 when sp is not an initialised space. */
+t_page_count_t t_page_epoch(const t_page_space_t *sp);
 
 /*
  * Advance the epoch by one (a container does this on every structural
  * change, so iterators taken before it see ITER_INVALIDATED). ERR_ARG when
- * sp is not an initialised space; EPOCH_LIMIT when the epoch is already
+ * sp is not an initialised space; EPOCH_LIMIT when both words are already
  * 0xFFFFFFFF (it never wraps back to a value an old iterator holds).
  */
 t_page_status_t t_page_epoch_bump(t_page_space_t *sp);
@@ -197,7 +210,7 @@ t_page_status_t t_page_epoch_bump(t_page_space_t *sp);
  * does not (an iterator taken before the last bump); ERR_ARG when sp is not
  * an initialised space.
  */
-t_page_status_t t_page_check_epoch(const t_page_space_t *sp, t_u32 epoch);
+t_page_status_t t_page_check_epoch(const t_page_space_t *sp, t_page_count_t epoch);
 
 /*
  * Copy the hit, miss and eviction counters to *st. ERR_ARG when sp is not

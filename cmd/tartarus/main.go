@@ -5109,6 +5109,7 @@ func cmdGenContainer(args []string) int {
 		"name":         true,
 		"resident-cap": true,
 		"codec":        true,
+		"handle":       true,
 		"out":          true,
 		"slice":        true,
 	})
@@ -5121,6 +5122,7 @@ func cmdGenContainer(args []string) int {
 	name := fs.String("name", "", "C89 identifier prefix and base filename")
 	residentCap := fs.Int("resident-cap", 0, "resident element capacity")
 	codec := fs.String("codec", "none", "codec functions '<encode>,<decode>' or 'none'")
+	handle := fs.String("handle", gen.HandlePacked, "handle form of a pool or list: packed (one t_u32) or wide (two)")
 	shared := fs.Bool("shared", false, "generate shared pool or vector wrappers")
 	outDir := fs.String("out", ".", "output directory")
 	sliceDir := fs.String("slice", "", "slice directory containing tartarus.json (defaults to --out)")
@@ -5153,6 +5155,7 @@ func cmdGenContainer(args []string) int {
 		Name:        *name,
 		ResidentCap: *residentCap,
 		Codec:       *codec,
+		Handle:      *handle,
 		Shared:      *shared,
 		OutDir:      *outDir,
 		Force:       *force,

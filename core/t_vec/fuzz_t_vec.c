@@ -39,7 +39,7 @@
  * wrapping arithmetic only through t_wrap_*, one
  * exit per function, and the LCG uses only the high bits because the low bits of
  * an LCG modulo 2^32 have short periods. EPOCH_LIMIT is unreachable here: a
- * re-init resets the space's epoch long before 0xFFFFFFFF bumps.
+ * re-init resets the space's epoch long before its last value.
  */
 
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
@@ -98,7 +98,8 @@ static void fzv_init(fzv_t *m)
     t_assert((st == T_VEC_OK) ? T_TRUE : T_FALSE);
     m->len = 0U;
     m->it.index = 0U;
-    m->it.epoch = 0U;
+    m->it.epoch.hi = 0U;
+    m->it.epoch.lo = 0U;
     m->it_index = 0U;
     m->it_valid = T_TRUE;
     for (i = 0U; i < (t_u32)FZV_SLOTS; ++i) {

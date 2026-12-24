@@ -6,16 +6,16 @@
  * T_PAGE_OPS_NONE every page that is not ABSENT owns one of the frames
  * 0 .. n_used-1, n_used <= n_pages <= n_frames, and frames are handed out
  * in order, so no two pages ever share a frame and a free frame always
- * exists for a miss. No counter wraps: tick and the statistics stop at
- * 0xFFFFFFFF, the epoch refuses to pass it and a pin count stops at
- * T_PAGE_PIN_MAX. No pointer is formed except &table[page] with
- * page < n_pages.
+ * exists for a miss. No counter wraps: the statistics stop at 0xFFFFFFFF,
+ * tick stops and the epoch refuses to advance when both words are
+ * 0xFFFFFFFF, and a pin count stops at T_PAGE_PIN_MAX. No pointer is
+ * formed except &table[page] with page < n_pages.
  */
 
 /* The resident-only backend: no load, no store. */
 const t_page_ops_t T_PAGE_OPS_NONE = { NULL, NULL };
 
-/* Largest t_u32, where counters stop. */
+/* Largest t_u32, where the statistics and each word of a count stop. */
 static const t_u32 page_u32_max = (t_u32)0xFFFFFFFFUL;
 
 /* The state bits of an entry (ABSENT, RESIDENT, DIRTY, or 3 when corrupt). */
@@ -51,6 +51,40 @@ static t_u32 page_sat_inc(t_u32 v)
         r = v + 1U;
     }
     return r;
+}
+
+/* T_TRUE when c is the last count: both words are 0xFFFFFFFF. */
+static t_bool count_last(t_page_count_t c)
+{
+    return ((c.hi == page_u32_max) && (c.lo == page_u32_max)) ? T_TRUE : T_FALSE;
+}
+
+/* c + 1, carrying from lo into hi; c when it is already the last count. */
+static t_page_count_t count_inc(t_page_count_t c)
+{
+    t_page_count_t r = c;
+
+    if (c.lo < page_u32_max) {
+        r.lo = c.lo + 1U;
+    } else if (c.hi < page_u32_max) {
+        r.hi = c.hi + 1U;
+        r.lo = 0U;
+    } else {
+        t_assert(count_last(c));
+    }
+    return r;
+}
+
+/* T_TRUE when a and b are the same count. */
+static t_bool count_equal(t_page_count_t a, t_page_count_t b)
+{
+    return ((a.hi == b.hi) && (a.lo == b.lo)) ? T_TRUE : T_FALSE;
+}
+
+/* T_TRUE when a is the smaller count: the high words decide first. */
+static t_bool count_less(t_page_count_t a, t_page_count_t b)
+{
+    return ((a.hi < b.hi) || ((a.hi == b.hi) && (a.lo < b.lo))) ? T_TRUE : T_FALSE;
 }
 
 /*
@@ -100,7 +134,8 @@ t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_ent
                 table[i].flags = 0U;
                 table[i].frame = 0U;
                 table[i].pins = 0U;
-                table[i].access = 0U;
+                table[i].access.hi = 0U;
+                table[i].access.lo = 0U;
             }
             sp->flags = 0U;
             sp->secret = NULL;
@@ -110,8 +145,10 @@ t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_ent
             sp->n_pages = n_pages;
             sp->n_frames = n_frames;
             sp->n_used = 0U;
-            sp->tick = 0U;
-            sp->epoch = 0U;
+            sp->tick.hi = 0U;
+            sp->tick.lo = 0U;
+            sp->epoch.hi = 0U;
+            sp->epoch.lo = 0U;
             sp->stats.hits = 0U;
             sp->stats.misses = 0U;
             sp->stats.evictions = 0U;
@@ -236,7 +273,7 @@ t_page_status_t t_page_pin(t_page_space_t *sp, t_u32 page, t_bool for_write, t_u
                 t_assert((e->pins < (t_u32)T_PAGE_PIN_MAX) ? T_TRUE : T_FALSE);
                 e->pins = e->pins + 1U;
                 e->access = sp->tick;
-                sp->tick = page_sat_inc(sp->tick);
+                sp->tick = count_inc(sp->tick);
                 *frame = e->frame;
             }
         }
@@ -262,9 +299,9 @@ t_page_status_t t_page_unpin(t_page_space_t *sp, t_u32 page)
     return st;
 }
 
-t_u32 t_page_epoch(const t_page_space_t *sp)
+t_page_count_t t_page_epoch(const t_page_space_t *sp)
 {
-    t_u32 e = 0U;
+    t_page_count_t e = { 0U, 0U };
 
     if (space_valid(sp) == T_TRUE) {
         e = sp->epoch;
@@ -277,23 +314,25 @@ t_page_status_t t_page_epoch_bump(t_page_space_t *sp)
     t_page_status_t st = T_PAGE_ERR_ARG;
 
     if (space_valid(sp) == T_TRUE) {
-        if (sp->epoch == page_u32_max) {
+        if (count_last(sp->epoch) == T_TRUE) {
             st = T_PAGE_EPOCH_LIMIT;
         } else {
-            t_assert((sp->epoch < page_u32_max) ? T_TRUE : T_FALSE);
-            sp->epoch = sp->epoch + 1U;
+            t_page_count_t next = count_inc(sp->epoch);
+
+            t_assert(count_less(sp->epoch, next));
+            sp->epoch = next;
             st = T_PAGE_OK;
         }
     }
     return st;
 }
 
-t_page_status_t t_page_check_epoch(const t_page_space_t *sp, t_u32 epoch)
+t_page_status_t t_page_check_epoch(const t_page_space_t *sp, t_page_count_t epoch)
 {
     t_page_status_t st = T_PAGE_ERR_ARG;
 
     if (space_valid(sp) == T_TRUE) {
-        st = (sp->epoch == epoch) ? T_PAGE_OK : T_PAGE_ITER_INVALIDATED;
+        st = (count_equal(sp->epoch, epoch) == T_TRUE) ? T_PAGE_OK : T_PAGE_ITER_INVALIDATED;
     }
     return st;
 }
@@ -325,7 +364,7 @@ static t_bool page_before(const t_page_entry_t *a, const t_page_entry_t *b)
     t_assert(((ra <= 1U) && (rb <= 1U)) ? T_TRUE : T_FALSE);
     if (ra < rb) {
         before = T_TRUE;
-    } else if ((ra == rb) && (a->access < b->access)) {
+    } else if ((ra == rb) && (count_less(a->access, b->access) == T_TRUE)) {
         before = T_TRUE;
     } else {
         before = T_FALSE;

@@ -300,20 +300,27 @@ func selectPageLines(body string, onePage bool) string {
 // marker and its space are dropped; a line of just "@B" or "@W" is an empty
 // line for that kind); every other line is kept.
 func selectKeyLines(body, key string) string {
+	return selectMarkedLines(body, "@B", "@W", key == MapKeyBytes)
+}
+
+// selectMarkedLines keeps the lines of body that start with the marker first
+// (when wantFirst) or second (when not), without the marker and its space,
+// and every line that starts with neither.
+func selectMarkedLines(body, first, second string, wantFirst bool) string {
 	lines := strings.SplitAfter(body, "\n")
 	var b strings.Builder
 	for _, ln := range lines {
 		marker, rest := "", ln
 		switch {
-		case strings.HasPrefix(ln, "@B ") || strings.HasPrefix(ln, "@W "):
+		case strings.HasPrefix(ln, first+" ") || strings.HasPrefix(ln, second+" "):
 			marker, rest = ln[:2], ln[3:]
-		case ln == "@B\n" || ln == "@W\n":
+		case ln == first+"\n" || ln == second+"\n":
 			marker, rest = ln[:2], "\n"
 		}
 		switch {
 		case marker == "":
 			b.WriteString(ln)
-		case (marker == "@B") == (key == MapKeyBytes):
+		case (marker == first) == wantFirst:
 			b.WriteString(rest)
 		}
 	}
@@ -464,7 +471,7 @@ typedef struct @N@_s {
 /* An iterator: the next entry to look at and the epoch it was taken at. */
 typedef struct @N@_iter_s {
     t_u32 pos;
-    t_u32 epoch;
+    t_page_count_t epoch;
 } @N@_iter_t;
 
 /*
@@ -473,7 +480,8 @@ typedef struct @N@_iter_s {
  * used yet, and wipe its index. ERR_ARG when m or space is NULL, space is
  * not an initialised space, it has too few pages or a page is already in
  * a frame; PAGE_FAULT when a stripe cannot be pinned or the space gives a
- * frame past @U@_PAGES (m is then not initialised).
+ * frame past @U@_PAGES (m is then not initialised). Drop every iterator
+ * from before an init first: the epoch of a space set up again starts at 0.
  */
 @N@_status_t @N@_init(@N@_t *m, t_page_space_t *space);
 
@@ -581,9 +589,6 @@ const mapSourceBody = `#include "@N@.h"
  * frame f its pin returned. A call that changes the map pins for writing,
  * one that only reads pins for reading; a job always writes.
  */
-
-/* The largest epoch: a structural change at this epoch is refused. */
-static const t_u32 @N@_epoch_max = (t_u32)0xFFFFFFFFUL;
 
 /* Jobs: none, a compaction moving entries down, the index wipe, the index rebuild. */
 static const t_u32 @N@_job_none = 0U;
@@ -744,6 +749,22 @@ static void @N@_release(@N@_t *m, @N@_held_t *h)
     (void)m;
 @B     t_assert((h->key == @N@_no_page) ? T_TRUE : T_FALSE);
     h->write = T_FALSE;
+}
+
+/*
+ * The epoch steps space still has, counted to 2: 0 at the last value (both
+ * words 0xFFFFFFFF), 1 just before it, else 2 (the most one call takes).
+ */
+static t_u32 @N@_epoch_room(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+    t_u32 room = 2U;
+
+    if ((now.hi == (t_u32)0xFFFFFFFFUL) && (now.lo >= (t_u32)0xFFFFFFFEUL)) {
+        room = (t_u32)0xFFFFFFFFUL - now.lo;
+    }
+    t_assert((room <= 2U) ? T_TRUE : T_FALSE);
+    return room;
 }
 
 /* Advance the space's epoch after a structural change (checked beforehand). */
@@ -1325,12 +1346,12 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
     @N@_status_t st = @U@_OK;
     t_u32 s = slot;
 
-    if (t_page_epoch(m->space) == @N@_epoch_max) {
+    if (@N@_epoch_room(m->space) == 0U) {
         st = @U@_EPOCH_LIMIT;
     } else if (@N@_live_room(m@KREFLEN@) == T_FALSE) {
         st = @U@_FULL;
     } else if (@N@_tail_room(m@KREFLEN@) == T_FALSE) {
-        if (t_page_epoch(m->space) == (@N@_epoch_max - 1U)) {
+        if (@N@_epoch_room(m->space) == 1U) {
             st = @U@_EPOCH_LIMIT;
         } else {
             @N@_job_start(m, @N@_job_move);
@@ -1494,7 +1515,7 @@ static t_bool @N@_live_room(const @N@_t *m@KLENP@)
             st = @N@_find(m, &hd, &k, &pr);
             if ((st == @U@_OK) && (pr.found == T_FALSE)) {
                 st = @U@_NOT_FOUND;
-            } else if ((st == @U@_OK) && (t_page_epoch(m->space) == @N@_epoch_max)) {
+            } else if ((st == @U@_OK) && (@N@_epoch_room(m->space) == 0U)) {
                 st = @U@_EPOCH_LIMIT;
             } else if (st == @U@_OK) {
                 @N@_entry_t e;
@@ -1548,7 +1569,7 @@ t_u32 @N@_cap(const @N@_t *m)
     @N@_status_t st = @U@_ERR_ARG;
 
     if (@N@_valid(m) == T_TRUE) {
-        if (t_page_epoch(m->space) == @N@_epoch_max) {
+        if (@N@_epoch_room(m->space) == 0U) {
             st = @U@_EPOCH_LIMIT;
         } else {
             m->used = 0U;

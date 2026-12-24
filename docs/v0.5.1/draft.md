@@ -70,7 +70,7 @@ v0.6.0 rewrites the Go host as Tier 0 C89. As of 2026-12-08 the host is about 42
 | `t_os.h` | 13 open handles, held inside `t_os_t`; paths of at most 255 bytes; `t_os_seek` moves by a `t_i32`; the back ends are POSIX and UART | A compiler with many include files; large files; Windows and macOS |
 | `t_arena.h` | The default alignment is 8, counted from the start of the chunk | Code that stores a 16-byte capability (Morello) and does not ask for more |
 | `t_ring.h` | There is no call that gives a reserved slot back | A producer that fails between the two steps |
-| `t_pool.h` | One generated instance with 4,095 generations; a release does not compare it with the live one | Anything that uses a handle as a right |
+| `t_pool.h`, `t_list.h` | The packed instance: 4,095 generations, and a release does not compare them. The wide instance beside it has 4,294,967,295 and compares them (CP 9.13k, `docs/handles.md`) | Anything that runs for years; a right still needs a table that only the kernel can write |
 | `t_fmt.h` | One formatted value is at most 32 characters | `printf` of our own library; floating-point output |
 
 A possible way out: freeze the generator's output rules and not one instance.

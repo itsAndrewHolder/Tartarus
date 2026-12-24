@@ -4,7 +4,7 @@
   "name": "t_list",
   "mode": "greenfield",
   "triage": "tartarus_core",
-  "purpose": "Generated doubly linked list of typed payloads stored in a paged generational slot pool over a caller's t_page space, linked exclusively by packed t_u32 handles (20-bit slot, 12-bit generation, 0 = null): push/pop front/back, insert_after, remove, move_to_front (LRU), forward/backward traversal, payload accessors and epoch-checked iteration, with stale handles refused and atomic undo on mid-operation page faults.",
+  "purpose": "Generated doubly linked list of typed payloads stored in a paged generational slot pool over a caller's t_page space, linked exclusively by generational handles, packed in one t_u32 (t_list: 20-bit slot, 12-bit generation, 0 = null) or, with --handle wide, two t_u32 words (t_list_wide: 32-bit generation): push/pop front/back, insert_after, remove, move_to_front (LRU), forward/backward traversal, payload accessors and epoch-checked iteration, with stale handles refused and atomic undo on mid-operation page faults.",
   "env": "freestanding",
   "concurrency": "pure",
   "memory": "paged",
@@ -22,13 +22,25 @@
         "t_list.c"
       ],
       "command": "tartarus gen container --kind list --type t_u32 --name t_list --resident-cap 2 --codec none --out ."
+    },
+    {
+      "tool": "tartarus gen",
+      "version": "0.3.0",
+      "inputs": [],
+      "outputs": [
+        "t_list_wide.h",
+        "t_list_wide.c"
+      ],
+      "command": "tartarus gen container --kind list --type t_u32 --name t_list_wide --resident-cap 2 --codec none --handle wide --out ."
     }
   ],
   "tests": [
-    "test_t_list.c"
+    "test_t_list.c",
+    "test_t_list_wide.c"
   ],
   "benches": [
-    "bench_t_list.c"
+    "bench_t_list.c",
+    "bench_t_list_wide.c"
   ],
   "deps": [
     "../t_page"
@@ -38,10 +50,16 @@
     "formal_t_list_retire.c",
     "formal_t_list_remove.c",
     "formal_t_list_lru.c",
-    "formal_t_list_stale.c"
+    "formal_t_list_stale.c",
+    "formal_t_list_wide_ops.c",
+    "formal_t_list_wide_remove.c",
+    "formal_t_list_wide_lru.c",
+    "formal_t_list_wide_stale.c",
+    "formal_t_list_wide_gen.c",
+    "formal_t_list_wide_leave.c"
   ],
   "cbmc_unwind": 6,
-  "unverified_boundary": "Caller owns the page table and space and pins or unpins list pages only through t_list calls (one release per successful get_read/get_write, before any mutating call). CBMC covers lists of up to 3 nodes on a resident T_LIST_PAGES space (handles, push/pop/insert_after, remove, move_to_front, arbitrary stale/null handles, iteration), a slot freed at any generation and a list with no slot left; larger lists, LRU capacity-8 100-access workloads, short-space FULL, foreign-frame PAGE_FAULT, EPOCH_LIMIT, undo rollback and multi-page spill fault recovery are covered by unit tests, differential fuzzing and L4-spill.",
+  "unverified_boundary": "Caller owns the page table and space and pins or unpins list pages only through t_list calls (one release per successful get_read/get_write, before any mutating call). CBMC covers lists of up to 3 nodes on a resident T_LIST_PAGES space (handles, push/pop/insert_after, remove, move_to_front, arbitrary stale/null handles, iteration), a slot freed at any generation and a list with no slot left; that no wide handle is given out twice is proven as an induction step for the calls after one init (a second init starts the generations again), from states with up to two used slots and no undo pending: every insert and removal with at most one node, and every removal of one of two nodes, at any generations; larger lists, LRU capacity-8 100-access workloads, short-space FULL, foreign-frame PAGE_FAULT, EPOCH_LIMIT, undo rollback and multi-page spill fault recovery are covered by unit tests, differential fuzzing and L4-spill. L4-spill evicts pages of the packed instances only; a wide list is run against a resident twin over eight frames and a file kept in memory by the harness test TestSpillBackedWide, on the host.",
   "max_retries": 10,
   "max_amendments": 6,
   "spill": {

@@ -104,11 +104,19 @@ static t_u32 model_at(t_u32 i)
     return x;
 }
 
+/* T_TRUE when the epoch is n steps past e0 (the proofs stay below 2^32 steps). */
+static t_bool moved(t_page_count_t e0, t_u32 n)
+{
+    t_page_count_t now = t_page_epoch(&space);
+
+    return ((now.hi == e0.hi) && (now.lo == (e0.lo + n))) ? T_TRUE : T_FALSE;
+}
+
 /* One operation op with index i and value x, against the model. */
 static void run_op(t_u32 op, t_u32 i, t_u32 x)
 {
     t_u32 out = x;
-    t_u32 e0 = t_page_epoch(&space);
+    t_page_count_t e0 = t_page_epoch(&space);
     t_u32 bump = 0U;
     t_u32 want = (i < m_len) ? (t_u32)T_VEC_OK : (t_u32)T_VEC_RANGE;
     t_vec_status_t st;
@@ -173,7 +181,7 @@ static void run_op(t_u32 op, t_u32 i, t_u32 x)
         st = t_vec_reserve(&vec, x);
         t_assert((st == ((x <= room) ? T_VEC_OK : T_VEC_FULL)) ? T_TRUE : T_FALSE);
     }
-    t_assert((t_page_epoch(&space) == (e0 + bump)) ? T_TRUE : T_FALSE);
+    t_assert(moved(e0, bump));
     check_state();
 }
 
@@ -194,7 +202,7 @@ static void prove_empty(void)
     t_u32 i = t_nondet_u32();
     t_u32 x = t_nondet_u32();
     t_u32 out = x;
-    t_u32 e0;
+    t_page_count_t e0;
 
     start();
     m_len = 0U;
@@ -203,7 +211,7 @@ static void prove_empty(void)
     t_assert((t_vec_get(&vec, i, &out) == T_VEC_RANGE) ? T_TRUE : T_FALSE);
     t_assert((t_vec_set(&vec, i, &x) == T_VEC_RANGE) ? T_TRUE : T_FALSE);
     t_assert((out == x) ? T_TRUE : T_FALSE);
-    t_assert((t_page_epoch(&space) == e0) ? T_TRUE : T_FALSE);
+    t_assert(moved(e0, 0U));
     check_state();
 }
 
@@ -219,7 +227,7 @@ static void prove_full(void)
     t_u32 x = t_nondet_u32();
     t_u32 out = 0U;
     t_u32 p;
-    t_u32 e0;
+    t_page_count_t e0;
 
     start();
     for (p = 0U; p < (t_u32)T_VEC_PAGES; ++p) {
@@ -236,13 +244,13 @@ static void prove_full(void)
         t_assert((t_vec_push(&vec, &x) == T_VEC_FULL) ? T_TRUE : T_FALSE);
         t_assert((t_vec_reserve(&vec, 1U) == T_VEC_FULL) ? T_TRUE : T_FALSE);
         t_assert((vec.len == cap) ? T_TRUE : T_FALSE);
-        t_assert((t_page_epoch(&space) == e0) ? T_TRUE : T_FALSE);
+        t_assert(moved(e0, 0U));
     } else {
         t_assert((t_vec_push(&vec, &x) == T_VEC_OK) ? T_TRUE : T_FALSE);
         t_assert((vec.len == (k + 1U)) ? T_TRUE : T_FALSE);
         t_assert((t_vec_get(&vec, k, &out) == T_VEC_OK) ? T_TRUE : T_FALSE);
         t_assert((out == x) ? T_TRUE : T_FALSE);
-        t_assert((t_page_epoch(&space) == (e0 + 1U)) ? T_TRUE : T_FALSE);
+        t_assert(moved(e0, 1U));
     }
     t_assert((vec.len <= cap) ? T_TRUE : T_FALSE);
     if (k == (cap - 1U)) {

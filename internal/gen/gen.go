@@ -76,9 +76,12 @@ type ContainerRequest struct {
 	Name        string `json:"name"`
 	ResidentCap int    `json:"resident_cap"`
 	Codec       string `json:"codec"`
-	OutDir      string `json:"out"`
-	Shared      bool   `json:"shared,omitempty"`
-	Force       bool   `json:"force,omitempty"`
+	// Handle is the handle form of a pool or list: HandleWide, or empty for
+	// the packed t_u32 (the default, which leaves the command as it was).
+	Handle string `json:"handle,omitempty"`
+	OutDir string `json:"out"`
+	Shared bool   `json:"shared,omitempty"`
+	Force  bool   `json:"force,omitempty"`
 
 	// Optional metadata populated from tartarus.json (defaults apply standalone).
 	Env              string `json:"-"`
@@ -206,6 +209,16 @@ func ValidateContainerRequest(req ContainerRequest) (ContainerRequest, error) {
 	if req.Shared && req.Kind != PoolKind && req.Kind != VecKind {
 		return req, fmt.Errorf("%w: --shared requires --kind pool or vec", ErrUsage)
 	}
+	req.Handle = strings.TrimSpace(req.Handle)
+	switch {
+	case req.Handle == HandlePacked:
+		req.Handle = ""
+	case req.Handle != "" && req.Handle != HandleWide:
+		return req, fmt.Errorf("%w: --handle must be %s or %s (got %q)", ErrUsage, HandlePacked, HandleWide, req.Handle)
+	}
+	if req.Handle != "" && req.Kind != PoolKind && req.Kind != ListKind {
+		return req, fmt.Errorf("%w: --handle %s requires --kind pool or list", ErrUsage, req.Handle)
+	}
 	if !reKind.MatchString(req.Kind) {
 		return req, fmt.Errorf("%w: --kind %q must match ^[a-z][a-z0-9_-]*$", ErrUsage, req.Kind)
 	}
@@ -304,6 +317,9 @@ func FormatContainerCommand(req ContainerRequest, outRel string) string {
 		"--resident-cap", strconv.Itoa(req.ResidentCap),
 		"--codec", shellQuoteToken(req.Codec),
 	)
+	if req.Handle != "" {
+		parts = append(parts, "--handle", shellQuoteToken(req.Handle))
+	}
 	if req.Shared {
 		parts = append(parts, "--shared")
 	}
@@ -474,6 +490,12 @@ func ParseContainerArgs(args []string) (ContainerRequest, error) {
 				return req, err
 			}
 			req.Codec = v
+		case "handle":
+			v, err := needVal()
+			if err != nil {
+				return req, err
+			}
+			req.Handle = v
 		case "out":
 			v, err := needVal()
 			if err != nil {

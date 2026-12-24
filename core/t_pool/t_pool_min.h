@@ -112,7 +112,7 @@ typedef struct t_pool_min_s {
 /* An iterator: the next slot to look at and the epoch it was taken at. */
 typedef struct t_pool_min_iter_s {
     t_u32 slot;
-    t_u32 epoch;
+    t_page_count_t epoch;
 } t_pool_min_iter_t;
 
 /*

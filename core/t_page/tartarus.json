@@ -23,10 +23,11 @@
     "bench_t_page.c"
   ],
   "formal_harnesses": [
-    "formal_t_page.c"
+    "formal_t_page.c",
+    "formal_t_page_count.c"
   ],
   "cbmc_unwind": 10,
   "unverified_boundary": "none",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 4
 }

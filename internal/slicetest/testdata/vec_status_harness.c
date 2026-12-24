@@ -42,7 +42,8 @@ static int mode_full(void)
     t_u32 x;
     t_u32 pushed = 0U;
     t_u32 intact = 0U;
-    t_u32 epoch;
+    t_page_count_t epoch;
+    t_page_count_t now;
     t_vec_iter_t it;
 
     if (t_page_space_init(&space, T_VEC_PAGES, table, T_VEC_PAGES, &T_PAGE_OPS_NONE) != T_PAGE_OK
@@ -61,7 +62,8 @@ static int mode_full(void)
     x = 999U;
     printf("full %d\n", (int)t_vec_push(&vec, &x));
     printf("len_after_full %lu\n", (unsigned long)t_vec_len(&vec));
-    printf("epoch_moved %lu\n", (unsigned long)(t_page_epoch(&space) - epoch));
+    now = t_page_epoch(&space);
+    printf("epoch_moved %d\n", (now.hi != epoch.hi || now.lo != epoch.lo) ? 1 : 0);
     printf("reserve1 %d\n", (int)t_vec_reserve(&vec, 1U));
     printf("reserve0 %d\n", (int)t_vec_reserve(&vec, 0U));
     printf("iter_after_full %d\n", (int)t_vec_iter_next(&vec, &it, &x));

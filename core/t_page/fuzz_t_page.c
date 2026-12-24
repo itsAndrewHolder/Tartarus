@@ -12,7 +12,9 @@
  * state bits (t_bits_get_u32(flags, T_PAGE_STATE_LSB, T_PAGE_STATE_WIDTH)),
  * reference bit (t_bits_get_u32(flags, T_PAGE_REF_BIT, 1U)), access stamp,
  * statistics and epoch, plus the invariants that no two non-ABSENT pages share
- * a frame and that every frame is below n_used.
+ * a frame and that every frame is below n_used. The access counter and the
+ * epoch start at 0, just below 2^32 or just below their last value, so that
+ * the carry and the end are met too.
  *
  * Part B (fzv_*) is an eviction simulation over a harness-owned table of 8
  * pages and only 4 frames, written here rather than through t_page_space_*.
@@ -29,7 +31,7 @@ t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_page_fuzz_model(t_u32 seed, t_u32 steps);
 t_u32 t_page_fuzz_evictions(t_u32 seed, t_u32 steps, t_u32 *out, t_u32 cap);
 
-/* Largest t_u32, where the modelled counters stop. */
+/* Largest t_u32: the modelled statistics stop there, a count when both its words are there. */
 static const t_u32 fzp_u32_max = (t_u32)0xFFFFFFFFUL;
 
 /* Fixed sizes: part A has 8 pages and 8 frames, part B 8 pages and 4 frames. */
@@ -62,6 +64,37 @@ static t_u32 fzp_sat_inc(t_u32 v)
     return r;
 }
 
+/* The model's own 64-bit step: the low word wraps into the high one; the last count stays. */
+static t_page_count_t fzp_next(t_page_count_t c)
+{
+    t_page_count_t n = c;
+
+    if ((c.hi & c.lo) != fzp_u32_max) {
+        n.lo = t_wrap_add_u32(c.lo, 1U);
+        n.hi = (n.lo == 0U) ? t_wrap_add_u32(c.hi, 1U) : c.hi;
+    }
+    return n;
+}
+
+/* T_TRUE when two counts are the same. */
+static t_bool fzp_same(t_page_count_t a, t_page_count_t b)
+{
+    return (((a.hi ^ b.hi) | (a.lo ^ b.lo)) == 0U) ? T_TRUE : T_FALSE;
+}
+
+/* Where the counters start: 0, up to 31 below 2^32, or up to 31 below the last count. */
+static t_page_count_t fzp_start(t_u32 pick)
+{
+    t_page_count_t c = { 0U, 0U };
+    t_u32 kind = pick % 3U;
+
+    if (kind != 0U) {
+        c.lo = fzp_u32_max - ((pick >> 2) & 31U);
+        c.hi = (kind == 2U) ? fzp_u32_max : 0U;
+    }
+    return c;
+}
+
 /*
  * The part A model: the real space, an independent per-page state, frame, pin
  * count, reference bit and access stamp, and the next frame, counters, tick,
@@ -75,18 +108,22 @@ typedef struct fzp_s {
     t_u32 frame[FZP_PAGES];
     t_u32 pins[FZP_PAGES];
     t_u32 ref[FZP_PAGES];
-    t_u32 access[FZP_PAGES];
+    t_page_count_t access[FZP_PAGES];
     t_u32 next_frame;
     t_u32 hits;
     t_u32 misses;
-    t_u32 tick;
-    t_u32 epoch;
-    t_u32 old_epoch;
+    t_page_count_t tick;
+    t_page_count_t epoch;
+    t_page_count_t old_epoch;
 } fzp_t;
 
-/* Start over: a fresh space over fzp_table with n_pages .. n_frames frames. */
-static void fzp_init(fzp_t *m, t_u32 n_pages, t_u32 n_frames)
+/*
+ * Start over: a fresh space over fzp_table with n_pages .. n_frames frames,
+ * whose counters (test-only reach) start where fzp_start(pick) says.
+ */
+static void fzp_init(fzp_t *m, t_u32 n_pages, t_u32 n_frames, t_u32 pick)
 {
+    static const t_page_count_t none = { 0U, 0U };
     t_page_status_t st;
     t_u32 i;
 
@@ -97,15 +134,17 @@ static void fzp_init(fzp_t *m, t_u32 n_pages, t_u32 n_frames)
     m->next_frame = 0U;
     m->hits = 0U;
     m->misses = 0U;
-    m->tick = 0U;
-    m->epoch = 0U;
-    m->old_epoch = 0U;
+    m->tick = fzp_start(pick);
+    m->epoch = m->tick;
+    m->old_epoch = m->tick;
+    m->space.tick = m->tick;
+    m->space.epoch = m->tick;
     for (i = 0U; i < (t_u32)FZP_PAGES; ++i) {
         m->state[i] = (t_u32)T_PAGE_ABSENT;
         m->frame[i] = 0U;
         m->pins[i] = 0U;
         m->ref[i] = 0U;
-        m->access[i] = 0U;
+        m->access[i] = none;
     }
 }
 
@@ -135,7 +174,7 @@ static t_u32 fzp_check(const fzp_t *m)
     if (used > m->n_pages) {
         bad = t_wrap_add_u32(bad, 1U);
     }
-    if (m->space.tick != m->tick) {
+    if (fzp_same(m->space.tick, m->tick) == T_FALSE) {
         bad = t_wrap_add_u32(bad, 1U);
     }
     for (i = 0U; i < (t_u32)FZP_PAGES; ++i) {
@@ -151,7 +190,7 @@ static t_u32 fzp_check(const fzp_t *m)
             if (fzp_table[i].pins != m->pins[i]) {
                 bad = t_wrap_add_u32(bad, 1U);
             }
-            if (fzp_table[i].access != m->access[i]) {
+            if (fzp_same(fzp_table[i].access, m->access[i]) == T_FALSE) {
                 bad = t_wrap_add_u32(bad, 1U);
             }
             if (s != (t_u32)T_PAGE_ABSENT) {
@@ -190,7 +229,7 @@ static t_u32 fzp_check(const fzp_t *m)
             bad = t_wrap_add_u32(bad, 1U);
         }
     }
-    if (t_page_epoch(&m->space) != m->epoch) {
+    if (fzp_same(t_page_epoch(&m->space), m->epoch) == T_FALSE) {
         bad = t_wrap_add_u32(bad, 1U);
     }
     return bad;
@@ -261,7 +300,7 @@ static t_u32 fzp_run_op(fzp_t *m, t_u32 op_byte, t_u32 arg)
             m->ref[page] = 1U;
             m->pins[page] = m->pins[page] + 1U;
             m->access[page] = m->tick;
-            m->tick = fzp_sat_inc(m->tick);
+            m->tick = fzp_next(m->tick);
         }
     } else if (op == 2U) {
         if (page >= m->n_pages) {
@@ -281,20 +320,20 @@ static t_u32 fzp_run_op(fzp_t *m, t_u32 op_byte, t_u32 arg)
     } else if (op == 3U) {
         /* Remember the epoch an iterator would hold, then bump. */
         m->old_epoch = m->epoch;
-        want = (m->epoch == fzp_u32_max) ? T_PAGE_EPOCH_LIMIT : T_PAGE_OK;
+        want = ((m->epoch.hi & m->epoch.lo) == fzp_u32_max) ? T_PAGE_EPOCH_LIMIT : T_PAGE_OK;
         got = t_page_epoch_bump(&m->space);
         if (got != want) {
             bad = t_wrap_add_u32(bad, 1U);
         }
         if ((want == T_PAGE_OK) && (got == T_PAGE_OK)) {
-            m->epoch = m->epoch + 1U;
+            m->epoch = fzp_next(m->epoch);
         }
     } else if (op == 4U) {
         /* Half the time re-store the current epoch, so both results occur. */
         if ((arg & 0x10U) != 0U) {
             m->old_epoch = m->epoch;
         }
-        want = (m->old_epoch == m->epoch) ? T_PAGE_OK : T_PAGE_ITER_INVALIDATED;
+        want = (fzp_same(m->old_epoch, m->epoch) == T_TRUE) ? T_PAGE_OK : T_PAGE_ITER_INVALIDATED;
         got = t_page_check_epoch(&m->space, m->old_epoch);
         if (got != want) {
             bad = t_wrap_add_u32(bad, 1U);
@@ -336,27 +375,29 @@ static t_u32 fzp_run_op(fzp_t *m, t_u32 op_byte, t_u32 arg)
  * The part B model: a harness-owned table of 8 pages over only 4 frames, with
  * the state, frame, pin count, reference bit and access stamp of every page,
  * the number of frames in use, the logical access counter, the number of
- * pinned pages (never more than 2) and the eviction count.
+ * pinned pages (never more than 2) and the eviction count. The counter starts
+ * at start, so a run can cross 2^32.
  */
 typedef struct fzv_s {
     t_u32 state[FZV_PAGES];
     t_u32 frame[FZV_PAGES];
     t_u32 pins[FZV_PAGES];
     t_u32 ref[FZV_PAGES];
-    t_u32 access[FZV_PAGES];
+    t_page_count_t access[FZV_PAGES];
     t_u32 n_used;
-    t_u32 tick;
+    t_page_count_t tick;
     t_u32 n_pinned;
     t_u32 evictions;
 } fzv_t;
 
 /* Start over: eight ABSENT pages, no frames handed out, counters at 0. */
-static void fzv_init(fzv_t *m)
+static void fzv_init(fzv_t *m, t_page_count_t start)
 {
+    static const t_page_count_t none = { 0U, 0U };
     t_u32 i;
 
     m->n_used = 0U;
-    m->tick = 0U;
+    m->tick = start;
     m->n_pinned = 0U;
     m->evictions = 0U;
     for (i = 0U; i < (t_u32)FZV_PAGES; ++i) {
@@ -364,11 +405,11 @@ static void fzv_init(fzv_t *m)
         m->frame[i] = 0U;
         m->pins[i] = 0U;
         m->ref[i] = 0U;
-        m->access[i] = 0U;
+        m->access[i] = none;
         fzv_table[i].flags = 0U;
         fzv_table[i].frame = 0U;
         fzv_table[i].pins = 0U;
-        fzv_table[i].access = 0U;
+        fzv_table[i].access = none;
     }
 }
 
@@ -394,7 +435,7 @@ static void fzv_sync(const fzv_t *m)
  * access stamp, then the lower page index. Written with explicit branches so
  * the comparison never forms a scaled key and never overflows.
  */
-static t_bool fzv_before(t_u32 ra, t_u32 aa, t_u32 ia, t_u32 rb, t_u32 ab, t_u32 ib)
+static t_bool fzv_before(t_u32 ra, t_page_count_t aa, t_u32 ia, t_u32 rb, t_page_count_t ab, t_u32 ib)
 {
     t_bool before = T_FALSE;
 
@@ -402,10 +443,10 @@ static t_bool fzv_before(t_u32 ra, t_u32 aa, t_u32 ia, t_u32 rb, t_u32 ab, t_u32
         before = T_TRUE;
     } else if (ra > rb) {
         before = T_FALSE;
-    } else if (aa < ab) {
-        before = T_TRUE;
-    } else if (aa > ab) {
-        before = T_FALSE;
+    } else if (aa.hi != ab.hi) {
+        before = (aa.hi < ab.hi) ? T_TRUE : T_FALSE;
+    } else if (aa.lo != ab.lo) {
+        before = (aa.lo < ab.lo) ? T_TRUE : T_FALSE;
     } else if (ia < ib) {
         before = T_TRUE;
     } else {
@@ -445,7 +486,7 @@ static t_u32 fzv_step(fzv_t *m, t_u32 r, t_u32 *out, t_u32 cap)
 
     /* Touch one random page; the logical counter counts accesses. */
     p = (r >> 16) % (t_u32)FZV_PAGES;
-    m->tick = fzp_sat_inc(m->tick);
+    m->tick = fzp_next(m->tick);
     if (m->state[p] != (t_u32)T_PAGE_ABSENT) {
         m->ref[p] = 1U;
         m->access[p] = m->tick;
@@ -497,7 +538,8 @@ static t_u32 fzv_step(fzv_t *m, t_u32 r, t_u32 *out, t_u32 cap)
             m->frame[got_victim] = 0U;
             m->pins[got_victim] = 0U;
             m->ref[got_victim] = 0U;
-            m->access[got_victim] = 0U;
+            m->access[got_victim].hi = 0U;
+            m->access[got_victim].lo = 0U;
             m->state[p] = (t_u32)T_PAGE_RESIDENT;
             m->frame[p] = old_frame;
             m->ref[p] = 1U;
@@ -520,7 +562,7 @@ static t_u32 fzv_step(fzv_t *m, t_u32 r, t_u32 *out, t_u32 cap)
 /*
  * Part C: one random table of 8 entries with states 0..3 (3 is corrupt and
  * never a candidate), random reference bits, pin counts 0..1 and access
- * stamps 0..3, so equal keys are common and the lowest-index tie rule is
+ * stamps with both words in 0..1, so equal keys are common and the lowest-index tie rule is
  * exercised. t_page_pick_victim is compared with fzv_before over the same
  * entries. Returns the mismatch count.
  */
@@ -541,7 +583,8 @@ static t_u32 fzr_check(t_u32 seed)
         s = (x >> 30) & 3U;
         t[i].flags = t_bits_set_u32(s, (t_u32)T_PAGE_REF_BIT, 1U, (x >> 29) & 1U);
         t[i].pins = ((x >> 25) % 4U == 0U) ? 1U : 0U;
-        t[i].access = (x >> 20) & 3U;
+        t[i].access.hi = (x >> 21) & 1U;
+        t[i].access.lo = (x >> 20) & 1U;
         t[i].frame = i;
         if (((s == 1U) || (s == 2U)) && (t[i].pins == 0U)) {
             if ((found == T_FALSE) ||
@@ -569,12 +612,13 @@ static t_u32 fzr_check(t_u32 seed)
  */
 t_u32 t_page_fuzz_evictions(t_u32 seed, t_u32 steps, t_u32 *out, t_u32 cap)
 {
+    static const t_page_count_t none = { 0U, 0U };
     fzv_t m;
     t_u32 x = seed;
     t_u32 i;
     t_u32 bad = 0U;
 
-    fzv_init(&m);
+    fzv_init(&m, none);
     for (i = 0U; i < steps; ++i) {
         x = t_wrap_add_u32(t_wrap_mul_u32(x, 1664525U), 1013904223U);
         bad = t_wrap_add_u32(bad, fzv_step(&m, x, out, cap));
@@ -585,7 +629,8 @@ t_u32 t_page_fuzz_evictions(t_u32 seed, t_u32 steps, t_u32 *out, t_u32 cap)
 /*
  * Drive `steps` modelled operations from the LCG seeded with `seed`: part A
  * and part B interleaved with one part C random-table check per step, part
- * A re-initialised every 64 steps with a random page and frame count.
+ * A re-initialised every 64 steps with a random page and frame count, part B
+ * every 4096, each with its counters at a new start.
  * Returns the total mismatch count.
  */
 t_u32 t_page_fuzz_model(t_u32 seed, t_u32 steps)
@@ -600,14 +645,17 @@ t_u32 t_page_fuzz_model(t_u32 seed, t_u32 steps)
 
     n_pages = (t_u32)FZP_PAGES;
     n_frames = (t_u32)FZP_FRAMES;
-    fzp_init(&a, n_pages, n_frames);
-    fzv_init(&b);
+    fzp_init(&a, n_pages, n_frames, 0U);
+    fzv_init(&b, fzp_start(seed));
     for (i = 0U; i < steps; ++i) {
         x = t_wrap_add_u32(t_wrap_mul_u32(x, 1664525U), 1013904223U);
         if ((i % 64U) == 0U) {
             n_pages = 1U + ((x >> 8) % (t_u32)FZP_PAGES);
             n_frames = n_pages + ((x >> 16) % (((t_u32)FZP_PAGES + 1U) - n_pages));
-            fzp_init(&a, n_pages, n_frames);
+            fzp_init(&a, n_pages, n_frames, x >> 4);
+            if ((i % 4096U) == 0U) {
+                fzv_init(&b, fzp_start(x >> 9));
+            }
         }
         bad = t_wrap_add_u32(bad, fzp_run_op(&a, (x >> 24) & 0xFFU, (x >> 8) & 0xFFFFU));
         bad = t_wrap_add_u32(bad, fzv_step(&b, x, NULL, 0U));
@@ -616,16 +664,19 @@ t_u32 t_page_fuzz_model(t_u32 seed, t_u32 steps)
     return bad;
 }
 
-/* Consume two bytes per operation (op, arg); no mismatch may ever occur. */
+/*
+ * The first byte picks where the counters start, then two bytes are one
+ * operation (op, arg); no mismatch may ever occur.
+ */
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     fzp_t a;
-    t_u32 i = 0U;
+    t_u32 i = 1U;
     t_u32 op;
     t_u32 arg;
     t_u32 bad = 0U;
 
-    fzp_init(&a, (t_u32)FZP_PAGES, (t_u32)FZP_FRAMES);
+    fzp_init(&a, (t_u32)FZP_PAGES, (t_u32)FZP_FRAMES, (size > 0U) ? (t_u32)data[0] : 0U);
     while ((i < size) && (i < 8192U)) {
         op = (t_u32)data[i];
         arg = 0U;

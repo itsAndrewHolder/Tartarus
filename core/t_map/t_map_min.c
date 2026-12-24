@@ -28,9 +28,6 @@
  * one that only reads pins for reading; a job always writes.
  */
 
-/* The largest epoch: a structural change at this epoch is refused. */
-static const t_u32 t_map_min_epoch_max = (t_u32)0xFFFFFFFFUL;
-
 /* Jobs: none, a compaction moving entries down, the index wipe, the index rebuild. */
 static const t_u32 t_map_min_job_none = 0U;
 static const t_u32 t_map_min_job_move = 1U;
@@ -184,6 +181,22 @@ static void t_map_min_release(t_map_min_t *m, t_map_min_held_t *h)
     (void)m;
     t_assert((h->key == t_map_min_no_page) ? T_TRUE : T_FALSE);
     h->write = T_FALSE;
+}
+
+/*
+ * The epoch steps space still has, counted to 2: 0 at the last value (both
+ * words 0xFFFFFFFF), 1 just before it, else 2 (the most one call takes).
+ */
+static t_u32 t_map_min_epoch_room(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+    t_u32 room = 2U;
+
+    if ((now.hi == (t_u32)0xFFFFFFFFUL) && (now.lo >= (t_u32)0xFFFFFFFEUL)) {
+        room = (t_u32)0xFFFFFFFFUL - now.lo;
+    }
+    t_assert((room <= 2U) ? T_TRUE : T_FALSE);
+    return room;
 }
 
 /* Advance the space's epoch after a structural change (checked beforehand). */
@@ -757,12 +770,12 @@ static t_map_min_status_t t_map_min_insert(t_map_min_t *m, t_map_min_held_t *hd,
     t_map_min_status_t st = T_MAP_MIN_OK;
     t_u32 s = slot;
 
-    if (t_page_epoch(m->space) == t_map_min_epoch_max) {
+    if (t_map_min_epoch_room(m->space) == 0U) {
         st = T_MAP_MIN_EPOCH_LIMIT;
     } else if (t_map_min_live_room(m, k->len) == T_FALSE) {
         st = T_MAP_MIN_FULL;
     } else if (t_map_min_tail_room(m, k->len) == T_FALSE) {
-        if (t_page_epoch(m->space) == (t_map_min_epoch_max - 1U)) {
+        if (t_map_min_epoch_room(m->space) == 1U) {
             st = T_MAP_MIN_EPOCH_LIMIT;
         } else {
             t_map_min_job_start(m, t_map_min_job_move);
@@ -922,7 +935,7 @@ t_map_min_status_t t_map_min_del(t_map_min_t *m, t_bytes_t key)
             st = t_map_min_find(m, &hd, &k, &pr);
             if ((st == T_MAP_MIN_OK) && (pr.found == T_FALSE)) {
                 st = T_MAP_MIN_NOT_FOUND;
-            } else if ((st == T_MAP_MIN_OK) && (t_page_epoch(m->space) == t_map_min_epoch_max)) {
+            } else if ((st == T_MAP_MIN_OK) && (t_map_min_epoch_room(m->space) == 0U)) {
                 st = T_MAP_MIN_EPOCH_LIMIT;
             } else if (st == T_MAP_MIN_OK) {
                 t_map_min_entry_t e;
@@ -976,7 +989,7 @@ t_map_min_status_t t_map_min_clear(t_map_min_t *m)
     t_map_min_status_t st = T_MAP_MIN_ERR_ARG;
 
     if (t_map_min_valid(m) == T_TRUE) {
-        if (t_page_epoch(m->space) == t_map_min_epoch_max) {
+        if (t_map_min_epoch_room(m->space) == 0U) {
             st = T_MAP_MIN_EPOCH_LIMIT;
         } else {
             m->used = 0U;

@@ -58,7 +58,8 @@ static void compare(void)
 static void faults(void)
 {
     static t_page_entry_t before[256];
-    t_u32 i, value = 123U, output = 0U, tick;
+    t_u32 i, value = 123U, output = 0U;
+    t_page_count_t tick;
     assert(sv_start(&v, &space, table, 256U) == T_PAGE_OK);
     for (i = 0U; i < 128U; ++i) {
         assert(sv_push(&v, &value) == SV_OK);
@@ -75,7 +76,7 @@ static void faults(void)
     tick = space.tick;
     fault = 3;
     assert(sv_get(&v, 0U, &output) == SV_PAGE_FAULT);
-    assert(!memcmp(before, table, sizeof(table)) && space.tick == tick && !output);
+    assert(!memcmp(before, table, sizeof(table)) && !memcmp(&space.tick, &tick, sizeof(tick)) && !output);
     fault = 0;
     assert(sv_get(&v, 0U, &output) == SV_OK && output == value);
     assert(sv_stop() == T_PAGE_OK && !dirty_close);

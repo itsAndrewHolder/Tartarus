@@ -146,6 +146,14 @@ static t_pool_status_t pool_open(t_pool_t *p, t_u32 h, t_bool for_write, t_u32 *
     return st;
 }
 
+/* T_TRUE when space's epoch is at its last value (both words 0xFFFFFFFF): no change fits. */
+static t_bool pool_epoch_spent(const t_page_space_t *space)
+{
+    t_page_count_t now = t_page_epoch(space);
+
+    return ((now.hi & now.lo) == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE;
+}
+
 /* Advance the space's epoch after a structural change (checked beforehand). */
 static void pool_bump(t_pool_t *p)
 {
@@ -209,7 +217,7 @@ t_pool_status_t t_pool_alloc(t_pool_t *p, t_u32 *h)
     t_pool_status_t st = T_POOL_ERR_ARG;
 
     if ((pool_valid(p) == T_TRUE) && (h != NULL)) {
-        if (t_page_epoch(p->space) == pool_nil) {
+        if (pool_epoch_spent(p->space) == T_TRUE) {
             st = T_POOL_EPOCH_LIMIT;
         } else if ((p->free_head == pool_nil) && (p->high >= pool_slots())) {
             st = T_POOL_FULL;
@@ -261,7 +269,7 @@ t_pool_status_t t_pool_free(t_pool_t *p, t_u32 h)
         if (st == T_POOL_OK) {
             t_u32 i = pool_index(slot);
 
-            if (t_page_epoch(p->space) == pool_nil) {
+            if (pool_epoch_spent(p->space) == T_TRUE) {
                 pool_unpin(p, slot);
                 st = T_POOL_EPOCH_LIMIT;
             } else {

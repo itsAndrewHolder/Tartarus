@@ -68,7 +68,8 @@ int main(void)
     t_assert((t_page_shared_init(&guard, &space) == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
     for (step = 0U; step < (t_u32)MODEL_STEPS; ++step) {
         t_u32 worker = t_nondet_u32() & 1U;
-        t_u32 before = t_page_epoch(&space);
+        t_page_count_t before = t_page_epoch(&space);
+        t_page_count_t now;
 
         if (held == T_FALSE) {
             t_u32 frame = 0U;
@@ -104,7 +105,9 @@ int main(void)
             held = T_FALSE;
         }
         check_frames(table);
-        t_assert((t_page_epoch(&space) >= before) ? T_TRUE : T_FALSE);
+        now = t_page_epoch(&space);
+        t_assert(((now.hi > before.hi) || ((now.hi == before.hi) && (now.lo >= before.lo)))
+                 ? T_TRUE : T_FALSE);
         t_assert((t_atomic_u32_load_relaxed(&guard.lock.word) == ((held == T_TRUE) ? 1U : 0U))
                  ? T_TRUE : T_FALSE);
         if (held == T_FALSE) {

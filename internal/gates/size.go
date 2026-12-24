@@ -364,6 +364,18 @@ func addDOSSegment(size *diag.LaneSize, name, class string, n uint64) bool {
 	return true
 }
 
+// firstProgram are the objects of the slice's own files, the first own of
+// objects, and of its first test program, the one every lane measures: all of
+// its files, in the order of progs. Two test programs have two mains and do
+// not link into one file (CP 9.13k).
+func firstProgram(objects []string, own int, progs []testProgram) []string {
+	n := own
+	if len(progs) > 0 {
+		n += len(progs[0].tests)
+	}
+	return objects[:min(n, len(objects))]
+}
+
 // coff measures the objects of a compile-only lane; the first own of them are
 // the slice's.
 func (r *sizeRun) coff(ctx context.Context, lane, dir string, objects []string, own int) {

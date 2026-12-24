@@ -1,6 +1,7 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include <pthread.h>
 #include "t_pool.h"
+#include "t_pool_wide.h"
 #include "t_arch_mock.c"
 
 /*
@@ -12,15 +13,23 @@
  * joined. One worker frees a handle main still holds, so main sees it
  * stale; main's iterator, begun before the workers, sees ITER_INVALIDATED.
  * The same workers then share a pool over a secret space, which stays
- * resident-only and refuses any spilling backend.
+ * resident-only and refuses any spilling backend. Last, a shared pool whose
+ * handles are two words: its lock and guarded calls come from the same
+ * template, so two workers with fewer rounds do it, without the secret space
+ * and the second leave, and the build with the type sanitizer ends in time.
  */
 
-enum { THREADS = 4, STEPS = 256 };
+enum { THREADS = 4, STEPS = 256, WIDE_THREADS = 2, WIDE_STEPS = 64 };
 
 typedef struct job_s {
     t_pool_shared_t *shared;
     t_u32 doomed;
 } job_t;
+
+typedef struct wide_job_s {
+    t_pool_wide_shared_t *shared;
+    t_pool_wide_handle_t doomed;
+} wide_job_t;
 
 static t_page_status_t refuse_page(t_u32 page, t_u32 frame)
 {
@@ -153,9 +162,86 @@ static void test_secret_space(void)
     check_leave(t_pool_shared_leave(&shared), T_PAGE_SHARED_OK);
 }
 
+static void check_wide(t_pool_wide_status_t got, t_pool_wide_status_t expected)
+{
+    t_assert((got == expected) ? T_TRUE : T_FALSE);
+}
+
+static void *wide_worker(void *arg)
+{
+    /* SAFETY: main keeps the job and its shared pool live until every join. */
+    const wide_job_t *job = (const wide_job_t *)arg;
+    t_pool_wide_shared_t *shared = job->shared;
+    t_u32 i;
+
+    if (job->doomed.gen != 0U) {
+        check_wide(t_pool_wide_shared_free(shared, job->doomed), T_POOL_WIDE_OK);
+    }
+    for (i = 0U; i < (t_u32)WIDE_STEPS; ++i) {
+        t_pool_wide_handle_t key = { 0U, 0U };
+        t_u32 copy = 0U;
+        t_u32 *slot = NULL;
+        t_pool_wide_t *pool;
+
+        check_wide(t_pool_wide_shared_alloc(shared, &key), T_POOL_WIDE_OK);
+        check_wide(t_pool_wide_shared_put(shared, key, &i), T_POOL_WIDE_OK);
+        pool = t_pool_wide_shared_enter(shared);
+        check_wide(t_pool_wide_get_write(pool, key, &slot), T_POOL_WIDE_OK);
+        t_assert((*slot == i) ? T_TRUE : T_FALSE);
+        *slot = key.gen;
+        check_leave(t_pool_wide_shared_leave(shared), T_PAGE_SHARED_PIN_ACROSS_UNLOCK);
+        t_assert((t_spinlock_trylock(&shared->guard.lock) == T_SPINLOCK_BUSY) ? T_TRUE : T_FALSE);
+        check_wide(t_pool_wide_release(pool, key), T_POOL_WIDE_OK);
+        check_leave(t_pool_wide_shared_leave(shared), T_PAGE_SHARED_OK);
+        check_wide(t_pool_wide_shared_get_copy(shared, key, &copy), T_POOL_WIDE_OK);
+        t_assert((copy == key.gen) ? T_TRUE : T_FALSE);
+        check_wide(t_pool_wide_shared_free(shared, key), T_POOL_WIDE_OK);
+        check_wide(t_pool_wide_shared_get_copy(shared, key, &copy), T_POOL_WIDE_STALE);
+    }
+    return NULL;
+}
+
+static void test_wide_handles(void)
+{
+    t_pool_wide_shared_t shared;
+    t_page_entry_t table[2];
+    t_page_space_t space;
+    pthread_t threads[WIDE_THREADS];
+    wide_job_t jobs[WIDE_THREADS];
+    t_pool_wide_handle_t doomed = { 0U, 0U };
+    t_pool_wide_handle_t next = { 0U, 0U };
+    t_pool_wide_iter_t it;
+    t_u32 copy = 0U;
+    t_u32 i;
+
+    t_assert((t_page_space_init(&space, 2U, table, 2U, &T_PAGE_OPS_NONE) == T_PAGE_OK)
+             ? T_TRUE : T_FALSE);
+    check_wide(t_pool_wide_shared_init(&shared, &space), T_POOL_WIDE_OK);
+    check_wide(t_pool_wide_shared_alloc(&shared, &doomed), T_POOL_WIDE_OK);
+    check_wide(t_pool_wide_shared_iter_begin(&shared, &it), T_POOL_WIDE_OK);
+    for (i = 0U; i < (t_u32)WIDE_THREADS; ++i) {
+        jobs[i].shared = &shared;
+        jobs[i].doomed.slot = doomed.slot;
+        jobs[i].doomed.gen = (i == 0U) ? doomed.gen : 0U;
+        t_assert((pthread_create(&threads[i], NULL, &wide_worker, &jobs[i]) == 0)
+                 ? T_TRUE : T_FALSE);
+    }
+    for (i = 0U; i < (t_u32)WIDE_THREADS; ++i) {
+        void *result = NULL;
+
+        t_assert((pthread_join(threads[i], &result) == 0) ? T_TRUE : T_FALSE);
+    }
+    /* Another thread freed doomed and changed the structure. */
+    check_wide(t_pool_wide_shared_iter_next(&shared, &it, &next), T_POOL_WIDE_ITER_INVALIDATED);
+    check_wide(t_pool_wide_shared_get_copy(&shared, doomed, &copy), T_POOL_WIDE_STALE);
+    check_wide(t_pool_wide_shared_free(&shared, doomed), T_POOL_WIDE_STALE);
+    t_assert((t_pool_wide_shared_live_count(&shared) == 0U) ? T_TRUE : T_FALSE);
+}
+
 int main(void)
 {
     test_plain_space();
     test_secret_space();
+    test_wide_handles();
     return 0;
 }

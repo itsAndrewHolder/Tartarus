@@ -9,7 +9,8 @@
  * and reloads through the backend under the lock, increments the frame's
  * counter, checks that leave refuses and keeps the lock while the pin is
  * held, bumps the epoch, unpins and leaves. The final counters equal the
- * sequential model: each page took THREADS * STEPS / PAGES increments.
+ * sequential model: each page took THREADS * STEPS / PAGES increments, and
+ * the epoch, started STEPS below 2^32, passed that border once.
  */
 
 enum { THREADS = 4, STEPS = 256, PAGES = 4, FRAMES = 2 };
@@ -51,7 +52,8 @@ static void *worker(void *arg)
     for (i = 0U; i < (t_u32)STEPS; ++i) {
         t_u32 page = (job->first + i) % (t_u32)PAGES;
         t_u32 frame = 0U;
-        t_u32 before;
+        t_page_count_t before;
+        t_page_count_t now;
 
         t_page_shared_enter(shared);
         before = t_page_epoch(shared->space);
@@ -63,7 +65,9 @@ static void *worker(void *arg)
         t_assert((t_spinlock_trylock(&shared->lock) == T_SPINLOCK_BUSY) ? T_TRUE : T_FALSE);
         t_assert((t_page_epoch_bump(shared->space) == T_PAGE_OK) ? T_TRUE : T_FALSE);
         t_assert((t_page_unpin(shared->space, page) == T_PAGE_OK) ? T_TRUE : T_FALSE);
-        t_assert((t_page_epoch(shared->space) == (before + 1U)) ? T_TRUE : T_FALSE);
+        now = t_page_epoch(shared->space);
+        t_assert((now.lo == t_wrap_add_u32(before.lo, 1U)) ? T_TRUE : T_FALSE);
+        t_assert((now.hi == ((now.lo == 0U) ? 1U : before.hi)) ? T_TRUE : T_FALSE);
         t_assert((t_page_shared_leave(shared) == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
     }
     return NULL;
@@ -76,11 +80,13 @@ int main(void)
     t_page_space_t space;
     pthread_t threads[THREADS];
     job_t jobs[THREADS];
+    t_page_count_t epoch;
     t_u32 i;
 
     t_assert((t_page_space_init(&space, (t_u32)FRAMES, table, (t_u32)PAGES, &ops) == T_PAGE_OK)
              ? T_TRUE : T_FALSE);
     t_assert((t_page_shared_init(&shared, &space) == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    space.epoch.lo = t_wrap_sub_u32(0U, (t_u32)STEPS);
     for (i = 0U; i < (t_u32)THREADS; ++i) {
         jobs[i].shared = &shared;
         jobs[i].first = i;
@@ -91,7 +97,9 @@ int main(void)
 
         t_assert((pthread_join(threads[i], &result) == 0) ? T_TRUE : T_FALSE);
     }
-    t_assert((t_page_epoch(&space) == ((t_u32)THREADS * (t_u32)STEPS)) ? T_TRUE : T_FALSE);
+    epoch = t_page_epoch(&space);
+    t_assert(((epoch.hi == 1U) && (epoch.lo == (((t_u32)THREADS - 1U) * (t_u32)STEPS)))
+             ? T_TRUE : T_FALSE);
     t_assert((transfers > 0U) ? T_TRUE : T_FALSE);
     for (i = 0U; i < (t_u32)PAGES; ++i) {
         t_u32 frame = 0U;

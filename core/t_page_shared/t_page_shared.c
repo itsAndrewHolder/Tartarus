@@ -27,16 +27,17 @@ t_page_shared_status_t t_page_shared_leave(t_page_shared_t *guard)
 
     t_assert((sp != NULL) ? T_TRUE : T_FALSE);
     if (sp != NULL) {
-        t_u32 pages = t_page_pages(sp);
-        t_u32 i;
+        const t_page_entry_t *entry = sp->table;
+        t_u32 left;
 
         /* Count pages, not pins: one nested pin is enough to refuse.
          * Reading the table counts pins taken through the plain t_page API
          * as well. */
-        for (i = 0U; i < pages; ++i) {
-            if (sp->table[i].pins != 0U) {
+        for (left = t_page_pages(sp); left > 0U; --left) {
+            if (entry->pins != 0U) {
                 ++pinned;
             }
+            ++entry;
         }
     }
     guard->pinned_pages = pinned;

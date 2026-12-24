@@ -40,13 +40,13 @@ func sharedPlanFor(kind string) (sharedPlan, error) {
 		return sharedPlan{
 			wrapped: []sharedOp{
 				{status, "iter_begin", ", @N@_iter_t *it", ", it"},
-				{status, "alloc", ", t_u32 *h", ", h"},
-				{status, "free", ", t_u32 h", ", h"},
-				{status, "get_copy", ", t_u32 h, @R@ *out", ", h, out"},
-				{status, "put", ", t_u32 h, const @R@ *in", ", h, in"},
-				{"t_bool", "is_live", ", t_u32 h", ", h"},
+				{status, "alloc", ", @H@ *h", ", h"},
+				{status, "free", ", @H@ h", ", h"},
+				{status, "get_copy", ", @H@ h, @R@ *out", ", h, out"},
+				{status, "put", ", @H@ h, const @R@ *in", ", h, in"},
+				{"t_bool", "is_live", ", @H@ h", ", h"},
 				{"t_u32", "live_count", "", ""},
-				{status, "iter_next", ", @N@_iter_t *it, t_u32 *h", ", it, h"},
+				{status, "iter_next", ", @N@_iter_t *it, @H@ *h", ", it, h"},
 			},
 			pointer:    []string{"get_read", "get_write", "release"},
 			arithmetic: []string{"handle_pack", "handle_slot", "handle_gen", "gen_next"},
@@ -173,8 +173,8 @@ func addShared(req ContainerRequest, files []OutputFile) error {
 	if req.Codec != "none" {
 		startDoc += " or _start"
 	}
-	r := strings.NewReplacer("@STARTDOC@", strings.ReplaceAll(startDoc, "@N@", n),
-		"@N@", n, "@U@", strings.ToUpper(n), "@R@", req.ElemType)
+	r := strings.NewReplacer(append(handleTokens(req), "@STARTDOC@", strings.ReplaceAll(startDoc, "@N@", n),
+		"@N@", n, "@U@", strings.ToUpper(n), "@R@", req.ElemType)...)
 	head, err := withSharedInclude(files[0].Body)
 	if err != nil {
 		return err

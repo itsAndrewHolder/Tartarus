@@ -326,7 +326,8 @@ static t_u32 fzp_run_op(fzp_t *m, t_u32 op_byte, t_u32 arg)
     t_pool_status_t got = T_POOL_OK;
 
     it.slot = 0U;
-    it.epoch = 0U;
+    it.epoch.hi = 0U;
+    it.epoch.lo = 0U;
     if (op == 0U) {
         bad = fzp_op_alloc(m);
     } else if (op == 1U) {

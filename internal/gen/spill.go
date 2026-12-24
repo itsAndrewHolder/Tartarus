@@ -61,28 +61,26 @@ func spillContainer(req ContainerRequest, hdr, src string) ([]OutputFile, error)
         }
 `
 	default:
-		stride, at, item := "4", "at", "owner->frames[f][i]"
-		encode, decode := "", ""
-		if req.Kind == PoolKind {
-			stride, at, item = "12", "at + 8U", item+".rec"
-			encode = `t_spill_encode_u32(&stage[at], owner->frames[f][i].meta);
-        t_spill_encode_u32(&stage[at + 4U], owner->frames[f][i].next);
-        `
-			decode = `owner->frames[f][i].meta = t_spill_decode_u32(&stage[at]);
-            owner->frames[f][i].next = t_spill_decode_u32(&stage[at + 4U]);
-            `
-		} else if req.Kind == ListKind {
-			stride, at, item = "20", "at + 16U", item+".rec.payload"
-			encode = `t_spill_encode_u32(&stage[at], owner->frames[f][i].meta);
-        t_spill_encode_u32(&stage[at + 4U], owner->frames[f][i].free_next);
-        t_spill_encode_u32(&stage[at + 8U], owner->frames[f][i].rec.prev);
-        t_spill_encode_u32(&stage[at + 12U], owner->frames[f][i].rec.next);
-        `
-			decode = `owner->frames[f][i].meta = t_spill_decode_u32(&stage[at]);
-            owner->frames[f][i].free_next = t_spill_decode_u32(&stage[at + 4U]);
-            owner->frames[f][i].rec.prev = t_spill_decode_u32(&stage[at + 8U]);
-            owner->frames[f][i].rec.next = t_spill_decode_u32(&stage[at + 12U]);
-            `
+		// The words of a slot before its record, in store order.
+		var words []string
+		item := "owner->frames[f][i]"
+		switch {
+		case req.Kind == PoolKind && req.Handle == HandleWide:
+			words, item = []string{".gen", ".next"}, item+".rec"
+		case req.Kind == PoolKind:
+			words, item = []string{".meta", ".next"}, item+".rec"
+		case req.Kind == ListKind && req.Handle == HandleWide:
+			words = []string{".gen", ".rec.prev.slot", ".rec.prev.gen", ".rec.next.slot", ".rec.next.gen"}
+			item += ".rec.payload"
+		case req.Kind == ListKind:
+			words, item = []string{".meta", ".free_next", ".rec.prev", ".rec.next"}, item+".rec.payload"
+		}
+		var encode, decode string
+		at, stride := "at", strconv.Itoa(4*len(words)+4)
+		for k, w := range words {
+			encode += "t_spill_encode_u32(&stage[" + at + "], owner->frames[f][i]" + w + ");\n        "
+			decode += "owner->frames[f][i]" + w + " = t_spill_decode_u32(&stage[" + at + "]);\n            "
+			at = fmt.Sprintf("at + %dU", 4*(k+1))
 		}
 		encode += "t_spill_encode_u32(&stage[" + at + "], " + word(item) + ");"
 		decode += item + " = " + read("t_spill_decode_u32(&stage["+at+"])") + ";"
