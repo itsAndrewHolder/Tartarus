@@ -438,6 +438,15 @@ Andrew's request (2026-12-20, during CP 9.8): capture the few NASA/JPL C (Power 
 - Enforce a hard per-slice `(void)`-discard ceiling (e.g., <= 5% of calls) in `tartarus-lint`. Cost: half a checkpoint; risks false positives on atomic/builder APIs that legitimately return an optional prior value.
 - Rely on `T-M25-R17-7` plus code review without tracking `(void)` discards. Cost: none.
 
+### Part H: the missing bug classes (added 2026-12-24, asked when v0.4.1 starts)
+
+Andrew (2026-12-24, after CP 9.13k): the 42 proposed classes are decided together when v0.4.1 starts. The draft beside CP 9.13k held the C weaknesses of the pinned CWE copy, the CERT C rules and our own faults against `docs/bug-classes.json`: 318 of 704 rows have no class. The proposals, with their rows and catchers, are in `~/Work/.research/class-sources/PROPOSALS.md` (private). Before asking, add the faults found since then and drop a class that the register got meanwhile.
+
+**H1. Which of the 42 proposed classes join the register?** 30 are about C code and the generators that write it, 12 about the checks themselves (a check that passes wrongly, a check that never runs, a stand-in that differs from the real thing).
+- (Recommended) The 30 join the register, each with the catcher the draft names or a card for it; the 12 about the checks get a list of their own, with the same rule (a catcher that exists or is planned). So "every class caught" keeps speaking of users' code. Cost: the table and its check are m0 work already; each new catcher is estimated when the list is settled.
+- All 42 join the one register. Cost: one list less, but the count of classes mixes faults in C code with faults in our tools.
+- Only the classes with a fault that really happened to us join; the others get a reason. Cost: least work now, but a weakness from an outside list waits until it happens.
+
 ### Part D: for each later release's own grill-me (listed so none is lost)
 
 **v0.5.0.** Upgrade path (`tier0-upgrade-path.md` §7): where the release-level re-baseline lives; previous release as fixture or rebuilt from the tag; the bar for `examples/*`; whether patch releases take the full chain (proposed: move patch-chain support into v0.5.0); who runs the first self-hosted upgrade. Zeus (`draft.md`): ownership or arithmetic first; the `proved` floor and the loop residue caps; the first `t_hot_assert` core; one function per translation unit as the proof unit; the derivation-first slice template. Ledger: Cppcheck replaced, forked or kept as an oracle; bison and flex leave. The C++ boundary models and the four research verdicts in the private findings.
