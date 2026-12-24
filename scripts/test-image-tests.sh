@@ -18,6 +18,7 @@ cat >"$T/bin/go" <<'FAKE'
 #!/usr/bin/env bash
 case " $* " in
 *' -race '*) cat "$FAKE/race" ;;
+*' ./internal/slicetest '*) [ "${TARTARUS_E2E:-}" = 1 ] && cat "$FAKE/slow" ;;
 *' -run '*) cat "$FAKE/named" ;;
 *) echo "$*" >"$FAKE/argv"; cat "$FAKE/all" ;;
 esac
@@ -31,6 +32,7 @@ report() {
 	printf '%s\n' '--- SKIP: TestSchedulerHostSafety (0.00s)' '    --- SKIP: TestProofCacheEquivalence/cold_equals_warm (0.00s)' '--- PASS: TestX (0.01s)' >>"$T/all"
 	for p in a b c d e f g; do printf 'ok  \tx/internal/%s\t0.1s\n' $p; done >>"$T/all"
 	printf '%s\n' '--- PASS: TestSchedulerHostSafety (9.00s)' '--- PASS: TestProofCacheEquivalence (9.00s)' '    --- PASS: TestProofCacheEquivalence/cold_equals_warm (9.00s)' '--- PASS: TestProofCacheMutants (9.00s)' >"$T/named"
+	printf '%s\n' '--- PASS: TestPageClockCarryE2E (20.00s)' '--- PASS: TestWideReuseProofsE2E (60.00s)' >"$T/slow"
 	echo '--- PASS: TestL5ParallelMatchesSerial (9.00s)' >"$T/race"
 }
 # try <case> <wanted exit> <text>
@@ -46,7 +48,7 @@ try() {
 }
 
 report
-try "a full run passes" 0 "image-tests: 7 packages passed, 1 tests and 4 by name, no unlisted skip"
+try "a full run passes" 0 "image-tests: 7 packages passed, 1 tests and 6 by name, no unlisted skip"
 ! grep -q 'internal/e2e' "$T/argv" || { echo "test-image-tests: FAIL: internal/e2e has a run of its own" >&2; exit 1; }
 # CP 9.13d: "cat a b | grep -q" under pipefail reads as "not found" when grep ends
 # before cat does (6 of 1500 tries on a long report): grep must read the files.

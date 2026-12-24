@@ -259,6 +259,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
+| 9.13k | Add 64-bit handles to `t_pool` and `t_list` | E2 | `olympos-poc.memory` | a pool runs for years, and no handle is ever used twice |
 | 9.13l | Prove by itself every function a harness can be generated for | E1 | `v0.4.1.guards` | a slice whose author wrote no proof is still asked about every input |
 | 9.13m | Fail an exported function that no proof reaches | E1 | `v0.4.1.guards` | a proof that proves nothing, or a function outside every proof, is not a pass |
 | 9.14 | Build `t_ctx` context switch and coroutines | E2 | `olympos-poc.switch` | a kernel changes threads with it |

@@ -24,8 +24,10 @@ TestNearAsmExperiment/open_coded by hand: the same measurement
 TestNearAsmSmoke by hand: its short form
 '
 # These skip unless named, so that a plain "go test ./..." with the image stays
-# short; this script names them.
+# short; this script names them. SLOW are those of internal/slicetest, which
+# read TARTARUS_E2E.
 BY_NAME='TestSchedulerHostSafety TestProofCacheEquivalence TestProofCacheMutants'
+SLOW='TestPageClockCarryE2E TestWideReuseProofsE2E'
 
 mapfile -t PKGS < <(grep -rl --include='*_test.go' 'TARTARUS_IMAGE' cmd internal | xargs -n1 dirname | sort -u | grep -vxE 'internal/(e2e|cards)' | sed 's#^#./#')
 [ "${#PKGS[@]}" -ge 7 ] || { echo "image-tests: only ${#PKGS[@]} packages read TARTARUS_IMAGE" >&2; exit 1; }
@@ -34,12 +36,14 @@ if [ "${1:-}" = --list ]; then printf '%s\n' "${PKGS[@]}"; exit 0; fi
 : "${TARTARUS_IMAGE:?image-tests: set TARTARUS_IMAGE (make test-image does)}"
 printf 'image-tests: reads %s\n' "${PKGS[*]}"
 LOG=$(mktemp)
-trap 'rm -f "$LOG" "$LOG.named" "$LOG.named2"' EXIT
+trap 'rm -f "$LOG" "$LOG.named" "$LOG.named2" "$LOG.slow"' EXIT
 rc=0
 go test -v -count=1 -timeout 30m "${PKGS[@]}" >"$LOG" 2>&1 || rc=$?
 grep -E '^(ok|FAIL|panic:|---|[[:space:]]+--- (FAIL|SKIP))|^[[:space:]]+[a-z0-9_]+_test\.go:[0-9]+:' "$LOG" | grep -vE '^--- PASS' || true
 [ "$rc" -eq 0 ] || { echo "image-tests: go test failed (exit $rc)" >&2; exit "$rc"; }
 go test -v -count=1 -timeout 30m ./internal/gates -run "^(${BY_NAME// /|})\$" >"$LOG.named" 2>&1 || { cat "$LOG.named"; echo "image-tests: a test that runs by name failed" >&2; exit 1; }
+TARTARUS_E2E=1 go test -v -count=1 -timeout 15m ./internal/slicetest -run "^(${SLOW// /|})\$" >"$LOG.slow" 2>&1 || { cat "$LOG.slow"; echo "image-tests: a slow test that runs by name failed" >&2; exit 1; }
+cat "$LOG.slow" >>"$LOG.named"
 # CP 7.12a: the parallel L5 merge under the race detector.
 go test -race -v -count=1 -timeout 15m ./internal/gates -run '^TestL5ParallelMatchesSerial$' >"$LOG.named2" 2>&1 || { cat "$LOG.named2"; echo "image-tests: the race-detector run failed" >&2; exit 1; }
 bad=0
@@ -49,7 +53,7 @@ for p in "${PKGS[@]}"; do
 		{ echo "image-tests: no test of $p ran" >&2; bad=1; }
 done
 # A name that matches no test, and a test that skips, both exit 0.
-for name in $BY_NAME TestL5ParallelMatchesSerial; do
+for name in $BY_NAME $SLOW TestL5ParallelMatchesSerial; do
 	grep -qE -- "^--- PASS: $name " "$LOG.named" "$LOG.named2" || { echo "image-tests: $name did not run and pass" >&2; bad=1; }
 done
 # An entry of the list that skipped nowhere is out of date.
