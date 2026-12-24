@@ -49,12 +49,15 @@ func generateListTemplate(req ContainerRequest) ([]OutputFile, error) {
 	}
 	upper := strings.ToUpper(req.Name)
 	logical := "(t_u32)" + upper + "_PAGES"
+	slotDoc := upper + "_PAGES * " + upper + "_PER_PAGE"
 	if req.Codec != "none" {
 		logical = "(t_u32)65536UL"
+		slotDoc = "65536 * " + upper + "_PER_PAGE"
 	}
 	slots := logical + " * (t_u32)" + upper + "_PER_PAGE"
 	r := strings.NewReplacer(
 		"@SLOTS@", slots,
+		"@SLOTDOC@", slotDoc,
 		"@TYPEINC@", typeHeaderInclude(req),
 		"@ZERO@", poolZeroInit(req.ElemType),
 		"@N@", req.Name,
@@ -89,19 +92,29 @@ const listHeaderBody = `
  * index, and 0 is the null handle, which push and insert never return.
  *
  * The caller owns the page table and sets up the space (t_page_space_init
- * with T_PAGE_OPS_NONE and at most @U@_PAGES frames, or a spill backend
- * via @N@_start); the list owns the typed frames and is the only user of
- * the space. At most one page is pinned internally at any time, so a
+ * with T_PAGE_OPS_NONE and at most @U@_PAGES frames; an instance with a
+ * codec has @N@_start for a spill backend). The list owns the
+ * typed frames and is the only user of the space. At most one page is
+ * pinned internally at any time, so a
  * minimum cache of one resident frame works across multiple spilled pages
  * provided no get_read/get_write pin is outstanding. Multi-node link
  * updates record an undo log in the list header so a mid-operation
  * PAGE_FAULT rolls back without leaving a torn list.
  *
  * Operations on a null or out-of-range handle return @U@_STALE immediately
- * without flushing undo or touching the list; stale generations on an
- * in-range slot return @U@_STALE after replaying any pending undo. Removing
- * or popping a node advances its slot's generation (@U@_GEN_MAX wraps to 1,
- * never 0). Structural changes (push, pop, insert_after, remove, and
+ * without flushing undo or touching the list. A handle of a used slot first
+ * replays any pending undo and pins its page, so it can answer
+ * @U@_PAGE_FAULT; when it is stale, @U@_STALE follows. Only release looks at
+ * the slot alone: it replays nothing and does not see a stale handle.
+ *
+ * Removing or popping a node advances its slot's generation, so every
+ * handle to that node goes stale for good. No generation of a slot is used
+ * twice: a slot freed at @U@_GEN_MAX retires and is not handed out again.
+ * The price: a slot serves @U@_GEN_MAX nodes, so a list of 4,096 slots ends
+ * after 16.7 million (4,096 * 4,095 = 16,773,120); from then on push and
+ * insert_after answer @U@_FULL. init starts every generation again at 1.
+ *
+ * Structural changes (push, pop, insert_after, remove, and
  * move_to_front of a non-first node) bump the space's epoch so live
  * iterators answer @U@_ITER_INVALIDATED.
  *
@@ -165,7 +178,8 @@ typedef struct @N@_slot_s {
 
 /*
  * The list. Treat fields as private. space is the caller's page space;
- * frames[f] holds page f; head and tail are the end handles (0 when empty);
+ * frames[f] is the page held by frame f; head and tail are the end handles
+ * (0 when empty);
  * free_head, high and live track the slot pool; undo_* holds rollback data
  * for a mid-operation page fault over a spill backend.
  */
@@ -192,14 +206,19 @@ typedef struct @N@_iter_s {
 /*
  * Initialise l as an empty list over space, an initialised page space with
  * at most @U@_PAGES frames that no other container uses. ERR_ARG when l is
- * NULL or space is not an initialised space.
+ * NULL or space is not an initialised space. Drop every handle from before
+ * an init first: the generations start again, so it can name a new node.
  */
 @N@_status_t @N@_init(@N@_t *l, t_page_space_t *space);
 
 /*
  * Insert a new node carrying *val at the front of l and write its non-null
- * handle to *out_h. FULL when no slot is available; EPOCH_LIMIT when the
- * epoch cannot advance; PAGE_FAULT on pin failure; ERR_ARG on NULL inputs.
+ * handle to *out_h. FULL when no slot is left: none is free, and the next
+ * new one is past the last (the list has @SLOTDOC@
+ * slots) or on a page the space does not have; a retired slot counts as
+ * used, so FULL can come with fewer live nodes than the list has slots.
+ * EPOCH_LIMIT when the epoch cannot advance; PAGE_FAULT on pin failure;
+ * ERR_ARG on NULL inputs.
  */
 @N@_status_t @N@_push_front(@N@_t *l, const @R@ *val, t_u32 *out_h);
 
@@ -210,36 +229,42 @@ typedef struct @N@_iter_s {
 @N@_status_t @N@_push_back(@N@_t *l, const @R@ *val, t_u32 *out_h);
 
 /*
- * Remove the front node, copy its payload to *out, and advance its slot's
- * generation. EMPTY when l is empty; EPOCH_LIMIT, PAGE_FAULT and ERR_ARG
+ * Remove the front node, copy its payload to *out, and free its slot as
+ * @N@_remove does. EMPTY when l is empty; EPOCH_LIMIT, PAGE_FAULT and ERR_ARG
  * as for push_front.
  */
 @N@_status_t @N@_pop_front(@N@_t *l, @R@ *out);
 
 /*
- * Remove the back node, copy its payload to *out, and advance its slot's
- * generation. Statuses as for @N@_pop_front.
+ * Remove the back node, copy its payload to *out, and free its slot as
+ * @N@_remove does. Statuses as for @N@_pop_front.
  */
 @N@_status_t @N@_pop_back(@N@_t *l, @R@ *out);
 
 /*
  * Insert a new node carrying *val immediately after live node h and write
  * its non-null handle to *out_h. STALE when h is null or stale (checked
- * before FULL, touching nothing); FULL, EPOCH_LIMIT, PAGE_FAULT, ERR_ARG.
+ * before FULL and EPOCH_LIMIT): no node changes and *out_h is not written.
+ * A stale h of a used slot first replays a pending undo, so it can answer
+ * PAGE_FAULT. FULL, EPOCH_LIMIT, PAGE_FAULT and ERR_ARG as for push_front.
  */
 @N@_status_t @N@_insert_after(@N@_t *l, t_u32 h, const @R@ *val, t_u32 *out_h);
 
 /*
- * Unlink live node h from l and free its slot (advancing its generation).
- * STALE when h is null or stale (touching nothing); EPOCH_LIMIT,
- * PAGE_FAULT and ERR_ARG as for push_front.
+ * Unlink live node h from l, free its slot and advance the slot's
+ * generation; at @U@_GEN_MAX the slot retires. STALE when h is null or
+ * stale: no node changes. A stale h of a used slot first replays a pending
+ * undo, so it can answer PAGE_FAULT. EPOCH_LIMIT, PAGE_FAULT and ERR_ARG as
+ * for push_front.
  */
 @N@_status_t @N@_remove(@N@_t *l, t_u32 h);
 
 /*
- * Move live node h to the front of l (LRU promotion). STALE when h is null
- * or stale (touching nothing). If h is already first, returns OK without
- * modifying links or the epoch.
+ * Move live node h to the front of l (LRU promotion). If h is already
+ * first, returns OK without modifying links or the epoch. STALE when h is
+ * null or stale: no node changes. A stale h of a used slot first replays a
+ * pending undo, so it can answer PAGE_FAULT. EPOCH_LIMIT, PAGE_FAULT and
+ * ERR_ARG as for push_front.
  */
 @N@_status_t @N@_move_to_front(@N@_t *l, t_u32 h);
 
@@ -251,20 +276,25 @@ t_u32 @N@_last(const @N@_t *l);
 
 /*
  * Write the handle of the node after h to *out_next (0 when h is last).
- * STALE when h is null or stale (writing nothing); PAGE_FAULT, ERR_ARG.
+ * STALE when h is null or stale (*out_next is not written); PAGE_FAULT,
+ * ERR_ARG.
  */
 @N@_status_t @N@_next(@N@_t *l, t_u32 h, t_u32 *out_next);
 
 /*
  * Write the handle of the node before h to *out_prev (0 when h is first).
- * STALE when h is null or stale (writing nothing); PAGE_FAULT, ERR_ARG.
+ * STALE when h is null or stale (*out_prev is not written); PAGE_FAULT,
+ * ERR_ARG.
  */
 @N@_status_t @N@_prev(@N@_t *l, t_u32 h, t_u32 *out_prev);
 
 /* Number of live nodes in l; 0 when l is invalid. */
 t_u32 @N@_len(const @N@_t *l);
 
-/* T_TRUE when h names a live node of l; T_FALSE otherwise. */
+/*
+ * T_TRUE when h names a live node of l; T_FALSE otherwise, and also when a
+ * page it needs cannot be pinned.
+ */
 t_bool @N@_is_live(@N@_t *l, t_u32 h);
 
 /* Copy the payload of live node h to *out. STALE, PAGE_FAULT, ERR_ARG. */
@@ -284,8 +314,11 @@ t_bool @N@_is_live(@N@_t *l, t_u32 h);
 
 /*
  * Release one pin taken by get_read or get_write on h. Call once per
- * successful get. STALE when h is null or out of range; PAGE_FAULT when
- * the page holds no pin; ERR_ARG when l is invalid.
+ * successful get. It checks the slot and not the generation, and pins are
+ * counted per page: an extra release, or one of a stale handle, takes away a
+ * pin another get on the same page still holds. STALE when h is null, has
+ * generation 0 or names a slot never handed out; PAGE_FAULT when the page
+ * holds no pin; ERR_ARG when l is invalid.
  */
 @N@_status_t @N@_release(@N@_t *l, t_u32 h);
 
@@ -308,10 +341,14 @@ t_u32 @N@_handle_pack(t_u32 slot, t_u32 gen);
 /* Slot field (bits 0..19) of handle h. */
 t_u32 @N@_handle_slot(t_u32 h);
 
-/* Generation field (bits 20..31) of handle h; 0 only for the null handle. */
+/* Generation field (bits 20..31) of handle h; 0 in no handle that push or
+ * insert_after gave. */
 t_u32 @N@_handle_gen(t_u32 h);
 
-/* Next generation after gen: gen + 1, wrapping @U@_GEN_MAX (or 0) to 1. */
+/*
+ * The generation after gen: gen + 1 for 1..@U@_GEN_MAX - 1, and 0 (none is
+ * left) for any other gen.
+ */
 t_u32 @N@_gen_next(t_u32 gen);
 `
 
@@ -322,6 +359,8 @@ const listSourceBody = `#include "@N@.h"
  * (CP 7.24); contract in @N@.h. At most one page is pinned internally at
  * any point. Multi-node mutations record link patches in undo_* and commit
  * head/tail/live/high/free_head/epoch only after the final slot write.
+ * Every slot below high is live, on the free list exactly once, or retired
+ * (its metadata word is 0: generation 0, not live, on no list).
  */
 
 /* Sentinel for the empty free list. */
@@ -390,10 +429,9 @@ static t_u32 list_meta(t_u32 gen, t_u32 live)
 /* T_TRUE when l is an initialised list with consistent header fields. */
 static t_bool list_valid(const @N@_t *l)
 {
-    if ((l == NULL) || (l->space == NULL) || (l->high > list_slots()) || (l->live > l->high)) {
-        return T_FALSE;
-    }
-    if ((l->undo_len > 3U) || ((l->free_head != list_nil) && (l->free_head >= l->high))) {
+    if ((l == NULL) || (l->space == NULL) || (l->high > list_slots()) || (l->live > l->high)
+            || (l->undo_len > 3U)
+            || ((l->free_head != list_nil) && (l->free_head >= l->high))) {
         return T_FALSE;
     }
     return (((l->live == 0U) && (l->head == 0U) && (l->tail == 0U))
@@ -649,15 +687,19 @@ static @N@_status_t list_free_slot(@N@_t *l, t_u32 slot, t_u32 gen)
     }
     if (st == @U@_OK) {
         t_u32 i = list_index(slot);
+        t_u32 g = @N@_gen_next(gen);
 
         t_assert((l->live >= 1U) ? T_TRUE : T_FALSE);
-        l->frames[f][i].meta = list_meta(@N@_gen_next(gen), 0U);
-        l->frames[f][i].free_next = l->free_head;
+        /* Generation 0: none is left, the slot retires off the free list. */
+        l->frames[f][i].meta = list_meta(g, 0U);
+        l->frames[f][i].free_next = (g != 0U) ? l->free_head : list_nil;
         l->frames[f][i].rec.prev = 0U;
         l->frames[f][i].rec.next = 0U;
         l->frames[f][i].rec.payload = zero_rec;
         list_unpin(l, slot);
-        l->free_head = slot;
+        if (g != 0U) {
+            l->free_head = slot;
+        }
         l->live = l->live - 1U;
         l->undo_len = 0U;
         list_bump(l);
@@ -691,7 +733,7 @@ t_u32 @N@_handle_gen(t_u32 h)
 
 t_u32 @N@_gen_next(t_u32 gen)
 {
-    t_u32 g = 1U;
+    t_u32 g = 0U;
 
     if ((gen >= 1U) && (gen < (t_u32)@U@_GEN_MAX)) {
         g = gen + 1U;

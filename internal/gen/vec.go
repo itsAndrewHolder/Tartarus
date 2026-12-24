@@ -50,13 +50,16 @@ func generateVecTemplate(req ContainerRequest) ([]OutputFile, error) {
 	upper := strings.ToUpper(req.Name)
 	logical := "(t_u32)" + upper + "_PAGES"
 	slots := logical + " * (t_u32)" + upper + "_PER_PAGE"
+	pageDoc := upper + "_PAGES"
 	if req.Codec != "none" {
+		pageDoc = "65536"
 		logical = "(t_u32)65536UL"
 		slots = "(t_u32)0x100000UL"
 	}
 	r := strings.NewReplacer(
 		"@LOGICAL@", logical,
 		"@SLOTS@", slots,
+		"@PAGEDOC@", pageDoc,
 		"@TYPEINC@", typeHeaderInclude(req),
 		"@N@", req.Name,
 		"@U@", strings.ToUpper(req.Name),
@@ -85,7 +88,7 @@ const vecHeaderBody = `
  * Vector of @E@ elements over a resident page space (CP 7.6; Q21, Q22,
  * Q39b). Element i lives in page i / @U@_PER_PAGE at index
  * i % @U@_PER_PAGE. The capacity is fixed when the vector starts:
- * min(pages in the space, @U@_PAGES) * @U@_PER_PAGE. A push on a full
+ * min(pages in the space, @PAGEDOC@) * @U@_PER_PAGE. A push on a full
  * vector answers @U@_FULL; nothing ever grows or moves.
  *
  * The caller owns the page table and sets up the space (t_page_space_init
@@ -98,8 +101,10 @@ const vecHeaderBody = `
  * the matching unpin, which must come before the element is popped or the
  * vector cleared. push, pop and clear are structural changes: they
  * bump the space's epoch, so an iterator taken before one answers
- * @U@_ITER_INVALIDATED (set does not). A failed call changes nothing and
- * writes no output.
+ * @U@_ITER_INVALIDATED (set does not). A failed call writes no output and
+ * changes no element, length or capacity; it may pin and release a page,
+ * which moves the counters of the space and, with a spill backend, which
+ * pages are resident.
  *
  * Worklist (Q22): push and pop make the vector a LIFO stack of frames,
  * the sanctioned replacement for recursion. A frame is a struct that holds
@@ -259,7 +264,7 @@ const vecSourceBody = `#include "@N@.h"
 /*
  * Vector of @E@ elements (CP 7.6); the contract is in @N@.h. Invariants of
  * an initialised vector: cap is a multiple of @U@_PER_PAGE in
- * @U@_PER_PAGE..@U@_PAGES * @U@_PER_PAGE and every page below
+ * @U@_PER_PAGE..@PAGEDOC@ * @U@_PER_PAGE and every page below
  * cap / @U@_PER_PAGE exists in the space; len <= cap. Elements are reached
  * only as v->frames[frame][vec_index(i)] with the frame a pin returned,
  * and every internal pin is released before the function returns.
@@ -341,7 +346,7 @@ static void vec_bump(@N@_t *v)
 
     if ((v != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* The one read of a space field: t_page has no page-count accessor. */
+            /* The one read of a space field; t_page_pages gives the same value. */
             t_u32 pages = space->n_pages;
 
             if (pages > @LOGICAL@) {

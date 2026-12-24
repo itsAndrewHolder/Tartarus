@@ -6,9 +6,12 @@ int main(int argc, char **argv)
 {
     static const t_u8 text[] = "KEY";
     static const t_u8 empty[] = "EMPTY";
+    static const t_u8 long_text[] = "LONG";
+    static t_u8 big[32768];
     static const t_u8 payload[] = { 0U, 255U, 1U };
     t_bytes_t key = { text, 3U };
     t_bytes_t blank = { empty, 5U };
+    t_bytes_t longer = { long_text, 4U };
     t_bytes_t data = { payload, 3U };
     t_bytes_t path;
     t_host_t h;
@@ -23,6 +26,8 @@ int main(int argc, char **argv)
     t_assert((n == 3U) && (buf[0] == 'a') && (buf[1] == 'b') && (buf[2] == 'c'));
     t_assert(buf[3] == 42U);
     t_assert(t_host_getenv(&h, blank, NULL, 0U, &n) == T_HOST_OK);
+    t_assert(n == 0U);
+    t_assert(t_host_getenv(&h, longer, big, 32768U, &n) == T_HOST_TOO_BIG);
     t_assert(n == 0U);
     key.len = 2U;
     t_assert(t_host_getenv(&h, key, buf, 3U, &n) == T_HOST_MISSING);

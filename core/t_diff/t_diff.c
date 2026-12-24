@@ -126,7 +126,8 @@ t_bool t_diff_spans_equal(const t_diff_trace_t *a,
     if ((a == NULL) || (b == NULL)) {
         return T_FALSE;
     }
-    if ((a->buf == NULL) || (b->buf == NULL)) {
+    if (((a->buf == NULL) && (a->len > (t_u32)0U)) ||
+        ((b->buf == NULL) && (b->len > (t_u32)0U))) {
         return T_FALSE;
     }
     if (sa.len != sb.len) {

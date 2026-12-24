@@ -100,8 +100,9 @@ func TestListLru(t *testing.T) {
 
 // TestListStale (CP 7.24): verifies that null, removed, popped, wrong-gen,
 // out-of-range and reused-slot stale handles return T_LIST_STALE (1) without
-// modifying the list or outputs, and that 12-bit generations wrap 4095 -> 1
-// twice without ever producing the null handle.
+// modifying the list or outputs, and that a slot retires after its 4,095
+// generations: no handle comes twice, no old one is live again, and a list
+// whose 16 slots all retired (65,520 nodes) is empty and FULL (2).
 func TestListStale(t *testing.T) {
 	kv := listHarnessRun(t, "stale")
 	poolWant(t, kv, map[string]string{
@@ -111,6 +112,7 @@ func TestListStale(t *testing.T) {
 		"null_remove": "1", "null_mtf": "1", "null_release": "1",
 		"wrong_gen": "1", "hi_slot": "1", "outs_untouched": "1", "list_intact": "1",
 		"reused_slot": "1", "reused_gen": "2", "old_after_reuse": "1",
-		"popped_stale": "1", "wrap_nulls": "0", "wrap_count": "2",
+		"popped_stale": "1", "retire_total": "65520", "retire_twice": "0",
+		"retire_revived": "0", "retire_end": "2", "retire_len": "0",
 	})
 }

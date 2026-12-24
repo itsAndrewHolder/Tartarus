@@ -2,8 +2,8 @@
 #include "t_list.h"
 
 /*
- * CBMC proofs for core/t_list (CP 7.24): handles round-trip and generation
- * wrap (skipping 0), plus push_front, push_back, pop_front, pop_back and
+ * CBMC proofs for core/t_list (CP 7.24): handles round-trip and 4095 is the
+ * last generation, plus push_front, push_back, pop_front, pop_back and
  * insert_after from a 2-node + 1-freed-slot list checked against an array
  * model in both forward (head -> next) and backward (tail -> prev) directions.
  */
@@ -84,7 +84,7 @@ static void check_list(void)
     }
 }
 
-/* Handles round-trip and generation wrap skips 0. */
+/* Handles round-trip, and 4095 is the last generation. */
 static void prove_handles(void)
 {
     t_u32 s = t_nondet_u32();
@@ -99,11 +99,10 @@ static void prove_handles(void)
     } else {
         t_assert((h == 0U) ? T_TRUE : T_FALSE);
     }
-    t_assert(((n >= 1U) && (n <= (t_u32)T_LIST_GEN_MAX)) ? T_TRUE : T_FALSE);
     if ((g >= 1U) && (g < (t_u32)T_LIST_GEN_MAX)) {
         t_assert((n == (g + 1U)) ? T_TRUE : T_FALSE);
     } else {
-        t_assert((n == 1U) ? T_TRUE : T_FALSE);
+        t_assert((n == 0U) ? T_TRUE : T_FALSE);
     }
 }
 

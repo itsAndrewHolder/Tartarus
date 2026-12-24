@@ -5,7 +5,7 @@
   "mode": "greenfield",
   "triage": "tartarus_core",
   "kind": "library",
-  "purpose": "Lane paging capability and a synchronized last probe result.",
+  "purpose": "Lane paging capability and the last probe result in one atomic word.",
   "env": "freestanding",
   "concurrency": "concurrent",
   "memory": "paged",
@@ -24,11 +24,12 @@
     "formal_t_page_policy.c"
   ],
   "cbmc_unwind": 10,
-  "unverified_boundary": "Initialize once before workers and destroy after join. File capability and trace output are checked by target tests.",
+  "unverified_boundary": "File capability and trace output are checked by target tests.",
   "max_retries": 10,
-  "max_amendments": 3,
+  "max_amendments": 5,
   "deps": [
     "../t_os",
-    "../t_page"
+    "../t_page",
+    "../t_atomic"
   ]
 }

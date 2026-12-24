@@ -19,7 +19,7 @@
     "formal_t_pcheck.c"
   ],
   "cbmc_unwind": 12,
-  "unverified_boundary": "Caller supplies readable byte buffer and bounded length.",
+  "unverified_boundary": "Caller supplies a readable buffer of len bytes. Trigraphs, the digraph for the hash sign and C++ raw strings are not read. CBMC covers texts of 6 bytes; longer ones are covered by the unit tests and by the shared table of C text examples, whose answers two compilers confirm.",
   "max_retries": 10,
-  "max_amendments": 5
+  "max_amendments": 7
 }

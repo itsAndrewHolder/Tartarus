@@ -4,10 +4,16 @@
 
 #include "t_page.h"
 
-/* Initialize once at startup, before sharing the policy with workers. */
+/*
+ * The policy is one atomic word that starts as resident only, so every
+ * function works before init and after destroy, and state and degrade may be
+ * called from any thread.
+ */
+
+/* Set the policy back to resident only. Always T_PAGE_OK. */
 t_page_status_t t_page_policy_init(void);
 
-/* Release the policy lock after all workers have stopped. */
+/* Set the policy back to resident only. Nothing is held, so nothing is freed. */
 void t_page_policy_destroy(void);
 
 /* The three observed lane paging states. */
@@ -24,7 +30,8 @@ t_page_status_t t_page_policy_probe(t_paging_state_t *out);
 /* Resolve a space policy. A secret space performs no I/O. */
 t_page_status_t t_page_policy_flags(t_paging_state_t *out, t_u32 flags);
 
-/* Last nonsecret probe result. Initially resident only. */
+/* The last nonsecret probe result, or degraded after t_page_policy_degrade.
+ * Resident only before the first of these, and again after init and destroy. */
 t_paging_state_t t_page_policy_state(void);
 /* A store open after a successful probe can still fail. */
 void t_page_policy_degrade(void);

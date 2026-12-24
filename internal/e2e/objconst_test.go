@@ -24,7 +24,9 @@ import (
 // objConstBaseline is docs/bench/obj-constants-baseline.json, recorded on the
 // object-like #define form before CP 5.12a converted the constants. Since
 // CP 8.21c (schema /2) its text_size rows are slice code only: linked .text
-// minus the runtime-only probe's on the same lane (objConstRuntimeProbe).
+// minus the runtime-only probe's on the same lane (objConstRuntimeProbe). Since
+// CP 9.13j only examples/ringbuf has rows: a core's own size is in
+// docs/core-size.json, and TestConstantsCostNothingE2E checks the claim itself.
 type objConstBaseline struct {
 	Schema string `json:"schema"`
 	Cores  map[string]struct {
@@ -165,8 +167,8 @@ func objConstSlice(t *testing.T, bin, image, dir, n string, base objConstBaselin
 
 // TestObjConstZeroCostE2E (CP 5.12a) proves the move from object-like macros
 // to enums and typed const objects costs nothing: per-lane literal folding
-// leaves Open Watcom an immediate operand, every core keeps its L4-size and
-// L4-asm-check shape against the recorded baseline, no Rule 8.9 or
+// leaves Open Watcom an immediate operand, every slice keeps its L4-asm-check
+// shape and ringbuf its L4-size against the recorded baseline, no Rule 8.9 or
 // unused-object finding appears, the benches stay at >= 1.00x within noise
 // against the pre-conversion tree benched in the same session, and the export ships the same tartarus_types.h as include/.
 // Timing subtests belong on a quiet host (keep other work off the bench CPU).
@@ -180,6 +182,11 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 	var base objConstBaseline
 	if err := json.Unmarshal(raw, &base); err != nil || base.Schema != "obj-constants-baseline/2" {
 		t.Fatalf("baseline: %v (schema %q)", err, base.Schema)
+	}
+	for _, lane := range []string{"dos16", "leon3-bare", "win-llp64-clang-cl", "win-llp64-mingw", "x86_64-clang", "x86_64-gcc", "x86_64-musl"} {
+		if base.TextSize[lane]["ringbuf"] <= 0 {
+			t.Fatalf("baseline: no size of ringbuf on %s", lane)
+		}
 	}
 	// CP 7.15a: check and bench write state next to the slice, so they run on
 	// a copy of the tree (locks and ratchets kept, state dropped), never in

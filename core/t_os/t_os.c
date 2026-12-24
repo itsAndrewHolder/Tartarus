@@ -312,6 +312,30 @@ static t_os_status_t os_io_back(t_os_be_res_t res, t_u32 n, t_u32 *done)
     return st;
 }
 
+/* Sockets and readiness (CP 7.17). A socket's slot carries os_sock_bit
+ * beside READ and WRITE: no open flag (os_check_flags refuses the bit), so
+ * only t_os_sock_open and t_os_sock_accept make one. */
+static const t_u32 os_sock_bit = 64U;
+
+/* Resolve socket handle fd of os into *bfd. ERR_ARG: NULL os; ERR_BADF:
+ * not open; ERR_MODE: open, but not a socket. */
+static t_os_status_t os_sock_lookup(const t_os_t *os, t_os_fd_t fd, t_u32 *bfd)
+{
+    t_os_status_t st = T_OS_ERR_ARG;
+    t_u32 flags = 0U;
+    t_u32 s = 0U;
+
+    if (os != NULL) {
+        st = os_lookup(os, fd, bfd, &flags, &s);
+    }
+    if ((st == T_OS_OK) && ((flags & os_sock_bit) == 0U)) {
+        st = T_OS_ERR_MODE;
+    }
+    /* A socket is never a standard handle. */
+    t_assert(((st != T_OS_OK) || (s < (t_u32)T_OS_OPEN_MAX)) ? T_TRUE : T_FALSE);
+    return st;
+}
+
 t_os_status_t t_os_read(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n, t_u32 *done)
 {
     t_u32 bfd = 0U;
@@ -335,10 +359,20 @@ t_os_status_t t_os_write(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 
     t_os_status_t st = os_io_front(os, fd, buf_ok, done, T_OS_FLAG_WRITE, &bfd);
 
     if ((st == T_OS_OK) && (n > 0U)) {
+        t_os_be_res_t res;
         t_bytes_t view;
         view.ptr = buf;
         view.len = n;
-        st = os_io_back(t_os_be_write(bfd, view), n, done);
+        if (os_sock_lookup(os, fd, &bfd) == T_OS_OK) {
+            /* A plain write to a dead connection would raise PIPE. */
+            res = t_os_be_sock_send(bfd, view, NULL);
+            if ((res.st != T_OS_OK) && (res.st != T_OS_UNSUPPORTED)) {
+                res.st = T_OS_ERR_IO;
+            }
+        } else {
+            res = t_os_be_write(bfd, view);
+        }
+        st = os_io_back(res, n, done);
     }
     t_assert(((st != T_OS_OK) || (*done <= n)) ? T_TRUE : T_FALSE);
     return st;
@@ -500,14 +534,18 @@ t_os_status_t t_os_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeou
 
 t_os_status_t t_os_notify(const volatile t_u32 *word, t_u32 count, t_u32 *n)
 {
+    static const t_u32 count_max = (t_u32)0x7FFFFFFFUL;
     t_os_status_t st = T_OS_ERR_ARG;
 
     if (n != NULL) {
         *n = 0U;
         if (word != NULL) {
-            t_os_be_res_t res = t_os_be_notify(word, count);
-            st = res.st;
-            *n = res.val;
+            st = T_OS_ERR_RANGE;
+            if (count <= count_max) {
+                t_os_be_res_t res = t_os_be_notify(word, count);
+                st = res.st;
+                *n = res.val;
+            }
         }
     }
     t_assert(((st != T_OS_OK) || (*n <= count)) ? T_TRUE : T_FALSE);
@@ -676,11 +714,6 @@ t_os_status_t t_os_fp_ftz_set(t_bool on)
     return t_os_be_fp_ftz_set(on);
 }
 
-/* Sockets and readiness (CP 7.17). A socket's slot carries os_sock_bit
- * beside READ and WRITE: no open flag (os_check_flags refuses the bit), so
- * only t_os_sock_open and t_os_sock_accept make one. */
-static const t_u32 os_sock_bit = 64U;
-
 /* T_TRUE when family is T_OS_INET4 or T_OS_INET6. */
 static t_bool os_family_known(t_os_family_t family)
 {
@@ -693,25 +726,6 @@ static t_bool os_family_known(t_os_family_t family)
 static t_bool os_addr_ok(const t_os_addr_t *addr)
 {
     return ((addr != NULL) && (os_family_known(addr->family) == T_TRUE)) ? T_TRUE : T_FALSE;
-}
-
-/* Resolve socket handle fd of os into *bfd. ERR_ARG: NULL os; ERR_BADF:
- * not open; ERR_MODE: open, but not a socket. */
-static t_os_status_t os_sock_lookup(const t_os_t *os, t_os_fd_t fd, t_u32 *bfd)
-{
-    t_os_status_t st = T_OS_ERR_ARG;
-    t_u32 flags = 0U;
-    t_u32 s = 0U;
-
-    if (os != NULL) {
-        st = os_lookup(os, fd, bfd, &flags, &s);
-    }
-    if ((st == T_OS_OK) && ((flags & os_sock_bit) == 0U)) {
-        st = T_OS_ERR_MODE;
-    }
-    /* A socket is never a standard handle. */
-    t_assert(((st != T_OS_OK) || (s < (t_u32)T_OS_OPEN_MAX)) ? T_TRUE : T_FALSE);
-    return st;
 }
 
 t_os_status_t t_os_addr_v4(t_u8 a, t_u8 b, t_u8 c, t_u8 d, t_u16 port, t_os_addr_t *out)

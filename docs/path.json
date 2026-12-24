@@ -79,12 +79,13 @@
   {"id": "attest", "need": "A release carries signed evidence for what it claims", "from": ["text:docs/roadmap.md#structured JSON-attested human release checklist"]}
 ]},
 
-{"id": "c-mastery-gate", "title": "The C mastery gate: five criteria, for two releases in a row", "source": "docs/roadmap.md", "needs": [
+{"id": "c-mastery-gate", "title": "The C mastery gate: six criteria, for two releases in a row", "source": "docs/roadmap.md", "needs": [
   {"id": "seed", "need": "1. The seed path builds and tests itself in Tier 0 C89 with no Go in the loop", "from": ["text:docs/v0.4.1/draft.md#Port capabilities (Q13)", "text:docs/v0.6.1/draft.md#Self-upgrade drill, v0.6.0"]},
   {"id": "scoreboard", "need": "2. No scoreboard row regresses, and the handholding row improves", "from": ["text:docs/v0.6.1/draft.md#Automated scoreboard and release comparison"]},
   {"id": "agents", "need": "3. A mediocre agent passes TartarusBench at a set rate", "from": ["text:docs/v0.4.1/draft.md#Next-action errors and escalation reports"]},
   {"id": "defects", "need": "4. No gate defect or stale fixture reaches an agent", "from": ["text:docs/v0.4.1/draft.md#Rule guidance and gate health"]},
-  {"id": "crucible", "need": "5. The Crucible gates are green on our own release", "from": ["step:v0.7.0"]}
+  {"id": "crucible", "need": "5. The Crucible gates are green on our own release", "from": ["step:v0.7.0"]},
+  {"id": "stress", "need": "6. The stress tests find nothing new, and faults that somebody else planted are caught", "from": ["text:docs/v0.4.1/draft.md#Fault log of the stress tests", "text:docs/v0.5.0/draft.md#Planting round"]}
 ]},
 
 {"id": "ambrosia-ready", "title": "The Ambrosia readiness set, beside v0.7.x and v0.8.x", "source": "docs/research/path-to-ambrosia_decisions.md", "needs": [

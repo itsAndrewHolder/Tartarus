@@ -174,14 +174,15 @@ typedef struct @N@_s {
  * pinned or the space gives it a frame past @U@_PAGES. Every append
  * returns the builder's status after the call (the recorded one when an
  * earlier append failed), or ERR_ARG when sb is not an initialised
- * builder.
+ * builder. src must be apart from the builder, its buffer and its page
+ * space: when they overlap, the chars appended are not promised.
  */
 @N@_status_t @N@_append_bytes(@N@_t *sb, const char *src, t_u32 n);
 
 /*
  * Append the C string s without its NUL. Reads s only up to its NUL or
  * cap - len + 1 chars, whichever comes first: a longer string is OVERFLOW.
- * ERR_ARG when s is NULL.
+ * ERR_ARG when s is NULL. s must be apart as src above.
  */
 @N@_status_t @N@_append_str(@N@_t *sb, const char *s);
 
@@ -228,9 +229,11 @@ t_u32 @N@_cap(const @N@_t *sb);
 
 /*
  * Copy chars offset .. offset + n - 1 of the content to dst[0 .. n-1], in
- * either mode and whatever the recorded status. RANGE when they are not
- * all below len; PAGE_FAULT as for append; ERR_ARG when sb is not an
- * initialised builder or dst is NULL and n > 0.
+ * either mode and whatever the recorded status. RANGE when offset + n is
+ * above len; PAGE_FAULT as for append (dst may then hold a part); ERR_ARG when sb is not an
+ * initialised builder or dst is NULL and n > 0. dst must be apart from the
+ * builder, its buffer and its page space: when they overlap, neither dst
+ * nor the content is promised afterwards.
  */
 @N@_status_t @N@_copy_out(@N@_t *sb, t_u32 offset, char *dst, t_u32 n);
 

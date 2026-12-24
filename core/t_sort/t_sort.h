@@ -24,23 +24,36 @@ typedef struct t_sort_key_s {
 } t_sort_key_t;
 
 /* Caller supplies count contiguous, padding-free records of size bytes.
- * The byte count must fit t_u32. NULL base is valid only for zero records.
  * NULL scratch selects unstable heapsort. Otherwise supply disjoint scratch
- * of at least floor(count / 2) * size bytes for stable bottom-up mergesort.
- * Invalid arguments return T_FALSE without modifying any records. */
+ * of at least floor(count / 2) * size bytes for stable bottom-up mergesort;
+ * scratch that overlaps the records is not detected.
+ * T_FALSE, with no record modified, for each of these and nothing else:
+ *   - base is NULL and count is not 0;
+ *   - size is 0, or count * size does not fit t_u32;
+ *   - the key does not lie inside one record: its width is 0 or
+ *     key.offset + width > size, where width is 1, 2, 4, 4 and 8 for U8,
+ *     U16, U32, I32 and U64, and key.width for BYTES;
+ *   - key.kind or key.order is none of the constants above;
+ *   - count > 1, scratch is not NULL and scratch_len is less than
+ *     floor(count / 2) * size. */
 t_bool t_sort_records(t_u8 *base, t_u32 count, t_u32 size, t_sort_key_t key,
               t_u8 *scratch, t_u32 scratch_len);
 
-/* Return T_FALSE for invalid arguments or an inversion. */
+/* T_FALSE for an inversion, or for a base, count, size or key that
+ * t_sort_records refuses. */
 t_bool t_sort_is_sorted(const t_u8 *base, t_u32 count, t_u32 size, t_sort_key_t key);
 
 /* Sorted input. Value points to the encoded key alone. On success, write
- * the first equal index or insertion point (possibly count) to index. */
+ * the first equal index or insertion point (possibly count) to index.
+ * T_FALSE, with index not written, when value or index is NULL, or for a
+ * base, count, size or key that t_sort_records refuses. */
 t_bool t_sort_search(const t_u8 *base, t_u32 count, t_u32 size, t_sort_key_t key,
                      const t_u8 *value, t_u32 *index);
 
 /* Write indices 0..count-1 in ascending key order, ties by original index.
- * Keys and perm each have count entries and must be disjoint. */
+ * Keys and perm each have count entries and must be disjoint (an overlap is
+ * not detected). T_FALSE, with nothing written, only when count is not 0 and
+ * keys or perm is NULL. */
 t_bool t_sort_perm_u32(const t_u32 *keys, t_u32 *perm, t_u32 count);
 /* Same permutation contract for signed 32-bit keys. */
 t_bool t_sort_perm_i32(const t_i32 *keys, t_u32 *perm, t_u32 count);

@@ -342,9 +342,10 @@ static void test_fini(t_os_backend_t kind)
     /* The standard handles still work, and a second fini has nothing. */
     os_is(t_os_write(&os, T_OS_STDOUT, &dot, 0U, &done), T_OS_OK);
     os_is(t_os_fini(&os), T_OS_OK);
-    /* t_os_init makes the state usable again. */
+    /* t_os_init makes the state usable again; a handle from before is void. */
     os_is(t_os_init(&os), T_OS_OK);
     if (kind == T_OS_BACKEND_POSIX) {
+        os_is(t_os_close(&os, fd), T_OS_ERR_BADF);
         os_is(t_os_temp_open(&os, &fd), T_OS_OK);
         os_is(t_os_close(&os, fd), T_OS_OK);
     }
@@ -540,6 +541,9 @@ static void test_time_args(void)
     os_is(t_os_notify(NULL, 1U, &n), T_OS_ERR_ARG);
     u32_is(n, 0U);
     os_is(t_os_notify(&word, 1U, NULL), T_OS_ERR_ARG);
+    n = 7U;
+    os_is(t_os_notify(&word, (t_u32)0x80000000UL, &n), T_OS_ERR_RANGE);
+    u32_is(n, 0U);
 }
 
 /* Signal flags (CP 7.15): the take protocol and the argument checks, the
@@ -963,6 +967,7 @@ static void test_sock_args(t_os_t *os)
     t_os_status_t code = T_OS_ERR_BROKEN_PIPE;
     t_os_pollfd_t p[T_OS_POLL_MAX + 1];
     t_u32 ready = 9U;
+    t_u32 k;
 
     bad.family = bad_family(5U);
     os_is(t_os_sock_open(NULL, T_OS_INET4, T_OS_TCP, &fd), T_OS_ERR_ARG);
@@ -1005,7 +1010,26 @@ static void test_sock_args(t_os_t *os)
     os_is(t_os_poll(NULL, p, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
     os_is(t_os_poll(os, p, 1U, t_u64_from_u32(0U), NULL), T_OS_ERR_ARG);
     os_is(t_os_poll(os, NULL, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    /* An n above the limit is ERR_ARG on every backend, and set stays as it
+     * is; n is never used to reach memory, so any value is refused. */
+    for (k = 0U; k <= (t_u32)T_OS_POLL_MAX; ++k) {
+        p[k].fd = T_OS_STDOUT;
+        p[k].events = (t_u32)T_OS_POLL_OUT;
+        p[k].revents = 9U;
+    }
+    ready = 9U;
     os_is(t_os_poll(os, p, (t_u32)T_OS_POLL_MAX + 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    u32_is(ready, 0U);
+    os_is(t_os_poll(os, p, (t_u32)0xFFFFFFFFUL, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
+    for (k = 0U; k <= (t_u32)T_OS_POLL_MAX; ++k) {
+        u32_is(p[k].revents, 9U);
+    }
+    /* Every other failure clears them, the last entry's fault included. */
+    p[T_OS_POLL_MAX - 1].fd = closed_handle;
+    os_is(t_os_poll(os, p, (t_u32)T_OS_POLL_MAX, t_u64_from_u32(0U), &ready), T_OS_ERR_BADF);
+    for (k = 0U; k < (t_u32)T_OS_POLL_MAX; ++k) {
+        u32_is(p[k].revents, 0U);
+    }
     p[0].events = (t_u32)T_OS_POLL_ERR;
     os_is(t_os_poll(os, p, 1U, t_u64_from_u32(0U), &ready), T_OS_ERR_ARG);
     p[0].fd = closed_handle;
@@ -1079,6 +1103,10 @@ static void test_tcp_posix(t_os_t *os)
     os_is(t_os_sock_recv(os, srv, buf, 8U, NULL, &done), T_OS_OK);
     u32_is(done, 0U);
     os_is(t_os_sock_send(os, cli, g_ping, 4U, NULL, &done), T_OS_ERR_BROKEN_PIPE);
+    u32_is(done, 0U);
+    /* The same by t_os_write: refused, and PIPE does not end the program. */
+    done = 9U;
+    os_is(t_os_write(os, cli, g_ping, 4U, &done), T_OS_ERR_IO);
     u32_is(done, 0U);
     os_is(t_os_close(os, cli), T_OS_OK);
     os_is(t_os_close(os, srv), T_OS_OK);
@@ -1198,6 +1226,92 @@ static void *os_worker(void *arg)
     return arg;
 }
 
+/* A wrong argument has the same answer on every backend (CP 9.13j). */
+static void test_thread_args(void)
+{
+    const t_os_entry_t worker = { &os_worker };
+    const t_os_entry_t no_entry = { NULL };
+    t_os_thread_t th = { 0 };
+    t_u32 mask[T_OS_MASK_WORDS] = { 0 };
+    t_u32 words = (t_u32)T_OS_MASK_WORDS;
+
+    os_is(t_os_thread_create(16384U, worker, NULL, NULL), T_OS_BAD_ARG);
+    os_is(t_os_thread_create(16384U, no_entry, NULL, &th), T_OS_BAD_ARG);
+    os_is(t_os_thread_create(16383U, worker, NULL, &th), T_OS_BAD_ARG);
+    os_is(t_os_thread_join(NULL), T_OS_BAD_ARG);
+    os_is(t_os_thread_join(&th), T_OS_BAD_ARG);
+    os_is(t_os_thread_set_class(NULL, 0U, T_FALSE), T_OS_BAD_ARG);
+    os_is(t_os_thread_set_class(&th, 0U, T_FALSE), T_OS_BAD_ARG);
+    os_is(t_os_affinity_set(NULL, words), T_OS_BAD_ARG);
+    os_is(t_os_affinity_set(mask, 0U), T_OS_BAD_ARG);
+    os_is(t_os_affinity_set(mask, words + 1U), T_OS_BAD_ARG);
+    os_is(t_os_affinity_set(mask, words), T_OS_BAD_ARG);
+    os_is(t_os_affinity_get(NULL, words), T_OS_BAD_ARG);
+    os_is(t_os_affinity_get(mask, 0U), T_OS_BAD_ARG);
+    os_is(t_os_affinity_get(mask, words + 1U), T_OS_BAD_ARG);
+    os_is(t_os_numa_node_cpus(0U, NULL, words), T_OS_BAD_ARG);
+    os_is(t_os_numa_node_cpus(0U, mask, 0U), T_OS_BAD_ARG);
+    os_is(t_os_numa_node_cpus(0U, mask, words + 1U), T_OS_BAD_ARG);
+    os_is(t_os_numa_node_cpus(1024U, mask, words), T_OS_ERR_RANGE);
+}
+
+/* posix: USR2 to this process every 10 ms until the parent says stop. */
+static t_u32 os_stop_flag = 0U;
+
+static void *os_raiser(void *arg)
+{
+    t_u32 k;
+    t_u32 stop = 0U;
+
+    for (k = 0U; (k < 500U) && (stop == 0U); ++k) {
+        (void)t_os_sleep(t_u64_from_u32((t_u32)10000000UL));
+        (void)t_os_raise(T_OS_SIG_USR2);
+        t_mutex_lock(&os_start_lock);
+        stop = os_stop_flag;
+        t_mutex_unlock(&os_start_lock);
+    }
+    return arg;
+}
+
+/* posix: a signal that arrives during the wait ends it with INTR, and *ready
+ * and revents are 0 (CP 9.13j). The pipe is empty, so nothing else ends it. */
+static void test_poll_interrupted(t_os_t *os)
+{
+    t_os_thread_t th = { 0 };
+    const t_os_entry_t raiser = { &os_raiser };
+    t_os_pollfd_t p;
+    t_os_fd_t rd = 0U;
+    t_os_fd_t wr = 0U;
+    t_u32 ready = 9U;
+    t_os_status_t st;
+
+    if (t_mutex_init(&os_start_lock) != 0) {
+        u32_is(0U, 1U);
+        return;
+    }
+    os_is(t_os_pipe(os, &rd, &wr), T_OS_OK);
+    os_is(t_os_signal_watch(T_OS_SIG_USR2, &g_sig_flag[4]), T_OS_OK);
+    st = t_os_thread_create(1048576UL, raiser, NULL, &th);
+    os_is(st, T_OS_OK);
+    if (st == T_OS_OK) {
+        p.fd = rd;
+        p.events = (t_u32)T_OS_POLL_IN;
+        p.revents = 9U;
+        os_is(t_os_poll(os, &p, 1U, t_u64_mul_32x32(5U, 1000000000U), &ready), T_OS_INTR);
+        u32_is(ready, 0U);
+        u32_is(p.revents, 0U);
+        t_mutex_lock(&os_start_lock);
+        os_stop_flag = 1U;
+        t_mutex_unlock(&os_start_lock);
+        os_is(t_os_thread_join(&th), T_OS_OK);
+    }
+    os_is(t_os_signal_unwatch(T_OS_SIG_USR2), T_OS_OK);
+    g_sig_flag[4] = 0U;
+    os_is(t_os_close(os, rd), T_OS_OK);
+    os_is(t_os_close(os, wr), T_OS_OK);
+    t_mutex_destroy(&os_start_lock);
+}
+
 static void test_thread(void)
 {
     t_os_thread_t th = { 0 };
@@ -1213,8 +1327,10 @@ static void test_thread(void)
         os_is(t_os_be_pin(mask), T_OS_UNSUPPORTED);
         os_is(t_os_be_allowed(mask), T_OS_UNSUPPORTED);
         os_is(t_os_thread_create(1048576UL, worker, NULL, &th), T_OS_UNSUPPORTED);
+        th.live = T_TRUE;
         os_is(t_os_thread_join(&th), T_OS_UNSUPPORTED);
         os_is(t_os_thread_set_class(&th, 0U, T_FALSE), T_OS_UNSUPPORTED);
+        th.live = T_FALSE;
         return;
     }
     os_is(t_os_thread_result(&th, T_TRUE, T_OS_ERR_IO), T_OS_ERR_IO);
@@ -1258,6 +1374,7 @@ static void test_pin(void)
     if (t_os_backend() != T_OS_BACKEND_POSIX) {
         os_is(st, T_OS_UNSUPPORTED);
         os_is(t_os_cpu_count(&count), T_OS_UNSUPPORTED);
+        one[0] = 1U;
         os_is(t_os_affinity_set(one, words), T_OS_UNSUPPORTED);
         return;
     }
@@ -1296,7 +1413,7 @@ static void test_nodes(const t_os_t *os)
     if (t_os_backend() != T_OS_BACKEND_POSIX) {
         os_is(st, T_OS_UNSUPPORTED);
         os_is(t_os_numa_node_cpus(0U, cpus, words), T_OS_UNSUPPORTED);
-        os_is(t_os_numa_node_cpus(1024U, cpus, words), T_OS_UNSUPPORTED);
+        os_is(t_os_numa_node_cpus(1024U, cpus, words), T_OS_ERR_RANGE);
         return;
     }
     if (st == T_OS_UNSUPPORTED) {
@@ -1327,6 +1444,32 @@ static void test_nodes(const t_os_t *os)
     }
 }
 
+/* posix: the limit that t_os.h states. The test moves the private counter
+ * instead of opening 2^28 times (CP 9.13j). */
+static void test_generation_limit(void)
+{
+    t_os_t os;
+    t_os_fd_t first = 0U;
+    t_os_fd_t last = 0U;
+    t_os_fd_t again = 0U;
+    t_u8 b[1];
+    t_u32 done = 9U;
+
+    os_is(t_os_init(&os), T_OS_OK);
+    os_is(t_os_temp_open(&os, &first), T_OS_OK);
+    os_is(t_os_close(&os, first), T_OS_OK);
+    os.slot[0].gen = (t_u32)0x0FFFFFFEUL;
+    os_is(t_os_temp_open(&os, &last), T_OS_OK);
+    u32_is(last, (t_u32)0xFFFFFFF0UL);
+    os_is(t_os_read(&os, first, b, 1U, &done), T_OS_ERR_BADF);
+    u32_is(done, 0U);
+    os_is(t_os_close(&os, last), T_OS_OK);
+    os_is(t_os_temp_open(&os, &again), T_OS_OK);
+    u32_is(again, first);
+    os_is(t_os_close(&os, again), T_OS_OK);
+    os_is(t_os_fini(&os), T_OS_OK);
+}
+
 int main(void)
 {
     /* Locals, not statics: TypeSanitizer mis-types a static struct that
@@ -1341,6 +1484,7 @@ int main(void)
     os_is(t_os_init(&os), T_OS_OK);
     os_is(t_os_init(&os2), T_OS_OK);
     section_end("os_kind");
+    test_thread_args();
     test_thread();
     test_pin();
     test_nodes(&os);
@@ -1354,6 +1498,7 @@ int main(void)
         test_temp_file(&os, &os2);
         test_paths_and_limit(&os, &os2);
         test_seek_range(&os);
+        test_generation_limit();
     } else {
         test_unsupported(&os);
     }
@@ -1385,6 +1530,7 @@ int main(void)
     if (kind == T_OS_BACKEND_POSIX) {
         test_tcp_posix(&os);
         test_udp_posix(&os);
+        test_poll_interrupted(&os);
     } else {
         test_sock_without_os(&os);
     }

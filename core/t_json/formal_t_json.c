@@ -26,6 +26,13 @@ enum {
 enum {
     FORMAL_SRC_R = 20
 };
+/* Overlap proof: source bytes, where they lie in the one array, and its size
+ * (three escapes of six bytes fit before, over and after them). */
+enum {
+    FORMAL_LAP_LEN = 3,
+    FORMAL_LAP_AT = 8,
+    FORMAL_LAP_ROOM = 28
+};
 /* Marker byte pre-filled in output space that must stay untouched. */
 enum {
     FORMAL_FILL = 0xA5
@@ -80,6 +87,9 @@ static void formal_parse_doc(void)
         t_assert((t_json_parse(&p, doc, cuts[i], NULL, 0U, &count) == T_JSON_ERR_PART) ||
                  (cuts[i] == FORMAL_DOC_LEN));
         t_assert(p.depth <= (t_u32)T_JSON_MAX_DEPTH);
+        /* A finished parse, or one that counted tokens so far: storage now is refused. */
+        t_assert(t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, FORMAL_DOC_TOKS, &count) ==
+                 T_JSON_ERR_ARG);
     }
     t_assert(t_json_init(&p) == T_JSON_OK);
     t_assert(t_json_parse(&p, doc, cuts[1], toks, FORMAL_DOC_TOKS, &count) == T_JSON_ERR_PART);
@@ -141,10 +151,49 @@ static void formal_escape(void)
     t_assert(r == FORMAL_SRC_R);
 }
 
+/* Source text and output in one array, any place and capacity of the output:
+ * the byte at any k outside dst[0 .. cap - 1] keeps its value. */
+static void formal_lap(const t_u8 *text)
+{
+    t_u8 room[FORMAL_LAP_ROOM];
+    t_u32 at = t_nondet_u32() % (t_u32)FORMAL_LAP_ROOM;
+    t_u32 cap = t_nondet_u32() % ((t_u32)FORMAL_LAP_ROOM - at + 1U);
+    t_u32 k = t_nondet_u32() % (t_u32)FORMAL_LAP_ROOM;
+    t_u32 r = FORMAL_SRC_R;
+    t_json_status_t st;
+    t_u8 was;
+    t_u32 i;
+
+    for (i = 0U; i < FORMAL_LAP_ROOM; ++i) {
+        room[i] = FORMAL_FILL;
+    }
+    for (i = 0U; i < FORMAL_LAP_LEN; ++i) {
+        room[FORMAL_LAP_AT + i] = text[i];
+    }
+    was = room[k];
+    st = t_json_escape_str(&room[FORMAL_LAP_AT], FORMAL_LAP_LEN, &room[at], cap, &r);
+    t_assert((st == T_JSON_OK) || (st == T_JSON_ERR_ARG) || (st == T_JSON_ERR_CAPACITY));
+    t_assert((st != T_JSON_ERR_ARG) || (r == FORMAL_SRC_R));
+    t_assert((st != T_JSON_OK) || (r <= cap));
+    t_assert(((st != T_JSON_ERR_CAPACITY) && (k >= at) && (k < (at + cap))) || (room[k] == was));
+}
+
+/* Texts whose own escapes land on a byte not read yet: it then needs more or
+ * fewer bytes than it was measured with. */
+static void formal_escape_overlap(void)
+{
+    static const t_u8 grows[FORMAL_LAP_LEN] = { 0x22U, 0x61U, 0x61U };
+    static const t_u8 mixed[FORMAL_LAP_LEN] = { 0x61U, 0x01U, 0x22U };
+
+    formal_lap(grows);
+    formal_lap(mixed);
+}
+
 int main(void)
 {
     formal_parse_doc();
     formal_depth();
     formal_escape();
+    formal_escape_overlap();
     return 0;
 }

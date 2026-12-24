@@ -229,7 +229,7 @@ func TestRunSpillHost(t *testing.T) {
 		if err := os.CopyFS(dir, os.DirFS(filepath.Join(f64Repo, "testdata", "negative", "40_spill_divergence"))); err != nil {
 			t.Fatal(err)
 		}
-		for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+		for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_atomic", "t_page_policy", "t_spill"} {
 			if err := os.CopyFS(filepath.Join(tmp, "core", s), os.DirFS(filepath.Join(f64Repo, "core", s))); err != nil {
 				t.Fatal(err)
 			}

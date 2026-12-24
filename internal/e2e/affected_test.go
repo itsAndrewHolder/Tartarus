@@ -147,7 +147,7 @@ func TestAffectedMap(t *testing.T) {
 		if sel := m.Select([]string{"core/t_os/t_os.c"}); !sel.All {
 			t.Errorf("t_os is embedded in the binary: %+v", sel)
 		}
-		if sel := m.Select([]string{"core/t_map/t_map.c"}); sel.All || !slices.Equal(sel.Tests, []string{"TestCoreSizesE2E", "TestObjConstZeroCostE2E"}) {
+		if sel := m.Select([]string{"core/t_map/t_map.c"}); sel.All || !slices.Equal(sel.Tests, []string{"TestConstantsCostNothingE2E", "TestCoreSizesE2E", "TestObjConstZeroCostE2E"}) {
 			t.Errorf("t_map: %+v", sel)
 		}
 		if _, err := affected.Parse([]byte(`{"schema":"e2e-affected/2","rules":[{"paths":["**"],"all":true}]}`)); err == nil {

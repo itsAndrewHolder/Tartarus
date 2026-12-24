@@ -40,7 +40,8 @@ import (
 // with a note here. CP 9.9 re-records core/t_pool and core/t_vec in both
 // golden files: their new dependency core/t_page_shared brings core/t_spinlock
 // and core/t_atomic (its sources, per-CPU assembly and DOS variant); no other
-// row changed.
+// row changed. CP 9.13j re-records core/t_page_policy and core/t_spill in both
+// golden files for the new dependency core/t_atomic; no other row changed.
 const selectionGoldenFile = "testdata/selection_golden.json"
 
 // selectionAsmLanes maps each lane that assembled slice sources before CP

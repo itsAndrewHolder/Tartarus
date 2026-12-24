@@ -1,6 +1,12 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=static compliance=portable */
 #include "t_os_backend.h"
 
+/*
+ * Every argument is checked before the backend runs, so a wrong one gets the
+ * same answer on every lane; a backend without threads then answers
+ * UNSUPPORTED itself.
+ */
+
 /* A refusal never consumes the caller's handle. */
 t_os_status_t t_os_thread_result(t_os_thread_t *th, t_bool creating, t_os_status_t result)
 {
@@ -15,9 +21,6 @@ t_os_status_t t_os_thread_create(t_u32 stack_bytes, t_os_entry_t entry, void *ar
 {
     t_os_status_t st;
 
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
-    }
     if ((th == NULL) || (entry.run == NULL) || (stack_bytes < 16384U) ||
         (th->live != T_FALSE)) {
         return T_OS_BAD_ARG;
@@ -31,9 +34,6 @@ t_os_status_t t_os_thread_join(t_os_thread_t *th)
 {
     t_os_status_t st;
 
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
-    }
     if ((th == NULL) || (th->live != T_TRUE)) {
         return T_OS_BAD_ARG;
     }
@@ -44,9 +44,6 @@ t_os_status_t t_os_thread_join(t_os_thread_t *th)
 
 t_os_status_t t_os_thread_set_class(const t_os_thread_t *th, t_u32 prio, t_bool rt)
 {
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
-    }
     if ((th == NULL) || (th->live != T_TRUE) ||
         ((rt != T_TRUE) && (rt != T_FALSE)) ||
         ((rt == T_TRUE) != (prio != 0U)) || (prio > 99U)) {
@@ -98,9 +95,6 @@ t_os_status_t t_os_affinity_set(const t_u32 *mask_words, t_u32 n_words)
     t_u32 mask[T_OS_MASK_WORDS] = { 0 };
     t_u32 i;
 
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
-    }
     if ((mask_words == NULL) || (n_words == 0U) || (n_words > (t_u32)T_OS_MASK_WORDS)) {
         return T_OS_BAD_ARG;
     }
@@ -119,9 +113,6 @@ t_os_status_t t_os_affinity_get(t_u32 *mask_words, t_u32 n_words)
     t_u32 mask[T_OS_MASK_WORDS] = { 0 };
     t_os_status_t st;
 
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
-    }
     if ((mask_words == NULL) || (n_words == 0U) || (n_words > (t_u32)T_OS_MASK_WORDS)) {
         return T_OS_BAD_ARG;
     }

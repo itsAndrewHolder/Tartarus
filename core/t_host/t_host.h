@@ -4,7 +4,9 @@
 
 #include "t_os.h"
 
-/* Stable main return codes. No function terminates the caller. */
+/* Stable main return codes. No function here ends the program itself, but a
+ * write to a pipe whose read end is closed raises PIPE, whose default action
+ * does; after t_os_signal_ignore(T_OS_SIG_PIPE) it is T_HOST_IO. */
 typedef enum t_host_status_e {
     T_HOST_OK = 0,
     T_HOST_ERR_ARGUMENT = 1,
@@ -30,7 +32,11 @@ t_u32 t_host_argc(const t_host_t *h);
 t_host_status_t t_host_arg(const t_host_t *h, t_u32 i, t_bytes_t *view);
 
 /* Copy a value without its terminator. No concurrent environment changes.
- * Search at most 32767 entries of at most 32767 bytes. Empty values succeed.
+ * ERR_ARGUMENT: a null h or len, a null out at cap above zero, or a name that
+ * is empty, holds '=' or a zero byte, or has 32767 bytes or more.
+ * Search at most 32767 entries; other variables may have any length. TOO_BIG
+ * means more than cap bytes, an entry of name over 32767 bytes, or no answer
+ * in 32767 entries. Empty values succeed.
  * For this and read_file, len is zero on failure, out may be null only at
  * cap zero and must not overlap inputs or len. */
 t_host_status_t t_host_getenv(const t_host_t *h, t_bytes_t name, t_u8 *out,

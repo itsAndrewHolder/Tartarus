@@ -94,14 +94,15 @@ t_sb_status_t t_sb_init_paged(t_sb_t *sb, t_page_space_t *space);
  * pinned or the space gives it a frame past T_SB_PAGES. Every append
  * returns the builder's status after the call (the recorded one when an
  * earlier append failed), or ERR_ARG when sb is not an initialised
- * builder.
+ * builder. src must be apart from the builder, its buffer and its page
+ * space: when they overlap, the chars appended are not promised.
  */
 t_sb_status_t t_sb_append_bytes(t_sb_t *sb, const char *src, t_u32 n);
 
 /*
  * Append the C string s without its NUL. Reads s only up to its NUL or
  * cap - len + 1 chars, whichever comes first: a longer string is OVERFLOW.
- * ERR_ARG when s is NULL.
+ * ERR_ARG when s is NULL. s must be apart as src above.
  */
 t_sb_status_t t_sb_append_str(t_sb_t *sb, const char *s);
 
@@ -148,9 +149,11 @@ t_sb_status_t t_sb_view(const t_sb_t *sb, const char **ptr, t_u32 *len);
 
 /*
  * Copy chars offset .. offset + n - 1 of the content to dst[0 .. n-1], in
- * either mode and whatever the recorded status. RANGE when they are not
- * all below len; PAGE_FAULT as for append; ERR_ARG when sb is not an
- * initialised builder or dst is NULL and n > 0.
+ * either mode and whatever the recorded status. RANGE when offset + n is
+ * above len; PAGE_FAULT as for append (dst may then hold a part); ERR_ARG when sb is not an
+ * initialised builder or dst is NULL and n > 0. dst must be apart from the
+ * builder, its buffer and its page space: when they overlap, neither dst
+ * nor the content is promised afterwards.
  */
 t_sb_status_t t_sb_copy_out(t_sb_t *sb, t_u32 offset, char *dst, t_u32 n);
 

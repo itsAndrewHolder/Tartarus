@@ -3,12 +3,12 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_vec",
-  "locked_at": "2026-12-21T13:37:47Z",
-  "manifest_hash": "b16f36799b64d92ab0a0a7e07a9f93619d453de1ff3a995f32dca81db621ac3c",
+  "locked_at": "2026-12-24T04:58:12Z",
+  "manifest_hash": "fbadad8a9f44f708714ffcf95cbede97f84951491d57d0b8f45bc45724f9d956",
   "header_file": "t_vec.h",
-  "header_hash": "c919d92a70509903eef1f930aafd1d98c3bceb67494a903f870e4e1d566cc9db",
+  "header_hash": "b46d1eadde36e4329bf28bb364c3d65b6acf4bfdb34031028515ddf9ae73d497",
   "test_hashes": {
-    "test_t_vec.c": "23c84f7c93ced001bf78125455f437ba103bb6abfc7a6bc6b86abba3b713cf59",
+    "test_t_vec.c": "8a4fa6e776d694a22af1b2c345d0b3d4781ca998a5fddf5096eb55ffdfae00ce",
     "test_t_vec_tsan.c": "37760c8bbf7e6dc40f35ba00ae96c81db715a38f95f9ddac428cca839cfae1a8"
   },
   "formal_hashes": {
@@ -24,18 +24,18 @@
     "t_spinlock": "0acc29bf764f42821cc8c1411e097f7a47b773608a6dd27dce05bffa4ed2f448"
   },
   "generated_output_hashes": {
-    "t_vec.c": "a17b6308e972ce173c49f24c9015aabc3362c2a6285458dfae16de94cff93264",
-    "t_vec.h": "c919d92a70509903eef1f930aafd1d98c3bceb67494a903f870e4e1d566cc9db"
+    "t_vec.c": "80e8e27136e0e43dfd0c582fe92854cb8e06ec7682b27ce1d186200ca4d097aa",
+    "t_vec.h": "b46d1eadde36e4329bf28bb364c3d65b6acf4bfdb34031028515ddf9ae73d497"
   },
   "spill_hashes": {
     "spill_t_vec.c": "e48f70f379ecde637e0da65e49bfac079f5efa38716b8c7a7507f8e38d820cfa",
-    "t_vec_all.c": "d68a81cca65899c1c8e7cce4dd1da7e9daf3aa975cd3bf6816283207f8225752",
-    "t_vec_all.h": "2134b76da599dd37970ca861bb17aad45eddccb0adef33804232f4cc7a61ce3c",
-    "t_vec_min.c": "11fb556300867a56e8dd049120c97ef94668888006adfd7459e9b6e6d2f958ef",
-    "t_vec_min.h": "01433ebf6e1c7a6940bbf1be7c9e8a191dc7385878ab2bbcb18014305df0d77e"
+    "t_vec_all.c": "59402850aaa0faddd595cc0de6aa215d03e1074ef591848ce0ea52b234ba8144",
+    "t_vec_all.h": "88117f4016d196d97aaa2cbcb87a3b01705fd32c7eb4bae72d340ea796152a19",
+    "t_vec_min.c": "338257e85da23ed4e0c738ae42e85fe4c030f7d7f3c867b8a698eac52f39c642",
+    "t_vec_min.h": "41551bc73be1e65690c70fd44980dbe3ad055f7745eb082420a193f894eb68fc"
   },
   "compliance": "portable",
   "memory": "paged",
-  "amendments_spent": 6,
-  "lock_digest": "bc6dcbfd63593ce8879ddb6281d5c1e03a6bae5604cc31fb6a4407176a7c0816"
+  "amendments_spent": 7,
+  "lock_digest": "95aa0a2bdcd46370cd01c22d49405c5b7e672dfe71d49cea868527ce0b9eb521"
 }

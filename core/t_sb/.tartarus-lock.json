@@ -3,12 +3,12 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_sb",
-  "locked_at": "2026-12-18T12:27:52Z",
-  "manifest_hash": "0daa89312156dd753f5ed3d6800f4b1d36e1051c67fe0b69ed6564776c35ac02",
+  "locked_at": "2026-12-24T04:58:04Z",
+  "manifest_hash": "2b719f2d4135fa5f5adaa778b63a255703f8309ae21a7b459ed20e4cf534c84d",
   "header_file": "t_sb.h",
-  "header_hash": "832a6dc1ee3b10ee2205f8c454d1beae3379c093ccb71e29f5888c1612cf1820",
+  "header_hash": "592303c9b354f9aa7627c78d3ab28375c76b8bb5c31ed5e7839287110a0b8462",
   "test_hashes": {
-    "test_t_sb.c": "2683c5620205078274db8ff1a8c32a33b48eff25ce460538371defef478481b2"
+    "test_t_sb.c": "a35e4316f09f602c3ffffe3a4318e93fec9eeac6591b65c905151a154f3e1530"
   },
   "formal_hashes": {
     "formal_t_sb_fixed.c": "383d934ec38e5ce42bf70856e111d5a11677fac0c73cd7a6be6f45834164b02d",
@@ -24,17 +24,17 @@
   },
   "generated_output_hashes": {
     "t_sb.c": "0b9a2355f02efa4c0b72a0f6816152ab07ebbbebadaab98c524994c06ff2561a",
-    "t_sb.h": "832a6dc1ee3b10ee2205f8c454d1beae3379c093ccb71e29f5888c1612cf1820"
+    "t_sb.h": "592303c9b354f9aa7627c78d3ab28375c76b8bb5c31ed5e7839287110a0b8462"
   },
   "spill_hashes": {
     "spill_t_sb.c": "2315d09e2ee59e189dd559c03773d1e827a3b570a301b233698072c74290e534",
     "t_sb_all.c": "22e4f61f73ea26d175276f95ac20356acffb233384ab2d298b0f4a6c5cdbbad8",
-    "t_sb_all.h": "d05bf1db16597c2ce87ef78b18a8dcabdfab520b74e0bb627e4c947ceeac003d",
+    "t_sb_all.h": "abaa07a768a08e05cf91cf69c98196c25501b0b33a7bee01486ace59b9048508",
     "t_sb_min.c": "f59e4dd91b80d94b67eeda3c683decd4d433b45ccffbe23fd2a45686d9247444",
-    "t_sb_min.h": "f727d9acbd5a9f8ab1567d62962923aee8c7b55fe6ffcd15904468908427c0f2"
+    "t_sb_min.h": "ffd5384c7829bef85cf9b19f29df8b6b1c12663b9dd6129f1f7e67e8c5ca5b1d"
   },
   "compliance": "portable",
   "memory": "paged",
-  "amendments_spent": 6,
-  "lock_digest": "b1272a45ec729d8d2ee73cfba8f8e24f1f94a6bd01085668fd64b5b22d35b961"
+  "amendments_spent": 7,
+  "lock_digest": "f3c8946c6545f5d735e0aa77028c4674d26140407e98b2423f4761785fc9c320"
 }

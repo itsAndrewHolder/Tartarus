@@ -10,6 +10,8 @@
  * (CP 7.24); contract in t_list_all.h. At most one page is pinned internally at
  * any point. Multi-node mutations record link patches in undo_* and commit
  * head/tail/live/high/free_head/epoch only after the final slot write.
+ * Every slot below high is live, on the free list exactly once, or retired
+ * (its metadata word is 0: generation 0, not live, on no list).
  */
 
 /* Sentinel for the empty free list. */
@@ -78,10 +80,9 @@ static t_u32 list_meta(t_u32 gen, t_u32 live)
 /* T_TRUE when l is an initialised list with consistent header fields. */
 static t_bool list_valid(const t_list_all_t *l)
 {
-    if ((l == NULL) || (l->space == NULL) || (l->high > list_slots()) || (l->live > l->high)) {
-        return T_FALSE;
-    }
-    if ((l->undo_len > 3U) || ((l->free_head != list_nil) && (l->free_head >= l->high))) {
+    if ((l == NULL) || (l->space == NULL) || (l->high > list_slots()) || (l->live > l->high)
+            || (l->undo_len > 3U)
+            || ((l->free_head != list_nil) && (l->free_head >= l->high))) {
         return T_FALSE;
     }
     return (((l->live == 0U) && (l->head == 0U) && (l->tail == 0U))
@@ -340,15 +341,19 @@ static t_list_all_status_t list_free_slot(t_list_all_t *l, t_u32 slot, t_u32 gen
     }
     if (st == T_LIST_ALL_OK) {
         t_u32 i = list_index(slot);
+        t_u32 g = t_list_all_gen_next(gen);
 
         t_assert((l->live >= 1U) ? T_TRUE : T_FALSE);
-        l->frames[f][i].meta = list_meta(t_list_all_gen_next(gen), 0U);
-        l->frames[f][i].free_next = l->free_head;
+        /* Generation 0: none is left, the slot retires off the free list. */
+        l->frames[f][i].meta = list_meta(g, 0U);
+        l->frames[f][i].free_next = (g != 0U) ? l->free_head : list_nil;
         l->frames[f][i].rec.prev = 0U;
         l->frames[f][i].rec.next = 0U;
         l->frames[f][i].rec.payload = zero_rec;
         list_unpin(l, slot);
-        l->free_head = slot;
+        if (g != 0U) {
+            l->free_head = slot;
+        }
         l->live = l->live - 1U;
         l->undo_len = 0U;
         list_bump(l);
@@ -382,7 +387,7 @@ t_u32 t_list_all_handle_gen(t_u32 h)
 
 t_u32 t_list_all_gen_next(t_u32 gen)
 {
-    t_u32 g = 1U;
+    t_u32 g = 0U;
 
     if ((gen >= 1U) && (gen < (t_u32)T_LIST_ALL_GEN_MAX)) {
         g = gen + 1U;

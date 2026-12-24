@@ -40,5 +40,14 @@ int main(void)
     tr_b.exit_code = (t_i32)0;
     t_assert(t_diff_spans_equal(&tr_a, sp, &tr_b, sp) == ((ca == cb) ? T_TRUE : T_FALSE));
     t_assert(t_diff_spans_equal(NULL, sp, &tr_b, sp) == T_FALSE);
+
+    /* Without a buffer only the empty span of an empty trace is valid. */
+    tr_a.buf = NULL;
+    tr_a.len = t_nondet_u32();
+    sp.offset = t_nondet_u32();
+    sp.len = t_nondet_u32();
+    t_assert(t_diff_spans_equal(&tr_a, sp, &tr_a, sp) ==
+             (((tr_a.len == (t_u32)0U) && (sp.offset == (t_u32)0U) && (sp.len == (t_u32)0U))
+                  ? T_TRUE : T_FALSE));
     return 0;
 }

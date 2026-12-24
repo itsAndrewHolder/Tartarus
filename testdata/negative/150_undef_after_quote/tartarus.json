@@ -1,0 +1,22 @@
+{
+  "schema_version": 2,
+  "name": "quoted",
+  "compliance": "c99_strict",
+  "compliance_reason": "Line comments: the fixture is not C89 (CP 9.13j)",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative test fixture 150_undef_after_quote (CP 9.13j): a string holds the two characters that open a comment, and an #undef follows. The scanner took the rest of the file for a comment; L1-tartarus-lint must name the #undef.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "quoted.h",
+  "sources": [
+    "quoted.c"
+  ],
+  "tests": [
+    "test_quoted.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

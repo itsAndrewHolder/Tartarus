@@ -15,14 +15,6 @@ const t_u32 T_CSCAN_FEAT_MASK_GNU = 0x0000FF00U;
 const t_u32 T_CSCAN_FEAT_MASK_FOREIGN_OS = 0x00FF0000U;
 const t_u32 T_CSCAN_FEAT_MASK_CPP = 0x0F000000U;
 
-typedef struct cscan_state_s {
-    t_bool at_line_start;
-    t_bool line_has_code;
-    t_bool saw_extern_kw;
-    t_bool prev_was_dot;
-    t_u32 brace_depth;
-} cscan_state_t;
-
 static t_bool cscan_is_space(t_u8 ch)
 {
     if ((ch == (t_u8)' ') || (ch == (t_u8)'\t') ||
@@ -52,12 +44,18 @@ static t_bool cscan_is_ident_char(t_u8 ch)
     return T_FALSE;
 }
 
-static void cscan_inc_counter(t_u32 *val)
+/* Counters stop at CSCAN_CAP_COUNT. */
+static void cscan_add_counter(t_u32 *val, t_u32 n)
 {
     static const t_u32 CSCAN_CAP_COUNT = 0x7FFFFFFFU;
-    if ((val != NULL) && (*val < CSCAN_CAP_COUNT)) {
-        *val = *val + (t_u32)1U;
-    }
+
+    t_assert(*val <= CSCAN_CAP_COUNT);
+    *val = (n < (CSCAN_CAP_COUNT - *val)) ? (*val + n) : CSCAN_CAP_COUNT;
+}
+
+static void cscan_inc_counter(t_u32 *val)
+{
+    cscan_add_counter(val, (t_u32)1U);
 }
 
 static t_bool cscan_tok_eq(const char *a, size_t a_len, const char *b)
@@ -387,319 +385,368 @@ static void cscan_classify_header(const char *hdr,
     }
 }
 
-static size_t cscan_skip_ws(const t_u8 *buf, size_t len, size_t pos)
-{
-    size_t cur = pos;
+/*
+ * The one reader of C text in this core. It gives the characters that C sees
+ * after translation phases 2 and 3: a joined line end (backslash, new-line) is
+ * gone, a comment is one space, and the text of a literal is marked. Every
+ * search for a word or a directive goes through it (CP 9.13j).
+ */
+typedef struct cscan_reader_s {
+    const t_u8 *buf;
+    size_t len;
+    size_t next;     /* the first byte not read yet */
+    t_u32 joined;    /* joined line ends outside comments */
+    t_u32 comments;  /* lines of comments, one at least for each comment */
+    t_bool slashes;  /* a comment began with two slashes */
+    t_u8 ch;         /* the last character */
+    t_u8 held;       /* a character that the next byte explains, or 0 */
+    t_u8 quote;      /* the end of the open literal, or 0 */
+    t_u8 comment;    /* the second character of the open comment, or 0 */
+    t_u8 last;       /* the byte before, in a comment */
+    t_u8 run;        /* what ch goes on with: CSCAN_RUN_* */
+    t_bool literal;  /* ch is text of a literal, or its end */
+    t_bool escaped;  /* the character before was a backslash that escapes */
+} cscan_reader_t;
 
-    t_assert(cur <= len);
-    while ((cur < len) && (cscan_is_space(buf[cur]) == T_TRUE)) {
-        cur = cur + 1U;
+enum { CSCAN_RUN_NONE = 0, CSCAN_RUN_WORD = 1, CSCAN_RUN_NUMBER = 2 };
+
+/* Length of a joined line end at the next byte, or 0. */
+static size_t cscan_join_len(const cscan_reader_t *r)
+{
+    size_t left;
+
+    t_assert(r->next <= r->len);
+    left = r->len - r->next;
+    if ((left < 2U) || (r->buf[r->next] != (t_u8)'\\')) {
+        return 0U;
     }
-    return cur;
+    if (r->buf[r->next + 1U] == (t_u8)'\n') {
+        return 2U;
+    }
+    return ((left > 2U) && (r->buf[r->next + 1U] == (t_u8)'\r') &&
+            (r->buf[r->next + 2U] == (t_u8)'\n')) ? 3U : 0U;
 }
 
-static size_t cscan_read_ident(const t_u8 *buf,
-                               size_t len,
-                               size_t pos,
-                               char *tok,
-                               size_t *tok_len)
+/* A number may hold a dot, and since C23 a quote between two digits. */
+static t_u8 cscan_next_run(t_u8 run, t_u8 ch)
 {
-    size_t cur = pos;
-    size_t tlen = 0U;
+    t_u8 next = (t_u8)CSCAN_RUN_NONE;
 
-    t_assert(cur <= len);
-    while ((cur < len) && (cscan_is_ident_char(buf[cur]) == T_TRUE)) {
-        if ((tlen + 1U) < CSCAN_TOK_CAP) {
-            tok[tlen] = (char)buf[cur];
-            tlen = tlen + 1U;
+    t_assert(run <= (t_u8)CSCAN_RUN_NUMBER);
+    if (cscan_is_ident_char(ch) == T_TRUE) {
+        next = run;
+        if (run == (t_u8)CSCAN_RUN_NONE) {
+            next = ((ch >= (t_u8)'0') && (ch <= (t_u8)'9')) ? (t_u8)CSCAN_RUN_NUMBER
+                                                             : (t_u8)CSCAN_RUN_WORD;
         }
-        cur = cur + 1U;
-    }
-    tok[tlen] = '\0';
-    *tok_len = tlen;
-    return cur;
-}
-
-static size_t cscan_skip_block_comment(const t_u8 *buf,
-                                       size_t len,
-                                       size_t pos,
-                                       t_cscan_result_t *out)
-{
-    size_t cur = pos;
-
-    t_assert((cur + 1U) < len);
-
-    cscan_inc_counter(&out->comment_lines);
-    cur = cur + 2U;
-    while (cur < len) {
-        if ((buf[cur] == (t_u8)'*') && (((cur + 1U) < len) && (buf[cur + 1U] == (t_u8)'/'))) {
-            return cur + 2U;
-        }
-        if (buf[cur] == (t_u8)'\n') {
-            cscan_inc_counter(&out->comment_lines);
-        }
-        cur = cur + 1U;
-    }
-    return cur;
-}
-
-static size_t cscan_skip_line_comment(const t_u8 *buf,
-                                      size_t len,
-                                      size_t pos,
-                                      cscan_state_t *st,
-                                      t_cscan_result_t *out)
-{
-    size_t cur = pos;
-
-    t_assert((cur + 1U) < len);
-
-    out->feature_flags |= T_CSCAN_FEAT_LINE_COMMENT;
-    cscan_inc_counter(&out->comment_lines);
-    cur = cur + 2U;
-    while ((cur < len) && (buf[cur] != (t_u8)'\n')) {
-        cur = cur + 1U;
-    }
-    if ((cur < len) && (buf[cur] == (t_u8)'\n')) {
-        if (st->line_has_code == T_TRUE) {
-            cscan_inc_counter(&out->logical_lines);
-        }
-        st->line_has_code = T_FALSE;
-        st->at_line_start = T_TRUE;
-        st->prev_was_dot = T_FALSE;
-        cur = cur + 1U;
-    }
-    return cur;
-}
-
-static size_t cscan_skip_quoted(const t_u8 *buf,
-                                size_t len,
-                                size_t pos,
-                                t_u8 quote_ch,
-                                cscan_state_t *st,
-                                t_cscan_result_t *out)
-{
-    size_t cur = pos + 1U;
-
-    t_assert(pos < len);
-
-    if ((quote_ch == (t_u8)'"') && (st->saw_extern_kw == T_TRUE) &&
-        ((cur + 1U) < len) && (buf[cur] == (t_u8)'C') && (buf[cur + 1U] == (t_u8)'"')) {
-        out->has_extern_c = T_TRUE;
-    }
-    st->saw_extern_kw = T_FALSE;
-    st->line_has_code = T_TRUE;
-    st->at_line_start = T_FALSE;
-    st->prev_was_dot = T_FALSE;
-
-    while (cur < len) {
-        t_u8 ch = buf[cur];
-        if ((ch == (t_u8)'\\') && ((cur + 1U) < len)) {
-            cur = cur + 2U;
-            continue;
-        }
-        if (ch == quote_ch) {
-            return cur + 1U;
-        }
-        if (ch == (t_u8)'\n') {
-            return cur;
-        }
-        cur = cur + 1U;
-    }
-    return cur;
-}
-
-static size_t cscan_handle_include(const t_u8 *buf,
-                                   size_t len,
-                                   size_t pos,
-                                   t_cscan_result_t *out)
-{
-    char hdr_tok[CSCAN_TOK_CAP];
-    size_t hlen = 0U;
-    size_t cur;
-    t_bool is_angle;
-    t_u8 end_ch;
-
-    t_assert(pos <= len);
-
-    cur = cscan_skip_ws(buf, len, pos);
-    if ((cur >= len) || ((buf[cur] != (t_u8)'<') && (buf[cur] != (t_u8)'"'))) {
-        return cur;
-    }
-    is_angle = (buf[cur] == (t_u8)'<') ? T_TRUE : T_FALSE;
-    end_ch = (is_angle == T_TRUE) ? (t_u8)'>' : (t_u8)'"';
-    cur = cur + 1U;
-    while ((cur < len) && (buf[cur] != end_ch) && (buf[cur] != (t_u8)'\n')) {
-        if ((hlen + 1U) < CSCAN_TOK_CAP) {
-            hdr_tok[hlen] = (char)buf[cur];
-            hlen = hlen + 1U;
-        }
-        cur = cur + 1U;
-    }
-    hdr_tok[hlen] = '\0';
-    if ((cur < len) && (buf[cur] == end_ch)) {
-        cur = cur + 1U;
-    }
-    if (hlen > 0U) {
-        cscan_classify_header(hdr_tok, hlen, is_angle, out);
-    }
-    return cur;
-}
-
-static size_t cscan_handle_preproc(const t_u8 *buf,
-                                   size_t len,
-                                   size_t pos,
-                                   cscan_state_t *st,
-                                   t_cscan_result_t *out)
-{
-    char dir_tok[CSCAN_TOK_CAP];
-    size_t dlen = 0U;
-    size_t cur = pos + 1U;
-
-    t_assert(pos < len);
-
-    st->line_has_code = T_TRUE;
-    st->at_line_start = T_FALSE;
-    cur = cscan_skip_ws(buf, len, cur);
-    cur = cscan_read_ident(buf, len, cur, dir_tok, &dlen);
-
-    if (cscan_tok_eq(dir_tok, dlen, "pragma") == T_TRUE) {
-        char arg_tok[CSCAN_TOK_CAP];
-        size_t alen = 0U;
-        cur = cscan_skip_ws(buf, len, cur);
-        cur = cscan_read_ident(buf, len, cur, arg_tok, &alen);
-        if (cscan_tok_eq(arg_tok, alen, "once") == T_TRUE) {
-            out->feature_flags |= T_CSCAN_FEAT_GNU_PRAGMA_ONCE;
-        }
-    } else if (cscan_tok_eq(dir_tok, dlen, "include") == T_TRUE) {
-        cur = cscan_handle_include(buf, len, cur, out);
+    } else if ((run == (t_u8)CSCAN_RUN_NUMBER) &&
+               ((ch == (t_u8)'.') || (ch == (t_u8)'\''))) {
+        next = run;
     } else {
-        /* Other directives ignored after keyword check. */
+        /* Any other character ends a word or number. */
     }
-
-    while ((cur < len) && (buf[cur] != (t_u8)'\n')) {
-        if ((buf[cur] == (t_u8)'\\') && ((cur + 1U) < len) && (buf[cur + 1U] == (t_u8)'\n')) {
-            cscan_inc_counter(&out->logical_lines);
-            cur = cur + 2U;
-            continue;
-        }
-        cur = cur + 1U;
-    }
-    return cur;
+    return next;
 }
 
-static size_t cscan_handle_ident(const t_u8 *buf,
-                                 size_t len,
-                                 size_t pos,
-                                 cscan_state_t *st,
-                                 t_cscan_result_t *out)
+/* A byte of the open comment: T_TRUE when the comment ends with it. */
+static t_bool cscan_read_comment(cscan_reader_t *r, t_u8 byte)
 {
-    char tok[CSCAN_TOK_CAP];
-    size_t tlen = 0U;
-    size_t cur;
+    t_bool ends = (r->comment == (t_u8)'*')
+                      ? (((r->last == (t_u8)'*') && (byte == (t_u8)'/')) ? T_TRUE : T_FALSE)
+                      : ((byte == (t_u8)'\n') ? T_TRUE : T_FALSE);
 
-    t_assert(pos < len);
+    t_assert((r->comment == (t_u8)'*') || (r->comment == (t_u8)'/'));
+    r->last = byte;
+    if (ends == T_TRUE) {
+        r->ch = (r->comment == (t_u8)'*') ? (t_u8)' ' : byte;
+        r->comment = (t_u8)0U;
+        r->run = (t_u8)CSCAN_RUN_NONE;
+    }
+    return ends;
+}
 
-    cur = cscan_read_ident(buf, len, pos, tok, &tlen);
-    st->line_has_code = T_TRUE;
-    st->at_line_start = T_FALSE;
-    cscan_match_keyword(tok, tlen, out);
-    st->saw_extern_kw = cscan_tok_eq(tok, tlen, "extern");
+/* The next byte explains the held character: T_TRUE when it is one itself. */
+static t_bool cscan_release(cscan_reader_t *r, t_u8 byte)
+{
+    r->ch = r->held;
+    r->held = (t_u8)0U;
+    t_assert((r->ch == (t_u8)'/') || (r->ch == (t_u8)'\''));
+    if ((r->ch == (t_u8)'/') && ((byte == (t_u8)'*') || (byte == (t_u8)'/'))) {
+        r->next = r->next + 1U;
+        r->comment = byte;
+        r->last = (t_u8)0U;
+        r->slashes = (byte == (t_u8)'/') ? T_TRUE : r->slashes;
+        cscan_inc_counter(&r->comments);
+        return T_FALSE;
+    }
+    if ((r->ch == (t_u8)'\'') && (cscan_is_ident_char(byte) == T_FALSE)) {
+        r->quote = r->ch;
+    }
+    r->run = cscan_next_run(r->run, r->ch);
+    return T_TRUE;
+}
 
-    if ((st->brace_depth > 0UL) && (st->prev_was_dot == T_TRUE)) {
-        size_t peek = cscan_skip_ws(buf, len, cur);
-        if ((peek < len) && (buf[peek] == (t_u8)'=')) {
-            if (((peek + 1U) >= len) || (buf[peek + 1U] != (t_u8)'=')) {
-                out->feature_flags |= T_CSCAN_FEAT_DESIGNATED_INIT;
-            }
+/* A byte of the open literal. */
+static void cscan_read_literal(cscan_reader_t *r, t_u8 byte)
+{
+    t_assert(r->quote != (t_u8)0U);
+    if (r->escaped == T_TRUE) {
+        r->escaped = T_FALSE;
+    } else if (byte == r->quote) {
+        r->quote = (t_u8)0U;
+    } else {
+        r->escaped = ((byte == (t_u8)'\\') && (r->quote != (t_u8)'>')) ? T_TRUE : T_FALSE;
+    }
+    r->ch = byte;
+    r->literal = T_TRUE;
+    r->run = (t_u8)CSCAN_RUN_NONE;
+}
+
+/*
+ * Read one byte or one joined line end; past the end, read a new-line. T_TRUE
+ * when a character is complete: it is then in ch.
+ */
+static t_bool cscan_read(cscan_reader_t *r)
+{
+    size_t join = cscan_join_len(r);
+    t_u8 byte = (r->next < r->len) ? r->buf[r->next] : (t_u8)'\n';
+
+    t_assert(r->next <= r->len);
+    if (join > 0U) {
+        r->next = r->next + join;
+        cscan_inc_counter((r->comment != (t_u8)0U) ? &r->comments : &r->joined);
+        return T_FALSE;
+    }
+    r->literal = T_FALSE;
+    if (r->held != (t_u8)0U) {
+        return cscan_release(r, byte);
+    }
+    if (r->next < r->len) {
+        r->next = r->next + 1U;
+        if ((r->comment == (t_u8)'*') && (byte == (t_u8)'\n')) {
+            cscan_inc_counter(&r->comments);
         }
     }
+    if (r->comment != (t_u8)0U) {
+        return cscan_read_comment(r, byte);
+    }
+    if ((r->quote != (t_u8)0U) && (byte != (t_u8)'\n')) {
+        cscan_read_literal(r, byte);
+        return T_TRUE;
+    }
+    r->quote = (t_u8)0U;
+    r->escaped = T_FALSE;
+    if ((byte == (t_u8)'/') || ((byte == (t_u8)'\'') && (r->run == (t_u8)CSCAN_RUN_NUMBER))) {
+        r->held = byte;
+        return T_FALSE;
+    }
+    if ((byte == (t_u8)'"') || (byte == (t_u8)'\'')) {
+        r->quote = byte;
+    }
+    r->run = cscan_next_run(r->run, byte);
+    r->ch = byte;
+    return T_TRUE;
+}
+
+/* What the next word or mark of a line is. */
+enum {
+    CSCAN_AT_CODE,
+    CSCAN_AT_HASH,    /* a directive's word */
+    CSCAN_AT_PRAGMA,  /* the word after pragma */
+    CSCAN_AT_INCLUDE, /* the opening of a header name */
+    CSCAN_AT_NAME,    /* the text of a header name */
+    CSCAN_AT_REST     /* the rest of a directive, which is not looked at */
+};
+
+/* What the scan remembers between two characters. */
+typedef struct cscan_state_s {
+    char tok[CSCAN_TOK_CAP]; /* the open word or header name, cut to fit */
+    size_t tok_len;          /* 0: none is open */
+    t_u32 at;                /* CSCAN_AT_* */
+    t_u32 joined;            /* the reader's count at the directive's '#' */
+    t_u32 brace_depth;
+    t_u32 linkage;           /* how many parts of extern "C" were read */
+    t_u32 member;            /* 1 after a designator, 2 after its '=' */
+    t_bool designates;       /* a '.' here begins a designator, or goes on with one */
+    t_bool is_angle;
+    t_bool at_line_start;    /* only blanks and comments on this line */
+    t_bool line_has_code;
+    t_bool prev_was_dot;
+    t_bool prev_was_colon;
+} cscan_state_t;
+
+static void cscan_append(cscan_state_t *st, t_u8 ch)
+{
+    if ((st->tok_len + 1U) < CSCAN_TOK_CAP) {
+        st->tok[st->tok_len] = (char)ch;
+        st->tok_len = st->tok_len + 1U;
+    }
+    t_assert(st->tok_len < CSCAN_TOK_CAP);
+}
+
+/* The open word has ended. */
+static void cscan_take_word(cscan_state_t *st, t_cscan_result_t *out)
+{
+    const size_t n = st->tok_len;
+    t_u32 next = CSCAN_AT_REST;
+
+    t_assert((n > 0U) && (n < CSCAN_TOK_CAP));
+    if (st->at == (t_u32)CSCAN_AT_CODE) {
+        next = CSCAN_AT_CODE;
+        cscan_match_keyword(st->tok, n, out);
+        st->linkage = (cscan_tok_eq(st->tok, n, "extern") == T_TRUE) ? (t_u32)1U : (t_u32)0U;
+        st->member = (st->prev_was_dot == T_TRUE) ? (t_u32)1U : (t_u32)0U;
+        st->designates = st->prev_was_dot;
+        st->prev_was_dot = T_FALSE;
+    } else if (st->at == (t_u32)CSCAN_AT_HASH) {
+        if (cscan_tok_eq(st->tok, n, "pragma") == T_TRUE) {
+            next = CSCAN_AT_PRAGMA;
+        } else if (cscan_tok_eq(st->tok, n, "include") == T_TRUE) {
+            next = CSCAN_AT_INCLUDE;
+        } else {
+            /* The words of other directives are not looked at. */
+        }
+    } else if ((st->at == (t_u32)CSCAN_AT_PRAGMA) &&
+               (cscan_tok_eq(st->tok, n, "once") == T_TRUE)) {
+        out->feature_flags |= T_CSCAN_FEAT_GNU_PRAGMA_ONCE;
+    } else {
+        /* Nothing else of a directive counts. */
+    }
+    st->at = next;
+    st->tok_len = 0U;
+}
+
+/* A new-line that is neither joined nor in a comment. */
+static void cscan_end_line(cscan_state_t *st, const cscan_reader_t *r, t_cscan_result_t *out)
+{
+    t_assert(r->joined >= st->joined);
+    if (st->line_has_code == T_TRUE) {
+        cscan_inc_counter(&out->logical_lines);
+    }
+    if (st->at != (t_u32)CSCAN_AT_CODE) {
+        cscan_add_counter(&out->logical_lines, r->joined - st->joined);
+    }
+    st->at = CSCAN_AT_CODE;
+    st->line_has_code = T_FALSE;
+    st->at_line_start = T_TRUE;
     st->prev_was_dot = T_FALSE;
-    return cur;
+    st->member = (t_u32)0U;
 }
 
-static size_t cscan_step_punct(const t_u8 *buf,
-                               size_t len,
-                               size_t pos,
-                               cscan_state_t *st,
-                               t_cscan_result_t *out)
+/* A mark of code outside literals. */
+static void cscan_take_punct(cscan_state_t *st, t_u8 ch, t_cscan_result_t *out)
 {
-    t_u8 ch;
+    const t_bool scope = ((ch == (t_u8)':') && (st->prev_was_colon == T_TRUE)) ? T_TRUE : T_FALSE;
 
-    t_assert(pos < len);
-
-    ch = buf[pos];
-    if (ch == (t_u8)'\n') {
-        if (st->line_has_code == T_TRUE) {
-            cscan_inc_counter(&out->logical_lines);
-        }
-        st->line_has_code = T_FALSE;
-        st->at_line_start = T_TRUE;
-        st->prev_was_dot = T_FALSE;
-        st->saw_extern_kw = T_FALSE;
-        return pos + 1U;
-    }
-    if (cscan_is_space(ch) == T_TRUE) {
-        return pos + 1U;
-    }
-    if ((ch == (t_u8)'\\') && ((pos + 1U) < len) && (buf[pos + 1U] == (t_u8)'\n')) {
-        return pos + 2U;
-    }
-
-    st->line_has_code = T_TRUE;
-    st->at_line_start = T_FALSE;
-    st->saw_extern_kw = T_FALSE;
-
-    if ((ch == (t_u8)':') && ((pos + 1U) < len) && (buf[pos + 1U] == (t_u8)':')) {
+    if (scope == T_TRUE) {
         out->feature_flags |= T_CSCAN_FEAT_CPP_SCOPE_OP;
-        st->prev_was_dot = T_FALSE;
-        return pos + 2U;
-    }
-    if (ch == (t_u8)'{') {
+    } else if (ch == (t_u8)'{') {
         cscan_inc_counter(&st->brace_depth);
         if (st->brace_depth > out->max_brace_depth) {
             out->max_brace_depth = st->brace_depth;
         }
-    } else if (ch == (t_u8)'}') {
-        if (st->brace_depth > 0UL) {
-            st->brace_depth = st->brace_depth - (t_u32)1U;
-        }
+    } else if ((ch == (t_u8)'}') && (st->brace_depth > 0UL)) {
+        st->brace_depth = st->brace_depth - (t_u32)1U;
     } else {
-        /* Other punctuation handled cleanly below. */
+        /* Other punctuation has no meaning here. */
     }
-    st->prev_was_dot = (ch == (t_u8)'.') ? T_TRUE : T_FALSE;
-    return pos + 1U;
+    t_assert(st->brace_depth <= out->max_brace_depth);
+    st->prev_was_dot = ((ch == (t_u8)'.') && (st->designates == T_TRUE)) ? T_TRUE : T_FALSE;
+    st->designates = ((ch == (t_u8)'{') ||
+                      ((ch == (t_u8)',') && (st->brace_depth > 0UL))) ? T_TRUE : T_FALSE;
+    st->prev_was_colon = ((ch == (t_u8)':') && (scope == T_FALSE)) ? T_TRUE : T_FALSE;
 }
 
-static size_t cscan_step_token(const t_u8 *buf,
-                               size_t len,
-                               size_t pos,
-                               cscan_state_t *st,
-                               t_cscan_result_t *out)
+/* A mark in a directive: only the opening of a header name counts. */
+static void cscan_take_directive(cscan_state_t *st, cscan_reader_t *r)
 {
-    t_u8 ch;
-    t_bool has_next;
+    const t_bool opens = ((st->at == (t_u32)CSCAN_AT_INCLUDE) &&
+                          ((r->ch == (t_u8)'<') || (r->ch == (t_u8)'"'))) ? T_TRUE : T_FALSE;
 
-    t_assert(pos < len);
+    t_assert(st->at != (t_u32)CSCAN_AT_CODE);
+    st->at = (opens == T_TRUE) ? CSCAN_AT_NAME : CSCAN_AT_REST;
+    st->is_angle = (r->ch == (t_u8)'<') ? T_TRUE : T_FALSE;
+    if ((opens == T_TRUE) && (st->is_angle == T_TRUE)) {
+        r->quote = (t_u8)'>'; /* a header name holds no comment */
+    }
+}
 
-    ch = buf[pos];
-    has_next = ((pos + 1U) < len) ? T_TRUE : T_FALSE;
+/* A character that is no part of a word and no blank. */
+static void cscan_take_mark(cscan_state_t *st, cscan_reader_t *r, t_cscan_result_t *out)
+{
+    static const t_u8 linkage[4] = {(t_u8)0U, (t_u8)'"', (t_u8)'C', (t_u8)'"'};
+    const t_bool first = st->at_line_start;
 
-    if ((ch == (t_u8)'/') && (has_next == T_TRUE) && (buf[pos + 1U] == (t_u8)'*')) {
-        return cscan_skip_block_comment(buf, len, pos, out);
+    t_assert(st->linkage < (t_u32)4U);
+    st->line_has_code = T_TRUE;
+    st->at_line_start = T_FALSE;
+    if (st->at != (t_u32)CSCAN_AT_CODE) {
+        cscan_take_directive(st, r);
+        return;
     }
-    if ((ch == (t_u8)'/') && (has_next == T_TRUE) && (buf[pos + 1U] == (t_u8)'/')) {
-        return cscan_skip_line_comment(buf, len, pos, st, out);
+    if ((st->linkage > (t_u32)0U) && (r->ch == linkage[st->linkage])) {
+        if (st->linkage == (t_u32)3U) {
+            out->has_extern_c = T_TRUE;
+        }
+        st->linkage = (st->linkage + (t_u32)1U) % (t_u32)4U;
+    } else {
+        st->linkage = (t_u32)0U;
     }
-    if ((ch == (t_u8)'"') || (ch == (t_u8)'\'')) {
-        return cscan_skip_quoted(buf, len, pos, ch, st, out);
+    st->member = ((st->member == (t_u32)1U) && (r->ch == (t_u8)'=')) ? (t_u32)2U : (t_u32)0U;
+    if (r->literal == T_TRUE) {
+        st->prev_was_dot = T_FALSE;
+        st->designates = T_FALSE;
+        st->prev_was_colon = T_FALSE;
+    } else if ((r->ch == (t_u8)'#') && (first == T_TRUE)) {
+        st->at = CSCAN_AT_HASH;
+        st->joined = r->joined;
+    } else {
+        cscan_take_punct(st, r->ch, out);
     }
-    if ((ch == (t_u8)'#') && (st->at_line_start == T_TRUE)) {
-        return cscan_handle_preproc(buf, len, pos, st, out);
+}
+
+/* Take one character of the text. */
+static void cscan_take(cscan_state_t *st, cscan_reader_t *r, t_cscan_result_t *out)
+{
+    const t_u8 ch = r->ch;
+    const t_bool code = (r->literal == T_TRUE) ? T_FALSE : T_TRUE;
+
+    if (st->member == (t_u32)2U) {
+        if (ch != (t_u8)'=') {
+            out->feature_flags |= T_CSCAN_FEAT_DESIGNATED_INIT;
+        }
+        st->member = (t_u32)0U;
     }
-    if (cscan_is_ident_start(ch) == T_TRUE) {
-        return cscan_handle_ident(buf, len, pos, st, out);
+    if (st->at == (t_u32)CSCAN_AT_NAME) {
+        if (r->quote != (t_u8)0U) {
+            cscan_append(st, ch);
+            return;
+        }
+        if (st->tok_len > 0U) {
+            cscan_classify_header(st->tok, st->tok_len, st->is_angle, out);
+            st->tok_len = 0U;
+        }
+        st->at = CSCAN_AT_REST;
     }
-    return cscan_step_punct(buf, len, pos, st, out);
+    if ((code == T_TRUE) && ((cscan_is_ident_start(ch) == T_TRUE) ||
+                             ((st->tok_len > 0U) && (cscan_is_ident_char(ch) == T_TRUE)))) {
+        cscan_append(st, ch);
+        st->line_has_code = T_TRUE;
+        st->at_line_start = T_FALSE;
+        st->prev_was_colon = T_FALSE;
+        return;
+    }
+    if (st->tok_len > 0U) {
+        cscan_take_word(st, out);
+    }
+    t_assert(st->tok_len == 0U);
+    if ((code == T_TRUE) && (ch == (t_u8)'\n')) {
+        cscan_end_line(st, r, out);
+    } else if ((code == T_TRUE) && (cscan_is_space(ch) == T_TRUE)) {
+        st->prev_was_colon = T_FALSE;
+    } else {
+        cscan_take_mark(st, r, out);
+    }
 }
 
 void t_cscan_result_init(t_cscan_result_t *out)
@@ -719,13 +766,47 @@ void t_cscan_result_init(t_cscan_result_t *out)
     t_assert(out->triage_class == T_CSCAN_TRIAGE_CORE);
 }
 
+/* Start to read buf[0 .. len - 1]. */
+static void cscan_open(cscan_reader_t *r, cscan_state_t *st, const t_u8 *buf, size_t len)
+{
+    r->buf = buf;
+    r->len = len;
+    r->next = 0U;
+    r->joined = 0UL;
+    r->comments = 0UL;
+    r->slashes = T_FALSE;
+    r->ch = (t_u8)0U;
+    r->held = (t_u8)0U;
+    r->quote = (t_u8)0U;
+    r->comment = (t_u8)0U;
+    r->last = (t_u8)0U;
+    r->run = (t_u8)CSCAN_RUN_NONE;
+    r->literal = T_FALSE;
+    r->escaped = T_FALSE;
+    st->tok[0] = '\0';
+    st->tok_len = 0U;
+    st->at = (t_u32)CSCAN_AT_CODE;
+    st->joined = 0UL;
+    st->brace_depth = 0UL;
+    st->linkage = 0UL;
+    st->member = 0UL;
+    st->designates = T_FALSE;
+    st->is_angle = T_FALSE;
+    st->at_line_start = T_TRUE;
+    st->line_has_code = T_FALSE;
+    st->prev_was_dot = T_FALSE;
+    st->prev_was_colon = T_FALSE;
+    t_assert((buf != NULL) || (len == 0U));
+}
+
 t_bool t_cscan_buffer(const t_u8 *buf,
                       size_t len,
                       t_bool is_cpp_ext,
                       t_cscan_result_t *out)
 {
-    size_t pos = 0U;
+    cscan_reader_t r;
     cscan_state_t st;
+    t_bool more = T_TRUE;
     t_u32 dep_mask;
 
     if ((out == NULL) || ((buf == NULL) && (len > 0U))) {
@@ -734,18 +815,17 @@ t_bool t_cscan_buffer(const t_u8 *buf,
     t_assert((is_cpp_ext == T_FALSE) || (is_cpp_ext == T_TRUE));
 
     t_cscan_result_init(out);
-    st.at_line_start = T_TRUE;
-    st.line_has_code = T_FALSE;
-    st.saw_extern_kw = T_FALSE;
-    st.prev_was_dot = T_FALSE;
-    st.brace_depth = 0UL;
-
-    while (pos < len) {
-        pos = cscan_step_token(buf, len, pos, &st, out);
+    cscan_open(&r, &st, buf, len);
+    /* Each round reads one byte; the last one reads a new-line past the end. */
+    while (more == T_TRUE) {
+        more = ((r.next < len) || (r.held != (t_u8)0U)) ? T_TRUE : T_FALSE;
+        if (cscan_read(&r) == T_TRUE) {
+            cscan_take(&st, &r, out);
+        }
     }
-
-    if (st.line_has_code == T_TRUE) {
-        cscan_inc_counter(&out->logical_lines);
+    out->comment_lines = r.comments;
+    if (r.slashes == T_TRUE) {
+        out->feature_flags |= T_CSCAN_FEAT_LINE_COMMENT;
     }
 
     out->triage_class = t_cscan_classify_flags(

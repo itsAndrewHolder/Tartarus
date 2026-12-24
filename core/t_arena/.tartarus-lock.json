@@ -3,10 +3,10 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_arena",
-  "locked_at": "2026-12-18T12:26:13Z",
-  "manifest_hash": "14169c87e1f9abe6df543429767e055405b1f178461e9ebc34c72e0544cbd01f",
+  "locked_at": "2026-12-24T04:57:08Z",
+  "manifest_hash": "56a2c55acafaa2a0b1669590ce529461709e346e8ebb1949c00b777327abff14",
   "header_file": "t_arena.h",
-  "header_hash": "72efcabaadf6b39b16e0ca9cfd5030370de29dd9787ba973528fc754aa3ce49d",
+  "header_hash": "681d18fa8f8701a97a5a130cbac49155e5538e403a67ba2403835aaf8490eac4",
   "test_hashes": {
     "test_t_arena.c": "d1c9d111ad14b7adf7bb6cdd4d30384cae5d838eee00b22885888170cfc983ce"
   },
@@ -18,6 +18,6 @@
   },
   "compliance": "portable",
   "memory": "static",
-  "amendments_spent": 3,
-  "lock_digest": "d742d6f2127a95738929edcfad37fae403ebef5c548b5a7640445543945f7b56"
+  "amendments_spent": 4,
+  "lock_digest": "0296efa67e48e033ab991f420c9c2f63c1cede53972e7aa343cf2038d81304f5"
 }

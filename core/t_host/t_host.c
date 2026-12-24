@@ -61,20 +61,26 @@ static t_bool host_name(t_bytes_t name)
     return T_TRUE;
 }
 
-static t_host_status_t host_value(t_bytes_t entry, t_bytes_t name, t_u8 *out,
+/* T_TRUE when the entry at p is "name=...". A checked name holds no NUL, so
+ * the comparison stops at the end of a shorter entry. */
+static t_bool host_match(const t_u8 *p, t_bytes_t name)
+{
+    t_u32 i;
+
+    for (i = 0U; i < name.len; ++i) {
+        if (p[i] != name.ptr[i]) {
+            return T_FALSE;
+        }
+    }
+    t_assert((i == name.len) ? T_TRUE : T_FALSE);
+    return (p[i] == (t_u8)'=') ? T_TRUE : T_FALSE;
+}
+
+static t_host_status_t host_value(t_bytes_t entry, t_u32 start, t_u8 *out,
                                  t_u32 cap, t_u32 *len)
 {
     t_u32 i;
-    t_u32 start = name.len + 1U;
 
-    if ((entry.len < start) || (entry.ptr[name.len] != (t_u8)'=')) {
-        return T_HOST_MISSING;
-    }
-    for (i = 0U; i < name.len; ++i) {
-        if (entry.ptr[i] != name.ptr[i]) {
-            return T_HOST_MISSING;
-        }
-    }
     t_assert((start <= entry.len) ? T_TRUE : T_FALSE);
     if ((entry.len - start) > cap) {
         return T_HOST_TOO_BIG;
@@ -103,17 +109,17 @@ t_host_status_t t_host_getenv(const t_host_t *h, t_bytes_t name, t_u8 *out,
     }
     for (i = 0U; i < (t_u32)T_HOST_LIMIT; ++i) {
         const t_u8 *p = t_host_env_entry(i);
-        t_bytes_t entry;
-        t_host_status_t st;
 
         if (p == NULL) {
             return T_HOST_MISSING;
         }
-        st = host_view(p, &entry);
-        if (st == T_HOST_OK) {
-            st = host_value(entry, name, out, cap, len);
-        }
-        if (st != T_HOST_MISSING) {
+        if (host_match(p, name) == T_TRUE) {
+            t_bytes_t entry;
+            t_host_status_t st = host_view(p, &entry);
+
+            if (st == T_HOST_OK) {
+                st = host_value(entry, name.len + 1U, out, cap, len);
+            }
             t_assert((*len <= cap) ? T_TRUE : T_FALSE);
             return st;
         }

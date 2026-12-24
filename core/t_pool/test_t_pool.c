@@ -4,11 +4,13 @@
 
 /*
  * Unit tests for the generated t_pool reference instance (CP 7.5; 2 pages
- * of 16 t_u32 records): handle packing and the generation wrap, argument
+ * of 16 t_u32 records): handle packing and the generation sequence, argument
  * checks and corrupt pools, filling to FULL with no null handle, stale and
- * double frees, LIFO reuse of freed slots, zeroed records, pins and
+ * double frees, LIFO reuse of freed slots, a slot that retires at its last
+ * generation and a pool used up that way, zeroed records, pins and
  * release, iteration and its invalidation, the pin limit and the epoch
- * limit, and the space deciding the capacity. Pools are automatic (about
+ * limit, the space deciding the capacity, and the shared calls without a
+ * container. Pools are automatic (about
  * 400 bytes each on the stack, one per test): clang 20's TypeSanitizer
  * reports every write into an array member of a struct with static
  * storage as an aliasing violation, a false positive it does not make for
@@ -79,9 +81,9 @@ static void test_handles(void)
     u32_is("h_nul", t_pool_handle_gen(0U), 0U);
     u32_is("g_1", t_pool_gen_next(1U), 2U);
     u32_is("g_94", t_pool_gen_next(4094U), 4095U);
-    u32_is("g_95", t_pool_gen_next(4095U), 1U);
-    u32_is("g_0", t_pool_gen_next(0U), 1U);
-    u32_is("g_big", t_pool_gen_next(5000U), 1U);
+    u32_is("g_95", t_pool_gen_next(4095U), 0U);
+    u32_is("g_0", t_pool_gen_next(0U), 0U);
+    u32_is("g_big", t_pool_gen_next(5000U), 0U);
 }
 
 /* NULL arguments and a pool that was never initialised. */
@@ -187,7 +189,11 @@ static void test_fill(void)
     status_is("f_full2", t_pool_alloc(&p, &h), 2U);
 }
 
-/* A freed handle is stale everywhere and a double free changes nothing. */
+/*
+ * A freed handle is stale everywhere, and a failed call changes no record,
+ * handle or count of the pool. It may still pin and release the page (one
+ * hit in the space's counters).
+ */
 static void test_stale(void)
 {
     t_pool_t p;
@@ -199,6 +205,8 @@ static void test_stale(void)
     t_u32 h2 = 0U;
     t_u32 h3 = 0U;
     t_u32 v = 5U;
+    t_page_stats_t before;
+    t_page_stats_t after;
 
     status_is("s_ok", start(&p, &sp, table), 0U);
     status_is("s_a1", t_pool_alloc(&p, &h), 0U);
@@ -207,8 +215,14 @@ static void test_stale(void)
     status_is("s_f1", t_pool_free(&p, h), 0U);
     status_is("s_f2", t_pool_free(&p, h), 1U);
     bool_is("s_dv", t_pool_is_live(&p, h), T_FALSE);
+    page_is("s_st0", t_page_stats(&sp, &before), 0U);
     status_is("s_gc", t_pool_get_copy(&p, h, &v), 1U);
     u32_is("s_v", v, 5U);
+    page_is("s_st1", t_page_stats(&sp, &after), 0U);
+    u32_is("s_hit", after.hits - before.hits, 1U);
+    u32_is("s_hi", p.high, 2U);
+    u32_is("s_fh", p.free_head, 0U);
+    u32_is("s_pin", table[0].pins, 0U);
     status_is("s_gr", t_pool_get_read(&p, h, &rp), 1U);
     bool_is("s_rpn", (rp == NULL) ? T_TRUE : T_FALSE, T_TRUE);
     status_is("s_gw", t_pool_get_write(&p, h, &wp), 1U);
@@ -368,13 +382,15 @@ static void test_iter(void)
 }
 
 /*
- * The generation wrap: a slot's generation is moved to 4094 behind the
- * pool's back (test-only reach), then alloc/free cycles give 4094, 4095
- * and 1, never 0. TestPoolHandles/null_never_allocated cycles one slot
- * through every generation natively; under the slow L4 sanitizers a
- * full cycle would not fit the test timeout.
+ * The last generation: a slot's generation is moved to 4094 behind the
+ * pool's back (test-only reach), then alloc/free cycles give 4094 and 4095,
+ * and the free at 4095 retires the slot: its word is 0, the next alloc
+ * takes another slot, and no handle to it, the oldest included, is ever
+ * live again. TestPoolHandles/slot_retires cycles one slot through every
+ * generation natively; under the slow L4 sanitizers a full cycle would not
+ * fit the test timeout.
  */
-static void test_gen_wrap(void)
+static void test_retire(void)
 {
     t_pool_t p;
     static t_page_space_t sp;
@@ -402,9 +418,74 @@ static void test_gen_wrap(void)
     u32_is("w_top", h, (t_u32)0xFFF00000UL);
     status_is("w_f2", t_pool_free(&p, h), 0U);
     status_is("w_old", t_pool_free(&p, h), 1U);
+    u32_is("w_word", p.frames[f][0].meta, 0U);
+    u32_is("w_fh", p.free_head, (t_u32)0xFFFFFFFFUL);
     status_is("w_a3", t_pool_alloc(&p, &h), 0U);
-    u32_is("w_h3", h, t_pool_handle_pack(0U, 1U));
-    bool_is("w_lv", t_pool_is_live(&p, t_pool_handle_pack(0U, 4095U)), T_FALSE);
+    u32_is("w_h3", h, t_pool_handle_pack(1U, 1U));
+    bool_is("w_lv", t_pool_is_live(&p, t_pool_handle_pack(0U, 1U)), T_FALSE);
+    status_is("w_fo", t_pool_free(&p, t_pool_handle_pack(0U, 1U)), 1U);
+    bool_is("w_l5", t_pool_is_live(&p, t_pool_handle_pack(0U, 4095U)), T_FALSE);
+    u32_is("w_cnt", t_pool_live_count(&p), 1U);
+}
+
+/*
+ * Every slot freed at its last generation: the pool is used up. alloc is
+ * FULL with no record live, iteration is empty, and init starts anew.
+ */
+static void test_used_up(void)
+{
+    t_pool_t p;
+    static t_page_space_t sp;
+    static t_page_entry_t table[T_POOL_PAGES];
+    t_pool_iter_t it;
+    t_u32 h = 0U;
+    t_u32 i;
+    t_u32 bad = 0U;
+
+    status_is("u_ok", start(&p, &sp, table), 0U);
+    for (i = 0U; i < slots(); ++i) {
+        bad += (t_pool_alloc(&p, &h) == T_POOL_OK) ? 0U : 1U;
+    }
+    for (i = 0U; i < slots(); ++i) {
+        t_u32 f = table[i / (t_u32)T_POOL_PER_PAGE].frame;
+
+        /* Test-only reach: the live slot is at generation 4095. */
+        p.frames[f][i % (t_u32)T_POOL_PER_PAGE].meta = (t_u32)0x1FFFUL;
+        bad += (t_pool_free(&p, t_pool_handle_pack(i, 4095U)) == T_POOL_OK) ? 0U : 1U;
+    }
+    u32_is("u_bad", bad, 0U);
+    u32_is("u_live", t_pool_live_count(&p), 0U);
+    h = 77U;
+    status_is("u_full", t_pool_alloc(&p, &h), 2U);
+    u32_is("u_h", h, 77U);
+    status_is("u_ib", t_pool_iter_begin(&p, &it), 0U);
+    status_is("u_in", t_pool_iter_next(&p, &it, &h), 3U);
+    status_is("u_re", start(&p, &sp, table), 0U);
+    status_is("u_a", t_pool_alloc(&p, &h), 0U);
+    u32_is("u_h1", h, t_pool_handle_pack(0U, 1U));
+}
+
+/* The shared calls give a NULL container the plain calls' answers. */
+static void test_shared_null(void)
+{
+    static t_page_space_t sp;
+    t_pool_iter_t it;
+    t_u32 x = 7U;
+
+    it.slot = 0U;
+    it.epoch = 0U;
+    status_is("n_in", t_pool_shared_init(NULL, &sp), 7U);
+    status_is("n_al", t_pool_shared_alloc(NULL, &x), 7U);
+    status_is("n_fr", t_pool_shared_free(NULL, 0x00100000UL), 7U);
+    status_is("n_gc", t_pool_shared_get_copy(NULL, 0x00100000UL, &x), 7U);
+    status_is("n_pt", t_pool_shared_put(NULL, 0x00100000UL, &x), 7U);
+    bool_is("n_lv", t_pool_shared_is_live(NULL, 0x00100000UL), T_FALSE);
+    u32_is("n_ct", t_pool_shared_live_count(NULL), 0U);
+    status_is("n_ib", t_pool_shared_iter_begin(NULL, &it), 7U);
+    status_is("n_ix", t_pool_shared_iter_next(NULL, &it, &x), 7U);
+    bool_is("n_en", (t_pool_shared_enter(NULL) == NULL) ? T_TRUE : T_FALSE, T_TRUE);
+    u32_is("n_le", (t_u32)t_pool_shared_leave(NULL), 1U);
+    u32_is("n_x", x, 7U);
 }
 
 /*
@@ -525,9 +606,11 @@ int main(void)
     test_records();
     test_release();
     test_iter();
-    test_gen_wrap();
+    test_retire();
+    test_used_up();
     test_pin_limit();
     test_epoch_limit();
     test_space_shapes();
+    test_shared_null();
     return 0;
 }

@@ -28,5 +28,11 @@ int main(void)
         t_assert((st == T_OS_ERR_RANGE) ? T_TRUE : T_FALSE);
     }
     t_assert((t_os_mask_count(mask, (t_u32)T_OS_MASK_WORDS) == 0U) ? T_TRUE : T_FALSE);
+    /* A wrong argument is refused before any backend runs (CP 9.13j). */
+    t_assert((t_os_thread_join(NULL) == T_OS_BAD_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_thread_set_class(NULL, 0U, T_FALSE) == T_OS_BAD_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_affinity_set(NULL, words) == T_OS_BAD_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_affinity_get(NULL, words) == T_OS_BAD_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_numa_node_cpus(bit, NULL, words) == T_OS_BAD_ARG) ? T_TRUE : T_FALSE);
     return 0;
 }

@@ -27,6 +27,8 @@ Settled on 2026-12-10 and taken as inputs here, not as questions (C1).
 - [new] *[Rev 8.3 Q8: only the C3x lane runs in v0.4.1; the C28x and SHARC lanes moved to wave 2.]* **Executed oracles for byte-width checking (2026-12-10):** v0.4.1's DSP lanes run real 16-bit (C28x) and 32-bit (C3x, SHARC gen 1) bytes on our own simulator, so Horkos's byte-width findings can be checked against executed behaviour on those lanes.
 - **B15:** *[Moved after v0.6.0 by Rev 8.3 Q11; the secret marker's slot stays here.]* the constant-time property takes over the v0.4.1 gate here. Secrets are marked with the same marker the abstract grammar reserves, so Horkos inherits the markings unchanged.
 
+- **E13 (Andrew, 2026-12-23):** a **Planting round** in each release from this one on, for criterion 6 of the C mastery gate (`docs/roadmap.md`). A model that did not write the gates and has not seen them plants a fixed number of faults for each bug class in copies of finished cores; the gates run; every fault that gets through becomes a class or a fixture. The msvcrt.dll test writes what it finds into the fault log of v0.4.1. This release's grill-me sets the number for each class.
+
 ## Theme
 
 Two rungs of recursive self-improvement in C:
@@ -148,7 +150,7 @@ An adversarial review assumed that the engine says `proved` for something false 
 
 **Residue counts can be bent.** "At most 10% of the cores' loops" needs the list of loops frozen before the milestone, or splitting an easy loop improves the number.
 
-**The first thing to build, so that we could be wrong early:** one function, `t_pool_gen_next` (`core/t_pool/t_pool.c`), from source to checked certificate. Claim: it returns `gen + 1` for 1 to 4094 and 1 for every other input, with no undefined arithmetic. Planted faults: `<` becomes `<=`; the generator leaves out input 4095 and all digests are made again. Stop and think again if either survives, or if the checker must believe the generator's list.
+**The first thing to build, so that we could be wrong early:** one function, `t_pool_gen_next` (`core/t_pool/t_pool.c`), from source to checked certificate. Claim: it returns `gen + 1` for 1 to 4094 and 0 (the slot retires, CP 9.13j) for every other input, with no undefined arithmetic. Planted faults: `<` becomes `<=`; the generator leaves out input 4095 and all digests are made again. Stop and think again if either survives, or if the checker must believe the generator's list.
 
 **How small the checker can be (read on 2026-12-22).** A checker of about 550 lines of C exists for one kind of proof only: proofs over plain true-or-false variables that name every step (LRAT). Every checker found for proofs about machine words is far larger, and none covers the step from the C program to the formula. So "a person can read it in an afternoon" holds if our certificates end in LRAT, and if turning words into bits is done, or checked, by code of ours that is counted in the same size. Asking for proofs also costs: in one trial with 21,125 word-level problems, a third fewer were solved within the time limit once proofs were written. The proofs of large problems reach gigabytes; keep each obligation small.
 

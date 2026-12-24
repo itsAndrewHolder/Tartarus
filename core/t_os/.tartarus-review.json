@@ -2,14 +2,14 @@
   "schema": 1,
   "directives": {
     "4.2": {
-      "reviewer": "Antigravity (CP 9.11)",
-      "date": "2026-12-21",
-      "evidence": "Reviewed t_os after adding thread, affinity and NUMA placement and dropping the t_str dependency from t_os_topology.c. No inline assembly or tree assembly belongs to the slice. The four Linux CPU runtime files keep one trap entry with 27 typed syscall labels. Generated C bindings pass typed arguments and the lane call number, including the two affinity calls. Kernel signal handlers, FP operations and register conventions remain isolated in the runtime. Thread creation uses qualified pthread calls for libc TLS. No clone or memory policy trap.",
+      "reviewer": "Claude Opus 5.6 (CP 9.13j)",
+      "date": "2026-12-24",
+      "evidence": "Reviewed t_os after CP 9.13j. The slice still holds no inline assembly and no assembly file, and arch/linux is unchanged since CP 9.13i: one trap entry per Linux CPU, reached only through the generated typed bindings. The C changes check arguments before the backend, refuse a wake count above 2^31 - 1, and send t_os_write on a socket through the existing sendto binding.",
       "covers": {
-        "manifest_hash": "413113886d0958e142d0916d1050c176ebfd983bd94633ab59d30988854eadad",
+        "manifest_hash": "a76db2e7b1386a6a7e6a6dbda4a519119374d6fc6a6671ecbf73bfbf0d65930e",
         "source_hashes": {
-          "t_os.c": "1f8ecb34ca460aab3c4bd21e05bb5860392e6bb7783b6a1f98bce57d3133353b",
-          "t_os.h": "4a1f0ddaa8640f4965edb89922264bc408cfb6050847594586454181c5d16195",
+          "t_os.c": "3f0fc5f9adcf6c0ee193699ac4349628b875f70ffbf040b541dbf3f34ec9bc45",
+          "t_os.h": "6d58fcf56e35fd5344a82ff621ed0ed266aa50d22f486bf5a6f2bcac6a1ab759",
           "t_os_none.c": "63d5be1c1d8204ad178dd95dcd39cc45676e0acde042ca844145d01c008adc74",
           "t_os_posix.c": "bc030f4624712e3012434cab9fa2d8d7b3209f9adc5b9efed966e092c3373062",
           "t_os_sys_accept4_sys.c": "31d688ddd6675871aecf99d88baeb7b7c07dfa618c4243b7b4400867d32c8c92",
@@ -48,8 +48,8 @@
           "t_os_sys_unlink_sys.c": "cd5da12d4507a82586eb36fd4183a445e14a30752a7902b165bb7580954cf0a4",
           "t_os_sys_write_libc.c": "e77552352708a45bcc516bc2918eccf45afa07725533d7b8d82cbff39f36d30f",
           "t_os_sys_write_sys.c": "4117583056ab4bfc1947e471d4fe277b7b1446d18b8e4c3fd5980f6f8b2fbb09",
-          "t_os_threads.c": "65554e927e196572cdf5fd5c45fb9f6d41de476248af1a68f33aed812a9d52ab",
-          "t_os_topology.c": "3102430cdcf2e010c5b1e08c360f09ecae86d96132bd797484e30c7ec927b783",
+          "t_os_threads.c": "36831f0a8f1dc0a1089db6436e286396ff2b962286429da7192b7c0fe45fa3a4",
+          "t_os_topology.c": "dae10da08fba241b1983b723b3ee89d8bb00f164de92a93dc0c2d4ca188d8f04",
           "t_os_uart.c": "9187c5286fce3dc4ac4d7a02db9c534cf623a3d4056ec7e7ea260e38c4ca3362"
         }
       }

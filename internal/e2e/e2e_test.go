@@ -518,6 +518,9 @@ var negativeFixtures = []struct {
 	{"146_addon_in_slice", "L1-cppcheck-misra", "T-MISRA-7.1"},
 	{"147_untested_header_code", "L4-coverage", "T-L4-COVERAGE-FN"},
 	{"148_sanitizer_hook", "L4-msan", "T-GATE-ACCOUNT"},
+	// CP 9.13j: what the repaired cores and the lock rule must still see.
+	{"149_atomic_word_unlocked", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"150_undef_after_quote", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 
@@ -3502,7 +3505,7 @@ func mirrorSpillFixture(t *testing.T, root, rel string) string {
 	tmp := t.TempDir()
 	workDir := filepath.Join(tmp, "testdata", filepath.FromSlash(rel))
 	copyDir(t, filepath.Join(root, "testdata", filepath.FromSlash(rel)), workDir)
-	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_atomic", "t_page_policy", "t_spill"} {
 		copyLockedSlice(t, fixture(root, "core", s), filepath.Join(tmp, "core", s))
 	}
 	m, err := contract.LoadManifest(workDir)
@@ -4080,7 +4083,7 @@ func TestPagingStateE2E(t *testing.T) {
 	// Go package whose tests read core/ ran again after an E2E run.
 	bin, image, root := requireE2E(t)
 	tmp := t.TempDir()
-	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"} {
+	for _, s := range []string{"t_u64", "t_f64", "t_os", "t_page", "t_atomic", "t_page_policy", "t_spill"} {
 		copyLockedSlice(t, fixture(root, "core", s), filepath.Join(tmp, "core", s))
 	}
 	code, rep, raw := runTartarusJSON(t, bin, "check", filepath.Join(tmp, "core", "t_spill"), "--phase", "verify", "--image", image, "--json")

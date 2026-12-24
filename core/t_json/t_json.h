@@ -49,8 +49,10 @@ typedef enum t_json_table_e {
 } t_json_table_t;
 
 /*
- * One token: kind, byte span [start, end) in the input, number of direct
- * members, and the index of the token that holds it (T_JSON_NONE at top).
+ * One token: kind, byte span [start, end) in the input (without the quotes of
+ * a string; end is -1 while a container is open), number of direct members,
+ * and the index of the token that holds it: a value's key in an object, else
+ * its container (T_JSON_NONE at top).
  */
 typedef struct t_json_tok_s {
     t_u32 type;
@@ -86,7 +88,10 @@ t_json_status_t t_json_init(t_json_parser_t *p);
  * Token mode: tokens holds max_tokens tokens. Count mode: tokens NULL and
  * max_tokens 0. *out_count receives the token count on T_JSON_OK only.
  * After T_JSON_ERR_PART or T_JSON_ERR_NOMEM a call with the same or a longer
- * input (and the same or larger storage holding the same tokens) resumes.
+ * input (and the same or larger storage holding the same tokens) resumes in
+ * the same mode. Once a token was stored or counted, a call in the other mode
+ * is T_JSON_ERR_ARG and changes nothing. After T_JSON_OK, _INVAL or
+ * _DEPTH p is finished: T_JSON_ERR_ARG until t_json_init.
  */
 t_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len,
                              t_json_tok_t *tokens, t_u32 max_tokens, t_u32 *out_count);
@@ -94,8 +99,16 @@ t_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len,
 /*
  * Escape src_len bytes of well-formed UTF-8 at src into the body of a JSON
  * string literal (no quotes, no terminator) at dst (dst_cap bytes). *out_len
- * receives the escaped length R on T_JSON_OK and T_JSON_ERR_CAPACITY; dst
- * NULL with dst_cap 0 is a size query. Nothing is written unless T_JSON_OK.
+ * receives the escaped length R on T_JSON_OK and T_JSON_ERR_CAPACITY
+ * (R > dst_cap) and is unchanged otherwise; dst NULL with dst_cap 0 is a size
+ * query. T_JSON_ERR_INVAL: src is not well-formed UTF-8. T_JSON_ERR_ARG:
+ * out_len is NULL, src is NULL with src_len > 0, dst is NULL with dst_cap > 0,
+ * or src_len or R is above T_JSON_MAX_LIMIT. dst is written on
+ * T_JSON_OK only.
+ * src, dst and out_len must be apart. When they overlap, a call that would be
+ * T_JSON_OK may answer T_JSON_ERR_ARG instead, and in both cases dst holds no
+ * promised text; but no byte outside dst[0 .. dst_cap - 1] is written through
+ * dst.
  */
 t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap,
                                   t_u32 *out_len);

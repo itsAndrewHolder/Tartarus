@@ -41,7 +41,7 @@
   "cbmc_unwind": 6,
   "unverified_boundary": "Caller owns the page table and the space and pins or unpins the pool's pages only through t_pool calls (one release per successful get). CBMC covers a space with T_POOL_PAGES frames; the short-space FULL path, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only. The shared owner (t_pool_shared_*) runs each by-value call inside one t_page_shared lock; pointer access goes through t_pool_shared_enter and t_pool_shared_leave on one thread, which refuses to unlock while a page is pinned. Only the entering thread may leave (t_spinlock has no owner identity) and entry is not recursive. Four hosted threads share it under L4-tsan; the 4096-slot, 8-frame cross-thread workload and its fault plans run as ThreadSanitizer builds under L4-spill.",
   "max_retries": 10,
-  "max_amendments": 6,
+  "max_amendments": 9,
   "spill": {
     "workload": "spill_t_pool.c",
     "generated": [

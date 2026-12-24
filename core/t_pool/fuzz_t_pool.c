@@ -9,12 +9,13 @@
  * user would: t_page_space_init(&sp, T_POOL_PAGES, table, T_POOL_PAGES,
  * &T_PAGE_OPS_NONE), then t_pool_init(&p, &sp).
  *
- * The model (fzp_*) keeps, per slot, a live bit, the generation (1..4095, 4095
- * wraps to 1), the stored record and the free-list link, plus the LIFO free
- * stack head, the high mark and the live count, and a ring of the last eight
- * handles handed out. fzp_run_op applies one random operation to both the real
- * pool and the model and compares every status the pool can return: OK, STALE
- * (null, stale or already freed handle), FULL (no free slot and high ==
+ * The model (fzp_*) keeps, per slot, a live bit, the generation (1..4095, and 0
+ * once the slot retired after 4095), the stored record and the free-list link,
+ * plus the LIFO free stack head, the high mark and the live count, and a ring
+ * of the last eight handles handed out. fzp_run_op applies one random operation
+ * to both the real pool and the model and compares every status the pool can
+ * return: OK, STALE (null, stale or already freed handle), FULL (no free slot,
+ * since retired slots are not free, and high ==
  * T_POOL_PAGES * T_POOL_PER_PAGE), END, ITER_INVALIDATED (an alloc or free
  * between iter_begin and iter_next) and PAGE_FAULT (release of a page that
  * holds no pin). Every handle the pool returns must be non-zero and equal to
@@ -23,10 +24,12 @@
  * release is shown to test the pin and not the generation.
  *
  * A full pool is re-initialised on one operation in four, so both the full and
- * the freshly emptied state are visited. No system call, no libc, no
- * recursion, no function-like macro, constant loop bounds, static storage only,
- * wrapping arithmetic only through t_wrap_*, and the LCG uses only the high
- * bits because the low bits of an LCG modulo 2^32 have short periods.
+ * the freshly emptied state are visited. One operation in thirteen moves a
+ * free slot to generation 4094 on both sides, so slots retire within a run.
+ * No system call, no libc, no recursion, no function-like macro, constant loop
+ * bounds, static storage only, wrapping arithmetic only through t_wrap_*, and
+ * the LCG uses only the high bits because the low bits of an LCG modulo 2^32
+ * have short periods.
  */
 
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
@@ -40,7 +43,7 @@ enum {
     FZP_PAGES = T_POOL_PAGES,
     FZP_SLOTS = T_POOL_PAGES * T_POOL_PER_PAGE,
     FZP_RING = 8,
-    FZP_OPS = 12
+    FZP_OPS = 13
 };
 
 /*
@@ -208,7 +211,8 @@ static t_u32 fzp_op_alloc(fzp_t *m)
 /*
  * One free of h on both sides: STALE when the model calls h stale (nothing
  * changes), OK otherwise, and then the slot leaves the live set, its generation
- * advances (4095 wraps to 1, never 0) and it is pushed on the LIFO free stack.
+ * advances and it is pushed on the LIFO free stack; after generation 4095 it
+ * retires instead (generation 0, off the stack for good).
  * Returns the mismatch count.
  */
 static t_u32 fzp_op_free(fzp_t *m, t_u32 h)
@@ -226,13 +230,15 @@ static t_u32 fzp_op_free(fzp_t *m, t_u32 h)
     if ((want == T_POOL_OK) && (got == T_POOL_OK)) {
         gen = t_wrap_add_u32(m->gen[slot], 1U);
         if (gen > (t_u32)T_POOL_GEN_MAX) {
-            gen = 1U;
+            gen = 0U;
         }
         m->live[slot] = 0U;
         m->live_count = m->live_count - 1U;
         m->gen[slot] = gen;
-        m->next[slot] = m->free_head;
-        m->free_head = slot;
+        if (gen != 0U) {
+            m->next[slot] = m->free_head;
+            m->free_head = slot;
+        }
     }
     return bad;
 }
@@ -253,6 +259,24 @@ static t_u32 fzp_op_free_slot(fzp_t *m)
         bad = fzp_op_free(m, h);
     }
     return bad;
+}
+
+/*
+ * Age the slot on top of the free stack to generation 4094 on both sides
+ * (test-only reach into the pool): two more allocations and it retires.
+ */
+static void fzp_op_age(fzp_t *m)
+{
+    t_u32 slot = m->free_head;
+
+    if (slot < (t_u32)FZP_SLOTS) {
+        t_u32 f = m->table[slot / (t_u32)T_POOL_PER_PAGE].frame;
+
+        if ((f < (t_u32)FZP_PAGES) && (m->gen[slot] < 4094U)) {
+            m->pool.frames[f][slot % (t_u32)T_POOL_PER_PAGE].meta = 4094U;
+            m->gen[slot] = 4094U;
+        }
+    }
 }
 
 /*
@@ -277,8 +301,9 @@ static t_u32 fzp_pick(const fzp_t *m, t_u32 sel)
  * Run one operation (op_byte % FZP_OPS: alloc, free of a slot handle, free of an
  * old handle, free(0), get_copy, put, get_write + write + release, get_read +
  * release, is_live, full iteration, an alloc or free between iter_begin and
- * iter_next, re-init) on both the real pool and the model, then compare the
- * live count, and drop a full pool to a fresh one one time in four.
+ * iter_next, ageing a free slot, re-init) on both the real pool and the model,
+ * then compare the live count, and drop a full pool to a fresh one one time in
+ * four.
  * Returns the mismatch count.
  */
 static t_u32 fzp_run_op(fzp_t *m, t_u32 op_byte, t_u32 arg)
@@ -468,6 +493,8 @@ static t_u32 fzp_run_op(fzp_t *m, t_u32 op_byte, t_u32 arg)
                 bad = t_wrap_add_u32(bad, 1U);
             }
         }
+    } else if (op == 11U) {
+        fzp_op_age(m);
     } else {
         fzp_init(m);
     }

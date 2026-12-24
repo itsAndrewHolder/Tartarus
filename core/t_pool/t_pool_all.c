@@ -7,11 +7,12 @@
 
 /*
  * Pool of t_u32 records (CP 7.5); the contract is in t_pool_all.h. Invariants of an
- * initialised pool: high <= T_POOL_ALL_PAGES * T_POOL_ALL_PER_PAGE; every slot below
- * high is either live or on the free list, exactly once, and slots at or
- * above high were never touched; the free list runs from free_head through
- * next words to 0xFFFFFFFF; live counts the live slots; every touched slot
- * has a generation in 1..T_POOL_ALL_GEN_MAX. Slots are reached only as
+ * initialised pool: high <= 2^20; every slot below
+ * high is live, on the free list exactly once, or retired (its metadata
+ * word is 0: generation 0, not live, on no list), and slots at or above
+ * high were never touched; the free list runs from free_head through next
+ * words to 0xFFFFFFFF; live counts the live slots; a live or free slot has
+ * a generation in 1..T_POOL_ALL_GEN_MAX. Slots are reached only as
  * p->frames[frame][pool_index(slot)] with the frame a pin returned (always
  * through the pool, never through a slot pointer), and every internal pin
  * is released before the function returns.
@@ -178,7 +179,7 @@ t_u32 t_pool_all_handle_gen(t_u32 h)
 
 t_u32 t_pool_all_gen_next(t_u32 gen)
 {
-    t_u32 g = 1U;
+    t_u32 g = 0U;
 
     if ((gen >= 1U) && (gen < (t_u32)T_POOL_ALL_GEN_MAX)) {
         g = gen + 1U;
@@ -265,11 +266,14 @@ t_pool_all_status_t t_pool_all_free(t_pool_all_t *p, t_u32 h)
                 pool_unpin(p, slot);
                 st = T_POOL_ALL_EPOCH_LIMIT;
             } else {
-                t_u32 gen = pool_meta_gen(p->frames[f][i].meta);
+                t_u32 gen = t_pool_all_gen_next(pool_meta_gen(p->frames[f][i].meta));
 
-                p->frames[f][i].meta = pool_meta(t_pool_all_gen_next(gen), 0U);
-                p->frames[f][i].next = p->free_head;
-                p->free_head = slot;
+                /* Generation 0: none is left, the slot retires off the free list. */
+                p->frames[f][i].meta = pool_meta(gen, 0U);
+                if (gen != 0U) {
+                    p->frames[f][i].next = p->free_head;
+                    p->free_head = slot;
+                }
                 pool_unpin(p, slot);
                 t_assert((p->live >= 1U) ? T_TRUE : T_FALSE);
                 p->live = p->live - 1U;
@@ -561,12 +565,14 @@ t_page_status_t t_pool_all_stop(void)
 
 t_pool_all_status_t t_pool_all_shared_init(t_pool_all_shared_t *self, t_page_space_t *space)
 {
-    t_pool_all_status_t result;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    result = t_pool_all_init(&self->value, space);
-    if (result == T_POOL_ALL_OK) {
-        t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)
-                 ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        result = t_pool_all_init(&self->value, space);
+        if (result == T_POOL_ALL_OK) {
+            t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)
+                     ? T_TRUE : T_FALSE);
+        }
     }
     return result;
 }
@@ -574,132 +580,171 @@ t_pool_all_status_t t_pool_all_shared_init(t_pool_all_shared_t *self, t_page_spa
 t_page_status_t t_pool_all_shared_start(t_pool_all_shared_t *self, t_page_space_t *space,
                                         t_page_entry_t *table, t_u32 pages)
 {
-    t_page_status_t result;
+    t_page_status_t result = T_PAGE_ERR_ARG;
 
-    result = t_pool_all_start(&self->value, space, table, pages);
-    if (result == T_PAGE_OK) {
-        t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)
-                 ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        result = t_pool_all_start(&self->value, space, table, pages);
+        if (result == T_PAGE_OK) {
+            t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)
+                     ? T_TRUE : T_FALSE);
+        }
     }
     return result;
 }
 
 t_page_status_t t_pool_all_shared_stop(t_pool_all_shared_t *self)
 {
-    t_page_status_t result;
-    t_page_shared_status_t left;
+    t_page_status_t result = T_PAGE_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_stop();
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_stop();
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_pool_all_t *t_pool_all_shared_enter(t_pool_all_shared_t *self)
 {
-    t_page_shared_enter(&self->guard);
-    return &self->value;
+    t_pool_all_t *value = NULL;
+
+    if (self != NULL) {
+        t_page_shared_enter(&self->guard);
+        value = &self->value;
+    }
+    return value;
 }
 
 t_page_shared_status_t t_pool_all_shared_leave(t_pool_all_shared_t *self)
 {
-    return t_page_shared_leave(&self->guard);
+    t_page_shared_status_t result = T_PAGE_SHARED_ERR_ARG;
+
+    if (self != NULL) {
+        result = t_page_shared_leave(&self->guard);
+    }
+    return result;
 }
 
 t_pool_all_status_t t_pool_all_shared_iter_begin(t_pool_all_shared_t *self, t_pool_all_iter_t *it)
 {
-    t_pool_all_status_t result;
-    t_page_shared_status_t left;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_iter_begin(&self->value, it);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_iter_begin(&self->value, it);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_pool_all_status_t t_pool_all_shared_alloc(t_pool_all_shared_t *self, t_u32 *h)
 {
-    t_pool_all_status_t result;
-    t_page_shared_status_t left;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_alloc(&self->value, h);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_alloc(&self->value, h);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_pool_all_status_t t_pool_all_shared_free(t_pool_all_shared_t *self, t_u32 h)
 {
-    t_pool_all_status_t result;
-    t_page_shared_status_t left;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_free(&self->value, h);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_free(&self->value, h);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_pool_all_status_t t_pool_all_shared_get_copy(t_pool_all_shared_t *self, t_u32 h, t_u32 *out)
 {
-    t_pool_all_status_t result;
-    t_page_shared_status_t left;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_get_copy(&self->value, h, out);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_get_copy(&self->value, h, out);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_pool_all_status_t t_pool_all_shared_put(t_pool_all_shared_t *self, t_u32 h, const t_u32 *in)
 {
-    t_pool_all_status_t result;
-    t_page_shared_status_t left;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_put(&self->value, h, in);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_put(&self->value, h, in);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_bool t_pool_all_shared_is_live(t_pool_all_shared_t *self, t_u32 h)
 {
-    t_bool result;
-    t_page_shared_status_t left;
+    t_bool result = T_FALSE;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_is_live(&self->value, h);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_is_live(&self->value, h);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_u32 t_pool_all_shared_live_count(t_pool_all_shared_t *self)
 {
-    t_u32 result;
-    t_page_shared_status_t left;
+    t_u32 result = 0U;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_live_count(&self->value);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_live_count(&self->value);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_pool_all_status_t t_pool_all_shared_iter_next(t_pool_all_shared_t *self, t_pool_all_iter_t *it,
                                                 t_u32 *h)
 {
-    t_pool_all_status_t result;
-    t_page_shared_status_t left;
+    t_pool_all_status_t result = T_POOL_ALL_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_pool_all_iter_next(&self->value, it, h);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_pool_all_iter_next(&self->value, it, h);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }

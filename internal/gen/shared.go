@@ -29,6 +29,10 @@ type sharedOp struct {
 	ret, op, params, args string
 }
 
+// sharedNull is what a wrapped call answers for a NULL self, by return type:
+// what the plain call answers for a NULL container.
+var sharedNull = map[string]string{"@N@_status_t": "@U@_ERR_ARG", "t_bool": "T_FALSE", "t_u32": "0U"}
+
 func sharedPlanFor(kind string) (sharedPlan, error) {
 	const status = "@N@_status_t"
 	switch kind {
@@ -79,10 +83,16 @@ const sharedHeaderDoc = `
  * @N@_shared_leave: it refuses with T_PAGE_SHARED_PIN_ACROSS_UNLOCK while a
  * page is pinned and keeps the lock, so a pin never crosses an unlock.
  * Only the thread that entered may leave, and entry is not recursive: never
- * call a shared function between enter and leave. Handles are values
- * checked under the lock; iterators are thread-local and see
+ * call a shared function between enter and leave. leave without enter is
+ * T_PAGE_SHARED_NOT_LOCKED. A handle, where the container has them, is a
+ * value checked under the lock; iterators are thread-local and see
  * ITER_INVALIDATED after another worker's structural change. Spill I/O runs
  * under the lock. Secret spaces stay resident-only.
+ *
+ * A NULL self is refused without a lock: each call answers as the plain one
+ * does for a NULL container (ERR_ARG, T_FALSE or 0), enter returns NULL and
+ * leave T_PAGE_SHARED_ERR_ARG. Any other
+ * self must come from a successful @STARTDOC@: that is not checked.
  */
 typedef struct @N@_shared_s {
     @N@_t value;
@@ -107,52 +117,64 @@ func addShared(req ContainerRequest, files []OutputFile) error {
 	decl := func(doc, sig string) {
 		fmt.Fprintf(&h, "\n/* %s */\n%s;\n", doc, sig)
 	}
-	const leaveOK = "    left = t_page_shared_leave(&self->guard);\n" +
-		"    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);\n"
+	// locked is one call inside the guard; a NULL self keeps the answer the
+	// plain call gives a NULL container, and no lock exists to take.
+	locked := func(sig, ret, null, call string) {
+		fmt.Fprintf(&c, "\n%s\n{\n    %s result = %s;\n\n    if (self != NULL) {\n", sig, ret, null)
+		c.WriteString("        t_page_shared_status_t left;\n\n        t_page_shared_enter(&self->guard);\n")
+		fmt.Fprintf(&c, "        result = %s;\n", call)
+		c.WriteString("        left = t_page_shared_leave(&self->guard);\n" +
+			"        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);\n    }\n    return result;\n}\n")
+	}
+	// bind runs a lifecycle call and binds the guard once it succeeded.
+	bind := func(sig, ret, null, call, ok string) {
+		fmt.Fprintf(&c, "\n%s\n{\n    %s result = %s;\n\n    if (self != NULL) {\n", sig, ret, null)
+		fmt.Fprintf(&c, "        result = %s;\n        if (result == %s) {\n", call, ok)
+		c.WriteString("            t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)\n" +
+			"                     ? T_TRUE : T_FALSE);\n        }\n    }\n    return result;\n}\n")
+	}
 
 	// Lifecycle: bind the guard once the container accepted the space.
 	sig := "@N@_status_t @N@_shared_init(@N@_shared_t *self, t_page_space_t *space)"
 	decl("Initialize the container and bind its guard before publication.", sig)
-	fmt.Fprintf(&c, "\n%s\n{\n    @N@_status_t result;\n\n", sig)
-	c.WriteString("    result = @N@_init(&self->value, space);\n")
-	c.WriteString("    if (result == @U@_OK) {\n" +
-		"        t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)\n" +
-		"                 ? T_TRUE : T_FALSE);\n    }\n    return result;\n}\n")
+	bind(sig, "@N@_status_t", "@U@_ERR_ARG", "@N@_init(&self->value, space)", "@U@_OK")
 	if req.Codec != "none" {
 		sig = "t_page_status_t @N@_shared_start(@N@_shared_t *self, t_page_space_t *space, " +
 			"t_page_entry_t *table, t_u32 pages)"
 		decl("Start the spilling instance and bind its guard before publication.", sig)
-		fmt.Fprintf(&c, "\n%s\n{\n    t_page_status_t result;\n\n", sig)
-		c.WriteString("    result = @N@_start(&self->value, space, table, pages);\n")
-		c.WriteString("    if (result == T_PAGE_OK) {\n" +
-			"        t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)\n" +
-			"                 ? T_TRUE : T_FALSE);\n    }\n    return result;\n}\n")
+		bind(sig, "t_page_status_t", "T_PAGE_ERR_ARG", "@N@_start(&self->value, space, table, pages)", "T_PAGE_OK")
 		sig = "t_page_status_t @N@_shared_stop(@N@_shared_t *self)"
 		decl("Stop the spilling instance after every worker joined.", sig)
-		fmt.Fprintf(&c, "\n%s\n{\n    t_page_status_t result;\n    t_page_shared_status_t left;\n\n", sig)
-		c.WriteString("    t_page_shared_enter(&self->guard);\n    result = @N@_stop();\n")
-		c.WriteString(leaveOK + "    return result;\n}\n")
+		locked(sig, "t_page_status_t", "T_PAGE_ERR_ARG", "@N@_stop()")
 	}
 
 	// The bracket for pointer access.
 	sig = "@N@_t *@N@_shared_enter(@N@_shared_t *self)"
 	decl("Lock and return the container for pointer access through the plain API.", sig)
-	fmt.Fprintf(&c, "\n%s\n{\n    t_page_shared_enter(&self->guard);\n    return &self->value;\n}\n", sig)
+	fmt.Fprintf(&c, "\n%s\n{\n    @N@_t *value = NULL;\n\n    if (self != NULL) {\n"+
+		"        t_page_shared_enter(&self->guard);\n        value = &self->value;\n    }\n    return value;\n}\n", sig)
 	sig = "t_page_shared_status_t @N@_shared_leave(@N@_shared_t *self)"
 	decl("Unlock; T_PAGE_SHARED_PIN_ACROSS_UNLOCK keeps the lock while a page is pinned.", sig)
-	fmt.Fprintf(&c, "\n%s\n{\n    return t_page_shared_leave(&self->guard);\n}\n", sig)
+	fmt.Fprintf(&c, "\n%s\n{\n    t_page_shared_status_t result = T_PAGE_SHARED_ERR_ARG;\n\n    if (self != NULL) {\n"+
+		"        result = t_page_shared_leave(&self->guard);\n    }\n    return result;\n}\n", sig)
 
 	// By-value calls, each entirely inside the lock.
 	for _, w := range plan.wrapped {
 		sig = w.ret + " @N@_shared_" + w.op + "(@N@_shared_t *self" + w.params + ")"
 		decl("Shared "+w.op+": one locked call (see the protocol above).", sig)
-		fmt.Fprintf(&c, "\n%s\n{\n    %s result;\n    t_page_shared_status_t left;\n\n", sig, w.ret)
-		c.WriteString("    t_page_shared_enter(&self->guard);\n")
-		fmt.Fprintf(&c, "    result = @N@_%s(&self->value%s);\n", w.op, w.args)
-		c.WriteString(leaveOK + "    return result;\n}\n")
+		null, ok := sharedNull[w.ret]
+		if !ok {
+			return fmt.Errorf("%w: --shared has no NULL answer for return type %q", ErrUsage, w.ret)
+		}
+		locked(sig, w.ret, null, "@N@_"+w.op+"(&self->value"+w.args+")")
 	}
 
-	r := strings.NewReplacer("@N@", n, "@U@", strings.ToUpper(n), "@R@", req.ElemType)
+	startDoc := "@N@_shared_init"
+	if req.Codec != "none" {
+		startDoc += " or _start"
+	}
+	r := strings.NewReplacer("@STARTDOC@", strings.ReplaceAll(startDoc, "@N@", n),
+		"@N@", n, "@U@", strings.ToUpper(n), "@R@", req.ElemType)
 	head, err := withSharedInclude(files[0].Body)
 	if err != nil {
 		return err

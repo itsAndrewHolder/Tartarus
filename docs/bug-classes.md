@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 104 classes, 175 items, 76 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 107 classes, 178 items, 79 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -92,6 +92,8 @@ Counts: 104 classes, 175 items, 76 decisions, 4 risks; 3 classes are ruled excep
 | `ORD-WEAK` | sequentially consistent or TSO ordering assumed (ARM, RISC-V) | `lane:litmus` (v0.4.1): litmus tests against the ARMv8 and RVWMO models; `gate:L4-weak-order` (v0.4.1): runs the cores' own code with every old value that the rules allow; `card:9.6` (v0.4.0): static atomic-ordering rules |  |  |  |
 | `ORD-NMCA` | multi-copy atomicity assumed (POWER, IRIW) | `lane:litmus` (v0.4.1): litmus tests against the POWER model; `gate:L4-weak-order` (v0.4.1): runs the cores' own code with every old value that the rules allow |  |  |  |
 | `ORD-RACE` | data race | `gate:L4-tsan` (v0.4.0): ThreadSanitizer |  |  |  |
+| `ORD-DEADLOCK` | threads wait for each other's locks for ever, or one thread for a lock it holds | `rule:T-L1-LOCK-ORDER` (v0.4.0): mutexes: a cycle in the order in which the files of a slice take them; `card:9.23` (v0.4.0): spinlocks: the same rule, and one lock taken twice |  |  |  |
+| `ORD-SPIN-BLOCK` | code that holds a spinlock sleeps, waits or does I/O, so every other thread spins | `card:9.23` (v0.4.0): a blocking call reachable while a spinlock is held |  |  |  |
 
 ## eval-order
 
@@ -135,6 +137,7 @@ Counts: 104 classes, 175 items, 76 decisions, 4 risks; 3 classes are ruled excep
 | `MEM-HARVARD` | constant data assumed in the data address space | none |  | `cp821g-P6a`: constants stay in RAM (MCU ruling b); Ambrosia makes memory spaces part of its type system |  |
 | `MEM-OFFLINE` | code or constants used while the memory that holds them is switched off | `rule:reach-offline` (v0.4.1): what an interrupt handler reaches lies in memory that stays on; `lane:L3-riscv32-bare` (v0.4.1): runs a handler while its flash is being written |  |  |  |
 | `MEM-TINY` | more RAM or a larger segment assumed than the target has | `lane:dos16` (v0.4.0): 64 KiB segments; `lane:L3-avr` (v0.4.1): a few KiB of SRAM; `gate:L4-size` (v0.4.0): size budget per lane; `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0 |  |  |  |
+| `MEM-SPACE-MIX` | an address from one memory (physical, a user program's, a device's) used as if it belonged to another | `rule:address-kinds` (v0.4.1): each kind of address has a C type of its own, and only declared places convert |  |  |  |
 | `MEM-LOCALSTORE` | one flat memory assumed (local store with explicit transfers, Cell SPU) | none |  | `cp821g-P6a`: Tier 0 keeps one flat memory; Ambrosia makes memory spaces part of its type system |  |
 
 ## os-seam
@@ -320,3 +323,6 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `v041-armv8m` | `docs/v0.4.1/grill_me_questions_decisions.md` | L3-armv8m lands in v0.4.1 with two classes at the border between its two sides |  |
 | `bare16-later` | `docs/v0.4.1/grill_me_questions_decisions.md` | L2-x86-bare16 stays in v0.6.x |  |
 | `ebpf-with-horkos` | `docs/v0.4.1/grill_me_questions_decisions.md` | eBPF is asked at the v0.5.1 grill-me |  |
+| `v041-address-kinds` | `docs/v0.4.1/grill_me_questions_decisions.md` | a class and a v0.4.1 rule for an address of one memory used in another |  |
+| `v041-class-sources` | `docs/v0.4.1/grill_me_questions_decisions.md` | the class register is checked against outside lists in v0.4.1 m0 |  |
+| `spin-block-9.23` | `docs/v0.4.1/grill_me_questions_decisions.md` | CP 9.23 also finds a blocking call under a spinlock |  |

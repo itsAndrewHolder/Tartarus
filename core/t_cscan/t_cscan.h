@@ -73,14 +73,27 @@ typedef struct t_cscan_result_s {
 /* Reset all fields of a scan result struct to initial zero/false values. */
 void t_cscan_result_init(t_cscan_result_t *out);
 
-/* Lex and classify source buffer buf[0..len-1], writing metrics to out.
- * Returns T_TRUE on success, or T_FALSE if out is NULL or len exceeds bounds. */
+/*
+ * Lex and classify source buffer buf[0..len-1], writing metrics to out.
+ *
+ * The text is read as C reads it: a backslash at the end of a line joins the
+ * next line to it, a comment is one space, also when it spans lines, and
+ * neither a comment nor a literal holds a directive or a word. Trigraphs, the
+ * digraph for '#' and the raw strings of C++ are not read. Of a directive
+ * only the header an include names and "pragma once" count, so the words and
+ * braces of a define do not; the text that an #if leaves out counts like any
+ * other. Of a word or header name the first 63 bytes are compared. Any len is
+ * accepted; a count stops at 0x7FFFFFFF.
+ *
+ * Returns T_TRUE on success, or T_FALSE, with *out unchanged, if out is NULL
+ * or if buf is NULL and len is not 0.
+ */
 t_bool t_cscan_buffer(const t_u8 *buf,
                       size_t len,
                       t_bool is_cpp_ext,
                       t_cscan_result_t *out);
 
-/* Compute the brownfield triage class (T_TRIAGE_CLASS_*) from feature flags and metrics. */
+/* Compute the brownfield triage class (T_CSCAN_TRIAGE_*) from feature flags and metrics. */
 t_u32 t_cscan_classify_flags(t_u32 flags,
                              t_u32 logical_lines,
                              t_u32 foreign_includes,

@@ -6,6 +6,8 @@
  * Drives random push_front, push_back, pop_front, pop_back, insert_after,
  * remove, move_to_front, get_copy, put, get_read/get_write/release,
  * stale-handle rejection and iteration against an independent array model.
+ * One operation in ten moves a free slot to generation 4094, so slots retire
+ * within a run and the list shrinks until it is used up; then both start anew.
  * Exports LLVMFuzzerTestOneInput (M10 libFuzzer gate) and t_list_fuzz_model
  * (host differential driver via fuzz_main_t_list.c and Go tests).
  */
@@ -19,13 +21,40 @@ typedef struct fuzz_model_s {
     t_u32 stale[STALE_CAP];
     t_u32 stale_len;
     t_u32 stale_pos;
+    t_u32 retired;
 } fuzz_model_t;
 
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size);
 t_u32 t_list_fuzz_model(t_u32 seed, t_u32 steps);
 
+/* A fresh space, an empty list on it and an empty model. */
+static t_bool start(t_list_t *l, t_page_space_t *sp, t_page_entry_t *tbl, fuzz_model_t *m)
+{
+    t_u32 n = (t_u32)T_LIST_PAGES;
+    t_bool ok = T_FALSE;
+
+    m->len = 0U;
+    m->stale_len = 0U;
+    m->stale_pos = 0U;
+    m->retired = 0U;
+    if (t_page_space_init(sp, n, tbl, n, &T_PAGE_OPS_NONE) == T_PAGE_OK) {
+        ok = (t_list_init(l, sp) == T_LIST_OK) ? T_TRUE : T_FALSE;
+    }
+    return ok;
+}
+
+/* No slot is left: every one is live or retired. */
+static t_bool model_full(const fuzz_model_t *m)
+{
+    return ((m->len + m->retired) == (t_u32)FUZZ_CAP) ? T_TRUE : T_FALSE;
+}
+
+/* The node of h was freed: h is stale for good, and at 4095 its slot retires. */
 static void record_stale(fuzz_model_t *m, t_u32 h)
 {
+    if (t_list_handle_gen(h) == (t_u32)T_LIST_GEN_MAX) {
+        m->retired = m->retired + 1U;
+    }
     m->stale[m->stale_pos] = h;
     m->stale_pos = (m->stale_pos + 1U) % (t_u32)STALE_CAP;
     if (m->stale_len < (t_u32)STALE_CAP) {
@@ -138,7 +167,7 @@ static t_u32 run_step(t_list_t *l, fuzz_model_t *m, t_u32 op, t_u32 arg, t_u32 v
 
     if (op == 0U) {
         st = t_list_push_front(l, &val, &h);
-        if (m->len == (t_u32)FUZZ_CAP) {
+        if (model_full(m) == T_TRUE) {
             if (st != T_LIST_FULL) {
                 bad += 1U;
             }
@@ -155,7 +184,7 @@ static t_u32 run_step(t_list_t *l, fuzz_model_t *m, t_u32 op, t_u32 arg, t_u32 v
         }
     } else if (op == 1U) {
         st = t_list_push_back(l, &val, &h);
-        if (m->len == (t_u32)FUZZ_CAP) {
+        if (model_full(m) == T_TRUE) {
             if (st != T_LIST_FULL) {
                 bad += 1U;
             }
@@ -199,7 +228,7 @@ static t_u32 run_step(t_list_t *l, fuzz_model_t *m, t_u32 op, t_u32 arg, t_u32 v
             t_u32 idx = arg % m->len;
 
             st = t_list_insert_after(l, m->ord[idx], &val, &h);
-            if (m->len == (t_u32)FUZZ_CAP) {
+            if (model_full(m) == T_TRUE) {
                 if (st != T_LIST_FULL) {
                     bad += 1U;
                 }
@@ -281,6 +310,18 @@ static t_u32 run_step(t_list_t *l, fuzz_model_t *m, t_u32 op, t_u32 arg, t_u32 v
                 }
             }
         }
+    } else if (op == 8U) {
+        t_u32 s = l->free_head;
+
+        /* Test-only reach: the next slot to reuse has two generations left. */
+        if (s < (t_u32)FUZZ_CAP) {
+            t_u32 f = l->space->table[s / (t_u32)T_LIST_PER_PAGE].frame;
+            t_u32 k = s % (t_u32)T_LIST_PER_PAGE;
+
+            if ((f < (t_u32)T_LIST_PAGES) && (l->frames[f][k].meta < 4094U)) {
+                l->frames[f][k].meta = 4094U;
+            }
+        }
     } else {
         t_u32 sh = 0U;
 
@@ -318,12 +359,7 @@ t_u32 t_list_fuzz_model(t_u32 seed, t_u32 steps)
     t_u32 s;
     t_u32 bad = 0U;
 
-    m.len = 0U;
-    m.stale_len = 0U;
-    m.stale_pos = 0U;
-    if ((t_page_space_init(&sp, (t_u32)T_LIST_PAGES, tbl, (t_u32)T_LIST_PAGES, &T_PAGE_OPS_NONE)
-         != T_PAGE_OK)
-        || (t_list_init(&l, &sp) != T_LIST_OK)) {
+    if (start(&l, &sp, tbl, &m) == T_FALSE) {
         return 1U;
     }
     for (s = 0U; s < steps; ++s) {
@@ -332,7 +368,7 @@ t_u32 t_list_fuzz_model(t_u32 seed, t_u32 steps)
         t_u32 val;
 
         rng = t_wrap_add_u32(t_wrap_mul_u32(rng, (t_u32)1664525UL), (t_u32)1013904223UL);
-        op = (rng >> 16U) % 9U;
+        op = (rng >> 16U) % 10U;
         rng = t_wrap_add_u32(t_wrap_mul_u32(rng, (t_u32)1664525UL), (t_u32)1013904223UL);
         arg = rng >> 16U;
         rng = t_wrap_add_u32(t_wrap_mul_u32(rng, (t_u32)1664525UL), (t_u32)1013904223UL);
@@ -340,6 +376,9 @@ t_u32 t_list_fuzz_model(t_u32 seed, t_u32 steps)
         bad += run_step(&l, &m, op, arg, val);
         if ((s & 3U) == 0U) {
             bad += check_model(&l, tbl, &m);
+        }
+        if ((m.retired == (t_u32)FUZZ_CAP) && ((arg & 7U) == 0U)) {
+            bad += (start(&l, &sp, tbl, &m) == T_TRUE) ? 0U : 1U;
         }
     }
     bad += check_model(&l, tbl, &m);
@@ -355,23 +394,21 @@ t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
     size_t pos = 0U;
     t_u32 bad = 0U;
 
-    m.len = 0U;
-    m.stale_len = 0U;
-    m.stale_pos = 0U;
     if ((data == NULL) || (size == 0U)) {
         return 0;
     }
-    if ((t_page_space_init(&sp, (t_u32)T_LIST_PAGES, tbl, (t_u32)T_LIST_PAGES, &T_PAGE_OPS_NONE)
-         != T_PAGE_OK)
-        || (t_list_init(&l, &sp) != T_LIST_OK)) {
+    if (start(&l, &sp, tbl, &m) == T_FALSE) {
         return 0;
     }
     while ((pos + 3U) <= size) {
-        t_u32 op = ((t_u32)data[pos] & 0xFFU) % 9U;
+        t_u32 op = ((t_u32)data[pos] & 0xFFU) % 10U;
         t_u32 arg = (t_u32)data[pos + 1U] & 0xFFU;
         t_u32 val = (t_u32)data[pos + 2U] & 0xFFU;
 
         bad += run_step(&l, &m, op, arg, val);
+        if ((m.retired == (t_u32)FUZZ_CAP) && ((arg & 7U) == 0U)) {
+            bad += (start(&l, &sp, tbl, &m) == T_TRUE) ? 0U : 1U;
+        }
         pos += 3U;
     }
     bad += check_model(&l, tbl, &m);

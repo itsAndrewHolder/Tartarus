@@ -26,7 +26,8 @@ typedef struct t_diff_trace_s {
     t_i32 exit_code;
 } t_diff_trace_t;
 
-/* Structured trace comparison report with mismatch index and differing spans. */
+/* Structured trace comparison report with mismatch index and differing spans.
+ * The two event counts end with the first difference. */
 typedef struct t_diff_result_s {
     t_i32 status;
     t_i32 ref_exit;
@@ -58,6 +59,7 @@ t_i32 t_diff_count_events(const t_u8 *buf, t_u32 len, t_u32 *out_count);
 /*
  * Compare two T_DIFF spans byte-for-byte across two traces.
  * Returns T_TRUE if both spans are valid within their buffers and identical.
+ * A trace of length 0 may have a NULL buf, here and below.
  */
 t_bool t_diff_spans_equal(const t_diff_trace_t *a,
                           t_diff_span_t sa,

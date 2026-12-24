@@ -533,6 +533,34 @@ private:
 
 } // namespace
 
+bool isOrderedTAtomicCall(const clang::FunctionDecl *Callee, const clang::SourceManager &SM,
+                          const LintConfig &Cfg) {
+    AtomicKind kind;
+    AtomicOrder order;
+    if (!classifyTAtomicName(simpleName(Callee), kind, order) || kind == AtomicKind::Init ||
+        kind == AtomicKind::Other || order == AtomicOrder::Unknown) {
+        return false;
+    }
+    // The real operations stand in the header that defines the word itself.
+    const clang::RecordDecl *word =
+        Callee->getNumParams() > 0U
+            ? Callee->getParamDecl(0)->getType()->getPointeeType()->getAsRecordDecl()
+            : nullptr;
+    if (!word) {
+        return false;
+    }
+    const std::string home = SM.getFilename(SM.getExpansionLoc(word->getLocation())).str();
+    if (isPathInSlice(home, Cfg)) {
+        return false;
+    }
+    for (const clang::FunctionDecl *decl : Callee->redecls()) {
+        if (SM.getFilename(SM.getExpansionLoc(decl->getLocation())).str() != home) {
+            return false;
+        }
+    }
+    return true;
+}
+
 void reportRelaxedPublish(const AtomicsCrossTU &Cross, std::vector<LintDiagnostic> &Diags) {
     // A function in a header shared by two translation units is scanned twice.
     std::set<std::tuple<std::string, unsigned, unsigned, std::string>> seen;

@@ -3,33 +3,28 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_page_policy",
-  "locked_at": "2026-12-21T17:18:58Z",
-  "manifest_hash": "78c09002661bef2be36939e7337e2ce8c6379dc54061641f7553245e974eb609",
+  "locked_at": "2026-12-24T04:57:26Z",
+  "manifest_hash": "5c3e806aa676720a281dd0b99576dd0e468c50b19275c97b059577d6ace329f7",
   "header_file": "t_page_policy.h",
-  "header_hash": "04913252513682c698eba3f53449dfb762966991f16ef4df48e4d3065af46fc5",
+  "header_hash": "cd4a325535d03df86aaea184b72aa0532b98415e46e7f182d9b933240f995154",
   "test_hashes": {
-    "test_t_page_policy.c": "20b926e6418becc75884756521506290876cb8289fa049b49fab8512d9682114"
+    "test_t_page_policy.c": "f32531ce01e30850c63bde4191ce91b02df412a5ea650a681b1e038ae02c648e"
   },
   "formal_hashes": {
-    "formal_t_page_policy.c": "876ca93d9a6643ee1670a6f24cceb03102a7e57933702ce5eebd264090eecde4"
+    "formal_t_page_policy.c": "9cc9d4b72055ca842c781eb48d4b946c061bd17383cc7195edf908796bd7187a"
   },
   "bench_hashes": {
     "bench_t_page_policy.c": "27ce58bd31d26e8c9cd08fdf3184bf8aaafb1a28dc1280f72e346f52b333fed6"
   },
   "dep_locks": {
+    "t_atomic": "a9d7a780bd28ca669e0cfb426c0c17890924bc9cc362ecbf3b24c9d1553abee4",
     "t_f64": "db1a9b8cd07c9282a50392227549561460a1d68191bb92484e929eb0b6815189",
-    "t_os": "cf126445d92532b3372516328aaa0d8e1a7a0a3411975a01847a121d0be7ac8e",
+    "t_os": "a80078345b8fafdfab8da6241a9f193c3de92e8dfddd54735d21ced7c057a827",
     "t_page": "2c2cd88d5d4ab7557c8d0629ad2cc30c2501a4eda7ee11827bc03a2f62bd24f3",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "compliance": "portable",
   "memory": "paged",
-  "dep_refresh": {
-    "prev_lock_digest": "cae29511f91aa6604c79a906d9d6faeef327d445321fc2034f2cf5f3d3127355",
-    "moved": [
-      "t_os"
-    ]
-  },
-  "amendments_spent": 3,
-  "lock_digest": "2a0430589940c92c07c04faf59ec3bd8e4700e13a4d08be89f24efff366e7758"
+  "amendments_spent": 4,
+  "lock_digest": "53232019702e01d5e5ac91394cc49b15adf1753c9fa1263f10e2e1cd6c2e78b5"
 }

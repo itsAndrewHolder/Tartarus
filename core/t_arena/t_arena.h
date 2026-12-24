@@ -120,10 +120,11 @@ t_arena_status_t t_arena_add_chunk(t_arena_t *a, t_u8 *buf, t_u32 size);
 /*
  * Hand out n bytes aligned to T_ARENA_ALIGN_DEFAULT relative to the start
  * of its chunk. ERR_ARG when a or out is NULL, the arena is not initialised
- * (for example used > size or buf NULL) or n is 0; NOMEM when the block
- * (with its padding) fits neither in the current chunk nor in any later
- * one. On success *out points to the block, which lies inside one chunk;
- * its bytes are not cleared.
+ * (for example used > size, or buf NULL in a single-chunk arena) or n is 0;
+ * NOMEM when the block (with its padding) fits neither in the current chunk
+ * nor in any later one, and always in a chain that has no chunk yet. Every
+ * result but OK sets *out to NULL. On success *out points to the block,
+ * which lies inside one chunk; its bytes are not cleared.
  */
 t_arena_status_t t_arena_alloc(t_arena_t *a, t_u32 n, t_u8 **out);
 
@@ -143,7 +144,7 @@ t_arena_status_t t_arena_mark(const t_arena_t *a, t_arena_mark_t *m);
  * Give back every block allocated after mark m was taken: the current
  * chunk and its used count return to the marked ones. ERR_ARG when a is
  * NULL or not initialised, or when m is ahead of the current (chunk,
- * offset) position (a mark taken after an earlier rewind or reset that
+ * offset) position (a mark taken before an earlier rewind or reset that
  * already gave its blocks back), so a rewind can never revive space that
  * was handed out again. A mark carries no generation: one at or below the
  * current position is accepted even if it was taken before a reset, and

@@ -750,6 +750,80 @@ static void test_escape_over_limit(void)
     t_assert((r == TEST_FILL_WORD) && (dst[0] == TEST_FILL));
 }
 
+/* Overlap tests: where the source lies in the shared array, and its size. */
+enum {
+    TEST_LAP_LEN = 4,
+    TEST_LAP_AT = 12,
+    TEST_LAP_ROOM = 28
+};
+
+/* Two source bytes whose escaped length changes on the way: refused. */
+static void td_lap_refused(const t_u8 *src, t_u8 *dst, t_u32 cap)
+{
+    t_u32 r = TEST_FILL_WORD;
+
+    t_assert(t_json_escape_str(src, 2U, dst, cap, &r) == T_JSON_ERR_ARG);
+    t_assert(r == TEST_FILL_WORD);
+}
+
+/* Escape text (escaped length need) to offset d of the array that holds it:
+ * no byte outside [d, d + need) may change. */
+static void td_lap_at(const t_u8 *text, t_u32 need, t_u32 d)
+{
+    t_u8 room[TEST_LAP_ROOM];
+    t_u8 was[TEST_LAP_ROOM];
+    t_u32 r = TEST_FILL_WORD;
+    t_json_status_t st;
+    t_u32 i;
+
+    t_assert((d + need) <= TEST_LAP_ROOM);
+    for (i = 0U; i < TEST_LAP_ROOM; ++i) {
+        room[i] = TEST_FILL;
+    }
+    for (i = 0U; i < TEST_LAP_LEN; ++i) {
+        room[TEST_LAP_AT + i] = text[i];
+    }
+    for (i = 0U; i < TEST_LAP_ROOM; ++i) {
+        was[i] = room[i];
+    }
+    st = t_json_escape_str(&room[TEST_LAP_AT], TEST_LAP_LEN, &room[d], need, &r);
+    t_assert((st == T_JSON_OK) || (st == T_JSON_ERR_ARG));
+    t_assert(r == ((st == T_JSON_OK) ? need : TEST_FILL_WORD));
+    for (i = 0U; i < TEST_LAP_ROOM; ++i) {
+        if ((i < d) || (i >= (d + need))) {
+            t_assert(room[i] == was[i]);
+        }
+    }
+}
+
+static void test_escape_overlap(void)
+{
+    static const t_u8 grows[TEST_LAP_LEN] = { 0x22U, 0x61U, 0x61U, 0x61U };
+    static const t_u8 mixed[TEST_LAP_LEN] = { 0x22U, 0x01U, 0x61U, 0x5CU };
+    t_u8 more[3];
+    t_u8 fewer[4];
+    t_u32 d;
+
+    /* In place: the escape of the quote lands on the a, so 4 bytes are needed. */
+    more[0] = 0x22U;
+    more[1] = 0x61U;
+    more[2] = TEST_FILL;
+    td_lap_refused(more, more, 3U);
+    t_assert(more[2] == TEST_FILL);
+    /* One byte on: the a lands on the quote, so 2 bytes are needed. */
+    fewer[0] = 0x61U;
+    fewer[1] = 0x22U;
+    fewer[2] = TEST_FILL;
+    fewer[3] = TEST_FILL;
+    td_lap_refused(fewer, &fewer[1], 3U);
+    for (d = 0U; d <= (TEST_LAP_ROOM - 5U); ++d) {
+        td_lap_at(grows, 5U, d);
+    }
+    for (d = 0U; d <= (TEST_LAP_ROOM - 11U); ++d) {
+        td_lap_at(mixed, 11U, d);
+    }
+}
+
 /* The argument rows of the escaper's edge-case table. */
 static void td_escape_args(void)
 {
@@ -1156,6 +1230,38 @@ static void test_parse_args(void)
     tc_args_finished("[1}", T_JSON_ERR_INVAL);
 }
 
+/* A parse keeps its mode once a token was found; a refused call changes nothing. */
+static void test_parse_mode(void)
+{
+    t_json_tok_t toks[4];
+    t_json_parser_t p;
+    t_u32 n = TEST_FILL_WORD;
+
+    td_fill(toks, 4U);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    /* SAFETY: ASCII literals viewed as input bytes, here and below. */
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1", 2U, NULL, 0U, &n) == T_JSON_ERR_PART);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1,2]", 5U, toks, 4U, &n) == T_JSON_ERR_ARG);
+    t_assert((n == TEST_FILL_WORD) && (td_is_fill(&toks[0]) == T_TRUE));
+    t_assert(td_is_fill(&toks[1]) == T_TRUE);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1,2]", 5U, NULL, 0U, &n) == T_JSON_OK);
+    t_assert(n == 3U);
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1", 2U, toks, 4U, &n) == T_JSON_ERR_PART);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1,2]", 5U, NULL, 0U, &n) == T_JSON_ERR_ARG);
+    t_assert(t_json_parse(&p, (const t_u8 *)"[1,2]", 5U, toks, 4U, &n) == T_JSON_OK);
+    t_assert((n == 3U) && (toks[0].size == 2U) && (toks[2].parent == 0));
+    /* No token yet: either mode may go on. */
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, (const t_u8 *)" ", 1U, NULL, 0U, &n) == T_JSON_ERR_PART);
+    t_assert(t_json_parse(&p, (const t_u8 *)" [1]", 4U, toks, 4U, &n) == T_JSON_OK);
+    t_assert((n == 2U) && (toks[0].start == 1) && (toks[1].parent == 0));
+    t_assert(t_json_init(&p) == T_JSON_OK);
+    t_assert(t_json_parse(&p, (const t_u8 *)" ", 1U, toks, 4U, &n) == T_JSON_ERR_PART);
+    t_assert(t_json_parse(&p, (const t_u8 *)" [1]", 4U, NULL, 0U, &n) == T_JSON_OK);
+    t_assert(n == 2U);
+}
+
 /* Expected T_JSON_TBL_STRUCT class of byte b. */
 static t_u32 tc_struct(t_u32 b)
 {
@@ -1359,12 +1465,14 @@ int main(void)
     test_depth_64_ok();
     test_depth_65_fails();
     test_parse_args();
+    test_parse_mode();
     test_class_tables_match_predicates();
     test_escape_exact_fit();
     test_escape_one_short();
     test_escape_size_query();
     test_escape_control_chars();
     test_escape_over_limit();
+    test_escape_overlap();
     test_escape_rows();
     test_escape_roundtrip();
     return 0;

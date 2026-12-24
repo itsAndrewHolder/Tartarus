@@ -28,7 +28,7 @@
   "cbmc_unwind": 16,
   "unverified_boundary": "L5 checks file lifetime, mode and capacity against the t_os handle table and nondeterministic OS results for transfers up to three bytes. Startup, environment, clocks and console are checked by lane tests.",
   "max_retries": 10,
-  "max_amendments": 5,
+  "max_amendments": 7,
   "deps": [
     "../t_os"
   ],

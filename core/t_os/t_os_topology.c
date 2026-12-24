@@ -116,11 +116,11 @@ static t_os_status_t os_topology(const char *path, t_u32 path_len, t_u32 *mask, 
     t_os_status_t st;
     t_u32 i;
 
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
-    }
     if ((mask == NULL) || (words == 0U) || (words > (t_u32)T_OS_MASK_WORDS)) {
         return T_OS_BAD_ARG;
+    }
+    if (t_os_backend() != T_OS_BACKEND_POSIX) {
+        return T_OS_UNSUPPORTED;
     }
     for (i = 0U; i < words; ++i) {
         mask[i] = 0U;
@@ -189,8 +189,8 @@ t_os_status_t t_os_numa_node_cpus(t_u32 node, t_u32 *mask_words, t_u32 n_words)
     t_u32 div = 1000U;
     t_u32 i;
 
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        return T_OS_UNSUPPORTED;
+    if ((mask_words == NULL) || (n_words == 0U) || (n_words > (t_u32)T_OS_MASK_WORDS)) {
+        return T_OS_BAD_ARG;
     }
     if (node >= (32U * (t_u32)T_OS_MASK_WORDS)) {
         return T_OS_ERR_RANGE;

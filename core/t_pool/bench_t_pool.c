@@ -7,7 +7,8 @@
  * Pool throughput (CP 7.5): each iteration fills the 32-slot reference
  * pool, copies every record out, writes every record back and frees every
  * handle (128 operations, all page pins hits after the first iteration).
- * "bytes" counts operations.
+ * "bytes" counts operations. A slot serves 4,095 allocations and then
+ * retires, so one run of the work stays below that.
  */
 
 /* Slots in the reference instance. */
@@ -55,7 +56,7 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config config = {
-        &bench_work, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
+        &bench_work, (t_u32)4000UL, (t_u32)4U, (t_u32)(4000UL * (t_u32)BENCH_OPS)
     };
     t_bench_result result;
 

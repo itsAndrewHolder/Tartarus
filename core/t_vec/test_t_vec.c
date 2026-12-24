@@ -8,8 +8,9 @@
  * FULL with nothing reallocated, LIFO pop to EMPTY, get and set by value
  * and RANGE, pins and unpin, clear and reserve, iteration and its
  * invalidation by push, pop and clear (not by set), the pin limit and the
- * epoch limit, the space deciding the capacity, and a small worklist walk
- * that replaces a recursive tree walk. Vectors are automatic, as in
+ * epoch limit, the space deciding the capacity, a small worklist walk
+ * that replaces a recursive tree walk, and the shared calls without a
+ * container. Vectors are automatic, as in
  * test_t_pool.c (clang 20's TypeSanitizer misreads writes into array
  * members of static structs). Every checked value is also traced so
  * L4-diff-exec compares the lanes.
@@ -342,7 +343,7 @@ static void test_iter(void)
     u32_is("i_pins", pins(table), 0U);
 }
 
-/* A page at the pin limit makes every access PAGE_FAULT and changes nothing. */
+/* A page at the pin limit makes every access PAGE_FAULT; the vector stays as it is. */
 static void test_pin_limit(void)
 {
     t_vec_t v;
@@ -485,6 +486,33 @@ static void test_worklist(void)
     u32_is("w_pins", pins(table), 0U);
 }
 
+/* The shared calls give a NULL container the plain calls' answers. */
+static void test_shared_null(void)
+{
+    t_page_space_t sp;
+    t_page_entry_t table[T_VEC_PAGES];
+    t_vec_t plain;
+    t_vec_iter_t it;
+    t_u32 x = 7U;
+
+    status_is("n_ok", start(&plain, &sp, table), 0U);
+    status_is("n_it", t_vec_iter_begin(&plain, &it), 0U);
+    status_is("n_in", t_vec_shared_init(NULL, &sp), 8U);
+    status_is("n_pu", t_vec_shared_push(NULL, &x), 8U);
+    status_is("n_po", t_vec_shared_pop(NULL, &x), 8U);
+    status_is("n_ge", t_vec_shared_get(NULL, 0U, &x), 8U);
+    status_is("n_se", t_vec_shared_set(NULL, 0U, &x), 8U);
+    status_is("n_cl", t_vec_shared_clear(NULL), 8U);
+    status_is("n_re", t_vec_shared_reserve(NULL, 1U), 8U);
+    status_is("n_ib", t_vec_shared_iter_begin(NULL, &it), 8U);
+    status_is("n_ix", t_vec_shared_iter_next(NULL, &it, &x), 8U);
+    u32_is("n_le", t_vec_shared_len(NULL), 0U);
+    u32_is("n_ca", t_vec_shared_cap(NULL), 0U);
+    u32_is("n_en", (t_vec_shared_enter(NULL) == NULL) ? 1U : 0U, 1U);
+    u32_is("n_lv", (t_u32)t_vec_shared_leave(NULL), 1U);
+    u32_is("n_x", x, 7U);
+}
+
 int main(void)
 {
     test_bad_args();
@@ -498,5 +526,6 @@ int main(void)
     test_epoch_limit();
     test_space_shapes();
     test_worklist();
+    test_shared_null();
     return 0;
 }

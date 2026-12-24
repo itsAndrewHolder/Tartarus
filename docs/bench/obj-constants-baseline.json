@@ -63,7 +63,7 @@
       }
     }
   },
-  "text_size_form": "CP 8.21c (Andrew 2026-12-17, 'Extend the split'): slice code only, as in docs/bench/assert-baseline.json. Each row is the core's linked .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly) on the same lane. Converted from the CP 5.12a whole-binary sizes by subtracting runtime_text_at_conversion (measured at bd01253c42f7, the same figures as the assert baseline), so every verdict at that commit is unchanged. The runtime's own size is held by docs/runtime-size-budget.json.",
+  "text_size_form": "CP 8.21c (Andrew 2026-12-17, 'Extend the split'): slice code only, as in docs/bench/assert-baseline.json. Each row is the core's linked .text minus the runtime-only probe's (testdata/site_assert_bench/t_rtonly) on the same lane. Converted from the CP 5.12a whole-binary sizes by subtracting runtime_text_at_conversion (measured at bd01253c42f7, the same figures as the assert baseline), so every verdict at that commit is unchanged. The runtime's own size is held by docs/runtime-size-budget.json. Since CP 9.13j only examples/ringbuf has rows: a core's own size is in docs/core-size.json, and TestConstantsCostNothingE2E checks for every core that no named constant is read from memory.",
   "runtime_text_at_conversion": {
     "dos16": 5356,
     "leon3-bare": 12976,
@@ -75,73 +75,24 @@
   },
   "text_size": {
     "dos16": {
-      "t_cscan": 6699,
-      "t_diff": 3591,
-      "t_json": 16597,
-      "t_lock": 23095,
-      "t_pcheck": 9125,
-      "t_rtmath": 24548,
-      "t_sha256": 13284,
       "ringbuf": 1774
     },
     "leon3-bare": {
-      "t_cscan": 8252,
-      "t_diff": 3284,
-      "t_json": 14964,
-      "t_lock": 18856,
-      "t_pcheck": 8420,
-      "t_rtmath": 5296,
-      "t_sha256": 13272,
       "ringbuf": 2152
     },
     "win-llp64-clang-cl": {
-      "t_cscan": 10256,
-      "t_diff": 2448,
-      "t_json": 9008,
-      "t_lock": 6784,
-      "t_pcheck": 7408,
-      "t_rtmath": 2976,
-      "t_sha256": 9776,
       "ringbuf": 1168
     },
     "win-llp64-mingw": {
-      "t_cscan": 10016,
-      "t_diff": 3568,
-      "t_json": 18576,
-      "t_lock": 9056,
-      "t_pcheck": 9920,
-      "t_rtmath": 6400,
-      "t_sha256": 15248,
       "ringbuf": 1952
     },
     "x86_64-clang": {
-      "t_cscan": 23976,
-      "t_diff": 3784,
-      "t_json": 15480,
-      "t_lock": 20152,
-      "t_pcheck": 9448,
-      "t_rtmath": 6076,
-      "t_sha256": 12440,
       "ringbuf": 2984
     },
     "x86_64-gcc": {
-      "t_cscan": 9108,
-      "t_diff": 3796,
-      "t_json": 15892,
-      "t_lock": 18452,
-      "t_pcheck": 8532,
-      "t_rtmath": 5756,
-      "t_sha256": 12884,
       "ringbuf": 2772
     },
     "x86_64-musl": {
-      "t_cscan": 9044,
-      "t_diff": 3732,
-      "t_json": 15828,
-      "t_lock": 18388,
-      "t_pcheck": 8468,
-      "t_rtmath": 5756,
-      "t_sha256": 12820,
       "ringbuf": 2708
     }
   },

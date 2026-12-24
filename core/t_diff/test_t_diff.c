@@ -147,10 +147,46 @@ static void test_arg_error_initializes_result(void)
     t_assert(res.mismatch_index == (t_u32)0U);
 }
 
+/* CP 9.13j: a trace without bytes needs no buffer, in every function. */
+static void test_empty_traces(void)
+{
+    t_diff_trace_t none;
+    t_diff_trace_t empty;
+    t_diff_trace_t bad;
+    t_diff_span_t sp;
+    t_diff_result_t res;
+    t_u8 byte[1];
+    t_u32 count = (t_u32)9U;
+
+    byte[0] = (t_u8)0U;
+    none.buf = NULL;
+    none.len = (t_u32)0U;
+    none.exit_code = (t_i32)0;
+    empty = none;
+    empty.buf = byte;
+    bad = none;
+    bad.len = (t_u32)1U;
+    sp.offset = (t_u32)0U;
+    sp.len = (t_u32)0U;
+    t_assert(t_diff_count_events(NULL, (t_u32)0U, &count) == (t_i32)T_DIFF_OK);
+    t_assert(count == (t_u32)0U);
+    t_assert(t_diff_compare_traces(&none, &empty, &res) == (t_i32)T_DIFF_OK);
+    t_assert(t_diff_spans_equal(&empty, sp, &empty, sp) == T_TRUE);
+    t_assert(t_diff_spans_equal(&none, sp, &none, sp) == T_TRUE);
+    t_assert(t_diff_spans_equal(&none, sp, &empty, sp) == T_TRUE);
+    t_assert(t_diff_spans_equal(&empty, sp, &none, sp) == T_TRUE);
+    t_assert(t_diff_spans_equal(&bad, sp, &empty, sp) == T_FALSE);
+    t_assert(t_diff_spans_equal(&empty, sp, &bad, sp) == T_FALSE);
+    sp.offset = (t_u32)1U;
+    t_assert(t_diff_spans_equal(&none, sp, &none, sp) == T_FALSE);
+    t_emit_u32("diff_empty", count);
+}
+
 int main(void)
 {
     test_next_and_count();
     test_compare_and_errors();
     test_arg_error_initializes_result();
+    test_empty_traces();
     return 0;
 }

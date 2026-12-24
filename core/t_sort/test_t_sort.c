@@ -56,6 +56,7 @@ static void test_args(void)
 {
     t_sort_key_t key = { 0U, T_SORT_BYTES, 0U, T_SORT_ASC };
     t_u8 a[2] = { 1U, 0U };
+    t_u8 spare = 0U;
     t_u32 pos = 1U;
 
     t_assert(!t_sort_records(a, 1U, 2U, key, NULL, 0U));
@@ -68,6 +69,31 @@ static void test_args(void)
     t_assert(t_sort_search(NULL, 0U, 2U, key, a, &pos));
     t_assert(pos == 0U);
     key.offset = 1U;
+    t_assert(!t_sort_records(a, 1U, 2U, key, NULL, 0U));
+    /* The rest of the header's list: offset at the end, size 0, a key wider
+     * than the record, and scratch only when there is something to merge. */
+    key.offset = 2U;
+    t_assert(!t_sort_records(a, 1U, 2U, key, NULL, 0U));
+    key.offset = 0U;
+    t_assert(!t_sort_records(a, 1U, 0U, key, NULL, 0U));
+    t_assert(!t_sort_is_sorted(a, 1U, 0U, key));
+    pos = 9U;
+    t_assert(!t_sort_search(a, 1U, 0U, key, a, &pos));
+    t_assert(pos == 9U);
+    t_assert(t_sort_records(a, 1U, 2U, key, a, 0U));
+    key.width = 1U;
+    t_assert(!t_sort_records(a, 2U, 1U, key, &spare, 0U));
+    t_assert((a[0] == 1U) && (a[1] == 0U));
+    t_assert(t_sort_records(a, 2U, 1U, key, &spare, 1U));
+    t_assert((a[0] == 0U) && (a[1] == 1U));
+    key.kind = T_SORT_U16;
+    t_assert(!t_sort_records(a, 2U, 1U, key, NULL, 0U));
+    t_assert(t_sort_records(a, 1U, 2U, key, NULL, 0U));
+    key.kind = T_SORT_U32;
+    t_assert(!t_sort_records(a, 1U, 2U, key, NULL, 0U));
+    key.kind = T_SORT_I32;
+    t_assert(!t_sort_records(a, 1U, 2U, key, NULL, 0U));
+    key.kind = T_SORT_U64;
     t_assert(!t_sort_records(a, 1U, 2U, key, NULL, 0U));
 }
 
@@ -88,6 +114,11 @@ static void test_perm(void)
     t_assert(t_sort_perm_u64(w, p, 3U));
     t_assert((p[0] == 2U) && (p[1] == 0U) && (p[2] == 1U));
     t_assert(!t_sort_perm_u32(NULL, p, 3U));
+    t_assert(!t_sort_perm_i32(NULL, p, 3U));
+    t_assert(!t_sort_perm_u64(NULL, p, 3U));
+    t_assert(!t_sort_perm_u32(u, NULL, 3U));
+    t_assert(t_sort_perm_u32(NULL, NULL, 0U));
+    t_assert((p[0] == 2U) && (p[1] == 0U) && (p[2] == 1U));
     t_emit_u32("perm_last", p[2]);
 }
 

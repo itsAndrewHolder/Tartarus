@@ -20,15 +20,18 @@
  *          kernel thunks and handler bodies only (CP 7.15); the FP
  *          environment generated register reads and writes (CP 7.16).
  *          Sockets use generated kernel thunks only (CP 7.17: Tier 0
- *          includes no socket header); poll and fcntl the probe's choice.
+ *          includes no socket header), and so does poll; fcntl is the
+ *          probe's choice.
  *   uart   bare guest lanes (DOS COM1, LEON3 APBUART): write to
  *          T_OS_STDOUT or T_OS_STDERR goes to the lane console; open,
- *          read, seek and the temporary file are T_OS_UNSUPPORTED.
+ *          read, pipe and the temporary file are T_OS_UNSUPPORTED, so
+ *          there is never a handle to seek.
  *          Both clocks read the lane counter; sleep, wait/notify and the
  *          signal, FP environment, socket and poll calls are
  *          T_OS_UNSUPPORTED (t_os_flag_take and the address calls work).
- *   none   lanes with no backend yet: every call is T_OS_UNSUPPORTED and
- *          the halt ends in the lane's trap.
+ *   none   lanes with no backend yet: a call that needs the OS is
+ *          T_OS_UNSUPPORTED once its arguments pass, clocks and console
+ *          included, and the halt ends in the lane's trap.
  *
  * State. All state is in a caller-owned t_os_t (no hidden globals), set
  * up by t_os_init before file I/O. One t_os_t serves one thread. Clocks,
@@ -44,7 +47,11 @@
  * t_os_sock_accept: at most T_OS_OPEN_MAX at once,
  * each naming one table slot and that slot's generation, so a closed
  * handle stays invalid even after its slot is reused (T_OS_ERR_BADF, the
- * backend is not called). A handle is closed exactly once: t_os_close
+ * backend is not called), until 2^28 - 1 (268,435,455) further opens of
+ * that one slot: the last of them gives the old value out again. An open
+ * takes the lowest free slot, so a program with one file open at a time
+ * uses the same slot every time. A handle also ends with its state
+ * (t_os_init). A handle is closed exactly once: t_os_close
  * releases the slot whatever the backend reports. Every handle a program
  * opens is closed before it ends (Dir 4.13; CP 8.21a): t_os_fini reports
  * any still open, and t_os_halt prints "T_OS_LEAK:<n>" when it has to
@@ -52,7 +59,8 @@
  *
  * Operations report status and write results through out pointers (Q29).
  * Argument, handle, mode and table-capacity checks precede backend calls.
- * Each operation documents the state of its output on failure.
+ * A failed call leaves its outputs as they were, except where its own
+ * comment says otherwise.
  */
 
 /* Status codes. */
@@ -140,7 +148,13 @@ typedef struct t_os_s {
     t_u32 seq;
 } t_os_t;
 
-/* Set up os with every file slot closed. ERR_ARG: NULL os. */
+/*
+ * Set up os with every file slot closed. os may hold anything before, so
+ * init reads none of it: it cannot close or report a handle that is still
+ * open (t_os_fini does), and the generations start again. Every handle from
+ * before is void, and the next opens give the same values out again: drop
+ * them all. ERR_ARG: NULL os.
+ */
 t_os_status_t t_os_init(t_os_t *os);
 
 /* The lane's backend; tests use it to pick their expectations. */
@@ -182,17 +196,24 @@ t_os_status_t t_os_pipe(t_os_t *os, t_os_fd_t *rd, t_os_fd_t *wr);
 
 /*
  * Read at most n bytes into buf[0 .. n-1] with one backend call; *done is
- * the count read, 0 .. n (0 with T_OS_OK at end of file, a short count
- * near it; n == 0 is OK without a backend call). ERR_ARG: NULL os or
- * done, or NULL buf with n > 0. ERR_BADF: fd is not open. ERR_MODE: fd was
- * not opened for reading.
+ * the count read, 0 .. n, and 0 on failure. With n > 0, OK and a count of 0
+ * is the end of the file or stream (from a UDP socket: an empty datagram). A
+ * short count is not the end: a file gives its rest, a pipe, TCP socket or
+ * terminal what it has, and one call reads at most 2^30 bytes, so call again.
+ * A UDP socket gives one datagram a call and drops what is beyond n. n == 0 is OK without a backend
+ * call. ERR_ARG: NULL os or done, or NULL buf with n > 0. ERR_BADF: fd is
+ * not open. ERR_MODE: fd was not opened for reading. ERR_IO: the OS refused,
+ * a signal interrupted the call, or a nonblocking socket would wait.
+ * UNSUPPORTED: uart and none.
  */
 t_os_status_t t_os_read(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n, t_u32 *done);
 
 /*
  * Write at most n bytes of buf[0 .. n-1] with one backend call; *done is
  * the count written, 0 .. n; call again with the rest when it is short.
- * Errors as for t_os_read (ERR_MODE: not opened for writing).
+ * Errors as for t_os_read (ERR_MODE: not opened for writing; UNSUPPORTED:
+ * only none). On a socket whose connection is over it is ERR_IO and raises no
+ * signal; for a pipe see t_os_pipe.
  */
 t_os_status_t t_os_write(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 n, t_u32 *done);
 
@@ -242,9 +263,11 @@ t_u32 t_os_open_count(const t_os_t *os);
 
 /*
  * Finish os: close every open handle, then leave os finished, so that
- * every later open of os is ERR_ARG until t_os_init runs again (the
- * standard handles still work). ERR_LEAK: a handle was still open (it is
- * closed all the same). ERR_ARG: NULL os.
+ * every later t_os_open, _temp_open, _pipe and _sock_open of os is ERR_ARG
+ * until t_os_init runs again, which
+ * voids every handle from before (the standard handles still work).
+ * ERR_LEAK: a handle was still open (it is closed all the same). ERR_ARG:
+ * NULL os.
  */
 t_os_status_t t_os_fini(t_os_t *os);
 
@@ -278,7 +301,7 @@ t_os_status_t t_os_wait(const volatile t_u32 *word, t_u32 expected, t_u64 timeou
 
 /* Wake up to count waiters on word. On OK, *n is the number woken.
  * A non-NULL *n is zero on failure. NULL arguments are ERR_ARG and
- * a count above the kernel's signed limit is ERR_RANGE. */
+ * a count above 2^31 - 1 is ERR_RANGE, on every backend. */
 t_os_status_t t_os_notify(const volatile t_u32 *word, t_u32 count, t_u32 *n);
 
 /*
@@ -300,10 +323,12 @@ typedef enum t_os_signal_e {
 /* Watch sig (INT .. ALRM): from now on its arrival only stores 1 into
  * *flag, a caller-owned word that must outlive the watch. Replaces an
  * earlier watch or ignore of sig. A blocking call a watched signal
- * interrupts fails (ERR_IO for I/O, INTR for sleep and wait), so poll the
- * flags after a failure. ERR_ARG: PIPE, an unknown sig or NULL flag.
- * ERR_IO: the OS refused (the earlier action stays). UNSUPPORTED: the
- * backend has no signals (uart, none). */
+ * interrupts fails (ERR_IO for t_os_open, t_os_read and t_os_write, INTR
+ * for t_os_sleep, t_os_wait, t_os_poll and the socket calls), or is OK with
+ * a short count when a part had moved, so poll the flags after both.
+ * ERR_ARG: PIPE, an unknown sig or NULL flag. ERR_IO: the OS refused (the
+ * earlier action stays). UNSUPPORTED: the backend has no signals (uart,
+ * none). */
 t_os_status_t t_os_signal_watch(t_os_signal_t sig, volatile t_u32 *flag);
 
 /* Restore the default action of sig (any of the seven) and forget its
@@ -317,9 +342,10 @@ t_os_status_t t_os_signal_unwatch(t_os_signal_t sig);
 t_os_status_t t_os_signal_ignore(t_os_signal_t sig);
 
 /* Send sig (any of the seven) to this process, for tests. A watched or
- * ignored signal is handled before t_os_raise returns, so its flag is
- * already set; under the default action the process ends. Errors as for
- * t_os_signal_unwatch. */
+ * ignored signal is handled before t_os_raise returns when no other thread
+ * runs, so its flag is already set; with more threads another one may take
+ * it a moment later. Under the default action the process ends. Errors as
+ * for t_os_signal_unwatch. */
 t_os_status_t t_os_raise(t_os_signal_t sig);
 
 /* Take *flag: *was_set is T_TRUE when it was set (not 0), and it is 0
@@ -388,11 +414,13 @@ t_os_status_t t_os_fp_ftz_set(t_bool on);
  * socket with ERR_MODE. Sockets start blocking. Statuses beyond the ones
  * named: WOULDBLOCK (a nonblocking call would wait; for connect, the
  * connection is under way: poll for T_OS_POLL_OUT, then t_os_sock_error),
- * CONNREFUSED, PIPE (sending after the connection was shut down for
- * writing or closed by the peer; no signal is raised), ADDRINUSE, INTR (a
+ * CONNREFUSED, BROKEN_PIPE (sending after the connection was shut down for
+ * writing, or once the system knows that the peer is gone, which the first
+ * send after that may not; no signal is raised), ADDRINUSE, INTR (a
  * watched signal interrupted the call) and ERR_IO (any other refusal).
- * uart and none: every socket and poll call is UNSUPPORTED after its
- * argument checks.
+ * uart and none: t_os_sock_open and t_os_poll are UNSUPPORTED after their
+ * argument checks; so there is no socket, and a call that takes one refuses
+ * its handle.
  */
 typedef enum t_os_family_e {
     T_OS_INET4 = 4,
@@ -505,14 +533,15 @@ t_os_status_t t_os_sock_connect(const t_os_t *os, t_os_fd_t fd, const t_os_addr_
 /* Send at most n bytes of buf[0 .. n-1] with one OS call, to *to (UDP;
  * NULL: the connected peer); *done is the count sent (only OK sets it, to
  * 0 otherwise). ERR_ARG: NULL os or done, NULL buf with n > 0, or *to of
- * no known family. WOULDBLOCK, PIPE, CONNREFUSED (an earlier UDP datagram
+ * no known family. WOULDBLOCK, BROKEN_PIPE, CONNREFUSED (an earlier UDP datagram
  * was refused) as above. */
 t_os_status_t t_os_sock_send(const t_os_t *os, t_os_fd_t fd, const t_u8 *buf, t_u32 n,
                              const t_os_addr_t *to, t_u32 *done);
 
 /* Receive at most n bytes into buf[0 .. n-1] with one OS call; *done is
- * the count (0 with OK: TCP's peer shut down sending), *from (when not
- * NULL) the sender; only OK changes *from, and *done is 0 otherwise.
+ * the count (0 with OK and n > 0: TCP's peer shut down sending, or an empty
+ * datagram), *from (when not NULL) the sender, 0.0.0.0:0 on a TCP socket;
+ * only OK changes *from, and *done is 0 otherwise.
  * ERR_ARG: NULL os or done, or NULL buf with n > 0. WOULDBLOCK,
  * CONNREFUSED as above. A UDP datagram longer than n is cut to n. */
 t_os_status_t t_os_sock_recv(const t_os_t *os, t_os_fd_t fd, t_u8 *buf, t_u32 n,
@@ -556,8 +585,10 @@ typedef struct t_os_pollfd_s {
  * and *ready counts the entries whose revents is not 0 (0: the time ran
  * out). ERR_ARG: NULL os or ready, NULL set with n > 0, n above
  * T_OS_POLL_MAX or events with a bit other than IN and OUT. ERR_BADF: an
- * entry's handle is not open. ERR_IO: the OS refused or a signal
- * interrupted the wait. *ready is 0 and every revents 0 on failure.
+ * entry's handle is not open. INTR: a signal interrupted the wait. ERR_IO:
+ * the OS refused. UNSUPPORTED: uart and none. On failure *ready is 0, and
+ * every revents of set[0 .. n-1] is 0 unless n is above T_OS_POLL_MAX: such
+ * an n is never used to reach memory, so set is then not touched.
  */
 t_os_status_t t_os_poll(const t_os_t *os, t_os_pollfd_t *set, t_u32 n, t_u64 timeout_ns,
                         t_u32 *ready);
@@ -605,7 +636,8 @@ t_os_status_t t_os_affinity_set(const t_u32 *mask_words, t_u32 n_words);
 t_os_status_t t_os_affinity_get(t_u32 *mask_words, t_u32 n_words);
 /* Return the number of online NUMA nodes. */
 t_os_status_t t_os_numa_node_count(t_u32 *n);
-/* Read one online node's CPUs. IDs >= 1024 return ERR_RANGE; offline return BAD_ARG. */
+/* Read one online node's CPUs. IDs >= 1024 return ERR_RANGE; offline return BAD_ARG;
+ * a node without CPUs returns ERR_IO. */
 t_os_status_t t_os_numa_node_cpus(t_u32 node, t_u32 *mask_words, t_u32 n_words);
 
 #endif /* T_OS_H */

@@ -4,9 +4,10 @@
 /*
  * Unit and cross-lane differential tests for core/t_list (CP 7.24).
  * Exercises all 25 exported functions, all 9 status codes, LRU capacity-8
- * 100-access sequence, stale/null handle rejections, generation wrap
- * 4095 -> 1, short-space FULL, foreign-frame PAGE_FAULT, EPOCH_LIMIT, and
- * mid-operation undo rollback on PAGE_FAULT. Uses automatic t_list_t objects
+ * 100-access sequence, stale/null handle rejections, a slot that retires at
+ * generation 4095 and a list used up that way, short-space FULL,
+ * foreign-frame PAGE_FAULT, EPOCH_LIMIT, mid-operation undo rollback on
+ * PAGE_FAULT, and the undo a stale handle still replays. Uses automatic t_list_t objects
  * inside tests (with static tables) so clang 20 TypeSanitizer stays clean
  * and every function frame stays well below 2048 bytes.
  */
@@ -52,9 +53,9 @@ static void test_handles(void)
     u32_is("h_null_g0", t_list_handle_pack(0U, 0U), 0U);
     u32_is("h_null_hi", t_list_handle_pack((t_u32)0x100000UL, 1U), 0U);
     u32_is("h_null_gm", t_list_handle_pack(0U, (t_u32)T_LIST_GEN_MAX + 1U), 0U);
-    u32_is("h_gn_0", t_list_gen_next(0U), 1U);
+    u32_is("h_gn_0", t_list_gen_next(0U), 0U);
     u32_is("h_gn_1", t_list_gen_next(1U), 2U);
-    u32_is("h_gn_wrap", t_list_gen_next((t_u32)T_LIST_GEN_MAX), 1U);
+    u32_is("h_gn_max", t_list_gen_next((t_u32)T_LIST_GEN_MAX), 0U);
 }
 
 static void test_bad_args(void)
@@ -283,7 +284,7 @@ static void test_fill_stale_and_lru(void)
     u32_is("lru_len", t_list_len(&list), 8U);
 }
 
-static void test_iter_wrap_and_faults(void)
+static void test_iter_retire_and_faults(void)
 {
     static t_page_space_t sp;
     static t_page_entry_t tbl[3];
@@ -314,7 +315,7 @@ static void test_iter_wrap_and_faults(void)
     status_is("i_mtf", t_list_move_to_front(&l, h1), T_LIST_OK);
     status_is("i_inv", t_list_iter_next(&l, &it, &got), T_LIST_ITER_INVALIDATED);
 
-    /* Generation wrap 4094 -> 4095 -> 1 (never 0). */
+    /* Generations 4094 and 4095, then the slot retires and the next one is used. */
     t_assert((start_list(&l, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
     t_assert((t_list_push_back(&l, &v, &h0) == T_LIST_OK) ? T_TRUE : T_FALSE);
     t_assert((t_list_remove(&l, h0) == T_LIST_OK) ? T_TRUE : T_FALSE);
@@ -327,6 +328,12 @@ static void test_iter_wrap_and_faults(void)
     t_assert((t_list_remove(&l, h1) == T_LIST_OK) ? T_TRUE : T_FALSE);
     t_assert((t_list_push_back(&l, &v, &h2) == T_LIST_OK) ? T_TRUE : T_FALSE);
     u32_is("w_g3", t_list_handle_gen(h2), 1U);
+    u32_is("w_s3", t_list_handle_slot(h2), 1U);
+    u32_is("w_word", l.frames[tbl[0].frame][0].meta, 0U);
+    bool_is("w_old", t_list_is_live(&l, t_list_handle_pack(0U, 1U)), T_FALSE);
+    bool_is("w_last", t_list_is_live(&l, h1), T_FALSE);
+    status_is("w_orem", t_list_remove(&l, t_list_handle_pack(0U, 1U)), T_LIST_STALE);
+    u32_is("w_len", t_list_len(&l), 1U);
 
     /* EPOCH_LIMIT on push/pop/remove/move_to_front. */
     t_assert((t_list_push_back(&l, &v, &h1) == T_LIST_OK) ? T_TRUE : T_FALSE);
@@ -382,12 +389,106 @@ static void test_iter_wrap_and_faults(void)
     u32_is("s_ff_p0", tbl[0].pins, 0U);
 }
 
+/*
+ * Every slot but one freed at its last generation: nothing can be inserted,
+ * though one node is live. With that one retired too, the list is empty and
+ * still FULL, until init starts anew.
+ */
+static void test_used_up(void)
+{
+    static t_page_space_t sp;
+    static t_page_entry_t tbl[T_LIST_PAGES];
+    t_list_t l;
+    t_u32 cap = total_slots();
+    t_u32 h = 0U;
+    t_u32 v = 3U;
+    t_u32 k;
+
+    t_assert((start_list(&l, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    for (k = 0U; k < cap; ++k) {
+        t_assert((t_list_push_front(&l, &v, &h) == T_LIST_OK) ? T_TRUE : T_FALSE);
+        /* Test-only reach: the only live node, first and last, is at generation 4095. */
+        l.frames[tbl[k / (t_u32)T_LIST_PER_PAGE].frame][k % (t_u32)T_LIST_PER_PAGE].meta =
+            (t_u32)0x1FFFUL;
+        l.head = t_list_handle_pack(k, (t_u32)T_LIST_GEN_MAX);
+        l.tail = l.head;
+        if ((k + 1U) < cap) {
+            t_assert((t_list_pop_back(&l, &v) == T_LIST_OK) ? T_TRUE : T_FALSE);
+        }
+    }
+    h = 77U;
+    status_is("z_ins", t_list_insert_after(&l, t_list_first(&l), &v, &h), T_LIST_FULL);
+    status_is("z_pf", t_list_push_front(&l, &v, &h), T_LIST_FULL);
+    u32_is("z_len", t_list_len(&l), 1U);
+    status_is("z_rem", t_list_remove(&l, t_list_first(&l)), T_LIST_OK);
+    status_is("z_pf0", t_list_push_front(&l, &v, &h), T_LIST_FULL);
+    status_is("z_pb0", t_list_push_back(&l, &v, &h), T_LIST_FULL);
+    u32_is("z_h", h, 77U);
+    u32_is("z_len0", t_list_len(&l), 0U);
+    status_is("z_re", start_list(&l, &sp, tbl), T_LIST_OK);
+    status_is("z_new", t_list_push_back(&l, &v, &h), T_LIST_OK);
+    u32_is("z_hn", h, t_list_handle_pack(0U, 1U));
+}
+
+/*
+ * A pending undo and a stale handle: a null handle leaves the undo alone, a
+ * stale handle of a used slot replays it first and answers PAGE_FAULT while
+ * the page cannot be pinned, STALE afterwards. No node changes.
+ */
+static void test_pending_undo(void)
+{
+    static t_page_space_t sp;
+    static t_page_entry_t tbl[T_LIST_PAGES];
+    t_list_t l;
+    t_u32 old = 0U;
+    t_u32 h = 0U;
+    t_u32 out = 55U;
+    t_u32 v = 4U;
+    t_u32 op;
+
+    t_assert((start_list(&l, &sp, tbl) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_list_push_back(&l, &v, &h) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_list_push_back(&l, &v, &old) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_list_remove(&l, old) == T_LIST_OK) ? T_TRUE : T_FALSE);
+    for (op = 0U; op < 3U; ++op) {
+        t_list_status_t want = T_LIST_PAGE_FAULT;
+        t_u32 pass;
+
+        /* Test-only reach: one link to restore, and its page at the pin limit. */
+        l.undo_slot[0] = t_list_handle_slot(h);
+        l.undo_val[0] = 0U;
+        l.undo_kind[0] = 0U;
+        l.undo_len = 1U;
+        tbl[0].pins = (t_u32)T_PAGE_PIN_MAX;
+        for (pass = 0U; pass < 2U; ++pass) {
+            if (op == 0U) {
+                status_is("n_nul", t_list_insert_after(&l, 0U, &v, &out), T_LIST_STALE);
+                status_is("n_ins", t_list_insert_after(&l, old, &v, &out), want);
+            } else if (op == 1U) {
+                status_is("n_nul", t_list_remove(&l, 0U), T_LIST_STALE);
+                status_is("n_rem", t_list_remove(&l, old), want);
+            } else {
+                status_is("n_nul", t_list_move_to_front(&l, 0U), T_LIST_STALE);
+                status_is("n_mtf", t_list_move_to_front(&l, old), want);
+            }
+            u32_is("n_und", l.undo_len, 1U - pass);
+            tbl[0].pins = 0U;
+            want = T_LIST_STALE;
+        }
+    }
+    u32_is("n_out", out, 55U);
+    u32_is("n_len", t_list_len(&l), 1U);
+    u32_is("n_first", t_list_first(&l), h);
+}
+
 int main(void)
 {
     test_handles();
     test_bad_args();
     test_ops_and_records();
     test_fill_stale_and_lru();
-    test_iter_wrap_and_faults();
+    test_iter_retire_and_faults();
+    test_used_up();
+    test_pending_undo();
     return 0;
 }

@@ -14,7 +14,7 @@
  * Vector of t_u32 elements over a resident page space (CP 7.6; Q21, Q22,
  * Q39b). Element i lives in page i / T_VEC_ALL_PER_PAGE at index
  * i % T_VEC_ALL_PER_PAGE. The capacity is fixed when the vector starts:
- * min(pages in the space, T_VEC_ALL_PAGES) * T_VEC_ALL_PER_PAGE. A push on a full
+ * min(pages in the space, 65536) * T_VEC_ALL_PER_PAGE. A push on a full
  * vector answers T_VEC_ALL_FULL; nothing ever grows or moves.
  *
  * The caller owns the page table and sets up the space (t_page_space_init
@@ -27,8 +27,10 @@
  * the matching unpin, which must come before the element is popped or the
  * vector cleared. push, pop and clear are structural changes: they
  * bump the space's epoch, so an iterator taken before one answers
- * T_VEC_ALL_ITER_INVALIDATED (set does not). A failed call changes nothing and
- * writes no output.
+ * T_VEC_ALL_ITER_INVALIDATED (set does not). A failed call writes no output and
+ * changes no element, length or capacity; it may pin and release a page,
+ * which moves the counters of the space and, with a spill backend, which
+ * pages are resident.
  *
  * Worklist (Q22): push and pop make the vector a LIFO stack of frames,
  * the sanctioned replacement for recursion. A frame is a struct that holds
@@ -201,10 +203,16 @@ t_page_status_t t_vec_all_stop(void);
  * t_vec_all_shared_leave: it refuses with T_PAGE_SHARED_PIN_ACROSS_UNLOCK while a
  * page is pinned and keeps the lock, so a pin never crosses an unlock.
  * Only the thread that entered may leave, and entry is not recursive: never
- * call a shared function between enter and leave. Handles are values
- * checked under the lock; iterators are thread-local and see
+ * call a shared function between enter and leave. leave without enter is
+ * T_PAGE_SHARED_NOT_LOCKED. A handle, where the container has them, is a
+ * value checked under the lock; iterators are thread-local and see
  * ITER_INVALIDATED after another worker's structural change. Spill I/O runs
  * under the lock. Secret spaces stay resident-only.
+ *
+ * A NULL self is refused without a lock: each call answers as the plain one
+ * does for a NULL container (ERR_ARG, T_FALSE or 0), enter returns NULL and
+ * leave T_PAGE_SHARED_ERR_ARG. Any other
+ * self must come from a successful t_vec_all_shared_init or _start: that is not checked.
  */
 typedef struct t_vec_all_shared_s {
     t_vec_all_t value;

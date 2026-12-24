@@ -38,6 +38,12 @@ struct AtomicsCrossTU {
     std::vector<std::pair<std::string, LintDiagnostic>> relaxedStores;
 };
 
+// True for an operation of core/t_atomic on a t_atomic_u32 that names its
+// memory order. False for init, which is not atomic, for an operation without
+// an order, and for a function of the slice itself that only has such a name.
+bool isOrderedTAtomicCall(const clang::FunctionDecl *Callee, const clang::SourceManager &SM,
+                          const LintConfig &Cfg);
+
 // Report every pending relaxed store whose flag some translation unit reads
 // with acquire order.
 void reportRelaxedPublish(const AtomicsCrossTU &Cross, std::vector<LintDiagnostic> &Diags);

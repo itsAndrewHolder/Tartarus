@@ -253,7 +253,8 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 				return fail(err)
 			}
 		}
-		// Pass 2: files that only use an exported one (extern const in a header).
+		// Pass 2: files that only use an exported one (extern const in a
+		// header), and files that may define one through an included .c.
 		var exported [][]byte
 		for _, f := range constFiles {
 			for _, d := range f.Report.Defs {
@@ -265,11 +266,23 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 		if len(exported) > 0 {
 			for i := range trees {
 				err := scanTree(i, func(body []byte) bool {
-					return slices.ContainsFunc(exported, func(name []byte) bool { return bytes.Contains(body, name) })
+					return opencode.IncludesSource(body) || slices.ContainsFunc(exported, func(name []byte) bool { return bytes.Contains(body, name) })
 				})
 				if err != nil {
 					return fail(err)
 				}
+			}
+		}
+		for i, tree := range trees {
+			for _, file := range tree.manifest.AllSources() {
+				if filepath.Ext(file) != ".S" {
+					continue
+				}
+				body, err := os.ReadFile(filepath.Join(tree.dir, file))
+				if err != nil {
+					return fail(err)
+				}
+				constFiles = append(constFiles, opencode.ConstFile{Key: fmt.Sprintf("%d:%s", i, file), Body: body, Report: opencode.AsmReport(body)})
 			}
 		}
 		folded, err := opencode.FoldConstants(constFiles)
@@ -277,6 +290,9 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 			return fail(err)
 		}
 		for key, body := range folded {
+			if wrap {
+				body = opencode.WrapLongLines(body)
+			}
 			if err := os.WriteFile(keyPath[key], body, 0600); err != nil {
 				return fail(err)
 			}

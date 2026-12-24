@@ -51,10 +51,19 @@ typedef struct t_sha256_ctx_s {
 /* Reset ctx to the FIPS 180-4 initial state with an empty message. */
 t_sha256_status_t t_sha256_init(t_sha256_ctx_t *ctx);
 
-/* Append len bytes at data; refuses past 2^61 - 1 total bytes or after final. */
+/*
+ * Append len bytes at data. T_SHA256_ERR_OVERFLOW when the message would pass
+ * 2^61 - 1 bytes, T_SHA256_ERR_FINALIZED after final, T_SHA256_ERR_ARG when
+ * ctx is NULL, data is NULL with len > 0, or ctx does not hold an initialised
+ * context. A refused call changes nothing.
+ */
 t_sha256_status_t t_sha256_update(t_sha256_ctx_t *ctx, const t_u8 *data, t_u32 len);
 
-/* Pad, write the 32-byte digest, wipe ctx and mark it finalised. */
+/*
+ * Pad, write the 32-byte digest, wipe ctx and mark it finalised.
+ * T_SHA256_ERR_FINALIZED after final; T_SHA256_ERR_ARG when an argument is
+ * NULL or ctx does not hold an initialised context.
+ */
 t_sha256_status_t t_sha256_final(t_sha256_ctx_t *ctx, t_u8 *digest_out);
 
 /* One-shot digest of len bytes at data into digest_out. */
@@ -64,6 +73,9 @@ t_sha256_status_t t_sha256_hash(const t_u8 *data, t_u32 len, t_u8 *digest_out);
  * Format digest as 64 lowercase hex characters and a zero byte into hex_out.
  * Reports the 65 bytes needed through out_needed (optional) on OK and on
  * T_SHA256_ERR_CAPACITY; hex_out == NULL with hex_cap == 0 is a size query.
+ * digest, hex_out and out_needed must be apart: when they overlap, the text
+ * is not promised to be the digest's, but through hex_out nothing outside
+ * hex_out[0 .. 64] is written.
  */
 t_sha256_status_t t_sha256_to_hex(const t_u8 *digest, char *hex_out, t_u32 hex_cap,
                                   t_u32 *out_needed);

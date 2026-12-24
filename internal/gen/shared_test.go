@@ -31,6 +31,14 @@ func TestSharedContainer(t *testing.T) {
 			if strings.Contains(h+c, "pinned_key") {
 				t.Fatalf("%s: the pin key of the first draft is back", command)
 			}
+			// CP 9.13j: no wrapper reaches through self before it was compared
+			// with NULL, and each gives the plain call's answer (TestSharedNullAnswers).
+			for _, body := range strings.Split(c, "\n}\n") {
+				use, check := strings.Index(body, "self->"), strings.Index(body, "if (self != NULL) {")
+				if use >= 0 && (check < 0 || check > use) {
+					t.Fatalf("%s: self used before the NULL check:\n%s", command, body)
+				}
+			}
 			// Rule 20.1: the guard's header joins the leading include block.
 			inc := strings.Index(h, "#include \"t_page_shared.h\"")
 			decl := strings.Index(h, "typedef ")
@@ -60,6 +68,43 @@ func TestSharedContainer(t *testing.T) {
 	}
 	if _, err := withSharedInclude("#ifndef H\n#define H\n#include \"a.h\"\ntypedef int x;\n#include \"b.h\"\n#endif\n"); err == nil {
 		t.Fatal("placed the shared include after a declaration")
+	}
+}
+
+// TestSharedNullAnswers: a shared call refuses a NULL self with what the plain
+// call answers for a NULL container. The core tests run the calls of the
+// instances without a codec; this pins the text of all of them, start and
+// stop included.
+func TestSharedNullAnswers(t *testing.T) {
+	want := map[string]string{
+		"init": "RECORDS_ERR_ARG", "start": "T_PAGE_ERR_ARG", "stop": "T_PAGE_ERR_ARG",
+		"enter": "NULL", "leave": "T_PAGE_SHARED_ERR_ARG",
+	}
+	answer := map[string]string{"@N@_status_t": "RECORDS_ERR_ARG", "t_bool": "T_FALSE", "t_u32": "0U"}
+	for _, kind := range []string{PoolKind, VecKind} {
+		r := ContainerRequest{Kind: kind, ElemType: "t_u32", Name: "records", ResidentCap: 8, Shared: true, Codec: "t_spill_encode_u32,t_spill_decode_u32"}
+		files, _, err := RenderFiles(nil, r, ".")
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := sharedPlanFor(kind)
+		if err != nil {
+			t.Fatal(err)
+		}
+		all := map[string]string{}
+		for op, a := range want {
+			all[op] = a
+		}
+		for _, w := range plan.wrapped {
+			all[w.op] = answer[w.ret]
+		}
+		for op, a := range all {
+			first := regexp.MustCompile(`records_shared_` + op + `\([^)]*\)\n\{\n    [a-z0-9_ ]+\*?(?:result|value) = ([A-Z_0-9]+);\n\n    if \(self != NULL\) \{`)
+			m := first.FindStringSubmatch(files[1].Content)
+			if m == nil || m[1] != a {
+				t.Errorf("%s: records_shared_%s answers %v for a NULL self, want %s", kind, op, m, a)
+			}
+		}
 	}
 }
 

@@ -270,9 +270,11 @@ static void prove_wait_notify(void)
 
     t_assert(((wait_st == T_OS_OK) == (woken == T_TRUE)) ? T_TRUE : T_FALSE);
     t_assert(((notify_st == T_OS_OK) ? (n <= count) : (n == 0U)) ? T_TRUE : T_FALSE);
+    t_assert(((notify_st == T_OS_ERR_RANGE) == (count > (t_u32)0x7FFFFFFFUL)) ? T_TRUE : T_FALSE);
     if (kind != T_OS_BACKEND_POSIX) {
         t_assert((wait_st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
-        t_assert((notify_st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
+        t_assert(((notify_st == T_OS_UNSUPPORTED) || (notify_st == T_OS_ERR_RANGE)) ? T_TRUE
+                                                                                   : T_FALSE);
         t_assert((sleep_st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
     } else {
         t_assert(((sleep_st == T_OS_OK) || (sleep_st == T_OS_INTR) ||
@@ -607,6 +609,8 @@ static void prove_sockets(void)
         t_assert(((ready == 0U) && (p[0].revents == 0U) && (p[1].revents == 0U)) ? T_TRUE
                                                                                : T_FALSE);
         t_assert(((kind == T_OS_BACKEND_POSIX) || (st == T_OS_UNSUPPORTED)) ? T_TRUE : T_FALSE);
+        t_assert(((kind != T_OS_BACKEND_POSIX) || (st == T_OS_INTR) || (st == T_OS_ERR_IO))
+                     ? T_TRUE : T_FALSE);
     }
     if (fd > (t_u32)T_OS_STDERR) {
         (void)t_os_close(&s, fd);
@@ -615,6 +619,41 @@ static void prove_sockets(void)
     }
     /* Balanced (CP 8.21a): every handle this state opened is closed. */
     t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+}
+
+/*
+ * t_os_poll takes any n over a set of T_OS_POLL_MAX entries (CP 9.13j): a
+ * larger n is ERR_ARG and leaves the set as it was; on every other failure
+ * each of the n revents is 0, and the entries past n never change. k is any
+ * entry.
+ */
+static void prove_poll_any_n(void)
+{
+    t_os_t s;
+    t_os_pollfd_t set[T_OS_POLL_MAX];
+    t_u32 n = t_nondet_u32();
+    t_u32 k = t_nondet_u32() & ((t_u32)T_OS_POLL_MAX - 1U);
+    t_u32 ready = 9U;
+    t_u32 i;
+    t_os_status_t st;
+
+    t_assert((t_os_init(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+    for (i = 0U; i < (t_u32)T_OS_POLL_MAX; ++i) {
+        set[i].fd = (t_os_fd_t)T_OS_STDOUT;
+        set[i].events = (t_u32)T_OS_POLL_OUT;
+        set[i].revents = 99U;
+    }
+    set[k].events = t_nondet_u32();
+    st = t_os_poll(&s, set, n, t_u64_from_u32(0U), &ready);
+    if (n > (t_u32)T_OS_POLL_MAX) {
+        t_assert(((st == T_OS_ERR_ARG) && (set[k].revents == 99U)) ? T_TRUE : T_FALSE);
+    } else if (k >= n) {
+        t_assert((set[k].revents == 99U) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert(((st == T_OS_OK) ? (set[k].revents <= 15U) : (set[k].revents == 0U)) ? T_TRUE
+                                                                                     : T_FALSE);
+    }
+    t_assert(((st == T_OS_OK) ? (ready <= n) : (ready == 0U)) ? T_TRUE : T_FALSE);
 }
 
 /*
@@ -673,6 +712,7 @@ int main(void)
 
     prove_addr();
     prove_sockets();
+    prove_poll_any_n();
     prove_clocks();
     prove_wait_notify();
     prove_signal_calls();

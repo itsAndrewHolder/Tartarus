@@ -3522,7 +3522,7 @@
    "i386-gcc|t_u64_pair.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_os_sys_fcntl_libc.c+t_os_sys_clock_gettime_sys.c+t_os_sys_nanosleep_sys.c+t_os_sys_futex_sys.c+t_os_sys_rt_sigaction_sys.c+t_os_sys_kill_sys.c+t_os_sys_pipe2_sys.c+t_os_sys_socket_sys.c+t_os_sys_bind_sys.c+t_os_sys_listen_sys.c+t_os_sys_accept4_sys.c+t_os_sys_connect_sys.c+t_os_sys_sendto_sys.c+t_os_sys_recvfrom_sys.c+t_os_sys_shutdown_sys.c+t_os_sys_getsockopt_sys.c+t_os_sys_poll_sys.c+t_os_sys_sched_getaffinity_sys.c+t_os_sys_sched_setaffinity_sys.c",
    "x86_64-gcc|t_u64_native.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_os_sys_fcntl_libc.c+t_os_sys_clock_gettime_sys.c+t_os_sys_nanosleep_sys.c+t_os_sys_futex_sys.c+t_os_sys_rt_sigaction_sys.c+t_os_sys_kill_sys.c+t_os_sys_pipe2_sys.c+t_os_sys_socket_sys.c+t_os_sys_bind_sys.c+t_os_sys_listen_sys.c+t_os_sys_accept4_sys.c+t_os_sys_connect_sys.c+t_os_sys_sendto_sys.c+t_os_sys_recvfrom_sys.c+t_os_sys_shutdown_sys.c+t_os_sys_getsockopt_sys.c+t_os_sys_poll_sys.c+t_os_sys_sched_getaffinity_sys.c+t_os_sys_sched_setaffinity_sys.c",
    "win-llp64-mingw|t_u64_pair.c+t_f64_binary64.c+t_os_none.c",
-   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c",
+   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c+t_atomic_dos.c",
    "leon3-bare|t_u64_pair.c+t_f64_binary64.c+t_os_uart.c"
   ],
   "lanes": {
@@ -3580,7 +3580,10 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3600,7 +3603,9 @@
      "core/t_os/t_os_topology.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3620,7 +3625,10 @@
      "core/t_os/t_os_topology.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3640,7 +3648,10 @@
      "core/t_os/t_os_topology.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3687,7 +3698,12 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.i386.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3707,7 +3723,12 @@
      "core/t_os/t_os_topology.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3754,7 +3775,12 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3774,7 +3800,9 @@
      "core/t_os/t_os_topology.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3794,7 +3822,9 @@
      "core/t_os/t_os_topology.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3841,7 +3871,12 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3888,7 +3923,12 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -3935,7 +3975,12 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -5379,7 +5424,7 @@
    "i386-gcc|t_u64_pair.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_os_sys_fcntl_libc.c+t_os_sys_clock_gettime_sys.c+t_os_sys_nanosleep_sys.c+t_os_sys_futex_sys.c+t_os_sys_rt_sigaction_sys.c+t_os_sys_kill_sys.c+t_os_sys_pipe2_sys.c+t_os_sys_socket_sys.c+t_os_sys_bind_sys.c+t_os_sys_listen_sys.c+t_os_sys_accept4_sys.c+t_os_sys_connect_sys.c+t_os_sys_sendto_sys.c+t_os_sys_recvfrom_sys.c+t_os_sys_shutdown_sys.c+t_os_sys_getsockopt_sys.c+t_os_sys_poll_sys.c+t_os_sys_sched_getaffinity_sys.c+t_os_sys_sched_setaffinity_sys.c",
    "x86_64-gcc|t_u64_native.c+t_f64_binary64.c+t_os_posix.c+t_os_sys_open_libc.c+t_os_sys_read_libc.c+t_os_sys_write_libc.c+t_os_sys_close_libc.c+t_os_sys_lseek_libc.c+t_os_sys_unlink_libc.c+t_os_sys_getpid_libc.c+t_os_sys_exit_libc.c+t_os_sys_fcntl_libc.c+t_os_sys_clock_gettime_sys.c+t_os_sys_nanosleep_sys.c+t_os_sys_futex_sys.c+t_os_sys_rt_sigaction_sys.c+t_os_sys_kill_sys.c+t_os_sys_pipe2_sys.c+t_os_sys_socket_sys.c+t_os_sys_bind_sys.c+t_os_sys_listen_sys.c+t_os_sys_accept4_sys.c+t_os_sys_connect_sys.c+t_os_sys_sendto_sys.c+t_os_sys_recvfrom_sys.c+t_os_sys_shutdown_sys.c+t_os_sys_getsockopt_sys.c+t_os_sys_poll_sys.c+t_os_sys_sched_getaffinity_sys.c+t_os_sys_sched_setaffinity_sys.c",
    "win-llp64-mingw|t_u64_pair.c+t_f64_binary64.c+t_os_none.c",
-   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c",
+   "dos16|t_u64_pair.c+t_f64_x87.c+t_os_uart.c+t_atomic_dos.c",
    "leon3-bare|t_u64_pair.c+t_f64_binary64.c+t_os_uart.c"
   ],
   "lanes": {
@@ -5439,6 +5484,9 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
      "core/t_page_policy/t_page_policy.c"
     ],
     "all_kinds": [
@@ -5462,6 +5510,8 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
     ],
     "all_kinds": [
@@ -5485,6 +5535,9 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
      "core/t_page_policy/t_page_policy.c"
     ],
     "all_kinds": [
@@ -5508,6 +5561,9 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c",
      "core/t_page_policy/t_page_policy.c"
     ],
     "all_kinds": [
@@ -5558,7 +5614,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.i386.S"
     ],
     "all_kinds": [
      "t_spill.c",
@@ -5581,7 +5642,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_spill.c",
@@ -5631,7 +5697,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "t_spill.c",
@@ -5654,6 +5725,8 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
     ],
     "all_kinds": [
@@ -5677,6 +5750,8 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
     ],
     "all_kinds": [
@@ -5727,7 +5802,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_spill.c",
@@ -5777,7 +5857,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_spill.c",
@@ -5827,7 +5912,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "t_spill.c",

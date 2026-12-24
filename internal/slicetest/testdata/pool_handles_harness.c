@@ -3,9 +3,13 @@
  * reference instance (2 pages of 16 t_u32 records). argv[1] picks a mode
  * and the driver prints "key value" lines the Go test checks:
  *   null  - fill every slot (each handle must be non-null, slot i, gen 1),
- *           then FULL; then cycle one slot through alloc/free 2 * 4095 + 10
- *           times: the generation runs 1..4095, wraps to 1 and is never 0,
- *           and alloc never returns the null handle;
+ *           then FULL;
+ *   retire - cycle one slot through free/alloc: the generation runs 1..4095,
+ *           the free at 4095 retires the slot (the full pool stays FULL) and
+ *           none of its 4,095 handles is live or can be freed again; then
+ *           drain every other slot the same way: the pool hands out exactly
+ *           slots * 4,095 handles, all different, and is FULL for good, with
+ *           no record live;
  *   stale - free, double free, and every call on the freed handle
  *           (get_copy, put, get_read, get_write, release-free is_live) is
  *           T_POOL_STALE (1); the free list stays intact (the pool refills
@@ -56,10 +60,6 @@ static int mode_null(void)
     t_u32 i;
     t_u32 nulls = 0U;
     t_u32 misplaced = 0U;
-    t_u32 wraps = 0U;
-    t_u32 badgen = 0U;
-    t_u32 want = 2U;
-    t_u32 cycles = 2U * 4095U + 10U;
 
     start();
     for (i = 0U; i < slots; ++i) {
@@ -72,26 +72,75 @@ static int mode_null(void)
     }
     printf("filled %lu\n", (unsigned long)slots);
     printf("full %d\n", (int)t_pool_alloc(&pool, &h));
-    /* Cycle slot 5: free it, take it back, again and again. */
-    h = t_pool_handle_pack(5U, 1U);
-    for (i = 0U; i < cycles; ++i) {
-        t_u32 g;
-
-        if (t_pool_free(&pool, h) != T_POOL_OK || t_pool_alloc(&pool, &h) != T_POOL_OK) {
-            printf("cycle failed at %lu\n", (unsigned long)i);
-            return 1;
-        }
-        g = t_pool_handle_gen(h);
-        nulls += (h == 0U) ? 1U : 0U;
-        badgen += (g != want || t_pool_handle_slot(h) != 5U) ? 1U : 0U;
-        wraps += (g == 1U) ? 1U : 0U;
-        want = (want == 4095U) ? 1U : (want + 1U);
-    }
-    printf("cycles %lu\n", (unsigned long)cycles);
     printf("nulls %lu\n", (unsigned long)nulls);
     printf("misplaced %lu\n", (unsigned long)misplaced);
+    printf("live %lu\n", (unsigned long)t_pool_live_count(&pool));
+    return 0;
+}
+
+/* One flag per (slot, generation) pair: set when alloc handed the pair out. */
+static unsigned char seen[T_POOL_PAGES * T_POOL_PER_PAGE][4096];
+
+static int mode_retire(void)
+{
+    t_u32 slots = (t_u32)T_POOL_PAGES * (t_u32)T_POOL_PER_PAGE;
+    t_u32 h = 0U;
+    t_u32 i;
+    t_u32 g;
+    t_u32 cycles = 0U;
+    t_u32 badgen = 0U;
+    t_u32 revived = 0U;
+    t_u32 twice = 0U;
+    t_u32 total;
+
+    start();
+    for (i = 0U; i < slots; ++i) {
+        if (t_pool_alloc(&pool, &h) != T_POOL_OK) {
+            printf("alloc failed at %lu\n", (unsigned long)i);
+            return 1;
+        }
+        seen[t_pool_handle_slot(h)][t_pool_handle_gen(h)] = 1U;
+    }
+    total = slots;
+    /* The pool is full, so the freed slot 5 is the only one alloc can give. */
+    h = t_pool_handle_pack(5U, 1U);
+    while (t_pool_free(&pool, h) == T_POOL_OK && t_pool_alloc(&pool, &h) == T_POOL_OK) {
+        cycles++;
+        badgen += (t_pool_handle_slot(h) != 5U || t_pool_handle_gen(h) != cycles + 1U) ? 1U : 0U;
+        twice += seen[5][t_pool_handle_gen(h)];
+        seen[5][t_pool_handle_gen(h)] = 1U;
+        total++;
+    }
+    printf("cycles %lu\n", (unsigned long)cycles);
     printf("badgen %lu\n", (unsigned long)badgen);
-    printf("wraps %lu\n", (unsigned long)wraps);
+    printf("last_gen %lu\n", (unsigned long)t_pool_handle_gen(h));
+    printf("retired_full %d\n", (int)t_pool_alloc(&pool, &h));
+    printf("retired_live %lu\n", (unsigned long)t_pool_live_count(&pool));
+    for (g = 1U; g <= 4095U; ++g) {
+        t_u32 old = t_pool_handle_pack(5U, g);
+
+        revived += (t_pool_is_live(&pool, old) || t_pool_free(&pool, old) != T_POOL_STALE) ? 1U : 0U;
+    }
+    printf("revived %lu\n", (unsigned long)revived);
+    /* Drain the rest: free every live slot, then take and free until FULL. */
+    for (i = 0U; i < slots; ++i) {
+        if (i != 5U && t_pool_free(&pool, t_pool_handle_pack(i, 1U)) != T_POOL_OK) {
+            printf("free failed at %lu\n", (unsigned long)i);
+            return 1;
+        }
+    }
+    while (t_pool_alloc(&pool, &h) == T_POOL_OK) {
+        twice += seen[t_pool_handle_slot(h)][t_pool_handle_gen(h)];
+        seen[t_pool_handle_slot(h)][t_pool_handle_gen(h)] = 1U;
+        total++;
+        if (t_pool_free(&pool, h) != T_POOL_OK) {
+            printf("free failed after %lu\n", (unsigned long)total);
+            return 1;
+        }
+    }
+    printf("total %lu\n", (unsigned long)total);
+    printf("twice %lu\n", (unsigned long)twice);
+    printf("full %d\n", (int)t_pool_alloc(&pool, &h));
     printf("live %lu\n", (unsigned long)t_pool_live_count(&pool));
     return 0;
 }
@@ -149,9 +198,12 @@ int main(int argc, char **argv)
     if (argc == 2 && strcmp(argv[1], "null") == 0) {
         return mode_null();
     }
+    if (argc == 2 && strcmp(argv[1], "retire") == 0) {
+        return mode_retire();
+    }
     if (argc == 2 && strcmp(argv[1], "stale") == 0) {
         return mode_stale();
     }
-    printf("usage: pool_handles null|stale\n");
+    printf("usage: pool_handles null|retire|stale\n");
     return 2;
 }

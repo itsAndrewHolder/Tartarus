@@ -80,9 +80,10 @@ func poolWant(t *testing.T, kv map[string]string, want map[string]string) {
 	}
 }
 
-// TestPoolHandles (CP 7.5): the generated pool never hands out the null
-// handle (filling every slot, and cycling one slot through every
-// generation so the 12-bit generation wraps 4095 -> 1 twice, never 0), and
+// TestPoolHandles (CP 7.5, 9.13j): the generated pool never hands out the
+// null handle, a slot retires after its 4,095 generations, so no handle is
+// ever handed out twice and none of a retired slot's handles is live again,
+// a pool whose slots all retired is FULL (32 slots: 131,040 allocations), and
 // a freed handle is T_POOL_STALE (1) for every call, a double free
 // included, without corrupting the free list. CBMC proves the same
 // properties on bounded states in core/t_pool/formal_t_pool*.c.
@@ -90,8 +91,14 @@ func TestPoolHandles(t *testing.T) {
 	t.Run("null_never_allocated", func(t *testing.T) {
 		kv := poolHandlesRun(t, "null")
 		poolWant(t, kv, map[string]string{
-			"filled": "32", "full": "2", "cycles": "8200", "nulls": "0",
-			"misplaced": "0", "badgen": "0", "wraps": "2", "live": "32",
+			"filled": "32", "full": "2", "nulls": "0", "misplaced": "0", "live": "32",
+		})
+	})
+	t.Run("slot_retires", func(t *testing.T) {
+		kv := poolHandlesRun(t, "retire")
+		poolWant(t, kv, map[string]string{
+			"cycles": "4094", "badgen": "0", "last_gen": "4095", "retired_full": "2",
+			"retired_live": "31", "revived": "0", "total": "131040", "twice": "0", "full": "2", "live": "0",
 		})
 	})
 	t.Run("stale_and_double_free", func(t *testing.T) {

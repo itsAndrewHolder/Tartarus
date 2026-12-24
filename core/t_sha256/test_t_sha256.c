@@ -299,6 +299,36 @@ static t_bool words_zero(const t_u32 *w)
     return T_TRUE;
 }
 
+/* Room for a hex text at 36 places, and where the digest lies in it. */
+enum {
+    TEST_LAP_ROOM = 100,
+    TEST_LAP_AT = 34
+};
+
+/*
+ * Digest and text in one array, the text at every place in it: the text is
+ * not promised, but it ends in a zero byte and nothing outside it changes.
+ */
+static void test_hex_overlap(void)
+{
+    t_u8 room[TEST_LAP_ROOM];
+    t_u32 at;
+    t_u32 i;
+
+    for (at = 0U; at <= ((t_u32)TEST_LAP_ROOM - (t_u32)T_SHA256_HEX_SIZE); ++at) {
+        pattern_fill(room, 0U, TEST_LAP_ROOM);
+        /* SAFETY: bytes of one array viewed as the char output. */
+        t_assert(t_sha256_to_hex(&room[TEST_LAP_AT], (char *)&room[at], T_SHA256_HEX_SIZE,
+                                 NULL) == T_SHA256_OK);
+        t_assert(room[at + 64U] == 0U);
+        for (i = 0U; i < TEST_LAP_ROOM; ++i) {
+            if ((i < at) || (i >= (at + (t_u32)T_SHA256_HEX_SIZE))) {
+                t_assert(room[i] == pattern_byte(i));
+            }
+        }
+    }
+}
+
 /* Pre-fill a schedule window with a non-zero pattern. */
 static void words_fill(t_u32 *w)
 {
@@ -486,6 +516,7 @@ int main(void)
     test_split_every_offset();
     test_double_final();
     test_hex_capacity();
+    test_hex_overlap();
     test_schedule_wiped();
     test_post_final_wipe();
     test_overflow_limit();

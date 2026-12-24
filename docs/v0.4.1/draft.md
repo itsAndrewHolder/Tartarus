@@ -50,6 +50,7 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | Guard-fire tests | Every own rule that a tool can check has a small bad file that makes it fire. The list of rules without one only shrinks. A rule that does not fire is fixed. The MISRA rows moved to v0.4.0, CP 13.6a to 13.6e (Andrew, 2026-12-22) | GUARD 1 |
 | Known holes | The sparc64 user lane runs on the core slices; 9.4 and 18.8 apply on Tiers 1 to 3; the linter's self-test rules leave the release image | GUARD 2 |
 | Leak baseline of `tartarus adopt` | A leak count that a person wrote into `.tartarus-adopted.json` is no baseline: the tool that made the entry signs for it, or the count comes from a build of the last commit (`docs/v0.4.0/research/verdict-integrity-2026-12-22.md`, below row 31) | GUARD 2 |
+| Completeness of the class list (`gate:class-sources`) | Every C weakness of the pinned CWE copy, every CERT C rule and every fault that we found ourselves names a class of the register, or a reason why Tier 0 cannot have it. One without either fails. A class found this way gets its catcher in this release. An exception that reopens on a condition shows when that was last looked up | GUARD 6 |
 | Catchers that really ran | The bug-class register fails if a catcher marked `exists` did not run on a core slice in the last full run | GUARD 2 |
 | Layer-skip audit (`audit:mode-aware`) | Each run samples the layers it really executes | RULINGS |
 | Honest verdicts | Every result is proved, refuted or not checked with a reason, and records what settled it. No gate reports `skipped` without a recorded reason | COST, EARLY |
@@ -91,6 +92,7 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | :- | :- | :- |
 | Minimum-width types (`types:min-width`, B1) | Lane headers assert at-least sizes | NEW |
 | Byte-width rule and audit (`rule:byte-width-lint`, B2) | Every core slice is checked, with the 16-bit-int, 16-bit-pointer model as an audit target | NEW |
+| Address kinds (`rule:address-kinds`) | A physical, a user and a device address each have a type of their own; mixing two does not compile, and the rule reports a conversion outside a declared place. Each has a failing example | GUARD 7 |
 | Representation rules (`rule:repr-reliance`, `rule:no-long-double`) | Both rules are on in Tier 0, each with a failing example | RULINGS |
 | C89 limits (`rule:c89-limits`, B13) | Names at 31 characters, strings at 509 and nesting at 15 are enforced | NEW |
 | Binary32 `t_f64` | `t_f64` passes where `double` is 32 bits | MCU |
@@ -112,6 +114,7 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | Bench-verdict tool (C6) | One tool decides every timing comparison | SCOPE 6 |
 | Pipeline model (`gate:pipeline-model`) | Short-routine verdicts come from instruction counts and a static model | RULINGS |
 | Size and cost rows | Unused runtime bytes, the 32-bit DOS binary and verification time per slice are reported, and cores added since the old baselines get their own. Each lane of a core gets a digest of its own in `docs/core-size.json`. An author may declare an instruction count, which then blocks | SPLIT, NEW, EARLY |
+| Fault log of the stress tests (E13) | Each fault that a stress test finds is logged with its bug class, the core and the check that should have caught it. Kampe is the first stress test in it | GUARD 6 |
 | Extra scoreboard rows | The self-hosting row and the archived open-weights row are recorded. The open-weights row may slip | REV9 |
 
 ## m5: proof cost and behaviour checks
@@ -216,7 +219,7 @@ Each simulator also carries programs that must fail, so we can tell when it stop
 | :- | :- | :- |
 | Semantics document (`doc:semantics`) | Tier 0's integer, pointer and object rules are in one document | REV9 |
 | Regex core and scanner generator (Q14) | Generated scanners match Go's `regexp` | REV83 |
-| Front end stage 1 (`fe:stage1`) | Reads every core slice, with its lexer from the scanner generator | RULINGS |
+| Front end stage 1 (`fe:stage1`) | Reads every core slice, with its lexer from the scanner generator; passes the table of C text examples of CP 9.13j and replaces the hand-written readers of `t_cscan` and `t_pcheck` | RULINGS |
 
 ## m13: Kampe and the evaluation-order interpreter
 

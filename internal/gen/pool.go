@@ -49,13 +49,19 @@ func generatePoolTemplate(req ContainerRequest) ([]OutputFile, error) {
 	upper := strings.ToUpper(req.Name)
 	logical := "(t_u32)" + upper + "_PAGES"
 	slots := logical + " * (t_u32)" + upper + "_PER_PAGE"
+	capDoc := "min(pages in the space, " + upper + "_PAGES) * " + upper + "_PER_PAGE"
+	slotDoc := upper + "_PAGES * " + upper + "_PER_PAGE"
 	if req.Codec != "none" {
 		logical = "(t_u32)65536UL"
 		slots = "(t_u32)0x100000UL"
+		capDoc = "min(pages in the space, 65536) * " + upper + "_PER_PAGE"
+		slotDoc = "2^20"
 	}
 	r := strings.NewReplacer(
 		"@LOGICAL@", logical,
 		"@SLOTS@", slots,
+		"@CAPDOC@", capDoc,
+		"@SLOTDOC@", slotDoc,
 		"@TYPEINC@", typeHeaderInclude(req),
 		"@ZERO@", poolZeroInit(req.ElemType),
 		"@N@", req.Name,
@@ -115,23 +121,31 @@ const poolHeaderBody = `
  * with T_PAGE_OPS_NONE and at most @U@_PAGES frames); the pool owns the
  * typed frames, @U@_PAGES pages of @U@_PER_PAGE slots, and is the only
  * user of the space. Slot s lives in page s / @U@_PER_PAGE, so the pool
- * holds up to min(pages in the space, @U@_PAGES) * @U@_PER_PAGE records.
+ * holds up to @CAPDOC@ records.
  * Each slot keeps its metadata (generation, live bit, free-list link) in
- * the pool's pages beside the record. Slots are handed out in index order
- * until each has been used once; after that alloc reuses the most recently
- * freed slot.
+ * the pool's pages beside the record. alloc reuses the most recently freed
+ * slot; when none is free it hands out the next slot never used, in index
+ * order.
  *
- * free advances the slot's generation (@U@_GEN_MAX wraps to 1, never 0),
- * so every handle to the freed record goes stale: is_live answers T_FALSE,
- * get, put, free and release answer @U@_STALE, and a double free is a
- * stale free that changes nothing. alloc and free are structural changes:
- * they bump the space's epoch, and an iterator taken before one answers
- * @U@_ITER_INVALIDATED.
+ * free advances the slot's generation, so every handle to the freed record
+ * goes stale for good: is_live answers T_FALSE, get, put and free answer
+ * @U@_STALE (PAGE_FAULT when its page cannot be pinned), and a double free
+ * is a stale free. No generation of a slot is
+ * used twice: a slot freed at @U@_GEN_MAX retires and is not handed out
+ * again. The price: a slot serves @U@_GEN_MAX allocations, so a pool of
+ * 4,096 slots ends after 16.7 million (4,096 * 4,095 = 16,773,120); from
+ * then on alloc answers @U@_FULL. init starts every generation again at 1.
+ *
+ * alloc and free are structural changes: they bump the space's epoch, and
+ * an iterator taken before one answers @U@_ITER_INVALIDATED.
  *
  * get_read and get_write pin the record's page and give a pointer into it;
  * the pointer is valid until the matching release, which must come before
  * the record is freed. get_copy and put copy the whole record and leave
- * nothing pinned. A failed call changes nothing and writes no output.
+ * nothing pinned. A failed call writes no output and changes no record,
+ * handle or count of the pool; it may pin and release a page, which moves
+ * the counters of the space and, with a spill backend, which pages are
+ * resident.
  */
 
 /* Status codes. */
@@ -204,24 +218,28 @@ typedef struct @N@_iter_s {
 /*
  * Make p an empty pool over space, an initialised page space with at most
  * @U@_PAGES frames that no other container uses. ERR_ARG when p is NULL
- * or space is not an initialised space.
+ * or space is not an initialised space. Drop every handle from before an
+ * init first: the generations start again, so it can name a new record.
  */
 @N@_status_t @N@_init(@N@_t *p, t_page_space_t *space);
 
 /*
  * Allocate a zeroed record and write its handle (never 0) to *h. FULL
- * when every slot is live (no free slot, and the next new slot is past
- * @U@_PAGES * @U@_PER_PAGE or on a page the space does not have);
- * EPOCH_LIMIT when the space's epoch cannot advance; PAGE_FAULT when the
- * page cannot be pinned or the space gives it a frame past @U@_PAGES;
- * ERR_ARG when p is not an initialised pool or h is NULL.
+ * when no slot is left: none is free, and the next new one is past the last
+ * (the pool has @SLOTDOC@ slots) or on a page the
+ * space does not have. A retired slot counts as used, so FULL can come with
+ * fewer live records than the pool has slots. EPOCH_LIMIT when the space's
+ * epoch cannot advance; PAGE_FAULT when the page cannot be pinned or the
+ * space gives it a frame past @U@_PAGES; ERR_ARG when p is not an
+ * initialised pool or h is NULL.
  */
 @N@_status_t @N@_alloc(@N@_t *p, t_u32 *h);
 
 /*
- * Free the record h names and advance its slot's generation. STALE when h
- * is null, stale or already freed (nothing changes); EPOCH_LIMIT,
- * PAGE_FAULT and ERR_ARG as for alloc.
+ * Free the record h names and advance its slot's generation; at
+ * @U@_GEN_MAX the slot retires. STALE when h is null, stale or already
+ * freed; EPOCH_LIMIT and PAGE_FAULT as for alloc; ERR_ARG when p is not an
+ * initialised pool.
  */
 @N@_status_t @N@_free(@N@_t *p, t_u32 h);
 
@@ -241,7 +259,7 @@ typedef struct @N@_iter_s {
  * per successful get. It checks only that h names a slot handed out
  * before, not its generation, and pins are counted per page: an extra
  * release takes away a pin another get on the same page still holds.
- * STALE when h is null or names no such slot; PAGE_FAULT when that page
+ * STALE when h has generation 0 (as null has) or names no such slot; PAGE_FAULT when that page
  * holds no pin; ERR_ARG when p is not an initialised pool.
  */
 @N@_status_t @N@_release(@N@_t *p, t_u32 h);
@@ -252,7 +270,10 @@ typedef struct @N@_iter_s {
 /* Overwrite the record h names with *in. Statuses as for get_read. */
 @N@_status_t @N@_put(@N@_t *p, t_u32 h, const @R@ *in);
 
-/* T_TRUE when h names a live record of p; T_FALSE otherwise. */
+/*
+ * T_TRUE when h names a live record of p; T_FALSE otherwise, and also when
+ * the record's page cannot be pinned.
+ */
 t_bool @N@_is_live(@N@_t *p, t_u32 h);
 
 /* The number of live records; 0 when p is not an initialised pool. */
@@ -281,10 +302,13 @@ t_u32 @N@_handle_pack(t_u32 slot, t_u32 gen);
 /* The slot field (bits 0..19) of h. */
 t_u32 @N@_handle_slot(t_u32 h);
 
-/* The generation field (bits 20..31) of h; 0 only for the null handle. */
+/* The generation field (bits 20..31) of h; 0 in no handle that alloc gave. */
 t_u32 @N@_handle_gen(t_u32 h);
 
-/* The generation after gen: gen + 1, and 1 after @U@_GEN_MAX (or 0). */
+/*
+ * The generation after gen: gen + 1 for 1..@U@_GEN_MAX - 1, and 0 (none is
+ * left) for any other gen.
+ */
 t_u32 @N@_gen_next(t_u32 gen);
 `
 
@@ -292,11 +316,12 @@ const poolSourceBody = `#include "@N@.h"
 
 /*
  * Pool of @R@ records (CP 7.5); the contract is in @N@.h. Invariants of an
- * initialised pool: high <= @U@_PAGES * @U@_PER_PAGE; every slot below
- * high is either live or on the free list, exactly once, and slots at or
- * above high were never touched; the free list runs from free_head through
- * next words to 0xFFFFFFFF; live counts the live slots; every touched slot
- * has a generation in 1..@U@_GEN_MAX. Slots are reached only as
+ * initialised pool: high <= @SLOTDOC@; every slot below
+ * high is live, on the free list exactly once, or retired (its metadata
+ * word is 0: generation 0, not live, on no list), and slots at or above
+ * high were never touched; the free list runs from free_head through next
+ * words to 0xFFFFFFFF; live counts the live slots; a live or free slot has
+ * a generation in 1..@U@_GEN_MAX. Slots are reached only as
  * p->frames[frame][pool_index(slot)] with the frame a pin returned (always
  * through the pool, never through a slot pointer), and every internal pin
  * is released before the function returns.
@@ -462,7 +487,7 @@ t_u32 @N@_handle_gen(t_u32 h)
 
 t_u32 @N@_gen_next(t_u32 gen)
 {
-    t_u32 g = 1U;
+    t_u32 g = 0U;
 
     if ((gen >= 1U) && (gen < (t_u32)@U@_GEN_MAX)) {
         g = gen + 1U;
@@ -549,11 +574,14 @@ t_u32 @N@_gen_next(t_u32 gen)
                 pool_unpin(p, slot);
                 st = @U@_EPOCH_LIMIT;
             } else {
-                t_u32 gen = pool_meta_gen(p->frames[f][i].meta);
+                t_u32 gen = @N@_gen_next(pool_meta_gen(p->frames[f][i].meta));
 
-                p->frames[f][i].meta = pool_meta(@N@_gen_next(gen), 0U);
-                p->frames[f][i].next = p->free_head;
-                p->free_head = slot;
+                /* Generation 0: none is left, the slot retires off the free list. */
+                p->frames[f][i].meta = pool_meta(gen, 0U);
+                if (gen != 0U) {
+                    p->frames[f][i].next = p->free_head;
+                    p->free_head = slot;
+                }
                 pool_unpin(p, slot);
                 t_assert((p->live >= 1U) ? T_TRUE : T_FALSE);
                 p->live = p->live - 1U;

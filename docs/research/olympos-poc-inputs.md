@@ -131,6 +131,6 @@ Checked against the cards on 2026-12-22. `docs/path.md` lists what the proof of 
 | `memory` | CP 13.3 gives the allocator and the page-table entries, not an address space |
 | `devices` | Finding devices at run time is not needed here; fixed addresses are enough |
 
-Do not use `t_pool` handles as rights: a slot's generation number comes round again after
-the slot was freed 4,095 times, and a release does not compare it with the live one (`core/t_pool/t_pool.h`). A right needs a number that is never used twice, in a
+Do not use `t_pool` handles as rights. Since CP 9.13j a slot retires after 4,095 uses, so a handle never comes back
+while the pool lives; but an `init` starts the numbers again, anyone can write such a number, and a release does not compare it with the live one (`core/t_pool/t_pool.h`). A right needs a number that is never used twice, in a
 table only the kernel can write.

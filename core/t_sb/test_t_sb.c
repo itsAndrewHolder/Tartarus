@@ -7,6 +7,7 @@
  * view, corrupt builders); the sticky status (the test_fmt_overflow_sticky.c
  * scenario, repeated here so every lane runs it, and a recorded ERR_ARG
  * that every append kind returns); append_str bounds; copy_out ranges;
+ * a source or target inside the builder's own buffer;
  * paged mode across the page boundary and equal to fixed mode; PAGE_FAULT
  * from a foreign frame and from the pin limit; and the strbuilder pattern
  * t_sb replaces. Number formatting itself is tested in core/t_fmt.
@@ -210,6 +211,43 @@ static void test_copy_out(void)
     status_is("o_null0", t_sb_copy_out(&sb, 0U, NULL, 0U), 0U);
     status_is("o_nsb", t_sb_copy_out(NULL, 0U, dst, 1U), 4U);
 }
+/*
+ * Overlap inside the caller's buffer (size chars, the builder's cap is 8):
+ * no text is promised, but nothing past cap or outside dst changes.
+ */
+static void overlap_on(char *store, t_u32 size)
+{
+    t_sb_t sb;
+    t_u32 k;
+    t_u32 same = 1U;
+
+    for (k = 0U; k < size; ++k) {
+        store[k] = 'G';
+    }
+    status_is("l_in", t_sb_init_fixed(&sb, store, 8U), 0U);
+    status_is("l_s", t_sb_append_str(&sb, "abcd"), 0U);
+    status_is("l_co", t_sb_copy_out(&sb, 0U, &store[1], 4U), 0U);
+    for (k = 5U; k < size; ++k) {
+        same = (store[k] == 'G') ? same : 0U;
+    }
+    u32_is("l_cog", ((store[0] == 'a') && (same == 1U)) ? 1U : 0U, 1U);
+    u32_is("l_len", t_sb_len(&sb), 4U);
+    status_is("l_ap", t_sb_append_bytes(&sb, &store[2], 4U), 0U);
+    u32_is("l_len8", t_sb_len(&sb), 8U);
+    for (k = 8U; k < size; ++k) {
+        same = (store[k] == 'G') ? same : 0U;
+    }
+    u32_is("l_apg", same, 1U);
+}
+/* A buffer of exactly cap chars (for the sanitizers) and one with a guard. */
+static void test_overlap(void)
+{
+    char tight[8];
+    char wide[12];
+
+    overlap_on(tight, 8U);
+    overlap_on(wide, 12U);
+}
 /* The same appends on any builder: 30 digits, then 42 (32 chars). */
 static void fill_32(t_sb_t *sb)
 {
@@ -328,6 +366,7 @@ int main(void)
     test_sticky();
     test_str_bounds();
     test_copy_out();
+    test_overlap();
     test_paged();
     test_page_fault();
     test_strbuilder_pattern();

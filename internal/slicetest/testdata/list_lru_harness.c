@@ -10,7 +10,7 @@
  *           handle, out-of-range slot, double remove, stale insert_after /
  *           move_to_front / next / prev / get_copy / put / get_read /
  *           get_write / release / is_live, stale after slot reuse, and
- *           generation wrap 4095 -> 1 (twice, never 0).
+ *           every slot used up: 4,095 nodes each, no handle twice.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -175,6 +175,57 @@ static int run_lru(void)
     return 0;
 }
 
+/*
+ * Use a fresh list up through one node at a time: every slot serves 4,095
+ * nodes and retires, no (slot, generation) pair comes twice, the oldest
+ * handles stay stale, and in the end the empty list is FULL.
+ */
+static int run_retire(void)
+{
+    static unsigned char seen[T_LIST_PAGES * T_LIST_PER_PAGE][4096];
+    static t_list_t l;
+    static t_page_space_t sp;
+    static t_page_entry_t tbl[T_LIST_PAGES];
+    unsigned long total = 0UL;
+    unsigned long twice = 0UL;
+    unsigned long revived = 0UL;
+    t_list_status_t st;
+    t_u32 slot;
+    t_u32 g;
+
+    if ((t_page_space_init(&sp, (t_u32)T_LIST_PAGES, tbl, (t_u32)T_LIST_PAGES, &T_PAGE_OPS_NONE)
+         != T_PAGE_OK)
+        || (t_list_init(&l, &sp) != T_LIST_OK)) {
+        return 1;
+    }
+    for (;;) {
+        t_u32 v = 1U;
+        t_u32 ch = 0U;
+
+        st = t_list_push_front(&l, &v, &ch);
+        if (st != T_LIST_OK) {
+            break;
+        }
+        total++;
+        twice += seen[t_list_handle_slot(ch)][t_list_handle_gen(ch)];
+        seen[t_list_handle_slot(ch)][t_list_handle_gen(ch)] = 1U;
+        if (t_list_remove(&l, ch) != T_LIST_OK) {
+            return 1;
+        }
+    }
+    for (slot = 0U; slot < (t_u32)(T_LIST_PAGES * T_LIST_PER_PAGE); ++slot) {
+        for (g = 1U; g <= (t_u32)T_LIST_GEN_MAX; ++g) {
+            revived += (t_list_is_live(&l, t_list_handle_pack(slot, g)) == T_TRUE) ? 1UL : 0UL;
+        }
+    }
+    printf("retire_total %lu\n", total);
+    printf("retire_twice %lu\n", twice);
+    printf("retire_revived %lu\n", revived);
+    printf("retire_end %u\n", (unsigned)st);
+    printf("retire_len %u\n", (unsigned)t_list_len(&l));
+    return 0;
+}
+
 static int run_stale(void)
 {
     static t_list_t l;
@@ -195,9 +246,6 @@ static int run_stale(void)
     t_u32 wrong_gen;
     t_u32 hi_slot;
     t_u32 i;
-    t_u32 wraps = 0U;
-    t_u32 nulls = 0U;
-    t_u32 prev_gen;
 
     if ((t_page_space_init(&sp, (t_u32)T_LIST_PAGES, tbl, (t_u32)T_LIST_PAGES, &T_PAGE_OPS_NONE)
          != T_PAGE_OK)
@@ -254,35 +302,7 @@ static int run_stale(void)
     }
     printf("popped_stale %u\n", (unsigned)t_list_get_copy(&l, popped_h, &out));
 
-    /* Cycle one slot through 2 full 12-bit generation wraps (8200 ops). */
-    if ((t_page_space_init(&sp, (t_u32)T_LIST_PAGES, tbl, (t_u32)T_LIST_PAGES, &T_PAGE_OPS_NONE)
-         != T_PAGE_OK)
-        || (t_list_init(&l, &sp) != T_LIST_OK)) {
-        return 1;
-    }
-    prev_gen = 0U;
-    for (i = 0U; i < 8200U; ++i) {
-        t_u32 ch = 0U;
-        t_u32 g;
-
-        if (t_list_push_front(&l, &i, &ch) != T_LIST_OK) {
-            return 1;
-        }
-        if (ch == 0U) {
-            nulls += 1U;
-        }
-        g = t_list_handle_gen(ch);
-        if ((prev_gen == (t_u32)T_LIST_GEN_MAX) && (g == 1U)) {
-            wraps += 1U;
-        }
-        prev_gen = g;
-        if (t_list_remove(&l, ch) != T_LIST_OK) {
-            return 1;
-        }
-    }
-    printf("wrap_nulls %u\n", (unsigned)nulls);
-    printf("wrap_count %u\n", (unsigned)wraps);
-    return 0;
+    return run_retire();
 }
 
 int main(int argc, char **argv)

@@ -4,12 +4,13 @@
 
 #include "tartarus.h"
 
-/* Maximum permitted source line length in columns (excluding line endings). */
+/* Maximum permitted source line length in bytes (excluding line endings). */
 enum {
     T_PCHECK_MAX_LINE_LEN = 100
 };
 
-/* Hygiene and preprocessor finding kind codes emitted by t_pcheck. */
+/* Hygiene and preprocessor finding kinds. t_pcheck_scan_file finds all but
+ * PUBLIC_DOC, which is for callers of t_pcheck_has_doc_comment_above. */
 typedef enum t_pcheck_kind_e {
     T_PCHECK_KIND_NONE = 0,
     T_PCHECK_KIND_PROVENANCE_STAMP = 1,
@@ -69,7 +70,8 @@ typedef struct t_pcheck_finding_s {
     t_u32 value;
 } t_pcheck_finding_t;
 
-/* Summary counters produced by t_pcheck_scan_file. */
+/* Summary counters produced by t_pcheck_scan_file. total_lines is the number
+ * of line ends plus one. */
 typedef struct t_pcheck_summary_s {
     t_u32 total_lines;
     t_u32 finding_count;
@@ -78,21 +80,23 @@ typedef struct t_pcheck_summary_s {
 } t_pcheck_summary_t;
 
 /*
- * Return T_TRUE iff line 1 of buf[0..len) contains a valid Tartarus
- * provenance stamp ("@tartarus-file ... version=... schema=1 env=... mem=...").
+ * Return T_TRUE iff line 1 of buf[0..len) is a schema=1 provenance stamp:
+ * t_pcheck_parse_stamp accepts it, and its schema is 1.
  */
 t_bool t_pcheck_has_provenance_stamp(const t_u8 *buf, t_u32 len);
 
 /*
  * Parse the line 1 stamp of buf[0..len) into out without allocating. The
- * accepted forms, fields in this order and separated by single spaces:
+ * accepted forms, fields in this order and separated by single spaces (more
+ * blanks may stand before the end of the comment):
  *   / * @tartarus-file version=V schema=1 env=E mem=M * /
  *   / * @tartarus-file version=V schema=2 env=E mem=M compliance=portable * /
  *   / * @tartarus-file version=V schema=2 env=E mem=M compliance=non_portable
  *       profile=P reason=R * /   (one line; R is the rest, possibly empty)
  * Returns T_PCHECK_STAMP_MISSING when line 1 does not open with
  * "/" "* @tartarus-file ", T_PCHECK_STAMP_MALFORMED for any other deviation,
- * T_PCHECK_STAMP_ERR_ARG for NULL arguments. out is zeroed first.
+ * T_PCHECK_STAMP_ERR_ARG for NULL arguments. out is zeroed first, unless an
+ * argument is NULL.
  */
 t_i32 t_pcheck_parse_stamp(const t_u8 *buf, t_u32 len, t_pcheck_stamp_t *out);
 
@@ -103,20 +107,36 @@ t_i32 t_pcheck_parse_stamp(const t_u8 *buf, t_u32 len, t_pcheck_stamp_t *out);
 t_bool t_pcheck_has_safety_comment(const t_u8 *buf, t_u32 len, t_u32 target_line);
 
 /*
- * Return T_TRUE iff decl_line (>= 2) in buf[0..len) is immediately preceded
- * by a non-empty C89 block contract comment (and not @tartarus-file).
+ * Return T_TRUE iff the line before decl_line (>= 2) of buf[0..len) ends a
+ * block comment that documents: only blanks stand before the comment on its
+ * first line and after it on its last, it holds an ASCII letter or digit, and
+ * it is no provenance stamp. The text is read as t_pcheck_scan_file reads it.
  */
 t_bool t_pcheck_has_doc_comment_above(const t_u8 *buf, t_u32 len, t_u32 decl_line);
 
 /*
- * Inspect a single preprocessor line (excluding line endings) for forbidden
- * undef, pragma once, or pragma pack directives.
+ * Inspect a single preprocessor line (excluding line endings): the
+ * T_PCHECK_KIND_* code of an undef, pragma once or pragma pack directive with
+ * which it begins, or T_PCHECK_KIND_NONE. Comments are read as below.
  */
 t_u32 t_pcheck_check_pp_line(const t_u8 *line, t_u32 line_len);
 
 /*
  * Scan buf[0..len) for provenance stamp, line length, forbidden preprocessor
- * directives, and (when is_header == T_TRUE) polyglot header guards.
+ * directives, and (when is_header == T_TRUE) the header rules: the words
+ * ifndef, define and endif each begin a directive, and nothing is given C
+ * linkage (the word extern followed by the literal of the letter C).
+ *
+ * The text is read as C reads it: a backslash at the end of a line joins the
+ * next line to it, a comment is one space, and neither a comment nor a literal
+ * holds a directive. A directive stands on the line of its '#'; the words of a
+ * guard follow the '#' at once. Trigraphs, the digraph for '#' and the raw
+ * strings of C++ are not read. Findings come in the order in which the
+ * scan has read them to the end, the two about the whole header last; those
+ * past max_findings are only counted.
+ *
+ * T_PCHECK_ERR_ARG when out_summary is NULL, buf is NULL and len is not 0, or
+ * findings is NULL and max_findings is not 0.
  */
 t_i32 t_pcheck_scan_file(const t_u8 *buf,
                          t_u32 len,

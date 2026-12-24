@@ -990,8 +990,9 @@ static t_json_status_t jp_run(t_json_parser_t *p, const jp_in_t *in)
     return st;
 }
 
-/* T_TRUE iff the parent link fits the mode: none in count mode, and in token
- * mode no more tokens claimed than the storage holds (see jp_sup_ok). */
+/* T_TRUE iff the parent link fits the mode the parse began in: count mode never
+ * sets one, and token mode has one from its first token on. In token mode no
+ * more tokens are claimed than the storage holds (see jp_sup_ok). */
 static t_bool jp_mode_ok(const t_json_parser_t *p, const t_json_tok_t *tokens, t_u32 max)
 {
     t_bool ok;
@@ -999,7 +1000,7 @@ static t_bool jp_mode_ok(const t_json_parser_t *p, const t_json_tok_t *tokens, t
     if (tokens == NULL) {
         ok = ((p->sup == T_JSON_NONE) && (p->cont == T_JSON_NONE)) ? T_TRUE : T_FALSE;
     } else {
-        ok = (p->next <= max) ? T_TRUE : T_FALSE;
+        ok = ((p->next <= max) && ((p->next == 0U) || (p->sup != T_JSON_NONE))) ? T_TRUE : T_FALSE;
     }
     return ok;
 }
@@ -1120,25 +1121,40 @@ static void je_put_unicode(t_u8 *dst, t_u32 c)
     dst[5] = hexdig[c & 15U];
 }
 
-/* Write the escaped form of src (already measured: need bytes) to dst. */
-static void je_write(const t_u8 *src, t_u32 len, t_u8 *dst, t_u32 need)
+/* Write the escaped form of src, measured as need bytes, to dst. One byte of
+ * need is set aside for each source byte still to come; extra is the rest. A
+ * plain byte takes its own, an escape takes the others from extra or stops, so
+ * every write is below need whatever src holds by now (it changes under the
+ * loop when the caller's buffers overlap). ERR_ARG: it changed, and its
+ * escaped length is no longer need. */
+static t_json_status_t je_write(const t_u8 *src, t_u32 len, t_u8 *dst, t_u32 need)
 {
+    t_u32 extra;
     t_u32 o = 0U;
     t_u32 i;
 
+    t_assert(need >= len);
+    extra = need - len;
     for (i = 0U; i < len; ++i) {
-        t_u32 n = (t_u32)jt_esclen[src[i]];
+        t_u32 c = (t_u32)src[i];
+        t_u32 n = (t_u32)jt_esclen[c];
         if (n == 1U) {
-            dst[o] = src[i];
-        } else if (n == 2U) {
-            dst[o] = JB_BSLASH;
-            dst[o + 1U] = jt_escchar[src[i]];
+            dst[o] = (t_u8)c;
         } else {
-            je_put_unicode(&dst[o], (t_u32)src[i]);
+            if ((n - 1U) > extra) {
+                break;
+            }
+            extra -= n - 1U;
+            if (n == 2U) {
+                dst[o] = JB_BSLASH;
+                dst[o + 1U] = jt_escchar[c];
+            } else {
+                je_put_unicode(&dst[o], c);
+            }
         }
         o += n;
     }
-    t_assert(o == need);
+    return ((i == len) && (extra == 0U)) ? T_JSON_OK : T_JSON_ERR_ARG;
 }
 
 t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u32 dst_cap,
@@ -1153,14 +1169,16 @@ t_json_status_t t_json_escape_str(const t_u8 *src, t_u32 src_len, t_u8 *dst, t_u
     }
     st = je_measure(src, src_len, &need);
     if (st == T_JSON_OK) {
-        *out_len = need;
         if (need > dst_cap) {
             st = T_JSON_ERR_CAPACITY;
         } else if (need != 0U) {
-            je_write(src, src_len, dst, need);
+            st = je_write(src, src_len, dst, need);
         } else {
             /* empty input: nothing to write */
         }
+    }
+    if ((st == T_JSON_OK) || (st == T_JSON_ERR_CAPACITY)) {
+        *out_len = need;
     }
     t_assert((st != T_JSON_OK) || (need <= dst_cap));
     return st;

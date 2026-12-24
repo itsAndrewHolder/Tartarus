@@ -6,7 +6,8 @@
  * List throughput (CP 7.24): each iteration fills the 16-slot reference list
  * with push_back, promotes every node with move_to_front (LRU), reads every
  * payload with get_copy and drains the list with pop_front (64 operations).
- * "bytes" counts operations.
+ * "bytes" counts operations. A slot serves 4,095 nodes and then retires, so
+ * one run of the work stays below that.
  */
 
 enum { BENCH_SLOTS = T_LIST_PAGES * T_LIST_PER_PAGE, BENCH_OPS = BENCH_SLOTS * 4 };
@@ -52,7 +53,7 @@ int main(void)
     enum { SAMPLE_COUNT = 21 };
     static t_u32 samples[SAMPLE_COUNT];
     const t_bench_config config = {
-        &bench_work, (t_u32)5000UL, (t_u32)4U, (t_u32)(5000UL * (t_u32)BENCH_OPS)
+        &bench_work, (t_u32)4000UL, (t_u32)4U, (t_u32)(4000UL * (t_u32)BENCH_OPS)
     };
     t_bench_result result;
 

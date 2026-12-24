@@ -39,29 +39,29 @@
    }
   },
   "t_cscan": {
-   "code": "40c83ba2cc48500c8d508593d9a7edfa4e655c0a439c450b35baa1727dd167e5",
-   "reason": "CP 9.13f: knows six more header names and compares them four at a time",
+   "code": "f3f9377590e08a9b78307e8b574f2bc1abcc47394d3c16136251a9bde564c7b9",
+   "reason": "CP 9.13j: one reader of C text instead of three half-complete ones, set up field by field without memcpy, and a designator is told from a member access",
    "lanes": {
-    "dos16": {"text": 5648, "rodata": 1191, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 6756, "rodata": 1609, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 10047, "rodata": 1239, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 8560, "rodata": 1360, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 16515, "rodata": 1179, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 6680, "rodata": 1151, "data": 104, "bss": 0},
-    "x86_64-musl": {"text": 6680, "rodata": 1151, "data": 104, "bss": 0}
+    "dos16": {"text": 6533, "rodata": 1195, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 8536, "rodata": 1610, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 10648, "rodata": 1243, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 9392, "rodata": 1360, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 13165, "rodata": 1191, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 8952, "rodata": 1179, "data": 104, "bss": 0},
+    "x86_64-musl": {"text": 8952, "rodata": 1179, "data": 104, "bss": 0}
    }
   },
   "t_diff": {
-   "code": "66528403d7c9dba8b96d6fa1be1fe560d8c3bc0a5126ff3e628df184fca09239",
-   "reason": "first recorded, CP 9.13g",
+   "code": "71109613026fa0028e99cd9abf6d63c22cca50f5c48107df3626571b01010a2f",
+   "reason": "CP 9.13j: each span is compared by its own length",
    "lanes": {
-    "dos16": {"text": 2008, "rodata": 7, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 1348, "rodata": 7, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 2497, "rodata": 7, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 1968, "rodata": 48, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 1478, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 1408, "rodata": 15, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 1408, "rodata": 15, "data": 0, "bss": 0}
+    "dos16": {"text": 2025, "rodata": 7, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1424, "rodata": 7, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2513, "rodata": 7, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1984, "rodata": 48, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1599, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1456, "rodata": 15, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1456, "rodata": 15, "data": 0, "bss": 0}
    }
   },
   "t_f64": {
@@ -81,7 +81,7 @@
    "code": "81c495fe8ab63a8de2d5287ddbbc07d9db42ac4c5ddc9fb5f5138f835c583df4",
    "reason": "first recorded, CP 9.13g",
    "lanes": {
-    "dos16": {"text": 2224, "rodata": 12, "data": 0, "bss": 0},
+    "dos16": {"text": 2169, "rodata": 12, "data": 0, "bss": 0},
     "leon3-bare": {"text": 1480, "rodata": 12, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 3029, "rodata": 12, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 2160, "rodata": 48, "data": 0, "bss": 0},
@@ -94,9 +94,9 @@
    "code": "8bf49cbf39e26203339c8c7835dedb3920f4302034eb233391a296e1e04c7263",
    "reason": "first recorded, CP 9.13g",
    "lanes": {
-    "dos16": {"text": 1789, "rodata": 180, "data": 0, "bss": 0},
+    "dos16": {"text": 1785, "rodata": 176, "data": 0, "bss": 0},
     "leon3-bare": {"text": 2140, "rodata": 176, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 2225, "rodata": 224, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 2225, "rodata": 208, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 1792, "rodata": 320, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 2552, "rodata": 200, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 2050, "rodata": 256, "data": 0, "bss": 0},
@@ -104,42 +104,42 @@
    }
   },
   "t_host": {
-   "code": "89a9402e20f60835691526839e4a1f9d32a86f21825841609e2aa82f13e89ab4",
-   "reason": "first recorded, CP 9.13g",
+   "code": "120e330086b0b282a2b5edb2b13f4b78751aca254389b1a7f7d239d03b80f436",
+   "reason": "CP 9.13j: a long variable no longer ends the search",
    "lanes": {
-    "dos16": {"text": 2214, "rodata": 0, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 1912, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 3744, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 2800, "rodata": 64, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 1772, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 2092, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 2092, "rodata": 0, "data": 0, "bss": 0}
+    "dos16": {"text": 2249, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1948, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 3808, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 2816, "rodata": 64, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1804, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 2108, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 2108, "rodata": 0, "data": 0, "bss": 0}
    }
   },
   "t_json": {
-   "code": "a8cbf196bf93006b267f38785a0e5f91b262ca18ac569fa0bba918664cb14370",
-   "reason": "first recorded, CP 9.13g",
+   "code": "d610e06479caaba3b6943cfdb9838a7989928713549b96baa0d98c9ffa9c13fd",
+   "reason": "CP 9.13j: escape_str checks every write against dst_cap, and the parser keeps its mode",
    "lanes": {
-    "dos16": {"text": 7361, "rodata": 2132, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 5052, "rodata": 2156, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 9067, "rodata": 2224, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 7760, "rodata": 2336, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 4483, "rodata": 2236, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 5536, "rodata": 2280, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 5536, "rodata": 2280, "data": 0, "bss": 0}
+    "dos16": {"text": 7457, "rodata": 2132, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 5060, "rodata": 2156, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 9211, "rodata": 2224, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 7840, "rodata": 2336, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4563, "rodata": 2236, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5664, "rodata": 2280, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5664, "rodata": 2280, "data": 0, "bss": 0}
    }
   },
   "t_list": {
-   "code": "37045b591d538cc406832723c5e449e9b5438495c3aa04a5ee7211393e2c4d52",
-   "reason": "first recorded, CP 9.13g",
+   "code": "bb3591cdafd44effaeef129425925c76e3477fd90166261398536cf1904883a0",
+   "reason": "CP 9.13j: a slot retires at its last generation",
    "lanes": {
-    "dos16": {"text": 8308, "rodata": 8, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 10952, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 11539, "rodata": 4, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 10384, "rodata": 48, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 9952, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 10338, "rodata": 16, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 10338, "rodata": 16, "data": 0, "bss": 0}
+    "dos16": {"text": 8331, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 11148, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 11555, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 10352, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 10016, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 10562, "rodata": 16, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 10562, "rodata": 16, "data": 0, "bss": 0}
    }
   },
   "t_lock": {
@@ -159,10 +159,10 @@
    "code": "0de4c7d39085c9d06f6cfa9797180db7863e76b7b696187e5fd5604ff0c6a549",
    "reason": "first recorded, CP 9.13g",
    "lanes": {
-    "dos16": {"text": 14095, "rodata": 276, "data": 0, "bss": 0},
+    "dos16": {"text": 13974, "rodata": 256, "data": 0, "bss": 0},
     "leon3-bare": {"text": 11540, "rodata": 0, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 20111, "rodata": 256, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 16064, "rodata": 384, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 16000, "rodata": 320, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 11161, "rodata": 112, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 11697, "rodata": 112, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 11697, "rodata": 112, "data": 0, "bss": 0}
@@ -182,42 +182,42 @@
    }
   },
   "t_os": {
-   "code": "5b7cb8cf44dc2086b5a5de9173b201d2957be4899f1b9c6288f2e9964a650c92",
-   "reason": "first recorded, CP 9.13g",
+   "code": "149a5f6ab52b35dadc5ef576e143626b085d370029f97849d63e4c867386d265",
+   "reason": "CP 9.13j: arguments are checked before the backend, and a write to a socket whose peer is gone is an error and no signal",
    "lanes": {
-    "dos16": {"text": 12837, "rodata": 108, "data": 309, "bss": 0},
-    "leon3-bare": {"text": 11384, "rodata": 116, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 18555, "rodata": 160, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 14544, "rodata": 272, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 21164, "rodata": 403, "data": 8, "bss": 0},
-    "x86_64-gcc": {"text": 16148, "rodata": 150, "data": 8, "bss": 0},
-    "x86_64-musl": {"text": 16212, "rodata": 150, "data": 8, "bss": 0}
+    "dos16": {"text": 12832, "rodata": 96, "data": 309, "bss": 0},
+    "leon3-bare": {"text": 11424, "rodata": 116, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 18635, "rodata": 156, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 14592, "rodata": 256, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 21200, "rodata": 403, "data": 8, "bss": 0},
+    "x86_64-gcc": {"text": 16219, "rodata": 150, "data": 8, "bss": 0},
+    "x86_64-musl": {"text": 16283, "rodata": 150, "data": 8, "bss": 0}
    }
   },
   "t_page": {
    "code": "b2a78f8fbc3a2180fd518e316cad98b9e1d09d3ad60c2dc4268fc14b7d6a5945",
    "reason": "CP 9.13f: a space's backend is recognised by its content, not by its address, so two exported slices can share a space",
    "lanes": {
-    "dos16": {"text": 3194, "rodata": 172, "data": 0, "bss": 0},
+    "dos16": {"text": 3182, "rodata": 168, "data": 0, "bss": 0},
     "leon3-bare": {"text": 2396, "rodata": 200, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 4133, "rodata": 208, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 3536, "rodata": 320, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 3536, "rodata": 304, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 2875, "rodata": 208, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 2285, "rodata": 208, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 2285, "rodata": 208, "data": 0, "bss": 0}
    }
   },
   "t_page_policy": {
-   "code": "a8c696b9376a2d70f9a741afe811abdf5e68c9e6c50af3787b79cc3eb99899ee",
-   "reason": "first recorded, CP 9.13g",
+   "code": "6ecf89a5ae0bdc7c170420dbb65acb1bc28596a31bf21f4d239ecf69535facba",
+   "reason": "CP 9.13j: one atomic word instead of a lock",
    "lanes": {
-    "dos16": {"text": 805, "rodata": 100, "data": 2, "bss": 4},
-    "leon3-bare": {"text": 1000, "rodata": 105, "data": 0, "bss": 12},
-    "win-llp64-clang-cl": {"text": 1202, "rodata": 119, "data": 0, "bss": 12},
-    "win-llp64-mingw": {"text": 1056, "rodata": 192, "data": 0, "bss": 16},
-    "x86_64-clang": {"text": 760, "rodata": 144, "data": 0, "bss": 44},
-    "x86_64-gcc": {"text": 1015, "rodata": 111, "data": 0, "bss": 72},
-    "x86_64-musl": {"text": 1015, "rodata": 111, "data": 0, "bss": 72}
+    "dos16": {"text": 780, "rodata": 103, "data": 5, "bss": 0},
+    "leon3-bare": {"text": 960, "rodata": 121, "data": 0, "bss": 4},
+    "win-llp64-clang-cl": {"text": 1186, "rodata": 119, "data": 0, "bss": 4},
+    "win-llp64-mingw": {"text": 1008, "rodata": 192, "data": 0, "bss": 16},
+    "x86_64-clang": {"text": 699, "rodata": 144, "data": 0, "bss": 4},
+    "x86_64-gcc": {"text": 919, "rodata": 143, "data": 0, "bss": 4},
+    "x86_64-musl": {"text": 919, "rodata": 143, "data": 0, "bss": 4}
    }
   },
   "t_page_shared": {
@@ -234,29 +234,29 @@
    }
   },
   "t_pcheck": {
-   "code": "cc2bdf552c764fd077f8b72319dd4866f3ff7c099a94d9adbbc84e252ed65d8b",
-   "reason": "first recorded, CP 9.13g",
+   "code": "f54790a7ca62669195be9967f1fc37c88101d65251d838d3c8716c99dabfed4d",
+   "reason": "CP 9.13j: one reader of C text, set up field by field without memcpy, for the scan, single directives and the comment above a declaration",
    "lanes": {
-    "dos16": {"text": 5558, "rodata": 385, "data": 42, "bss": 0},
-    "leon3-bare": {"text": 4468, "rodata": 387, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 7461, "rodata": 451, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 6048, "rodata": 608, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 5059, "rodata": 252, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 4537, "rodata": 423, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 4537, "rodata": 423, "data": 0, "bss": 0}
+    "dos16": {"text": 6701, "rodata": 282, "data": 46, "bss": 0},
+    "leon3-bare": {"text": 6964, "rodata": 264, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 9563, "rodata": 317, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 7600, "rodata": 416, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 5770, "rodata": 252, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 7235, "rodata": 329, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 7235, "rodata": 329, "data": 0, "bss": 0}
    }
   },
   "t_pool": {
-   "code": "d9a64c61016f21379827f9a3b68376264bba9b50dd7f838cbe2a6e61a0139f33",
-   "reason": "first recorded, CP 9.13g",
+   "code": "67465ad80796b95714d18b367f6e9cabcc7117515f81a9042a3fb2b85b550dd7",
+   "reason": "CP 9.13j: a slot retires at its last generation, and a shared call refuses a NULL owner",
    "lanes": {
-    "dos16": {"text": 4427, "rodata": 8, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 5092, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 6347, "rodata": 4, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 5536, "rodata": 48, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 4756, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 5111, "rodata": 8, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 5111, "rodata": 8, "data": 0, "bss": 0}
+    "dos16": {"text": 4598, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 5060, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 6573, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 5696, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4912, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5117, "rodata": 8, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5117, "rodata": 8, "data": 0, "bss": 0}
    }
   },
   "t_prng": {
@@ -416,16 +416,16 @@
    }
   },
   "t_vec": {
-   "code": "ea46066541287f4514d24c3266af1c2a1b9c51a6681d6786970f98d064d3d093",
-   "reason": "first recorded, CP 9.13g",
+   "code": "491a1ffb8cae16d40e888e7d2bca146481639f9cc8131ee366b0affc3338a2b8",
+   "reason": "CP 9.13j: a shared call refuses a NULL owner instead of following it",
    "lanes": {
-    "dos16": {"text": 3493, "rodata": 4, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 4112, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 5131, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 4176, "rodata": 48, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 3876, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 4135, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 4135, "rodata": 0, "data": 0, "bss": 0}
+    "dos16": {"text": 3715, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 4088, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 5373, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 4368, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4000, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 4157, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 4157, "rodata": 0, "data": 0, "bss": 0}
    }
   }
  }

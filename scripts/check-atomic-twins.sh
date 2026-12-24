@@ -14,7 +14,7 @@ image=${TARTARUS_IMAGE:-tartarus:dev}
 # lint DIALECT COMPLIANCE SLICE FILE... : one lint run over the slice's files
 # (one run, so a reader in another file counts for RELAXED-PUBLISH).
 lint() {
-    local dialect=$1 compliance=$2 slice=$3
+    local dialect=$1 compliance=$2 slice=$3 mode=${mode:-pure}
     shift 3
     local files=()
     for f in "$@"; do files+=("/repo/$f"); done
@@ -22,7 +22,7 @@ lint() {
     scripts/docker-bounded.sh run --rm --network none -v "$PWD:/repo:ro" \
         --entrypoint tartarus-lint "$image" \
         --dialect="$dialect" --compliance="$compliance" --env=hosted \
-        --slice-dir="/repo/$slice" --mode=pure "${files[@]}" -- \
+        --slice-dir="/repo/$slice" --mode="$mode" "${files[@]}" -- \
         -std="$dialect" -I/opt/tartarus/include -I/repo/core/t_atomic -I"/repo/$slice" \
         >"$work/report.json" || true
     jq -e 'type == "array"' "$work/report.json" >/dev/null || {
@@ -73,6 +73,14 @@ jq -e 'any(.[]; .rule_id == "T-L1-RELAXED-PUBLISH" and (.message | contains("at 
     "$work/report.json" >/dev/null || { echo "RELAXED-PUBLISH does not name the write at line 15" >&2; exit 1; }
 none T-L1-ATOMIC-ORDER-EXPLICIT T-L1-MISRA-21-25
 
+# CP 9.13j: an ordered operation on a shared atomic word needs no lock (lines 10
+# and 11); every other way to the word, a function that only has such a name (26),
+# an update in two steps (27) and a pointer to a mutex (28) still do.
+neg=$(ls -d testdata/negative/*_atomic_word_unlocked)
+mode=concurrent lint c89 portable "$neg" "$neg/lockword.c" "$neg/test_lockword.c"
+expect T-L1-CONCURRENT-LOCK lockword.c 21 22 23 24 25 26 27 28
+
+neg=$(ls -d testdata/negative/*_relaxed_publish)
 # The reader in the same file is enough; with its load relaxed there is no
 # acquirer, so the relaxed store publishes nothing and stays silent.
 lint c89 portable "$neg" "$neg/relaxed_publish.c"

@@ -599,6 +599,24 @@
       "source": "docs/v0.4.1/grill_me_questions_decisions.md",
       "anchor": "| eBPF |",
       "summary": "eBPF is asked at the v0.5.1 grill-me"
+    },
+    {
+      "id": "v041-address-kinds",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Addresses of different memories |",
+      "summary": "a class and a v0.4.1 rule for an address of one memory used in another"
+    },
+    {
+      "id": "v041-class-sources",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Completeness of the class list |",
+      "summary": "the class register is checked against outside lists in v0.4.1 m0"
+    },
+    {
+      "id": "spin-block-9.23",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Blocking under a spinlock |",
+      "summary": "CP 9.23 also finds a blocking call under a spinlock"
     }
   ],
   "items": [
@@ -881,6 +899,14 @@
       "release": "v0.4.0",
       "status": "exists",
       "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-LOCK-ORDER",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "lock-order cycles over all files of a slice (Dir 5.2)"
     },
     {
       "id": "rule:T-MISRA-18.3",
@@ -1980,7 +2006,7 @@
       "status": "planned",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
-      "note": "the functions that an interrupt handler can reach, over all files"
+      "note": "what an interrupt handler, or code that holds a spinlock, can reach over all files"
     },
     {
       "id": "card:10.12",
@@ -2026,6 +2052,24 @@
       "home": "docs/v0.4.1/draft.md",
       "decision": "v041-A19",
       "note": "declared init, use and close order, broken on purpose"
+    },
+    {
+      "id": "rule:address-kinds",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-address-kinds",
+      "note": "struct types for physical, user and device addresses; CP 13.3 uses the first one"
+    },
+    {
+      "id": "gate:class-sources",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-class-sources",
+      "note": "every entry of the outside lists has a class here, or a reason why Tier 0 cannot have it"
     },
     {
       "id": "tool:audit-tiers",
@@ -2872,6 +2916,32 @@
       ]
     },
     {
+      "id": "ORD-DEADLOCK",
+      "axis": "ordering",
+      "definition": "threads wait for each other's locks for ever, or one thread for a lock it holds",
+      "catchers": [
+        {
+          "item": "rule:T-L1-LOCK-ORDER",
+          "how": "mutexes: a cycle in the order in which the files of a slice take them"
+        },
+        {
+          "item": "card:9.23",
+          "how": "spinlocks: the same rule, and one lock taken twice"
+        }
+      ]
+    },
+    {
+      "id": "ORD-SPIN-BLOCK",
+      "axis": "ordering",
+      "definition": "code that holds a spinlock sleeps, waits or does I/O, so every other thread spins",
+      "catchers": [
+        {
+          "item": "card:9.23",
+          "how": "a blocking call reachable while a spinlock is held"
+        }
+      ]
+    },
+    {
       "id": "EVAL-ORDER",
       "axis": "eval-order",
       "definition": "a result depends on an unspecified evaluation order",
@@ -3252,6 +3322,17 @@
         {
           "item": "rule:T-L1-NO-MALLOC",
           "how": "no heap in Tier 0"
+        }
+      ]
+    },
+    {
+      "id": "MEM-SPACE-MIX",
+      "axis": "memspace",
+      "definition": "an address from one memory (physical, a user program's, a device's) used as if it belonged to another",
+      "catchers": [
+        {
+          "item": "rule:address-kinds",
+          "how": "each kind of address has a C type of its own, and only declared places convert"
         }
       ]
     },

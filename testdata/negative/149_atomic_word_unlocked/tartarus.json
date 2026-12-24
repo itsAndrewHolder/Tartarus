@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "lockword",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 149_atomic_word_unlocked (CP 9.13j): in a concurrent slice an ordered t_atomic_u32 operation needs no lock, but a copy, a member access, the non-atomic init, an unlocked index and an unlocked pointer to a mutex do.",
+  "env": "freestanding",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "lockword.h",
+  "sources": [
+    "lockword.c"
+  ],
+  "tests": [
+    "test_lockword.c"
+  ],
+  "deps": [
+    "../../../core/t_atomic"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

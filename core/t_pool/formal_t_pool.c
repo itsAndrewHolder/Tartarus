@@ -13,10 +13,14 @@
  *     pack to a non-null handle that unpacks to the same pair; anything
  *     else packs to the null handle; any non-null value is the handle of
  *     its own fields;
- *   - the generation wrap skips 0: gen_next of any value is in 1..4095,
- *     gen + 1 below 4095 and 1 at 4095; in the pool, a slot freed at any
- *     generation g comes back with gen_next(g), never 0, and the old
- *     handle is stale;
+ *   - no generation is used twice: gen_next of any value is gen + 1 in
+ *     1..4094 and 0 for every other; in the pool, a slot freed at any
+ *     generation g below 4095 comes back at g + 1, and freed at 4095 it
+ *     retires (word 0, off the free list, the next alloc takes another
+ *     slot); no handle to it at any older generation is live or can be
+ *     freed;
+ *   - a pool whose slots are all used and none free is FULL, writes no
+ *     handle and changes nothing;
  *   - from a pool with SETUP_RECORD_COUNT records of which a symbolic one was freed,
  *     one symbolic operation (alloc, free, get_copy, put, get_read or
  *     get_write then release, is_live) on a handle alloc returned (live or
@@ -88,7 +92,8 @@ static t_u32 model_open(t_u32 h)
 }
 
 /*
- * The pool equals the model: high, live count, every touched slot's live
+ * The pool equals the model (whose slots are far from their last
+ * generation, so none is retired): high, live count, every touched slot's live
  * bit and generation; the free list is the model's free stack from the
  * top down, so it is acyclic and holds every free slot once; no pins.
  */
@@ -163,7 +168,7 @@ static void setup(t_u32 which)
     check_state();
 }
 
-/* Handles round-trip and out-of-range fields pack to null. */
+/* Handles round-trip, out-of-range fields pack to null, 4095 is the last. */
 static void prove_handles(void)
 {
     t_u32 s = t_nondet_u32();
@@ -179,11 +184,10 @@ static void prove_handles(void)
     } else {
         t_assert((h == 0U) ? T_TRUE : T_FALSE);
     }
-    t_assert(((n >= 1U) && (n <= 4095U)) ? T_TRUE : T_FALSE);
     if ((g >= 1U) && (g < 4095U)) {
         t_assert((n == (g + 1U)) ? T_TRUE : T_FALSE);
     } else {
-        t_assert((n == 1U) ? T_TRUE : T_FALSE);
+        t_assert((n == 0U) ? T_TRUE : T_FALSE);
     }
     /* Any non-null value is the handle of its own fields. */
     t_assert(((t_pool_handle_gen(s) == 0U)
@@ -192,16 +196,20 @@ static void prove_handles(void)
                  : T_FALSE);
 }
 
-/* A slot freed at any generation g comes back with gen_next(g), never 0. */
-static void prove_wrap(void)
+/*
+ * A slot freed at generation g comes back at g + 1, and at 4095 it retires.
+ * Whatever g is, no handle of an older or equal generation names a live
+ * record again, and none can free the new one.
+ */
+static void prove_retire(void)
 {
     t_u32 g = t_nondet_u32();
+    t_u32 any = t_nondet_u32();
     t_u32 h = 0U;
     t_u32 h2 = 0U;
-    t_u32 want;
 
     t_assume(((g >= 1U) && (g <= 4095U)) ? T_TRUE : T_FALSE);
-    want = (g == 4095U) ? 1U : (g + 1U);
+    t_assume(((any >= 1U) && (any <= g)) ? T_TRUE : T_FALSE);
     start();
     t_assert((t_pool_alloc(&pool, &h) == T_POOL_OK) ? T_TRUE : T_FALSE);
     t_assert((t_pool_free(&pool, h) == T_POOL_OK) ? T_TRUE : T_FALSE);
@@ -212,12 +220,37 @@ static void prove_wrap(void)
     /* Go on with the same value built from g (keeps the slot concrete). */
     h = g << 20U;
     t_assert((t_pool_free(&pool, h) == T_POOL_OK) ? T_TRUE : T_FALSE);
-    t_assert(((slot_at(0U)->meta & 4095U) == want) ? T_TRUE : T_FALSE);
-    t_assert((t_pool_free(&pool, h) == T_POOL_STALE) ? T_TRUE : T_FALSE);
-    t_assert((t_pool_alloc(&pool, &h2) == T_POOL_OK) ? T_TRUE : T_FALSE);
-    t_assert((h2 != 0U) ? T_TRUE : T_FALSE);
-    t_assert((t_pool_handle_gen(h2) == want) ? T_TRUE : T_FALSE);
-    t_assert((t_pool_is_live(&pool, h) == T_FALSE) ? T_TRUE : T_FALSE);
+    t_assert((t_pool_live_count(&pool) == 0U) ? T_TRUE : T_FALSE);
+    if (g == 4095U) {
+        t_assert((slot_at(0U)->meta == 0U) ? T_TRUE : T_FALSE);
+        t_assert((pool.free_head == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE);
+        t_assert((t_pool_alloc(&pool, &h2) == T_POOL_OK) ? T_TRUE : T_FALSE);
+        t_assert((h2 == (t_u32)0x100001UL) ? T_TRUE : T_FALSE);
+    } else {
+        t_assert((slot_at(0U)->meta == (g + 1U)) ? T_TRUE : T_FALSE);
+        t_assert((t_pool_alloc(&pool, &h2) == T_POOL_OK) ? T_TRUE : T_FALSE);
+        t_assert((h2 == ((g + 1U) << 20U)) ? T_TRUE : T_FALSE);
+    }
+    t_assert((t_pool_is_live(&pool, any << 20U) == T_FALSE) ? T_TRUE : T_FALSE);
+    t_assert((t_pool_free(&pool, any << 20U) == T_POOL_STALE) ? T_TRUE : T_FALSE);
+    t_assert((t_pool_live_count(&pool) == 1U) ? T_TRUE : T_FALSE);
+}
+
+/* Every slot used and none free (live or retired alike): alloc is FULL. */
+static void prove_used_up(void)
+{
+    t_u32 v = t_nondet_u32();
+    t_u32 h = v;
+    t_u32 live = t_nondet_u32();
+
+    start();
+    pool.high = (t_u32)T_POOL_PAGES * (t_u32)T_POOL_PER_PAGE;
+    t_assume((live <= pool.high) ? T_TRUE : T_FALSE);
+    pool.live = live;
+    t_assert((t_pool_alloc(&pool, &h) == T_POOL_FULL) ? T_TRUE : T_FALSE);
+    t_assert((h == v) ? T_TRUE : T_FALSE);
+    t_assert((t_pool_live_count(&pool) == live) ? T_TRUE : T_FALSE);
+    t_assert((pool.free_head == (t_u32)0xFFFFFFFFUL) ? T_TRUE : T_FALSE);
 }
 
 /* One operation op on handle h, against the model. */
@@ -250,7 +283,9 @@ static void run_op(t_u32 op, t_u32 h, t_u32 v)
             t_u32 s = h & (t_u32)0xFFFFFUL;
 
             m_live[s] = 0U;
-            m_gen[s] = (m_gen[s] == 4095U) ? 1U : (m_gen[s] + 1U);
+            /* Two uses at most here: far from the last generation. */
+            t_assert((m_gen[s] < 4095U) ? T_TRUE : T_FALSE);
+            m_gen[s] = m_gen[s] + 1U;
             m_stack[m_top] = s;
             m_top = m_top + 1U;
             m_count = m_count - 1U;
@@ -376,7 +411,8 @@ static void prove_iter(void)
 int main(void)
 {
     prove_handles();
-    prove_wrap();
+    prove_retire();
+    prove_used_up();
     prove_op();
     prove_far();
     prove_iter();

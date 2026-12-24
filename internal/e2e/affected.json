@@ -67,10 +67,11 @@
         "core/*/.tartarus-lock.json"
       ],
       "tests": [
+        "TestConstantsCostNothingE2E",
         "TestCoreSizesE2E",
         "TestObjConstZeroCostE2E"
       ],
-      "why": "TestObjConstZeroCostE2E copies the whole core tree and checks every core in its baseline; TestCoreSizesE2E measures every core"
+      "why": "TestObjConstZeroCostE2E copies the whole core tree; TestCoreSizesE2E measures every core and TestConstantsCostNothingE2E reads the build copy of each"
     },
     {
       "paths": [

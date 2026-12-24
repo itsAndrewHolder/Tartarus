@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -54,7 +55,8 @@ func TestHostCatByteForByte(t *testing.T) {
 	}
 	build(filepath.Join("testdata", "host_io.c"), filepath.Join(host, "fuzz_t_host.c"))
 	cmd := exec.CommandContext(ctx, bin, path)
-	cmd.Env = []string{"KEY2=other", "KEY=abc", "EMPTY="}
+	// CP 9.13j: a variable of any length before KEY does not hide it.
+	cmd.Env = []string{"KEY2=other", "LONG=" + strings.Repeat("x", 32768), "KE", "KEY=abc", "EMPTY="}
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("host I/O: %v %s", err, out)
 	}

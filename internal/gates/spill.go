@@ -550,7 +550,7 @@ func runSpillThreads(ctx context.Context, sliceDir, workDir string, m, sm *contr
 
 // spillProbeSlices are the core slices doc-spill builds its probe from,
 // embedded in the binary (core/embed.go).
-var spillProbeSlices = []string{"t_u64", "t_f64", "t_os", "t_page", "t_page_policy", "t_spill"}
+var spillProbeSlices = []string{"t_u64", "t_f64", "t_os", "t_page", "t_atomic", "t_page_policy", "t_spill"}
 
 const spillProbeC = `/* doc-spill probe (CP 7.19): one page through t_spill and t_os. */
 #include "t_spill.h"

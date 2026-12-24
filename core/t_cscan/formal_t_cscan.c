@@ -3,7 +3,7 @@
 
 int main(void)
 {
-    t_u8 buf[3];
+    t_u8 buf[5];
     t_cscan_result_t res;
     t_bool is_cpp;
     t_bool ok;
@@ -12,15 +12,17 @@ int main(void)
     t_u32 finc;
     t_u32 triage_class;
 
-    /* Proof 1: arbitrary 3-byte source stream scans safely without OOB, UB, or hang. */
+    /* Proof 1: arbitrary 5-byte source stream scans safely without OOB, UB, or hang. */
     buf[0] = t_nondet_u8();
     buf[1] = t_nondet_u8();
     buf[2] = t_nondet_u8();
+    buf[3] = t_nondet_u8();
+    buf[4] = t_nondet_u8();
     is_cpp = ((t_nondet_u8() & 1U) != 0U) ? T_TRUE : T_FALSE;
-    ok = t_cscan_buffer(buf, 3U, is_cpp, &res);
+    ok = t_cscan_buffer(buf, 5U, is_cpp, &res);
     t_assert(ok == T_TRUE);
     t_assert(res.triage_class <= T_CSCAN_TRIAGE_QUARANTINE);
-    t_assert(res.logical_lines <= 3UL);
+    t_assert(res.logical_lines <= 5UL);
     if (is_cpp == T_TRUE) {
         t_assert(res.triage_class == T_CSCAN_TRIAGE_QUARANTINE);
         t_assert(res.has_foreign_dep == T_TRUE);

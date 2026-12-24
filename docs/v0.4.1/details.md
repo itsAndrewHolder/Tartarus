@@ -211,7 +211,7 @@ A review of the lanes without a ruling found five classes that the register did 
 2. **`gate:shared-refetch`.** Memory that another program, processor or device can write is declared as such. In the proof, each read of it gives a new, arbitrary value. Code that copies the value once and checks the copy passes; code that reads it again fails. Tried on 2026-12-23 with CBMC on two versions of one function: the one that reads twice fails with a write past the end of an array, the other passes, and without this both pass. CBMC's own option for it (`--nondet-volatile`) stopped with an error in the same trial, so the reads go through a function of ours. No core has such memory today: the gate works on examples first, and "copy once, then check the copy" is a form of the idiom catalogue (m8).
 3. **Stack direction.** On the C3x the stack grows from low to high addresses (TI's guide for the processor, SPRU031), and on the C28x too. What depends on the direction are the start of a stack (`t_ctx`, the threads), the guard zone and the stack marks of the runtimes. The startup table (`card:arch-facts`) gets the direction as a field, and one test on each of the two lanes overflows a stack on purpose and must be caught.
 
-4. **`gate:L4-weak-order`.** The litmus lane judges small patterns, not the code of the cores, and QEMU on an x86 computer hides the fault. This gate builds the tests of each slice declared `concurrent` (nine cores today) with another `t_atomic`: every atomic word keeps its past values, and a thread may read any value that it need not know to be old. A scheduler of ours picks the thread and the value from a recorded seed, so each failure can be repeated.
+4. **`gate:L4-weak-order`.** The litmus lane judges small patterns, not the code of the cores, and QEMU on an x86 computer hides the fault. This gate builds the tests of each slice declared `concurrent` (nine cores today) with another `t_atomic`: every atomic word keeps its past values, and a thread may read any value that it need not know to be old. A scheduler of ours picks the thread and the value from a recorded seed, so each failure can be repeated. **Also planted (from CP 9.13j):** a load and a store of one shared word in two statements, where another thread's change between them is lost. The lint reports this only inside one expression; the scheduler of this gate can put the other thread in between, so the gate must fail on it.
    - Tried on 2026-12-23 with small programs: a message sent without order, two flags without a fence and two readers that disagree were each found within 16 runs, and the two correct versions were never blamed; 140,000 runs took 0.7 s.
    - Not shown: a load that moves behind a later store. `lane:litmus` covers that, so both stay.
    - Plain data that needs the missing order is ThreadSanitizer's part (`L4-tsan`), which saw it in the same trial. CBMC's own option (`goto-instrument --mm`) missed the message without order on `pso`, `rmo` and `power`, so `gate:L5-weak-mm` (v0.6.x) must not rest on it untested.
@@ -250,6 +250,19 @@ A review of the lanes without a ruling found five classes that the register did 
    - a changed decision replaces the old text, and git keeps the history; no inline "changed by" markers;
    - every note has an owner card or is closed; a check fails on one that has neither.
    The file format and the generator come first, before the pack's cards are written and before m0 starts. This replaces "in the same shape as v0.4.0's" in `docs/roadmap.md`.
+
+6. **Is the class list complete? (m0, `gate:class-sources`, Andrew 2026-12-23).** `scripts/plan-coherence.sh` proves that every class *in the register* has a catcher that exists or is planned. It cannot see a class that nobody wrote down, and two were missing that day (deadlock, blocking under a spinlock), found by reading one overview of kernel programming.
+   - Outside lists: the C weaknesses of the pinned CWE copy (103 in version 5.0; 56 of them are not in `docs/cwe/cwe-ids.json`, counted 2026-12-23; many are surely caught by a MISRA rule, but nothing says so), the 122 CERT C rules (Part F's study), and the faults we found ourselves ("Found during" in v0.4.0's `STATE.md`).
+   - A table maps each entry to a class of the register, or to a reason why Tier 0 cannot have it. A check fails on an entry with neither, and on a new version of a list.
+   - Ids and our own words only, no text of the lists.
+   - An exception with a `reopen` condition records the date and the source of its last look-up, and the check fails when that is older than the release before. Until now `scripts/plan-coherence.sh` only printed the condition. First entry: the RISC-V CHERI standard was not ratified on 2026-12-23 (release 0.9.11 of 2026-12-02 still speaks of a coming 1.0; https://github.com/riscv/riscv-cheri/releases).
+   - A class found this way gets its catcher in v0.4.1. That is why the table comes in m0, and its first draft can be made earlier, beside a v0.4.0 card. It does not prove that the list is complete; it proves that nothing on the lists we know was overlooked.
+
+7. **Addresses of different memories (m3, `rule:address-kinds`, Andrew 2026-12-23).** A kernel holds addresses that must not be used as its own pointers: physical ones (page tables), those a user program passes in, and those a device sees. The three exceptions of CP 8.21g stand, but no class named this mistake.
+   - Types: one struct type with a single member for each kind, so that the compiler refuses to mix them, on every lane. The zero-cost claim is measured on the lanes that pass a struct in memory (i386, SPARC).
+   - Rule: the member of such a type is read or written only in functions that the manifest declares as conversions. The integer-to-pointer rule 11.4 stays as it is.
+   - A user address also needs its range checked before use. That check belongs in the conversion, so there is one place to prove.
+   - Failing examples: a physical address stored through, a user pointer read without conversion, a CPU address handed to a device. Size: about one card (estimate). What a device may touch, and when, is the DMA row of "Kernel topics against the plan".
 
 **Load (for the plan pack).** m0 is the fullest milestone: gate truth, the compiler spikes, the layer-skip catcher, the holes above and the guard-fire tests. The lanes that returned on 2026-12-17 have no milestone yet. If m0 is split, the holes and the guard-fire tests go first, because every later check relies on them.
 
@@ -586,6 +599,31 @@ v0.4.0 stays the course: no answer changes a v0.4.0 card, so E2 and E4 decide la
 6. Elementary math, staged: `sqrt` first (IEEE requires it correctly rounded), then exp, log and trig with a stated error bound. HPC, DSP, graphics; large, its own slice family after `t_f64`.
 7. OS-supplied cryptographic randomness (`getrandom`) beside the non-crypto `t_prng`.
 8. Calendar time (days from civil date, UTC breakdown): logs, filesystems, protocols.
+9. Our own sleeping mutex, on `t_atomic` with `t_os_wait` and `t_os_notify` (added 2026-12-23, question E12). Today `t_mutex_t` wraps the system's pthread mutex, and on lanes with one thread it is a checked flag.
+10. RCU (read-copy-update) or another way to free memory that readers without a lock may still use: kernels, tables that are mostly read (added 2026-12-23, question E12). The publishing half exists (`t_atomic` release and acquire, on a 32-bit word, so an index and not a 64-bit pointer). Missing: knowing that every earlier reader is done, which a kernel usually learns from its scheduler, and a scheduler is in no card (`docs/research/olympos-poc-inputs.md`). It needs `lane:litmus` for its order.
+11. Semaphore and read-write lock, on the same calls as 9 (added 2026-12-23, question E12). In no plan before. The hard part is fairness: a writer that waits for ever, a wake-up that goes to nobody.
+12. Work handed from an interrupt handler to a thread, the "bottom half" (added 2026-12-23, question E12). `t_ring` can carry it from one producer to one consumer, and CP 9.23 forbids a handler to block; the piece that queues the work and wakes the thread is in no plan.
+
+**Kernel topics against the plan** (from an overview of kernel programming that Andrew sent, 2026-12-23; not locked):
+
+| Topic | Built or planned | In no card |
+| :- | :- | :- |
+| Atomic operations, barriers | `t_atomic` (32 bits, with a full fence); `lane:litmus` and `gate:L4-weak-order` in v0.4.1 | A 64-bit or pointer-size word |
+| Mutex, semaphore, read-write lock, RCU | `t_mutex_t` over the system's own | Candidates 9, 10 and 11 |
+| Interrupt context | CP 9.22 (what a handler shares), 9.23 (what it may call, its stack), 12.16 (real interrupt masks) | - |
+| Top and bottom halves | `t_ring`, `t_threads` | Candidate 12 |
+| Preemption | CP 9.14 switches between threads that agree to it; `t_spinlock_lock_irq` keeps interrupts off while a lock is held | A switch at any instruction, a timer, a scheduler |
+| Virtual memory, page tables | CP 13.3: a page-frame allocator and the page-table entries | An address space |
+| Kernel and user space, system calls | `t_os` makes Linux's calls; CP 12.20 boots a riscv64 machine | User mode, memory protection, our own system-call entry |
+| DMA | The rule for register order and barriers in v0.4.1 | Who owns a buffer while the device uses it, cache flushes, contiguous memory ("DMA and cache coherency" and "OS depth" above) |
+| Ring buffer | `t_ring`: one producer, one consumer, no lock | Several producers, as a kernel log or a queue between processors needs; today they share a lock around it |
+| Scheduler | Candidate 5 (priority queue, bitset) is what one is built from; `t_threads` on a host | The scheduler itself |
+| Choosing a lock | CP 9.23: an interrupt handler never blocks, takes no mutex, and a spinlock only with interrupts off; nothing blocks while a spinlock is held | - |
+| Slab allocator | `t_pool` (objects of one size, with checked handles) on the frames of CP 13.3 | A cache for each processor, needed only with several |
+
+Candidates 9 to 12 are library primitives. Preemption, address spaces, user mode and system-call entry are the OlympOS proof of concept itself (`docs/research/olympos-poc-inputs.md`) and wait for its grill-me. The DMA row is mostly a gate: a model of buffer ownership with a failing example.
+
+**Blocking while a spinlock is held** had no rule and no class. CP 9.23 finds it now, and teaches the deadlock rules spinlocks, which they did not follow either (Andrew, 2026-12-23). `t_page_shared` holds its spinlock across spill I/O on purpose; it declares an exception, signed in that card, until it can use a sleeping mutex (candidate 9).
 
 **Not primitives (kits or gates):** TCP/IP, HTTP, DNS, filesystems, journals, B-trees and LSM trees, compression, AES and TLS, garbage collectors and bytecode VMs. *Regex left this list with Rev 8.3 Q14 (2026-12-12): its automaton core and build-time scanner generator are library work in this release (see "Rev 8.3 changes"); regex is a library plus a generator, never syntax.*
 

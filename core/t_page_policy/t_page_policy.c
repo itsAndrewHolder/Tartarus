@@ -1,31 +1,26 @@
 /* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=paged compliance=portable */
 #include "t_page_policy.h"
+#include "t_atomic.h"
 #include "t_os.h"
 
-static t_mutex_t policy_lock;
-static t_paging_state_t policy = T_PAGE_POLICY_RESIDENT_ONLY;
+/* The last nonsecret result, a t_paging_state_t. It is one word, so it needs
+ * no lock, and it starts as resident only without any call. */
+static t_atomic_u32 policy_word = { 0U };
 
 static void remember(t_paging_state_t state)
 {
-    t_mutex_lock(&policy_lock);
-    policy = state;
-    t_mutex_unlock(&policy_lock);
+    t_atomic_u32_store_release(&policy_word, (t_u32)state);
 }
 
 t_page_status_t t_page_policy_init(void)
 {
-    t_page_status_t st = T_PAGE_BACKEND_FAULT;
-
-    if (t_mutex_init(&policy_lock) == 0) {
-        remember(T_PAGE_POLICY_RESIDENT_ONLY);
-        st = T_PAGE_OK;
-    }
-    return st;
+    remember(T_PAGE_POLICY_RESIDENT_ONLY);
+    return T_PAGE_OK;
 }
 
 void t_page_policy_destroy(void)
 {
-    t_mutex_destroy(&policy_lock);
+    remember(T_PAGE_POLICY_RESIDENT_ONLY);
 }
 
 static t_bool round_trip(const t_os_t *os, t_os_fd_t fd)
@@ -119,12 +114,13 @@ t_page_status_t t_page_policy_probe(t_paging_state_t *out)
 
 t_paging_state_t t_page_policy_state(void)
 {
-    t_paging_state_t state;
+    static const t_paging_state_t states[3] = { T_PAGE_POLICY_RESIDENT_ONLY,
+                                                T_PAGE_POLICY_SPILL_ALLOWED,
+                                                T_PAGE_POLICY_DEGRADED_RESIDENT_ONLY };
+    t_u32 word = t_atomic_u32_load_acquire(&policy_word);
 
-    t_mutex_lock(&policy_lock);
-    state = policy;
-    t_mutex_unlock(&policy_lock);
-    return state;
+    t_assert((word < 3U) ? T_TRUE : T_FALSE);
+    return states[word];
 }
 
 void t_page_policy_degrade(void)

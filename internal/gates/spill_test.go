@@ -19,7 +19,7 @@ func runSpill(t *testing.T, mode string) string {
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "spill")
 	args := []string{"-std=c89", "-pedantic-errors", "-Wall", "-Wextra", "-Werror", "-O2", "-I" + dir, "-o", bin}
-	for _, p := range []string{"include/lanes/x86_64-gcc", "include", "core/t_os", "core/t_u64", "core/t_page", "core/t_spill", "core/t_page_policy"} {
+	for _, p := range []string{"include/lanes/x86_64-gcc", "include", "core/t_os", "core/t_u64", "core/t_page", "core/t_spill", "core/t_page_policy", "core/t_atomic"} {
 		args = append(args, "-I"+filepath.Join(f64Repo, p))
 	}
 	for _, name := range []string{"sv", "rv", "sp", "rp"} {
@@ -42,7 +42,7 @@ func runSpill(t *testing.T, mode string) string {
 		}
 		args = append(args, filepath.Join(dir, name+".c"))
 	}
-	for _, p := range []string{"core/t_page/t_page.c", "core/t_page/t_page_release.c", "core/t_page/t_page_lane.c", "core/t_spill/t_spill.c", "core/t_spill/t_codec.c", "core/t_page_policy/t_page_policy.c", "include/tartarus_sync_pthreads.c", "core/t_rtmath/t_rtmath.c", "include/tartarus_runtime.c", "include/tartarus_rt_assert.c", "arch/linux/t_os_sys.x86_64.S"} {
+	for _, p := range []string{"core/t_page/t_page.c", "core/t_page/t_page_release.c", "core/t_page/t_page_lane.c", "core/t_spill/t_spill.c", "core/t_spill/t_codec.c", "core/t_page_policy/t_page_policy.c", "core/t_atomic/t_atomic.x86_64.S", "include/tartarus_sync_pthreads.c", "core/t_rtmath/t_rtmath.c", "include/tartarus_runtime.c", "include/tartarus_rt_assert.c", "arch/linux/t_os_sys.x86_64.S"} {
 		args = append(args, filepath.Join(f64Repo, p))
 	}
 	args = append(args, "testdata/spill_harness.c", "testdata/spill_os.c")

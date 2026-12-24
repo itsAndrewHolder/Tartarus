@@ -22,6 +22,8 @@ static void test_provenance_stamp(void)
         "/* @tartarus-file version=0.3.0 schema=1 mem=no_alloc */\n";
     const char *wrong_schema =
         "/* @tartarus-file version=0.3.0 schema=2 env=freestanding mem=no_alloc */\n";
+    const char *any_order =
+        "/* @tartarus-file mem= env= schema=19 version= */\n";
     const char *second_line =
         "\n/* @tartarus-file version=0.3.0 schema=1 env=freestanding mem=no_alloc */\n";
 
@@ -33,6 +35,8 @@ static void test_provenance_stamp(void)
         (const t_u8 *)missing_env, cstr_len_u32(missing_env)) == T_FALSE);
     t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)wrong_schema, cstr_len_u32(wrong_schema)) == T_FALSE);
+    t_assert(t_pcheck_has_provenance_stamp(
+        (const t_u8 *)any_order, cstr_len_u32(any_order)) == T_FALSE);
     t_assert(t_pcheck_has_provenance_stamp(
         (const t_u8 *)second_line, cstr_len_u32(second_line)) == T_FALSE);
     t_assert(t_pcheck_has_provenance_stamp(NULL, (t_u32)10U) == T_FALSE);
@@ -207,6 +211,47 @@ static void test_safety_and_doc_comments(void)
     t_assert(t_pcheck_has_doc_comment_above(NULL, len, (t_u32)9U) == T_FALSE);
 }
 
+/* The comment above a declaration on the last line of each text (CP 9.13j). */
+static void test_doc_comment_forms(void)
+{
+    static const char *const documents[8] = {
+        "/* Open with \"/*\" to start. */\nint x;",
+        "/* Doc. */ \t\r\nint x;",
+        "int a;\n  /* Two\n * lines. */\nint x;",
+        "char c = '\"'; int b;\n/* Doc. */\nint x;",
+        "/* A joined end. *\\\n/\nint x;",
+        "/* one */\n/* two */\nint x;",
+        "/*/ odd */\nint x;",
+        "/* x */\n"
+    };
+    static const char *const others[10] = {
+        "/*/\nint x;",
+        "/**/\nint x;",
+        "/* --- */\nint x;",
+        "int a; /* Doc. */\nint x;",
+        "/* Doc. */ int a;\nint x;",
+        "/* one */ /* two */\nint x;",
+        "/* Doc. */\n\nint x;",
+        "/* @tartarus-file version=0.3.0 */\nint x;",
+        "\"/* text */\nint x;",
+        "/* never closed\nint x;"
+    };
+    static const t_u32 lines[8] = {2U, 2U, 4U, 3U, 3U, 3U, 2U, 2U};
+    static const t_u32 other_lines[10] = {2U, 2U, 2U, 2U, 2U, 2U, 3U, 2U, 2U, 2U};
+    t_u32 i;
+
+    for (i = 0U; i < 8U; ++i) {
+        t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)documents[i],
+            cstr_len_u32(documents[i]), lines[i]) == T_TRUE);
+        t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)documents[i],
+            cstr_len_u32(documents[i]), lines[i] + 1U) == T_FALSE);
+    }
+    for (i = 0U; i < 10U; ++i) {
+        t_assert(t_pcheck_has_doc_comment_above((const t_u8 *)others[i],
+            cstr_len_u32(others[i]), other_lines[i]) == T_FALSE);
+    }
+}
+
 static void test_scan_file_and_caps(void)
 {
     static char long_buf[128];
@@ -282,6 +327,111 @@ static void test_scan_file_and_caps(void)
         findings, (t_u32)8U, NULL) == (t_i32)T_PCHECK_ERR_ARG);
 }
 
+typedef struct scan_case_s {
+    const char *src;
+    t_u32 kind;
+    t_u32 line; /* 0: no such finding */
+} scan_case_t;
+
+/* The line of the first finding of a kind when text is read as a header. */
+static t_u32 scan_line_of(const char *text, t_u32 kind)
+{
+    t_pcheck_finding_t findings[8];
+    t_pcheck_summary_t summary;
+    t_u32 i;
+
+    t_assert(t_pcheck_scan_file((const t_u8 *)text, cstr_len_u32(text), T_TRUE,
+        findings, (t_u32)8U, &summary) == (t_i32)T_PCHECK_OK);
+    t_assert(summary.dropped_findings == (t_u32)0U);
+    for (i = (t_u32)0U; i < summary.finding_count; ++i) {
+        if (findings[i].kind == kind) {
+            return findings[i].line;
+        }
+    }
+    return (t_u32)0U;
+}
+
+/*
+ * CP 9.13j: words, comments, literals and joined lines are read as C reads
+ * them. testdata/c_text_examples.json holds more examples, with the answers of
+ * two compilers.
+ */
+static void test_scan_file_tokens(void)
+{
+    static const scan_case_t cases[30] = {
+        { "#ifndef X\n#define X\n#endif", T_PCHECK_KIND_HEADER_GUARD, 0U },
+        { "#ifndefine X\n#define X\n#endif\n", T_PCHECK_KIND_HEADER_GUARD, 1U },
+        { "#ifndef X\n#defined X\n#endif\n", T_PCHECK_KIND_HEADER_GUARD, 1U },
+        { "#ifndef X\n#define X\n#endifs\n", T_PCHECK_KIND_HEADER_GUARD, 1U },
+        { "# ifndef X\n#define X\n#endif\n", T_PCHECK_KIND_HEADER_GUARD, 1U },
+        { "int a; #ifndef X\n#define X\n#endif\n", T_PCHECK_KIND_HEADER_GUARD, 1U },
+        { "const char *s = \"/*\";\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "const char *s = \"\\\"/*\";\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "int c = '\\''; int d = '/*';\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "int c = '\"'; /* x\n#undef Y\n*/\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "int n = 1'000; /* x\n#undef Y\n*/\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "// \"/*\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "// x \\\n#undef Y\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "const char *s = \"a\\\n#undef b\";\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "int a; \\\n#undef Y\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "int a; \\\r\n#undef Y\r\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "int a; \\x\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "/* x */ #undef Y\n", T_PCHECK_KIND_UNDEF, 1U },
+        { "/* x\n*/ #undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "int a; /*\n*/#undef Y\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "# /**/ un\\\ndef Y\n", T_PCHECK_KIND_UNDEF, 1U },
+        { "#include <a/*b.h>\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "#include \"b.h\"\n#undef Y\n", T_PCHECK_KIND_UNDEF, 2U },
+        { "#undefined\n#undef_x\n", T_PCHECK_KIND_UNDEF, 0U },
+        { "#pragma /* x */ once\n", T_PCHECK_KIND_PRAGMA_ONCE, 1U },
+        { "#pragma pack\\\n(1)\n", T_PCHECK_KIND_PRAGMA_PACK, 1U },
+        { "int a;\nextern /* x */ \"C\" {\n", T_PCHECK_KIND_HEADER_EXTERN_C, 2U },
+        { "extern \"C++\" {\n", T_PCHECK_KIND_HEADER_EXTERN_C, 0U },
+        { "// extern \"C\"\nmyextern \"C\"\n", T_PCHECK_KIND_HEADER_EXTERN_C, 0U },
+        { "extern \"C\" {\n}\nextern \"C\" {\n", T_PCHECK_KIND_HEADER_EXTERN_C, 1U }
+    };
+    t_u32 i;
+
+    for (i = (t_u32)0U; i < (t_u32)30U; ++i) {
+        t_assert(scan_line_of(cases[i].src, cases[i].kind) == cases[i].line);
+    }
+    t_assert(t_pcheck_check_pp_line((const t_u8 *)"/**/ #undef Y", (t_u32)13U) ==
+             (t_u32)T_PCHECK_KIND_UNDEF);
+    t_emit_u32("pcheck_token_cases", i);
+}
+
+/* A finding on a joined line comes after the length of its first line. */
+static void test_scan_file_order(void)
+{
+    t_u8 text[230];
+    t_pcheck_finding_t findings[4];
+    t_pcheck_summary_t summary;
+    t_u32 i;
+
+    for (i = (t_u32)0U; i < (t_u32)230U; ++i) {
+        text[i] = (t_u8)' ';
+    }
+    text[0] = (t_u8)'\n';
+    text[1] = (t_u8)'#';
+    text[110] = (t_u8)'\\';
+    text[111] = (t_u8)'\n';
+    text[112] = (t_u8)'u';
+    text[113] = (t_u8)'n';
+    text[114] = (t_u8)'d';
+    text[115] = (t_u8)'e';
+    text[116] = (t_u8)'f';
+    t_assert(t_pcheck_scan_file(text, (t_u32)230U, T_FALSE, findings, (t_u32)4U,
+        &summary) == (t_i32)T_PCHECK_OK);
+    t_assert((summary.finding_count == (t_u32)4U) && (summary.total_lines == (t_u32)3U));
+    t_assert((findings[1].kind == (t_u32)T_PCHECK_KIND_LINE_LEN) &&
+             (findings[1].line == (t_u32)2U) && (findings[1].value == (t_u32)110U));
+    t_assert((findings[2].kind == (t_u32)T_PCHECK_KIND_UNDEF) &&
+             (findings[2].line == (t_u32)2U));
+    t_assert((findings[3].kind == (t_u32)T_PCHECK_KIND_LINE_LEN) &&
+             (findings[3].line == (t_u32)3U) && (findings[3].value == (t_u32)118U));
+    t_emit_u32("pcheck_order_lines", summary.total_lines);
+}
+
 int main(void)
 {
     test_provenance_stamp();
@@ -289,6 +439,9 @@ int main(void)
     test_parse_stamp_invalid();
     test_pp_line();
     test_safety_and_doc_comments();
+    test_doc_comment_forms();
     test_scan_file_and_caps();
+    test_scan_file_tokens();
+    test_scan_file_order();
     return 0;
 }

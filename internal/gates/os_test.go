@@ -60,6 +60,40 @@ func osHostSources(t *testing.T, backend string) []string {
 		filepath.Join(f64Repo, "core", "t_rtmath", "t_rtmath.c")))
 }
 
+// TestOsSeamAnswers (CP 9.13j): the posix backend over a seam that answers what
+// the test says (testdata/os_seam_fake.c stands in for the read and poll
+// calls): an interrupted poll is INTR and a refused one ERR_IO, both with
+// *ready and every revents 0, an interrupted read is ERR_IO with a count of 0,
+// and one read asks the OS for at most 2^30 bytes, as t_os.h says.
+func TestOsSeamAnswers(t *testing.T) {
+	gcc, err := exec.LookPath("gcc")
+	if err != nil {
+		t.Skip("host gcc not found")
+	}
+	bin := filepath.Join(t.TempDir(), "seam")
+	args, left := osHostFlags("gnu99"), 0
+	for _, src := range osHostSources(t, "t_os_posix.c") {
+		if base := filepath.Base(src); strings.HasPrefix(base, "t_os_sys_read_") || strings.HasPrefix(base, "t_os_sys_poll_") {
+			left++
+			continue
+		}
+		args = append(args, src)
+	}
+	if left != 2 {
+		t.Fatalf("%d seam files left out, want read and poll", left)
+	}
+	args = append(args, filepath.Join("testdata", "os_seam_fake.c"), "-o", bin)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if out, err := exec.CommandContext(ctx, gcc, args...).CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	out, err := exec.CommandContext(ctx, bin).CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "9 checks\nT_DIFF:os_seam_mismatches=0\n") {
+		t.Fatalf("%v\n%s", err, out)
+	}
+}
+
 // TestOsHalt (CP 7.12): t_os_halt on the host lane. posix: _exit with the
 // code, nothing after it runs. none: the backend returns, so t_os_halt
 // reports the code and traps (SIGILL on Linux). The uart backend's halt is

@@ -123,7 +123,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | `base` | Firewall has landed | `step:v0.8.0` |
 | `attest` | A release carries signed evidence for what it claims | `docs/roadmap.md`: structured JSON-attested human release checklist; `card:14.1` |
 
-### `c-mastery-gate`: The C mastery gate: five criteria, for two releases in a row
+### `c-mastery-gate`: The C mastery gate: six criteria, for two releases in a row
 
 Source: [`docs/roadmap.md`](roadmap.md)
 
@@ -134,6 +134,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | `agents` | 3. A mediocre agent passes TartarusBench at a set rate | `docs/v0.4.1/draft.md`: Next-action errors and escalation reports; `card:12.36`; `card:14.7`; `card:14.8` |
 | `defects` | 4. No gate defect or stale fixture reaches an agent | `docs/v0.4.1/draft.md`: Rule guidance and gate health |
 | `crucible` | 5. The Crucible gates are green on our own release | `step:v0.7.0` |
+| `stress` | 6. The stress tests find nothing new, and faults that somebody else planted are caught | `docs/v0.4.1/draft.md`: Fault log of the stress tests; `docs/v0.5.0/draft.md`: Planting round |
 
 ### `ambrosia-ready`: The Ambrosia readiness set, beside v0.7.x and v0.8.x
 
@@ -258,7 +259,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13j | Repair the 13 cores whose code and header disagree | E2 | `v0.5.1.cores` | a core does what each sentence of its header says |
 | 9.13k | Add 64-bit handles to `t_pool` and `t_list` | E2 | `olympos-poc.memory` | a pool runs for years, and no handle is ever used twice |
 | 9.13l | Prove by itself every function a harness can be generated for | E1 | `v0.4.1.guards` | a slice whose author wrote no proof is still asked about every input |
 | 9.13m | Fail an exported function that no proof reaches | E1 | `v0.4.1.guards` | a proof that proves nothing, or a function outside every proof, is not a pass |

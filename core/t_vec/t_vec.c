@@ -90,7 +90,7 @@ t_vec_status_t t_vec_init(t_vec_t *v, t_page_space_t *space)
 
     if ((v != NULL) && (space != NULL)) {
         if (t_page_check_epoch(space, t_page_epoch(space)) == T_PAGE_OK) {
-            /* The one read of a space field: t_page has no page-count accessor. */
+            /* The one read of a space field; t_page_pages gives the same value. */
             t_u32 pages = space->n_pages;
 
             if (pages > (t_u32)T_VEC_PAGES) {
@@ -344,143 +344,185 @@ t_vec_status_t t_vec_iter_next(t_vec_t *v, t_vec_iter_t *it, t_u32 *out)
 
 t_vec_status_t t_vec_shared_init(t_vec_shared_t *self, t_page_space_t *space)
 {
-    t_vec_status_t result;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    result = t_vec_init(&self->value, space);
-    if (result == T_VEC_OK) {
-        t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)
-                 ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        result = t_vec_init(&self->value, space);
+        if (result == T_VEC_OK) {
+            t_assert((t_page_shared_init(&self->guard, space) == T_PAGE_SHARED_OK)
+                     ? T_TRUE : T_FALSE);
+        }
     }
     return result;
 }
 
 t_vec_t *t_vec_shared_enter(t_vec_shared_t *self)
 {
-    t_page_shared_enter(&self->guard);
-    return &self->value;
+    t_vec_t *value = NULL;
+
+    if (self != NULL) {
+        t_page_shared_enter(&self->guard);
+        value = &self->value;
+    }
+    return value;
 }
 
 t_page_shared_status_t t_vec_shared_leave(t_vec_shared_t *self)
 {
-    return t_page_shared_leave(&self->guard);
+    t_page_shared_status_t result = T_PAGE_SHARED_ERR_ARG;
+
+    if (self != NULL) {
+        result = t_page_shared_leave(&self->guard);
+    }
+    return result;
 }
 
 t_vec_status_t t_vec_shared_iter_begin(t_vec_shared_t *self, t_vec_iter_t *it)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_iter_begin(&self->value, it);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_iter_begin(&self->value, it);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_push(t_vec_shared_t *self, const t_u32 *in)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_push(&self->value, in);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_push(&self->value, in);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_pop(t_vec_shared_t *self, t_u32 *out)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_pop(&self->value, out);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_pop(&self->value, out);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_get(t_vec_shared_t *self, t_u32 i, t_u32 *out)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_get(&self->value, i, out);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_get(&self->value, i, out);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_set(t_vec_shared_t *self, t_u32 i, const t_u32 *in)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_set(&self->value, i, in);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_set(&self->value, i, in);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_u32 t_vec_shared_len(t_vec_shared_t *self)
 {
-    t_u32 result;
-    t_page_shared_status_t left;
+    t_u32 result = 0U;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_len(&self->value);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_len(&self->value);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_u32 t_vec_shared_cap(t_vec_shared_t *self)
 {
-    t_u32 result;
-    t_page_shared_status_t left;
+    t_u32 result = 0U;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_cap(&self->value);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_cap(&self->value);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_clear(t_vec_shared_t *self)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_clear(&self->value);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_clear(&self->value);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_reserve(t_vec_shared_t *self, t_u32 n)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_reserve(&self->value, n);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_reserve(&self->value, n);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }
 
 t_vec_status_t t_vec_shared_iter_next(t_vec_shared_t *self, t_vec_iter_t *it, t_u32 *out)
 {
-    t_vec_status_t result;
-    t_page_shared_status_t left;
+    t_vec_status_t result = T_VEC_ERR_ARG;
 
-    t_page_shared_enter(&self->guard);
-    result = t_vec_iter_next(&self->value, it, out);
-    left = t_page_shared_leave(&self->guard);
-    t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    if (self != NULL) {
+        t_page_shared_status_t left;
+
+        t_page_shared_enter(&self->guard);
+        result = t_vec_iter_next(&self->value, it, out);
+        left = t_page_shared_leave(&self->guard);
+        t_assert((left == T_PAGE_SHARED_OK) ? T_TRUE : T_FALSE);
+    }
     return result;
 }

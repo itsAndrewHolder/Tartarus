@@ -439,7 +439,12 @@
      "core/t_os/t_os_sys_sched_setaffinity_sys.c",
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
-     "core/t_page/t_page_lane.c"
+     "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
     ],
     "all_kinds": [
      "t_page_policy.c"
@@ -655,7 +660,12 @@
      "core/t_page/t_page.c",
      "core/t_page/t_page_release.c",
      "core/t_page/t_page_lane.c",
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
      "core/t_page_policy/t_page_policy.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
     ],
     "all_kinds": [
      "t_spill.c",

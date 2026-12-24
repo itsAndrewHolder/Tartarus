@@ -22,6 +22,99 @@ static t_i16 run_scan(const char *src, t_bool is_cpp, t_cscan_result_t *out)
     return 0;
 }
 
+typedef struct text_case_s {
+    const char *src;
+    t_u32 triage_class;
+    t_u32 logical_lines;
+    t_u32 comment_lines;
+} text_case_t;
+
+/*
+ * CP 9.13j: comments, literals and joined lines are read as C reads them.
+ * testdata/c_text_examples.json holds more examples, with the answers of two
+ * compilers.
+ */
+static t_i16 test_c_text(void)
+{
+    static const text_case_t cases[21] = {
+        { "int a; /*\n*/#include <unistd.h>\n", T_CSCAN_TRIAGE_CORE, 1U, 2U },
+        { "/*\n*/#include <unistd.h>\n", T_CSCAN_TRIAGE_QUARANTINE, 1U, 2U },
+        { "#include /* x */ <unistd.h>\n", T_CSCAN_TRIAGE_QUARANTINE, 1U, 1U },
+        { "# /* x\n*/ include <unistd.h>\n", T_CSCAN_TRIAGE_QUARANTINE, 1U, 2U },
+        { "#in\\\nclude <unistd.h>\n", T_CSCAN_TRIAGE_QUARANTINE, 2U, 0U },
+        { "#include <unistd.h>", T_CSCAN_TRIAGE_QUARANTINE, 1U, 0U },
+        { "#define N 1 /* a\n * using new */\nint x;\n", T_CSCAN_TRIAGE_CORE, 2U, 2U },
+        { "#define N 1 // using\nint x;\n", T_CSCAN_TRIAGE_MODERN_C, 2U, 1U },
+        { "#define N \\\r\n#include <unistd.h>\r\n", T_CSCAN_TRIAGE_CORE, 2U, 0U },
+        { "// x \\\nclass\nint x;\n", T_CSCAN_TRIAGE_MODERN_C, 1U, 2U },
+        { "/\\\n* class *\\\n/ int x;\n", T_CSCAN_TRIAGE_CORE, 1U, 2U },
+        { "int c = '\"'; int d = '\\''; /* class */\n", T_CSCAN_TRIAGE_CORE, 1U, 1U },
+        { "const char *s = \"\\\\\"; class\n", T_CSCAN_TRIAGE_QUARANTINE, 1U, 0U },
+        { "const char *s = \"a\\\n class\";\n", T_CSCAN_TRIAGE_CORE, 1U, 0U },
+        { "int n = 1'000; class\n", T_CSCAN_TRIAGE_QUARANTINE, 1U, 0U },
+        { "it isn't /* so\nclass\n", T_CSCAN_TRIAGE_QUARANTINE, 2U, 0U },
+        { "#include <a/*b.h>\nclass\n", T_CSCAN_TRIAGE_QUARANTINE, 2U, 0U },
+        { "#pragma /* x */ once\n", T_CSCAN_TRIAGE_GNU_EXT, 1U, 1U },
+        { "s_t v = { . /* x */ a /* y */ = 1 };\n", T_CSCAN_TRIAGE_MODERN_C, 1U, 2U },
+        { "int a = { b.c == 1 };\n", T_CSCAN_TRIAGE_CORE, 1U, 0U },
+        { "// x", T_CSCAN_TRIAGE_MODERN_C, 0U, 1U }
+    };
+    t_cscan_result_t r;
+    t_i16 i;
+
+    for (i = 0; i < 21; ++i) {
+        if ((run_scan(cases[i].src, T_FALSE, &r) != 0) ||
+            (r.triage_class != cases[i].triage_class) ||
+            (r.logical_lines != cases[i].logical_lines) ||
+            (r.comment_lines != cases[i].comment_lines)) {
+            return (t_i16)(i + 1);
+        }
+    }
+    t_assert(i == 21);
+    if ((run_scan("extern // x\n\"C\" { int f(void); }\n", T_FALSE, &r) != 0) ||
+        (r.has_extern_c != T_TRUE)) {
+        return 22;
+    }
+    /* No bytes are a text without lines, also without a buffer. */
+    if ((t_cscan_buffer(NULL, 0U, T_FALSE, &r) != T_TRUE) || (r.logical_lines != 0UL)) {
+        return 23;
+    }
+    t_emit_u32("text_cases", (t_u32)23U);
+    return 0;
+}
+
+/* A member of a structure is no designator, and a designator is one in every
+ * place an initializer has for it (CP 9.13j). */
+static t_i16 test_designators(void)
+{
+    static const char *const plain[4] = {
+        "void f(void) { s.x = 1; }\n",
+        "void f(void)\n{\n    s.a.b = 1; p->q.r = 2;\n    t[0].x = 3;\n}\n",
+        "double d[2] = { .5, 1.5 }; int g(int a) { return h(a, s.x) == 1; }\n",
+        "struct s_s v = { 1, 2 }; void f(void) { v.x = v.y = 1; }\n"
+    };
+    static const char *const modern[4] = {
+        "struct s_s v = { .x = 1 };\n",
+        "struct s_s v = { 1,\n    .y = 2 };\n",
+        "struct s_s v = { /* why */ .a.b = 1 };\n",
+        "struct s_s v[1] = { { 1 }, { . x = 1 } };\n"
+    };
+    t_cscan_result_t r;
+    t_u32 i;
+
+    for (i = 0U; i < 4U; ++i) {
+        if ((run_scan(plain[i], T_FALSE, &r) != 0) || (r.feature_flags != 0UL) ||
+            (r.triage_class != T_CSCAN_TRIAGE_CORE)) {
+            return 24;
+        }
+        if ((run_scan(modern[i], T_FALSE, &r) != 0) ||
+            (r.feature_flags != T_CSCAN_FEAT_DESIGNATED_INIT)) {
+            return 25;
+        }
+    }
+    return 0;
+}
+
 int main(void)
 {
     t_cscan_result_t r;
@@ -168,6 +261,14 @@ int main(void)
                 return 19;
             }
         }
+    }
+
+    /* 9. Comments, literals and joined lines, as C reads them */
+    if (test_c_text() != 0) {
+        return 20;
+    }
+    if (test_designators() != 0) {
+        return 21;
     }
 
     return 0;

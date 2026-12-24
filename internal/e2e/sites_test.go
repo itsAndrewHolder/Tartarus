@@ -280,6 +280,8 @@ var plantedSites = map[string][]planted{
 	"145_sanitizer_off":        {{"L1-no-suppress", "T-L1-SUPPRESSION", "nosan.c", 4, `no_sanitize`}},
 	"146_addon_in_slice":       {{"L1-cppcheck-misra", "T-MISRA-7.1", "octal.c", 6, `^Octal`}},
 	"147_untested_header_code": {{"L4-coverage", "T-L4-COVERAGE-FN", "", 0, `^Function coverage 2/3 .*hdrcode_cap`}},
+	"149_atomic_word_unlocked": {{"L1-tartarus-lint", "T-L1-CONCURRENT-LOCK", "lockword.c", 21, `^Shared state 'g_word' accessed without holding`}},
+	"150_undef_after_quote":    {{"L1-tartarus-lint", "T-L1-NO-FN-MACRO", "quoted.c", 5, `^#undef is forbidden`}},
 	"148_sanitizer_hook":       {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
 	"134_cxx_bare_runtime":     {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
 }
