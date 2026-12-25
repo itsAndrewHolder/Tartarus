@@ -4,9 +4,11 @@
 
 #include "t_atomic.h"
 
-/* What the two threads share. */
+/* What the two threads share. ThreadSanitizer remembers four accesses for each
+ * eight bytes: beside the word, the accesses to done would push the writer's out. */
 typedef struct plainatomic_s {
     t_atomic_u32 word;
+    t_u32 apart[2];
     t_atomic_u32 done;
 } plainatomic_t;
 

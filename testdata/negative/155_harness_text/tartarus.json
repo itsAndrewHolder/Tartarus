@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "evenly",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 155_harness_text (CP 9.13l): a proof harness jumps past its assertion and tests a number as if it were a truth value; both analyzers read harnesses.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "evenly.h",
+  "sources": [
+    "evenly.c"
+  ],
+  "tests": [
+    "test_evenly.c"
+  ],
+  "formal_harnesses": [
+    "formal_evenly.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

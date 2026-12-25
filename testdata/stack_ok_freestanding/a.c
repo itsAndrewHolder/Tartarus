@@ -6,7 +6,7 @@ t_u32 stack_ok_fs_entry(t_u32 seed)
     t_u8 buf[1800];
     t_u32 sub;
 
-    t_assert(seed < 1000000U);
+    t_assert(seed < 999999U);
     buf[0U] = (t_u8)(seed & 0xFFU);
     buf[1799U] = (t_u8)((seed + 1U) & 0xFFU);
     sub = stack_ok_fs_leaf(seed + 1U);

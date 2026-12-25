@@ -39,8 +39,10 @@ type CBMCVerifier struct{}
 func (v *CBMCVerifier) Name() string { return "L5-cbmc" }
 
 var (
-	cbmcSitePropRe   = regexp.MustCompile(`^\s*\[[^\]]+\].*tartarus-site-([0-9a-f]{8}):\s*([A-Z_]+)\s*$`)
-	cbmcPropFailRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+line\s+(\d+)\s+(.+):\s+FAILURE\s*$`)
+	cbmcSitePropRe = regexp.MustCompile(`^\s*\[[^\]]+\].*tartarus-site-([0-9a-f]{8}):\s*([A-Z_]+)\s*$`)
+	// cbmcPropFailRe is a property that fails; the file stands in the line only
+	// when it is not the one of the header above it (two functions of one name).
+	cbmcPropFailRe   = regexp.MustCompile(`^\s*\[([^\]]+)\]\s+(?:file\s+(\S+)\s+)?line\s+(\d+)\s+(.+):\s+FAILURE\s*$`)
 	cbmcHoldsRe      = regexp.MustCompile(`^\s*\[[^\]]+\] .*: SUCCESS\s*$`)
 	cbmcFuncHeaderRe = regexp.MustCompile(`^(\S+)\s+function\s+\S+`)
 	cbmcFileLineRe   = regexp.MustCompile(`file\s+(\S+)\s+line\s+(\d+)(?:\s+function\s+\S+)?:\s*(.+)$`)
@@ -48,15 +50,27 @@ var (
 	cbmcInvFileRe    = regexp.MustCompile(`^\s*File:\s*(\S+:\d+)`)
 	// cbmcCheckedRe is how CBMC counts the properties that it proved.
 	cbmcCheckedRe   = regexp.MustCompile(`(?m)^\*\* 0 of (\d+) failed`)
+	cbmcFailedRe    = regexp.MustCompile(`(?m)^\*\* (\d+) of \d+ failed`)
 	cbmcInvReasonRe = regexp.MustCompile(`^\s*Reason:\s*(.+)$`)
 )
 
 // Verify runs CBMC over slice sources and either formal_harnesses or non-concurrent test harnesses.
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
-	origDir, origM := sliceDir, m
-	stages := newL5StageCache(origDir, origM)
+	stages := newL5StageCache(sliceDir, m)
 	defer stages.cleanup()
+	written := v.verifyWritten(ctx, sliceDir, m, stages)
+	if envcfg.L5OnlyProgram() != "" { // a measurement of one written program
+		return written.ran(everyInputItem)
+	}
+	return functionProofs(ctx, sliceDir, m, stages, written)
+}
 
+// verifyWritten proves the programs that the slice's author wrote: its formal
+// harnesses, or its tests used as harnesses.
+func (v *CBMCVerifier) verifyWritten(ctx context.Context, origDir string, origM *contract.Manifest, stages *l5StageCache) gateOutput {
+	if noProofHarness(origM) {
+		return gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: statusRan, Summary: noHarnessSkip}}
+	}
 	firstForm := initialL5Form(origM)
 	first, err := stages.get(ctx, firstForm)
 	if err != nil {
@@ -697,6 +711,7 @@ func mergeL5Programs(name string, labels []string, outs []gateOutput) gateOutput
 			result.Gate.Status, result.Gate.Summary = out.Gate.Status, out.Gate.Summary
 		}
 		result.seen = append(result.seen, out.seen...)
+		result.reached = append(result.reached, out.reached...)
 		for id, row := range out.Gate.AssertProperties {
 			current := result.Gate.AssertProperties[id]
 			switch {
@@ -831,8 +846,24 @@ func backendVariants(m *contract.Manifest) []backendVariant {
 }
 
 func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) gateOutput {
+	out, unread := v.verifyProgramWith(ctx, sliceDir, tmpDir, stdLabel, append(reachArgs(tmpDir), args...), m)
+	if unread {
+		// The proof counts, not the list of what it went through.
+		out, _ = v.verifyProgramWith(ctx, sliceDir, tmpDir, stdLabel, args, m)
+	}
+	return out
+}
+
+// cbmcFailed is CBMC's exit code for "a property can fail". With 0 it is all
+// that a finished proof ends with.
+const cbmcFailed = 10
+
+// verifyProgramWith is verifyProgram with these arguments; unread says that the
+// prover ended in its coverage report, so that nothing is known of the program.
+func (v *CBMCVerifier) verifyProgramWith(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) (_ gateOutput, unread bool) {
 	var res cmdResult
 	var pending *proofRun
+	stored := false
 	scope := proofScopeFrom(ctx).withWork(tmpDir)
 	if syms := asmSymbols(sliceDir, m); len(syms) > 0 {
 		// CP 3.4: CBMC cannot read assembly. Compile the C with goto-cc, give
@@ -842,26 +873,32 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		// CP 7.17a: the whole pipeline is one proof (its key is the goto-cc
 		// input, the havoced symbols and all three tools' versions).
 		cached, hit, run := scope.lookup(ctx, "asm-prove", "cbmc", []string{"goto-cc", "goto-instrument", "cbmc"}, tmpDir, args, syms)
-		if hit {
+		if stored = hit; hit {
 			res = cached
 		} else {
 			var fail *gateOutput
 			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms, isTier0Manifest(m))
 			run.audit(res)
 			if fail != nil {
-				return *fail
+				return *fail, false
 			}
 			pending = run
 		}
 	} else {
 		cached, hit, run := scope.lookup(ctx, "prove", "cbmc", []string{"cbmc"}, tmpDir, args, nil)
-		if hit {
+		if stored = hit; hit {
 			res = cached
 		} else {
 			res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
 			run.audit(res)
 			pending = run
 		}
+	}
+	killed := res.TimedOut || res.Signaled && res.Signal == int(syscall.SIGKILL)
+	if slices.Contains(args, coverageReport) && !killed && res.ExitCode != 0 && res.ExitCode != cbmcFailed {
+		// No verdict. CBMC 6.6 ends itself when it writes the coverage of some
+		// programs, so ask once more without that; another fault stays one.
+		return gateOutput{}, true
 	}
 	durMs := res.Duration.Milliseconds()
 	if res.TimedOut {
@@ -871,7 +908,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 				Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-CBMC-TIMEOUT",
 				Severity: "error", Message: fmt.Sprintf("CBMC verification timed out after %s.", FormalTimeout),
 			}},
-		}
+		}, false
 	}
 
 	if res.Signaled && res.Signal == int(syscall.SIGKILL) {
@@ -883,7 +920,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 				Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-OOM", Severity: "error",
 				Message: "CBMC was killed by SIGKILL without a timeout: the check container ran out of memory.",
 			}},
-		}
+		}, false
 	}
 	combined := res.Stdout + "\n" + res.Stderr
 	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
@@ -932,10 +969,18 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 		summary = fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel)
 	}
 	// Only a program that passed is stored; failures always run again.
+	var reached []string
 	if status == statusRan && len(diags) == 0 {
-		pending.commit(res)
+		if !stored { // with or without a store to keep it in
+			addReached(&res, tmpDir)
+		}
+		if pending != nil {
+			pending.commit(res)
+		}
+		reached = reachedIn(res.Stdout)
 	}
 	return gateOutput{
+		reached: reached,
 		Gate: diag.GateResult{
 			Name:             v.Name(),
 			Status:           status,
@@ -944,7 +989,7 @@ func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdL
 			AssertProperties: properties,
 		},
 		Diags: diags,
-	}
+	}, false
 }
 
 // cbmcTraceStateRe is one step of a CBMC text trace.
@@ -971,27 +1016,53 @@ func locateAssertFailures(ctx context.Context, sliceDir, tmpDir string, args []s
 			continue
 		}
 		res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", append(slices.Clone(args), "--trace", "--property", prop)...)
-		_, trace, found := strings.Cut(res.Stdout, "\nTrace for "+prop+":")
-		trace, rest, violated := strings.Cut(trace, "\nViolated property:")
-		thread := cbmcThreadRe.FindStringSubmatch(rest)
-		if res.TimedOut || !found || !violated || thread == nil {
+		if res.TimedOut {
 			continue
 		}
-		for _, line := range strings.Split(trace, "\n") {
-			m := cbmcTraceStateRe.FindStringSubmatch(strings.TrimSpace(line))
-			if m == nil || m[3] != thread[1] {
-				continue
-			}
-			// Of several programs, each has a work directory of its own below
-			// the stage that holds the runtime copy: compare the directory's name.
-			if filepath.Base(filepath.Dir(m[1])) == filepath.Base(cbmcRuntimeDir(tmpDir)) || strings.HasPrefix(m[1], "<") {
-				continue
-			}
-			diags[i].File = cbmcRelFile(m[1], sliceDir)
-			diags[i].Line, _ = strconv.Atoi(m[2])
+		if file, line, ok := readTrace(res.Stdout, prop).caller(); ok {
+			diags[i].File, diags[i].Line = cbmcRelFile(file, sliceDir), line
 			diags[i].Message = "Assertion failed: a t_assert condition can be false here."
 		}
 	}
+}
+
+// cbmcTrace is a counterexample: its steps, and what CBMC says below them of
+// the property that they violate. Both are empty without a complete one.
+type cbmcTrace struct{ steps, violated string }
+
+func readTrace(output, property string) cbmcTrace {
+	_, steps, found := strings.Cut(output, "\nTrace for "+property+":")
+	steps, violated, complete := strings.Cut(steps, "\nViolated property:")
+	if !found || !complete {
+		return cbmcTrace{}
+	}
+	return cbmcTrace{steps: steps, violated: violated}
+}
+
+// caller is the last place that the failing thread was at outside the runtime.
+func (t cbmcTrace) caller() (file string, line int, ok bool) {
+	return t.last(func(path string) bool {
+		// Of several programs, each has a work directory of its own below
+		// the stage that holds the runtime copy: compare the directory's name.
+		return filepath.Base(filepath.Dir(path)) != filepath.Base(cbmcRuntimeDir("")) && !strings.HasPrefix(path, "<")
+	})
+}
+
+// last is the last place that the failing thread was at in a file that counts.
+func (t cbmcTrace) last(counts func(path string) bool) (file string, line int, ok bool) {
+	thread := cbmcThreadRe.FindStringSubmatch(t.violated)
+	if thread == nil {
+		return "", 0, false
+	}
+	for _, step := range strings.Split(t.steps, "\n") {
+		m := cbmcTraceStateRe.FindStringSubmatch(strings.TrimSpace(step))
+		if m == nil || m[3] != thread[1] || !counts(m[1]) {
+			continue
+		}
+		file, ok = m[1], true
+		line, _ = strconv.Atoi(m[2])
+	}
+	return file, line, ok
 }
 
 // CBMC statuses are folded only after each property instance is observed.
@@ -1123,19 +1194,23 @@ func classifyCBMCOutput(gateName string, exitCode int, combined, sliceDir, stdLa
 			continue
 		}
 		if pm := cbmcPropFailRe.FindStringSubmatch(raw); pm != nil {
-			lineNum, _ := strconv.Atoi(pm[2])
+			lineNum, _ := strconv.Atoi(pm[3])
+			file := currentFile
+			if pm[2] != "" {
+				file = cbmcRelFile(pm[2], sliceDir)
+			}
 			d := diag.Diagnostic{
 				Gate:     gateName,
 				Tool:     "cbmc",
 				RuleID:   "T-L5-CBMC",
 				Severity: "error",
-				File:     currentFile,
+				File:     file,
 				Line:     lineNum,
-				Message:  fmt.Sprintf("Property %s failed at line %s: %s", pm[1], pm[2], strings.TrimSpace(pm[3])),
+				Message:  fmt.Sprintf("Property %s failed at line %s: %s", pm[1], pm[3], strings.TrimSpace(pm[4])),
 				Hint:     "Inspect invariants, array bounds, or arithmetic preconditions checked by CBMC.",
 			}
 			// CP 8.21a: the model OS's resource-balance check.
-			if strings.Contains(pm[3], l5HandleLeakRule+":") {
+			if strings.Contains(pm[4], l5HandleLeakRule+":") {
 				d.RuleID = l5HandleLeakRule
 				d.Hint = "Close every handle on every path before the program ends (Dir 4.13); end with t_os_fini and check its status."
 			}
@@ -1319,6 +1394,9 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 	var diags []diag.Diagnostic
 	for _, vf := range verifiers {
 		out := settled(vf.Name(), sliceDir, m, func() gateOutput { return vf.Verify(ctx, sliceDir, m) })
+		if out.Gate.Functions == nil && envcfg.L5OnlyProgram() == "" {
+			out = functionProofs(ctx, sliceDir, m, nil, out)
+		}
 		gates = append(gates, out.Gate)
 		diags = append(diags, out.Diags...)
 	}
@@ -1331,7 +1409,7 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // cbmcValueOptions are the cbmc options L5 passes that take a value: the
 // value stays with its option among the check arguments, never an input.
 // CP 8.21a added --function and --unwindset (l5BalanceArgs).
-var cbmcValueOptions = map[string]bool{"--object-bits": true, "--unwind": true, "--unwindset": true, "--function": true}
+var cbmcValueOptions = map[string]bool{"--object-bits": true, "--unwind": true, "--unwindset": true, "--function": true, "--symex-coverage-report": true}
 
 // splitAsmCBMCArgs splits one L5 program's cbmc arguments for the goto-cc
 // pipeline: the front end's options (language, -D, -I), cbmc's check

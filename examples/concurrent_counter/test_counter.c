@@ -22,11 +22,20 @@ int main(void)
     t_u32 total = 0U;
     t_u32 dummy = 0U;
 
+    counter_destroy();
+    if ((counter_add(1U, &dummy) != COUNTER_ERR_INIT)
+            || (counter_get(&dummy) != COUNTER_ERR_INIT)) {
+        return 9;
+    }
     if (counter_init(0U) != COUNTER_ERR_ARG) {
         return 1;
     }
     if (counter_init(400U) != COUNTER_OK) {
         return 2;
+    }
+    if ((counter_init(1U) != COUNTER_ERR_INIT) || (counter_get(NULL) != COUNTER_ERR_ARG)) {
+        counter_destroy();
+        return 10;
     }
     if (counter_add(1U, NULL) != COUNTER_ERR_ARG) {
         counter_destroy();

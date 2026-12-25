@@ -24,10 +24,14 @@ import (
 var (
 	commentMarkerRe = regexp.MustCompile(`cppcheck-suppress`)
 	pragmaMarkerRe  = regexp.MustCompile(`^\s*(?:#|%:)\s*pragma\s+(GCC\s+(?:diagnostic|system_header)|clang\s+system_header|clang\s+(diagnostic|attribute)|warning)\b`)
-	unsanitizedRe   = regexp.MustCompile(`\b_*(?:no_sanitize\w*|no_address_safety_analysis\w*|disable_sanitizer_instrumentation\w*|no_profile_instrument_function\w*)|\b__(?:clang_analyzer|cppcheck|SANITIZE_\w+)__\b|\b_*(?:address|memory|thread|hwaddress|leak|type|dataflow|undefined_behavior)_sanitizer_*\b`)
-	sanitizerCallRe = regexp.MustCompile(`\b__(?:(?:a|l|m|t|ty|ub|h)san|sanitizer)_\w+`)
-	lineDirectiveRe = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\b|\d)`)
-	plainLineRe     = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\s+)?\d+(?:\s+"([^"\\]*)")?(?:\s+\d+)*\s*(?:/[/*].*)?$`)
+	// pragmaOperatorRe finds _Pragma in code with blanked strings, and its operand
+	// when that is one plain string.
+	pragmaOperatorRe = regexp.MustCompile(`\b_Pragma\b(?:\s*\(\s*(?:L\s*)?("")\s*\))?`)
+	unsanitizedRe    = regexp.MustCompile(`\b_*(?:no_sanitize\w*|no_address_safety_analysis\w*|disable_sanitizer_instrumentation\w*|no_profile_instrument_function\w*)|\b__(?:clang_analyzer|cppcheck|SANITIZE_\w+)__\b|\b_*(?:address|memory|thread|hwaddress|leak|type|dataflow|undefined_behavior)_sanitizer_*\b`)
+	proverNameRe     = regexp.MustCompile(`\b__CPROVER\w*`)
+	sanitizerCallRe  = regexp.MustCompile(`\b__(?:(?:a|l|m|t|ty|ub|h)san|sanitizer)_\w+`)
+	lineDirectiveRe  = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\b|\d)`)
+	plainLineRe      = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\s+)?\d+(?:\s+"([^"\\]*)")?(?:\s+\d+)*\s*(?:/[/*].*)?$`)
 )
 
 // sanitizerAid are the calls that make a sanitizer see more: an allocator marks
@@ -126,11 +130,64 @@ func foreignLines(rel, src string) []suppressionHit {
 	return hits
 }
 
+// proverNames returns the names of the prover in C text (CP 9.13l).
+func proverNames(src string) []suppressionHit {
+	var hits []suppressionHit
+	inBlock := false
+	for lineNo, text := range logicalLines(src) {
+		line := scanCLine(text, inBlock)
+		inBlock = line.inBlock
+		if m := proverNameRe.FindString(line.code); m != "" {
+			hits = append(hits, suppressionHit{lineNo, m})
+		}
+	}
+	return hits
+}
+
+// pragmaOperators returns the _Pragma operators in C text that stand for a
+// #pragma that scanSuppressions refuses, and those whose operand is no plain
+// string on the same line: what they say is not in the text (CP 9.13l).
+func pragmaOperators(src string) []suppressionHit {
+	var hits []suppressionHit
+	inBlock := false
+	for lineNo, text := range logicalLines(src) {
+		line := scanCLine(text, inBlock)
+		inBlock = line.inBlock
+		for _, at := range pragmaOperatorRe.FindAllStringSubmatchIndex(line.code, -1) {
+			if at[2] < 0 {
+				hits = append(hits, suppressionHit{lineNo, "_Pragma"})
+				continue
+			}
+			said := line.strings[strings.Count(line.code[:at[2]], `"`)/2]
+			// A compiler reads the string as the text of a #pragma: a comment is a space.
+			said = scanCLine(strings.NewReplacer(`\"`, `"`, `\\`, `\`).Replace(said), false).code
+			if m := pragmaMarkerRe.FindString("#pragma " + said); m != "" {
+				hits = append(hits, suppressionHit{lineNo, "_Pragma " + strings.Join(strings.Fields(m)[1:], " ")})
+			}
+		}
+	}
+	return hits
+}
+
 // splitCLine separates one physical line into code (string and character
 // literal contents blanked) and comment text, given whether the line starts
 // inside a block comment. It returns the block-comment state at line end.
 func splitCLine(text string, inBlock bool) (string, string, bool) {
+	line := scanCLine(text, inBlock)
+	return line.code, line.comments, line.inBlock
+}
+
+// cLine is one line of C text in its parts; strings are the contents of the
+// string literals that code has blanked, in their order.
+type cLine struct {
+	code, comments string
+	strings        []string
+	inBlock        bool
+}
+
+func scanCLine(text string, inBlock bool) cLine {
 	var code, comments strings.Builder
+	var literals []string
 	for i := 0; i < len(text); i++ {
 		c := text[i]
 		switch {
@@ -147,23 +204,27 @@ func splitCLine(text string, inBlock bool) (string, string, bool) {
 			i++
 		case c == '/' && i+1 < len(text) && text[i+1] == '/':
 			comments.WriteString(text[i+2:])
-			return code.String(), comments.String(), false
+			return cLine{code.String(), comments.String(), literals, false}
 		case c == '\'' && export.DigitSeparator(text, i):
 			code.WriteByte(c)
 		case c == '"' || c == '\'':
 			q := c
 			code.WriteByte(q)
+			start := i + 1
 			for i++; i < len(text) && text[i] != q; i++ {
 				if text[i] == '\\' {
 					i++
 				}
+			}
+			if q == '"' {
+				literals = append(literals, text[start:min(i, len(text))])
 			}
 			code.WriteByte(q)
 		default:
 			code.WriteByte(c)
 		}
 	}
-	return code.String(), comments.String(), inBlock
+	return cLine{code.String(), comments.String(), literals, inBlock}
 }
 
 // sliceTextFiles is the header, sources and tests a manifest names, and more,
@@ -221,6 +282,7 @@ func includedFiles(sliceDir string, m *contract.Manifest, paths []string) []stri
 func runL1NoSuppress(a *account, m *contract.Manifest) verdict {
 	start := time.Now()
 	var v verdict
+	provers := slices.Concat(proofTexts(a.sliceDir, m), m.FormalModels)
 	for _, rel := range sliceTextFiles(a.sliceDir, m, proofsAndBenches(m)...) {
 		text, ok := a.readText(rel, filepath.Join(a.sliceDir, rel))
 		if !ok {
@@ -235,12 +297,30 @@ func runL1NoSuppress(a *account, m *contract.Manifest) verdict {
 			})
 		}
 		if !slices.Contains(m.GeneratedOutputPaths(), filepath.ToSlash(rel)) {
+			for _, h := range pragmaOperators(text) {
+				v.diags = append(v.diags, diag.Diagnostic{
+					Gate: "L1-no-suppress", Tool: "tartarus", RuleID: "T-L1-SUPPRESSION",
+					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
+					Message: fmt.Sprintf("suppression marker %q: _Pragma silences a compiler as #pragma does", h.Marker),
+					Hint:    "Remove the _Pragma and fix the code. A generator's output belongs into generated[] of the manifest.",
+				})
+			}
 			for _, h := range foreignLines(rel, text) {
 				v.diags = append(v.diags, diag.Diagnostic{
 					Gate: "L1-no-suppress", Tool: "tartarus", RuleID: "T-L1-SUPPRESSION",
 					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
 					Message: fmt.Sprintf("%q gives the code after it to a file outside the slice, and the findings with it", h.Marker),
 					Hint:    "Remove the #line. A generator's output belongs into generated[] of the manifest.",
+				})
+			}
+		}
+		if !slices.ContainsFunc(provers, func(f string) bool { return filepath.Clean(f) == rel }) {
+			for _, h := range proverNames(text) {
+				v.diags = append(v.diags, diag.Diagnostic{
+					Gate: "L1-no-suppress", Tool: "tartarus", RuleID: "T-L1-SUPPRESSION",
+					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
+					Message: fmt.Sprintf("%s lets the prover see other code than the compilers", h.Marker),
+					Hint:    "Remove it: only a proof harness and a formal model speak to the prover.",
 				})
 			}
 		}

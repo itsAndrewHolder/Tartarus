@@ -3,13 +3,13 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "lockorder_ok",
-  "locked_at": "2026-12-20T18:11:28Z",
+  "locked_at": "2026-12-24T18:04:46Z",
   "manifest_hash": "6ef0fbf3bcd77ef0c656248f93202661ac956b77f75dfe112caec9d7530d3622",
   "header_file": "lockorder_ok.h",
-  "header_hash": "5d155cd458f7f5f4b77b16f340ea648b66b862b2aada90ac86d550f42baee1cc",
+  "header_hash": "b06d10841319087cbe88119eacfbab9ea828574b3ce930763eb44fc5cc4a2db9",
   "test_hashes": {
-    "test_lockorder_ok.c": "b2ca5a7f7ec7fea8109922858cb1048001ff17c7201b3b164e3d6325988d3a7b"
+    "test_lockorder_ok.c": "be84ee66e93985c3fa661805feb444f2afa8b8d33466df3cad14f71587762ca6"
   },
-  "amendments_spent": 0,
-  "lock_digest": "aa549e1be0354904a9030c7e933c9d6255930ebb428e380d09e5bea8d7a0a1c3"
+  "amendments_spent": 1,
+  "lock_digest": "7f2de7dfff2f464b0a9c022f12ee0861ad433d42cc8e52a97951c0ebba390e87"
 }

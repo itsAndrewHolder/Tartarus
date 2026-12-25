@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +30,11 @@ type passingFixture struct {
 	gnu []string
 	// warns are the rule ids of the findings a pass may carry.
 	warns []string
+	// proofs is what L5-cbmc says of the exported functions (CP 9.13l): their
+	// number, those proved for every input, for the tests' values, not at all.
+	proofs *[4]int
+	// duties are what the callers have to keep, as "function: condition".
+	duties []string
 }
 
 const (
@@ -44,7 +50,8 @@ var passingFixtures = []passingFixture{
 	{dir: "atomics_ok", cards: "9.9"},
 	{dir: "bench_ok", cards: "5.2"},
 	{dir: "c11_atomics", cards: "9.9"},
-	{dir: "c11_threads", cards: "9.13"},
+	{dir: "c11_atomics_unlocked_ok", cards: "9.13l", proofs: &[4]int{3, 0, 3, 0}, duties: []string{"c11free_run: v <= 1U"}},
+	{dir: "c11_threads", cards: "9.13", proofs: &[4]int{4, 0, 2, 2}, duties: []string{"c11_threads_init: input <= 1000U"}},
 	{dir: "cbmc_cxx_ok", cards: "4.6c", claim: "none", says: map[string]string{"L5-cbmc": "VERIFICATION SUCCESSFUL (--cpp11"}},
 	{dir: "concurrency_ok", cards: "9.1"},
 	{dir: "dialect_c11", cards: "4.2 4.3", says: map[string]string{"L1-gcc": "std=c11", "L1-clang": "std=c11", "L5-cbmc": "--c11"}, skips: map[string]string{"L2-dos": noDOS}},
@@ -61,6 +68,7 @@ var passingFixtures = []passingFixture{
 	{dir: "floor_c17", cards: "4.3"},
 	{dir: "floor_c99", cards: "4.3"},
 	{dir: "gen_container", cards: "4.15"},
+	{dir: "index_ok", cards: "9.13l", proofs: &[4]int{6, 5, 1, 0}, duties: []string{"pick_known: i < (t_u32)PICK_COUNT"}},
 	{dir: "kernel_ok", cards: "4.6", claim: "none (uses GNU extensions: __attribute__, typeof)", gnu: []string{"__attribute__", "typeof"},
 		warns: []string{"T-L1-GNU-INVENTORY"}, skips: map[string]string{"L4-musl": "kernel profile", "L4-msan": "kernel profile"}},
 	{dir: "lockorder_ok", cards: "9.2"},
@@ -258,6 +266,7 @@ func (f passingFixture) problems(code int, rep diag.Report) []string {
 			out = append(out, name+" does not pass saying "+say)
 		}
 	}
+	out = append(out, f.proofProblems(gate("L5-cbmc"))...)
 	// CP 3.3: a gate that ran clang names its version.
 	if g := gate("L1-clang"); len(g.Provenance) != 1 || !strings.Contains(g.Provenance[0].ToolchainVersion, "clang version ") {
 		out = append(out, "L1-clang names no clang version")
@@ -274,19 +283,51 @@ func (f passingFixture) problems(code int, rep diag.Report) []string {
 	return out
 }
 
+// proofProblems (CP 9.13l): every slice whose proofs ran counts each exported
+// function once, and names those that are not proved for every input.
+func (f passingFixture) proofProblems(g diag.GateResult) []string {
+	if g.Status != diag.StatusPass {
+		if f.proofs == nil {
+			return nil
+		}
+		return []string{"L5-cbmc did not run"}
+	}
+	n := g.Functions
+	if n == nil {
+		return []string{"L5-cbmc does not count the exported functions"}
+	}
+	var out []string
+	if n.Exported == 0 || n.Exported != n.EveryInput+n.TestValues+n.NotAtAll || len(n.Gaps) != n.TestValues+n.NotAtAll {
+		out = append(out, fmt.Sprintf("the numbers of functions do not add up: %+v", *n))
+	}
+	if got := [4]int{n.Exported, n.EveryInput, n.TestValues, n.NotAtAll}; f.proofs != nil && got != *f.proofs {
+		out = append(out, fmt.Sprintf("functions: %v, want %v", got, *f.proofs))
+	}
+	var duties []string
+	for _, d := range n.Duties {
+		duties = append(duties, d.Function+": "+d.Condition)
+	}
+	if f.proofs != nil && !slices.Equal(duties, f.duties) {
+		out = append(out, fmt.Sprintf("duties: %q, want %q", duties, f.duties))
+	}
+	return out
+}
+
 // fixtureGates is the shortest list of a full check: a plain C slice's.
 const fixtureGates = 29
 
 // TestPassingFixtureProblems: the table's own check refuses a report that
 // fails, claims, warns, runs a gate it must skip or omits what it must say.
 func TestPassingFixtureProblems(t *testing.T) {
-	f := passingFixture{dir: "x", claim: "none", skips: map[string]string{"L2-dos": "why"}, says: map[string]string{"L1-gcc": "std=c17"}, gnu: []string{"typeof"}}
-	rest := make([]diag.GateResult, fixtureGates-3)
+	f := passingFixture{dir: "x", claim: "none", proofs: &[4]int{3, 1, 1, 1}, duties: []string{"a: n < 4U"}, skips: map[string]string{"L2-dos": "why"}, says: map[string]string{"L1-gcc": "std=c17"}, gnu: []string{"typeof"}}
+	rest := make([]diag.GateResult, fixtureGates-4)
 	good := func() diag.Report {
 		rep := diag.Report{Status: diag.StatusPass, Claim: "none", Coverage: &diag.FloorCoverage{},
 			GNUInventory: []diag.GNUInventoryEntry{{Kind: "typeof", Count: 1, Locations: []string{"a.c:1"}}},
 			Gates: []diag.GateResult{{Name: "L2-dos", Status: diag.StatusSkipped, Summary: "why"}, {Name: "L1-gcc", Status: diag.StatusPass, Summary: "std=c17"},
 				{Name: "L1-clang", Status: diag.StatusPass, Provenance: []diag.Provenance{{ToolchainVersion: "Debian clang version 20"}}}}}
+		rep.Gates = append(rep.Gates, diag.GateResult{Name: "L5-cbmc", Status: diag.StatusPass, Functions: &diag.FunctionProofs{Exported: 3, EveryInput: 1, TestValues: 1, NotAtAll: 1,
+			Gaps: []diag.FunctionGap{{Function: "b"}, {Function: "c"}}, Duties: []diag.CallerDuty{{Function: "a", Condition: "n < 4U"}}}})
 		rep.Gates = append(rep.Gates, rest...)
 		return rep
 	}
@@ -305,6 +346,9 @@ func TestPassingFixtureProblems(t *testing.T) {
 		},
 		"skip ran": func(r *diag.Report) { r.Gates[0].Status = diag.StatusPass }, "skip reason": func(r *diag.Report) { r.Gates[0].Summary = "" },
 		"summary": func(r *diag.Report) { r.Gates[1].Summary = "" }, "version": func(r *diag.Report) { r.Gates[2].Provenance[0].ToolchainVersion = "" },
+		"no functions": func(r *diag.Report) { r.Gates[3].Functions = nil }, "a function lost": func(r *diag.Report) { r.Gates[3].Functions.Exported = 4 },
+		"a gap lost": func(r *diag.Report) { r.Gates[3].Functions.Gaps = nil }, "a duty lost": func(r *diag.Report) { r.Gates[3].Functions.Duties = nil },
+		"other numbers": func(r *diag.Report) { r.Gates[3].Functions.EveryInput, r.Gates[3].Functions.TestValues = 0, 2 }, "no proof": func(r *diag.Report) { r.Gates[3].Status = diag.StatusSkipped },
 		"count": func(r *diag.Report) { r.GNUInventory[0].Count = 0 }, "inventory": func(r *diag.Report) { r.GNUInventory = nil },
 	} {
 		r := good()

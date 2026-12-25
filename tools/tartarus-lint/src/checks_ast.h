@@ -112,6 +112,8 @@ private:
     void applyLockCalls(const clang::FunctionDecl *, const clang::Stmt *, HeldLocksList &);
     const clang::Expr *atomicWordArgument(const clang::Expr *arg) const;
     bool readsAtomicWord(const clang::Stmt *S, const clang::Expr *word) const;
+    void checkOrderedOperation(const clang::FunctionDecl *FD, llvm::ArrayRef<const clang::Expr *> Args,
+                               const clang::Expr *Target, bool Exchange);
     bool isMutexVarDecl(const clang::VarDecl *VD) const;
     void checkExprForUnlockedShared(const clang::FunctionDecl *FD,
                                     const clang::Stmt *S,

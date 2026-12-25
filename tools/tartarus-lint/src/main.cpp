@@ -3,6 +3,7 @@
 #include "checks_misra25.h"
 #include "checks_pp.h"
 #include "checks_threads.h"
+#include "exports.h"
 #include "json_out.h"
 #include "stackgraph.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
@@ -326,6 +327,10 @@ llvm::cl::opt<bool> OptOpenCodeConsts(
 
 llvm::cl::opt<bool> OptFormalAsserts(
     "formal-asserts", llvm::cl::desc("Lower only assertion sites active in the formal translation unit"),
+    llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::opt<bool> OptExports(
+    "exports", llvm::cl::desc("Emit the declared functions and what a caller has to give them (CP 9.13l)"),
     llvm::cl::init(false), llvm::cl::cat(TartarusLintCat));
 
 class FormalSkippedRanges : public clang::PPCallbacks {
@@ -831,6 +836,10 @@ int main(int argc, const char **argv) {
         return 2;
     }
     clang::tooling::CommonOptionsParser &OptionsParser = ExpectedParser.get();
+
+    if (OptExports) {
+        return tartarus::runExports(OptionsParser.getCompilations(), OptionsParser.getSourcePathList());
+    }
 
     if (OptOpenCodeAsserts) {
         llvm::json::Array Sites;

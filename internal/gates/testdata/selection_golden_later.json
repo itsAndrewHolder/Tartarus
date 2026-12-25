@@ -859,6 +859,13 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc64.S"
+    ],
     "all_kinds": [
      "counter.c"
     ]

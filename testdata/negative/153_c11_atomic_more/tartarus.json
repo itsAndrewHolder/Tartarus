@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11more",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 153_c11_atomic_more (CP 9.13l): orders that an operation cannot have, atomic objects that are not named directly, and the plain data beside them, are shared state without a lock.",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "c11_strict",
+  "compliance_reason": "Orders of C11 atomic operations (CP 9.13l)",
+  "header": "c11more.h",
+  "sources": [
+    "c11more.c"
+  ],
+  "tests": [
+    "test_c11more.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

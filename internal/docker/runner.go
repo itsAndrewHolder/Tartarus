@@ -27,7 +27,7 @@ const (
 	// "<pid>:<start ticks>:<pid namespace>" from /proc: cleanup
 	// removes a container only when that process is gone.
 	OwnerLabelKey           = "tartarus.owner"
-	DefaultSandboxTimeout   = 180 * time.Second
+	DefaultSandboxTimeout   = envcfg.DefaultSandboxTimeout
 	DefaultSandboxPidsLimit = "256"
 	// The one-off MSVC SDK download keeps the pre-7.12a fixed size.
 	msvcSetupCPUs   = "2"
@@ -36,7 +36,7 @@ const (
 
 var (
 	dockerBin         = "docker"
-	sandboxTimeout    = DefaultSandboxTimeout + envcfg.FormalTimeoutExtra()
+	sandboxTimeout    = envcfg.SandboxTimeout()
 	removeContainerFn = forceRemoveContainer
 	containerSeq      uint64
 )

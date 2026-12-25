@@ -83,9 +83,9 @@ func layer1Plans(sliceDir string, m *contract.Manifest, sdk, assertFixes bool) m
 		}
 	}
 
-	lint := slices.Clone(compiled)
-	if assertFixes {
-		lint = append(lint, proofsAndBenches...)
+	lint := slices.Concat(compiled, m.FormalHarnesses)
+	if assertFixes { // the harnesses are in the same run then
+		lint = append(lint, m.Benches...)
 	}
 	items := cleanItems(lint)
 	if portable || isKernelProfile(m) {
@@ -168,7 +168,7 @@ func cppcheckPlan(sliceDir string, m *contract.Manifest, cSources []string, none
 			items = append(items, name)
 		}
 	}
-	return planOf(items, none)
+	return planOf(append(items, cleanItems(cHarnesses(m))...), none)
 }
 
 // noLane labels a run with sources that only a user's own lane builds.

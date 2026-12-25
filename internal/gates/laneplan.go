@@ -391,18 +391,28 @@ func diffPlan(sliceDir string, m *contract.Manifest) gatePlan {
 // proofItem is one program of L5: a harness with the sources of one backend.
 func proofItem(harness, backend string) string { return harness + " with backend " + backend }
 
+// noProofHarness: L5 cannot use the tests of a concurrent hosted slice as
+// harnesses, so without a formal harness it has only the programs that it makes.
+func noProofHarness(m *contract.Manifest) bool {
+	return len(m.FormalHarnesses) == 0 && m.Env == "hosted" && m.Concurrency == "concurrent"
+}
+
 func proofPlan(m *contract.Manifest) gatePlan {
-	if len(m.FormalHarnesses) == 0 && m.Env == "hosted" && m.Concurrency == "concurrent" {
-		return openPlan(noHarnessSkip)
-	}
-	var items []string
-	for _, p := range l5Names(m) {
-		items = append(items, proofItem(p.harness, p.backend))
+	items := []string{everyInputItem}
+	if !noProofHarness(m) {
+		for _, p := range l5Names(m) {
+			items = append(items, proofItem(p.harness, p.backend))
+		}
 	}
 	plan := planOf(items, "")
+	if noProofHarness(m) {
+		plan.unmet = []string{noHarnessSkip}
+	}
 	switch {
 	case envcfg.L5OnlyProgram() == "list": // scripts/measure-assert-forms.sh
 		plan.excuse = listedPrograms
+	case noProofHarness(m):
+		plan.excuse = noHarnessSkip
 	case !isTier0Manifest(m): // CP 8.11d, Andrew 2026-12-14
 		plan.excuse = "skipped ("
 	}

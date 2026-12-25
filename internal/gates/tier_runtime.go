@@ -42,9 +42,10 @@ func applyTierMatrix(compliance string, results []diag.GateResult, diags []diag.
 			}
 			skipped[g.Name] = true
 			out = append(out, diag.GateResult{
-				Name:    g.Name,
-				Status:  diag.StatusSkipped,
-				Summary: "skipped for " + compliance + ": " + reason,
+				Name:      g.Name,
+				Status:    diag.StatusSkipped,
+				Summary:   "skipped for " + compliance + ": " + reason,
+				Functions: g.Functions,
 			})
 		case ModeAdvisory:
 			advisory[g.Name] = true

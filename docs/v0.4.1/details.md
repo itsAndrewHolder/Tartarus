@@ -243,6 +243,7 @@ A review of the lanes without a ruling found five classes that the register did 
    - **State on failure** (`gate:state-on-failure`). A call that fails leaves the object unchanged, or in the state its header names. Tests force every failure path and CBMC compares the state before and after.
    - **Call order** (`gate:call-order`). A slice that holds state declares its init, use and close order; each forbidden order must be refused, not merely survive.
    - The last two are written so that v0.5.0's per-function contracts can take the same declarations over.
+   - CP 9.13l needs the declaration of the third: `L5-cbmc` calls each exported function on its own, so a function that works only after `init` fails for its first state (`T-L5-EVERY-INPUT`), and no assertion can make that a duty of the caller. Until then such a function has to ask its own state and answer with a status. With the declared order the generated program calls `init` first.
 4. **A simpler process (m0 measures, m9 compares).** New process machinery replaces old machinery. The cost of closing a card is measured at the start and the end of the release. No guard is removed or loosened to get there.
 5. **The plan pack is data.** v0.4.0's pack grew by hand: `STATE.md` passed 900 KB, about 350 KB of it done log and 520 KB notes, and 172 of 203 done cards still have open "Done when" boxes. From v0.4.1 on:
    - one small structured file per card: status, dependencies, done-when items with their evidence, decisions;
@@ -264,6 +265,13 @@ A review of the lanes without a ruling found five classes that the register did 
    - Rule: the member of such a type is read or written only in functions that the manifest declares as conversions. The integer-to-pointer rule 11.4 stays as it is.
    - A user address also needs its range checked before use. That check belongs in the conversion, so there is one place to prove.
    - Failing examples: a physical address stored through, a user pointer read without conversion, a CPU address handed to a device. Size: about one card (estimate). What a device may touch, and when, is the DMA row of "Kernel topics against the plan".
+
+8. **What "proved for every input" leaves out (proposed for m5; from CP 9.13l's review, 2026-12-24).** The generated programs of `L5-cbmc` ask in one model: 64-bit addresses, 32-bit `int`, the constants of the analysis lane. A slice of three functions passed every gate with "3 of 3 for every input", and each was wrong elsewhere: `a * 2` of a `t_i16` overflows the 16-bit `int` of dos16, an index masked with `T_PAGING_LANE` reads past its table on x86_64, and an element of a local array was read that nothing had set.
+   - **One run for each model:** the same programs with `--16` and `--ILP32` and with each lane's `include/lanes/` constants. A function whose text names no lane constant and no type that changes its width needs one run only. Cost: at most the time of the generated programs again for each model that differs (measured in `docs/v0.4.0/research/function-proofs-2026-12-24.md`); recommended, about one card.
+   - **Read before it is set:** CBMC does not ask. `goto-instrument --uninitialized-check` does for local objects and is marked experimental; try it on the cores first. MSan asks today, for the tests' values.
+   - **Not asked by CBMC at all:** an address that is not aligned, a write to a constant, the order in which the parts of an expression run. Layer 1 refuses the usual forms in Tier 0 (MISRA 11.3, 11.8, 13.2). Horkos (v0.5.0) has to ask them itself: they belong on its list of undefined behaviour.
+   - **Loops that no run finishes:** the long divisions `t_u64_divmod_u32` (pair backend) and `t_f64_div_ref` get no answer in 210 s for any two numbers. `goto-instrument --apply-loop-contracts` proves one step for any state instead of all steps at once. Try it on these two; v0.5.0's per-function contracts take the invariants over.
+   - Until then the report says "64-bit model" beside the number, and `skills/tartarus/SKILL.md` lists what is left out.
 
 **Load (for the plan pack).** m0 is the fullest milestone: gate truth, the compiler spikes, the layer-skip catcher, the holes above and the guard-fire tests. The lanes that returned on 2026-12-17 have no milestone yet. If m0 is split, the holes and the guard-fire tests go first, because every later check relies on them.
 

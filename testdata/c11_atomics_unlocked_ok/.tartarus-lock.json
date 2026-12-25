@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "c11free",
+  "locked_at": "2026-12-24T17:09:50Z",
+  "manifest_hash": "60d7099868dd6546ca3d077971ccb15fa96f29b8f48f00aa9bbf44b04448e6bb",
+  "header_file": "c11free.h",
+  "header_hash": "725fb002cd54c1c0da4ed526c020527a1c1bb719754ab0325d0b058d7831cf02",
+  "test_hashes": {
+    "test_c11free.c": "93c4730d885979920fc81ff0da1034873e38c957e33427524dfd9caa64513d13"
+  },
+  "compliance": "c11_strict",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "1d5eaee3fd1aab23a35a476bbcd7e7f7391e11c5849e8b6b7056d0d67e984b18"
+}

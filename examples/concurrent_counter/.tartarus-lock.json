@@ -3,16 +3,19 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "counter",
-  "locked_at": "2026-12-20T17:02:30Z",
-  "manifest_hash": "f1212809c57b14ae25805a16e92952b74a568cec012dc3982c8d4f9da61b4ba9",
+  "locked_at": "2026-12-24T18:58:35Z",
+  "manifest_hash": "8cfc2ae9c8c3f04d063e8ac73fe084ba4386cedd80db3bd661645d258a5d5694",
   "header_file": "counter.h",
-  "header_hash": "09f7ada3b089fe0d37eefb4d4f974fae889c4ca2a756175602ff85356fb50a1b",
+  "header_hash": "dbc8d22791414b3626b1889405e94060a9a64ad15208157151e2a2bf2e130fac",
   "test_hashes": {
-    "test_counter.c": "7efc9e64e04ddcdfa3dd35a1d3059479d3296f44ed12d8524e88957bd4431576"
+    "test_counter.c": "823bc816ef7219e65873f786701bbb586fb88444c314612b443ad40b5963587b"
   },
   "formal_hashes": {
     "formal_counter.c": "7d99bbea53e89dd10429723fcba8802ab281092c452674af5b3ea148a6f0e15f"
   },
-  "amendments_spent": 0,
-  "lock_digest": "765bbba26376772a181e23e40f836aedb015b5363a457dbf104c4e26795614d1"
+  "dep_locks": {
+    "t_atomic": "fc88ef927bf3e77ee9c15c583c67b47b440aa64d55a79f42715bc8669b23e18f"
+  },
+  "amendments_spent": 2,
+  "lock_digest": "f084ff74250e65c2db70831b62728d996c95534a94c5b3ba8fb7793482a4457a"
 }

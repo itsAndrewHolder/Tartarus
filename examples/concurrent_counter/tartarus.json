@@ -13,6 +13,9 @@
   "tests": ["test_counter.c"],
   "formal_harnesses": ["formal_counter.c"],
   "cbmc_unwind": 8,
+  "deps": [
+    "../../core/t_atomic"
+  ],
   "unverified_boundary": "Caller initializes counter_init before spawning worker threads and destroys after join",
   "max_retries": 10,
   "max_amendments": 3,

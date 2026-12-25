@@ -70,7 +70,9 @@ the goto program instead and moves the store to `v2/<slice>/` (§5).
   key gains nothing: a proof is about the generated harness files, the argv and the prover,
   all already hashed, and a reused record replays the raw prover output, which the current
   runner classifies again (`proofcache.go`, CP 7.17a contract), so a runner change in how
-  output is read still takes effect; a runner change that produces the same files and argv
+  output is read still takes effect (one exception since CP 9.13l: of a generated program,
+  step `every-input`, the record leaves out the lines of the properties that hold, so a reader
+  that needs them has to name the step anew); a runner change that produces the same files and argv
   reuses the proof. Proof stores stay per image ID, so a runner or template
   edit (no image change) keeps every unaffected proof, where an image rebuild used to drop
   them all.

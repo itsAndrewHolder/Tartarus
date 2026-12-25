@@ -52,7 +52,10 @@
 # slice lock whose dependency pins moved while everything the slice owns
 # stayed as locked, is listed (REPIN lines, "repins" in --json) so each
 # checkpoint report names them; a moved pin that does not equal the
-# dependency's current lock is a LOOSENING (kind e).
+# dependency's current lock is a LOOSENING (kind e). A lock is held to the last
+# one that an amendment wrote, or the base's (CP 9.13l): a pin that joins or
+# leaves without an amendment is a LOOSENING, in the tree or in any commit since,
+# until it goes back.
 #
 # Spent amendments (CP 9.13a): every contract lock's amendments_spent is held
 # to the highest number the base or any commit since recorded for that path. A
@@ -143,6 +146,7 @@ class Repo:
         self.base_files = set(p for p in out.decode("utf-8", "replace").split("\0") if p)
         self._base_cache = {}
         self._batch = None
+        self.locks = None  # lock_history, read once
         self.read = set()  # the files of the working tree that a check has read
 
     def git(self, *args, check=True):
@@ -521,41 +525,102 @@ LOCK_RE = re.compile(r"^(?:core|examples)/[^/]+/\.tartarus-lock\.json$")
 LOCK_PIN_KEYS = ("dep_locks", "lock_digest", "locked_at", "dep_refresh")
 
 
-def check_repins(repo, f, repins):
-    rels = set(p for p in repo.base_files if LOCK_RE.match(p))
-    for top in ("core", "examples"):
-        rels |= set(p for p in repo.cur_files(top) if LOCK_RE.match(p))
-    base_locks, cur_locks = {}, {}
-    for rel in sorted(rels):
-        b, c = load_json(repo.base_text(rel)), load_json(repo.cur_text(rel))
-        if isinstance(b, dict) and b.get("slice"):
-            base_locks[b["slice"]] = (rel, b)
-        if isinstance(c, dict) and c.get("slice"):
-            cur_locks[c["slice"]] = (rel, c)
-    for name, (rel, cur) in sorted(cur_locks.items()):
-        if name not in base_locks:
+def pins(lock):
+    deps = lock.get("dep_locks") if isinstance(lock, dict) else None
+    return deps if isinstance(deps, dict) else {}
+
+
+def same_but_pins(a, b):
+    # Everything the slice owns is as locked: only pins, or the spent count
+    # that CP 9.13a wrote into every lock, moved.
+    return all(a.get(k) == b.get(k) for k in set(a) | set(b) if k not in LOCK_PIN_KEYS + (SPENT_KEY,))
+
+
+def is_amended(before, new):
+    # The new lock spent an amendment: its count is above every one that this
+    # line had. The locks from before CP 9.13a hold no count: there it shows in
+    # what the slice owns.
+    if before.high is None:
+        return not same_but_pins(before.lock, new)
+    now = spent_count(new)
+    return now is not None and now > before.high
+
+
+# The lock of one slice after a commit. agreed: the pins that the base or an
+# amendment gave it. ref: the last lock that the base or an amendment wrote.
+# high: the highest count so far, or None.
+Pinned = collections.namedtuple("Pinned", "lock agreed ref high")
+
+
+def pinned_step(parents, locks):
+    # The slices after a commit (or in the working tree) with these parents. A
+    # pin that joins or leaves is agreed when the slice spent an amendment in
+    # the same step. One that is not stays so, whatever is amended after it,
+    # until it goes back. A merge keeps the pins of one line; those of two lines
+    # together need an amendment of their own.
+    out = {}
+    for name in set(locks).union(*parents):
+        before = [p[name] for p in parents if name in p]
+        if name not in locks:
+            out[name] = before[0]  # a lock that is gone and comes back is held to this one
             continue
-        base = base_locks[name][1]
-        bdeps, cdeps = base.get("dep_locks") or {}, cur.get("dep_locks") or {}
-        moved = sorted(d for d in set(bdeps) | set(cdeps) if bdeps.get(d) != cdeps.get(d))
-        refresh = cur.get("dep_refresh")
-        new_record = bool(refresh) and refresh != base.get("dep_refresh")
-        own_same = all(base.get(k) == cur.get(k) for k in set(base) | set(cur)
-                       if k not in LOCK_PIN_KEYS)
+        lock = locks[name][1]
+        if not before:
+            out[name] = Pinned(lock, set(pins(lock)), lock, spent_count(lock))
+            continue
+        paid = all(is_amended(b, lock) for b in before)
+        counts = [n for n in [spent_count(lock)] + [b.high for b in before] if n is not None]
+        line = min(before, key=lambda b: len(b.agreed ^ set(pins(lock))))
+        agreed = set()
+        for dep in set(pins(lock)).union(*(b.agreed for b in before)):
+            here = dep in pins(lock)
+            fine = (dep in line.agreed) == here or paid and (
+                any((dep in b.agreed) == here for b in before) or
+                all((dep in pins(b.lock)) != here for b in before))
+            if fine == here:
+                agreed.add(dep)
+        same = [b.ref for b in before if b.lock == lock] + [before[0].ref]
+        out[name] = Pinned(lock, agreed, lock if paid else same[0], max(counts, default=None))
+    return out
+
+
+def by_slice(tree):
+    return dict((slice_name(lock), (rel, lock)) for rel, lock in sorted(tree.items())
+                if LOCK_RE.match(rel) and slice_name(lock))
+
+
+def check_repins(repo, f, repins):
+    # Each lock is held to the last one that an amendment wrote, or the base's
+    # (CP 9.13l): a pin that an amendment of this branch added is not added again
+    # by the free re-pin after it.
+    at = {}
+    for commit, parents, tree in lock_history(repo):
+        # Parents that are not known (another root, a shallow clone) are the base.
+        at[commit] = pinned_step([at.get(p, at[repo.base]) for p in parents or [repo.base]] if at else [],
+                                 by_slice(tree))
+    tree = dict((rel, load_json(repo.cur_text(rel))) for top in ("core", "examples")
+                for rel in repo.cur_files(top) if LOCK_RE.match(rel))
+    locks = by_slice(tree)
+    now = pinned_step([at[commit]], locks)
+    for name, (rel, lock) in sorted(locks.items()):
+        ref, agreed, here = now[name].ref, now[name].agreed, pins(lock)
+        moved = sorted(d for d in set(pins(ref)) | set(here) if pins(ref).get(d) != here.get(d))
         # Listed: every new dep_refresh record, and every lock whose pins
         # moved while nothing it owns changed, record or not (a hand edit or
         # a budgeted amend of the pins alone is listed too).
-        if not new_record and not (moved and own_same):
-            continue
-        entry = {"path": rel, "slice": name, "moved": moved}
-        if not new_record:
-            entry["note"] = "no dep_refresh record"
-        repins.append(entry)
-        for dep in moved:
-            dcur = cur_locks.get(dep, (None, {}))[1]
-            if dep not in bdeps or dep not in cdeps:
+        start = at[repo.base][name].lock if name in at[repo.base] else {}
+        new_record = bool(lock.get("dep_refresh")) and lock.get("dep_refresh") != start.get("dep_refresh")
+        if new_record or (moved and same_but_pins(ref, lock)):
+            entry = {"path": rel, "slice": name, "moved": moved}
+            if not new_record:
+                entry["note"] = "no dep_refresh record"
+            repins.append(entry)
+        base = pins(start) if start else pins(ref)
+        for dep in sorted(set(here) | agreed):
+            if (dep in here) != (dep in agreed):
                 f.loose("e", rel, 0, "dependency re-pin added or dropped %s" % dep)
-            elif not dcur or dcur.get("lock_digest") != cdeps.get(dep):
+            elif not here[dep] == pins(ref).get(dep) == base.get(dep) and (
+                    here[dep] != locks.get(dep, (None, {}))[1].get("lock_digest")):
                 # Also covers a dependency that never re-locked: its lock is
                 # still the old pin, so the moved pin cannot match it.
                 f.loose("e", rel, 0, "dependency re-pin of %s does not match %s's current lock" % (dep, dep))
@@ -580,12 +645,16 @@ def spent_count(lock):
 
 
 def lock_history(repo):
-    # Per commit, the base and every one since: {lock path: parsed lock}. The
-    # commits count too, so a count recorded on this branch cannot drop before
-    # main has it. Whole blobs are parsed, never diff text.
-    commits = [repo.base] + repo.git("rev-list", "%s..HEAD" % repo.base).decode().split()
+    # The base and every commit since, parents first: (commit, its parents,
+    # {lock path: parsed lock}). The commits count too, so a count recorded on
+    # this branch cannot drop before main has it. Whole blobs are parsed, never
+    # diff text.
+    if repo.locks is not None:
+        return repo.locks
+    lines = repo.git("rev-list", "--reverse", "--topo-order", "--parents", "%s..HEAD" % repo.base).decode()
+    commits = [[repo.base]] + [line.split() for line in lines.splitlines()]
     trees = []
-    for commit in commits:
+    for commit, *_ in commits:
         tree = {}
         for item in repo.git("ls-tree", "-r", "-z", commit).split(b"\0"):
             meta, _, path = item.partition(b"\t")
@@ -605,11 +674,12 @@ def lock_history(repo):
         size = int(head[2])
         locks[sha] = load_json(out[end + 1:end + 1 + size].decode("utf-8", "replace"))
         pos = end + 1 + size + 1
-    return [dict((rel, locks[sha]) for rel, sha in tree.items()) for tree in trees]
+    repo.locks = [(c[0], c[1:], dict((rel, locks[sha]) for rel, sha in tree.items())) for c, tree in zip(commits, trees)]
+    return repo.locks
 
 
 def check_spent_amendments(repo, f):
-    history = lock_history(repo)
+    history = [tree for _, _, tree in lock_history(repo)]
     high, names = {}, {}
     for tree in history:
         for rel, lock in tree.items():

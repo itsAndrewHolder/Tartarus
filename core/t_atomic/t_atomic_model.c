@@ -13,12 +13,18 @@ t_u32 t_atomic_model_load_acquire(const t_atomic_u32 *a)
 
 void t_atomic_model_store_relaxed(t_atomic_u32 *a, t_u32 val)
 {
-    a->v = val;
+    t_assert((a != NULL) ? T_TRUE : T_FALSE);
+    if (a != NULL) {
+        a->v = val;
+    }
 }
 
 void t_atomic_model_store_release(t_atomic_u32 *a, t_u32 val)
 {
-    a->v = val;
+    t_assert((a != NULL) ? T_TRUE : T_FALSE);
+    if (a != NULL) {
+        a->v = val;
+    }
 }
 
 t_u32 t_atomic_model_exchange_acqrel(t_atomic_u32 *a, t_u32 val)

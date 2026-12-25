@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "hush",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 154_pragma_operator (CP 9.13l): _Pragma silences a compiler as #pragma does, also behind a macro, over two lines, with a comment inside, or with a text that only the preprocessor knows.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "c99_strict",
+  "compliance_reason": "The _Pragma operator of C99 (CP 9.13l)",
+  "header": "hush.h",
+  "sources": [
+    "hush.c"
+  ],
+  "tests": [
+    "test_hush.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

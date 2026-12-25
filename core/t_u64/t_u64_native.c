@@ -83,10 +83,10 @@ t_u64 t_u64_shl(t_u64 a, t_u32 n)
 {
     t_u64n r = 0UL;
 
+    t_assert((n < (t_u32)64U) ? T_TRUE : T_FALSE);
     if (n < (t_u32)64U) {
         r = (t_u64_word(a) & (~0UL >> n)) << n;
     }
-    t_assert(n < (t_u32)64U);
     return t_u64_make(r);
 }
 
@@ -95,10 +95,10 @@ t_u64 t_u64_shr(t_u64 a, t_u32 n)
 {
     t_u64n r = 0UL;
 
+    t_assert((n < (t_u32)64U) ? T_TRUE : T_FALSE);
     if (n < (t_u32)64U) {
         r = t_u64_word(a) >> n;
     }
-    t_assert(n < (t_u32)64U);
     return t_u64_make(r);
 }
 
@@ -137,13 +137,16 @@ t_u64 t_u64_divmod_u32(t_u64 n, t_u32 d, t_u32 *rem)
     t_u64n q = 0UL;
     t_u64n r = 0UL;
 
+    t_assert((d != (t_u32)0U) ? T_TRUE : T_FALSE);
+    t_assert((rem != NULL) ? T_TRUE : T_FALSE);
     if (d != (t_u32)0U) {
         t_u64n x = t_u64_word(n);
         q = x / (t_u64n)d;
         r = x % (t_u64n)d;
     }
-    t_assert(d != (t_u32)0U);
-    *rem = (t_u32)r;
+    if (rem != NULL) {
+        *rem = (t_u32)r;
+    }
     return t_u64_make(q);
 }
 

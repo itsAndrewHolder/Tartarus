@@ -296,6 +296,47 @@
             }
           }
         },
+        "functions": {
+          "description": "CP 9.13l, L5-cbmc: of how many exported functions the proofs cover every input (in the prover's model: 64-bit addresses, 32-bit int, the analysis lane), only the inputs of the tests and harnesses, or nothing. The three numbers add up to exported.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["exported", "every_input", "test_values", "not_at_all"],
+          "properties": {
+            "exported": {"type": "integer", "minimum": 0},
+            "every_input": {"type": "integer", "minimum": 0},
+            "test_values": {"type": "integer", "minimum": 0},
+            "not_at_all": {"type": "integer", "minimum": 0},
+            "gaps": {
+              "description": "Each function that is not proved for every input, and why.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["function", "proved", "why"],
+                "properties": {
+                  "function": {"type": "string", "minLength": 1},
+                  "proved": {"enum": ["test_values", "nothing"]},
+                  "why": {"type": "string", "minLength": 1}
+                }
+              }
+            },
+            "duties": {
+              "description": "What the proofs for every input take for granted: assertions at the start of a function that speak only of its parameters. Not a proof that a caller keeps them.",
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["function", "file", "line", "condition"],
+                "properties": {
+                  "function": {"type": "string", "minLength": 1},
+                  "file": {"type": "string", "minLength": 1},
+                  "line": {"type": "integer", "minimum": 1},
+                  "condition": {"type": "string", "minLength": 1}
+                }
+              }
+            }
+          }
+        },
         "account": {
           "description": "CP 9.13h: what the gate shows that it looked at: how many things its plan names and a digest over their names, or why nothing was eligible. No gate can pass without it (CP 9.13i); a failed gate has it when it looked at everything and has findings.",
           "type": "object",

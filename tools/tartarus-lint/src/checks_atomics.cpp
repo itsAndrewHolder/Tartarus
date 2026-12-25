@@ -533,6 +533,59 @@ private:
 
 } // namespace
 
+bool holdsPointer(clang::QualType T) {
+    T = T.getCanonicalType();
+    if (const auto *Array = llvm::dyn_cast<clang::ArrayType>(T.getTypePtr())) {
+        return holdsPointer(Array->getElementType());
+    }
+    if (const auto *Atomic = T->getAs<clang::AtomicType>()) {
+        return holdsPointer(Atomic->getValueType());
+    }
+    if (const auto *Record = T->getAs<clang::RecordType>()) {
+        const auto *Def = Record->getDecl()->getDefinition();
+        if (Def == nullptr) {
+            return true;
+        }
+        for (const auto *Field : Def->fields()) {
+            if (holdsPointer(Field->getType())) {
+                return true;
+            }
+        }
+        return false;
+    }
+    return !T->isArithmeticType() && !T->isEnumeralType();
+}
+
+const clang::Expr *orderedC11Object(const clang::AtomicExpr *AE, const clang::ASTContext &Ctx) {
+    AtomicSite site;
+    if (!classifyAtomicSite(AE, Ctx, site) || site.kind == AtomicKind::Init) {
+        return nullptr;
+    }
+    for (std::size_t i = 0; i < site.orders.size(); ++i) {
+        const clang::Expr *arg = site.orders[i].first;
+        clang::Expr::EvalResult r;
+        if (!arg || arg->isValueDependent() || !arg->EvaluateAsInt(r, Ctx) ||
+            r.Val.getInt().getExtValue() == 1) { // consume, which orderFromValue promotes
+            return nullptr;
+        }
+        const AtomicOrder order = exprOrder(arg, Ctx);
+        const bool reads = site.kind == AtomicKind::Load || i > 0U; // i > 0: a failed exchange
+        const bool ordered = order == AtomicOrder::SeqCst ||
+                             (reads ? order == AtomicOrder::Acquire
+                              : site.kind == AtomicKind::Store
+                                  ? order == AtomicOrder::Release
+                                  : (hasRelease(order) || hasAcquire(order)));
+        if (!ordered) {
+            return nullptr;
+        }
+    }
+    // The order protects the word, not what an address in it leads to.
+    if (site.orders.empty() || !site.object || holdsPointer(site.object->getType()->getPointeeType())) {
+        return nullptr;
+    }
+    return site.object;
+}
+
 bool isOrderedTAtomicCall(const clang::FunctionDecl *Callee, const clang::SourceManager &SM,
                           const LintConfig &Cfg) {
     AtomicKind kind;

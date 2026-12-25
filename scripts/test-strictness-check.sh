@@ -9,12 +9,14 @@
 # held in Go constants (kind g) and sign-loosening's key discovery without
 # --key (temp HOME); CP 8.21c adds kind l (docs/bug-classes.json and
 # docs/asm-budget.json); CP 9.13a adds the locks' spent amendments (kind e);
-# CP 9.13g adds docs/core-size.json (kind l) and the entry of a new compiler.
+# CP 9.13g adds docs/core-size.json (kind l) and the entry of a new compiler;
+# CP 9.13l holds a re-pin to the last amended lock (the cases of L-096, L-097).
 #
-# Usage: scripts/test-strictness-check.sh [rest|sizes]
-#   Without an argument both parts run, side by side: they share nothing.
-#   sizes is the part of docs/core-size.json, rest everything else.
-# Ends with "test-strictness-check: all tests passed" when both parts passed.
+# Usage: scripts/test-strictness-check.sh [rest|locks|sizes]
+#   Without an argument all parts run, side by side: they share nothing.
+#   sizes is the part of docs/core-size.json, locks that of the pins and spent
+#   amendments in the slices' locks, rest everything else.
+# Ends with "test-strictness-check: all tests passed" when every part passed.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -22,24 +24,25 @@ CHECK="$SCRIPT_DIR/strictness-check.sh"
 SIGN="$SCRIPT_DIR/sign-loosening.sh"
 
 case ${1:-} in
-rest | sizes) PART=$1 ;;
+rest | locks | sizes) PART=$1 ;;
 "")
     LOGS=$(mktemp -d "${TMPDIR:-/tmp}/strictness-check-logs.XXXXXX")
     trap 'rm -rf "$LOGS"' EXIT HUP INT TERM
-    sh "$0" sizes >"$LOGS/sizes" 2>&1 &
-    sizes_pid=$!
+    for part in rest locks sizes; do
+        sh "$0" "$part" >"$LOGS/$part" 2>&1 &
+    done
+    wait
     rc=0
-    sh "$0" rest >"$LOGS/rest" 2>&1 || rc=1
-    wait "$sizes_pid" || rc=1
-    cat "$LOGS/rest" "$LOGS/sizes"
-    grep -q '^test-strictness-check: rest passed$' "$LOGS/rest" || rc=1
-    grep -q '^test-strictness-check: sizes passed$' "$LOGS/sizes" || rc=1
+    for part in rest locks sizes; do
+        cat "$LOGS/$part"
+        grep -q "^test-strictness-check: $part passed\$" "$LOGS/$part" || rc=1
+    done
     [ "$rc" -eq 0 ] || { echo "test-strictness-check: FAILED" >&2; exit 1; }
     echo "test-strictness-check: all tests passed"
     exit 0
     ;;
 *)
-    echo "usage: test-strictness-check.sh [rest|sizes]" >&2
+    echo "usage: test-strictness-check.sh [rest|locks|sizes]" >&2
     exit 2
     ;;
 esac
@@ -582,6 +585,9 @@ expect_pass "kind e tightening" "TIGHTENED e"
 fresh; mkdir -p "$T/examples/e_a"; printf '{"name": "e_a", "max_amendments": 5}\n' >"$T/examples/e_a/tartarus.json"
 expect_fail "kind e examples manifest" "LOOSENING e examples/e_a/tartarus.json:.* max_amendments 3 -> 5"
 
+fi
+
+if [ "$PART" = locks ]; then
 # Free dependency re-pins (CP 8.13): listed by name; a moved pin the
 # dependency did not re-lock to is a loosening.
 repin_base() {
@@ -623,6 +629,130 @@ printf '{"slice": "t_a", "lock_digest": "a2"}\n' >"$T/core/t_a/.tartarus-lock.js
 printf '{"slice": "t_b", "header_hash": "h2", "dep_locks": {"t_a": "a2"}, "lock_digest": "b3"}\n' >"$T/core/t_b/.tartarus-lock.json"
 expect_pass "an amendment is no free re-pin" "OK: no unsigned loosening"
 grep -q '^REPIN' "$WORK/out" && fail "amendment listed as a free re-pin"
+
+# A re-pin is held to the last lock that an amendment wrote, not to the start of
+# the branch (CP 9.13l: the cases of L-096 and L-097).
+pin_lock() { # <slice> <digest> <own content> <count or empty> <pins as JSON> [refreshed pin]
+    count='' record=''
+    [ -z "$4" ] || count="\"amendments_spent\": $4, "
+    [ -z "${6:-}" ] || record="\"dep_refresh\": {\"moved\": [\"$6\"]}, "
+    mkdir -p "$T/core/$1"
+    printf '{"slice": "%s", "header_hash": "%s", %s"dep_locks": %s, %s"lock_digest": "%s"}\n' \
+        "$1" "$3" "$count" "$5" "$record" "$2" >"$T/core/$1/.tartarus-lock.json"
+    python3 -I -m json.tool "$T/core/$1/.tartarus-lock.json" >/dev/null || fail "pin_lock $1"
+}
+pin_commit() {
+    gitc "$T" add -A || fail "git add pins"
+    gitc "$T" commit -qm pins || fail "git commit pins"
+}
+pin_base() { # <count of t_b in the base, or empty>
+    fresh
+    pin_lock t_a a1 h 0 '{}'
+    pin_lock t_c c1 h 0 '{}'
+    pin_lock t_b b1 h "$1" '{"t_a": "a1"}'
+    pin_commit; release
+    gitc "$T" checkout -qb work || fail "git checkout pins"
+}
+ADDED_C="LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin added or dropped t_c"
+DROPPED_A="LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin added or dropped t_a"
+repin_after_amendment() { # t_a moves, and t_b is pinned to it again for free
+    pin_commit
+    pin_lock t_a a2 h2 1 '{}'
+    pin_lock t_b b3 h2 "$1" '{"t_a": "a2", "t_c": "c1"}' t_a
+}
+# L-097: an amendment of the branch added the pin.
+pin_base 3; pin_lock t_b b2 h2 4 '{"t_a": "a1", "t_c": "c1"}'
+expect_pass "a pin that an amendment adds" "OK: no unsigned loosening (1 covered"
+repin_after_amendment 4
+expect_pass "kind e L-097: a pin of an amendment, pinned again" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a)"
+grep -q '^REPIN t_b .*t_c' "$WORK/out" && fail "the pin of the amendment is listed as moved"
+pin_commit; expect_pass "kind e L-097 committed" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a)"
+# L-096: the same from before the locks held a count, which came in between.
+pin_base ''; pin_lock t_b b2 h2 '' '{"t_a": "a1", "t_c": "c1"}'; pin_commit
+pin_lock t_b b2 h2 4 '{"t_a": "a1", "t_c": "c1"}'; repin_after_amendment 4
+expect_pass "kind e L-096: an amendment without a count" "REPIN t_b core/t_b/.tartarus-lock.json (moved: t_a)"
+# Without an amendment a pin that joins or leaves counts: in the working tree,
+hand_join() { pin_lock t_b b9 "$1" "$2" '{"t_a": "a1", "t_c": "c1"}' "${3:-}"; }
+pin_base 3; hand_join h 3 t_a; expect_fail "kind e pin joins" "$ADDED_C"
+pin_base 3; hand_join h2 3; expect_fail "kind e pin joins beside an own change that no amendment paid" "$ADDED_C"
+pin_base 3; pin_lock t_b b9 h 3 '{}'; expect_fail "kind e pin leaves" "$DROPPED_A"
+pin_base 3; pin_lock t_b b2 h2 4 '{"t_a": "a1", "t_c": "c1"}'; pin_commit
+pin_lock t_b b9 h2 4 '{"t_c": "c1"}'; expect_fail "kind e pin leaves after an amendment" "$DROPPED_A"
+pin_base 3; pin_lock t_b b2 h2 4 '{"t_a": "a1"}'; pin_commit; hand_join h2 4; expect_fail "kind e pin joins after an amendment" "$ADDED_C"
+# in an earlier commit of the branch, also with an amendment after it,
+pin_commit; expect_fail "kind e pin joined in an earlier commit" "$ADDED_C"
+printf 'x\n' >"$T/note"; pin_commit; expect_fail "kind e pin joined two commits ago" "$ADDED_C"
+pin_lock t_b b10 h3 5 '{"t_a": "a1", "t_c": "c1"}'; expect_fail "kind e pin joined before an amendment" "$ADDED_C"
+pin_commit; expect_fail "kind e pin joined before a committed amendment" "$ADDED_C"
+stage L-100 e; sign_all; expect_pass "kind e joined pin signed"
+pin_lock t_b b11 h3 5 '{"t_a": "a1"}'; rm "$T/docs/loosening-ledger.json"
+gitc "$T" checkout -q "$(gitc "$T" merge-base HEAD main)" -- docs/loosening-ledger.json || fail "git checkout ledger"
+expect_pass "a joined pin taken back" "OK: no unsigned loosening (1 covered"
+# in a lock that was gone in between, and on a side branch.
+pin_base 3; rm "$T/core/t_b/.tartarus-lock.json"; pin_commit; hand_join h 3
+expect_fail "kind e pin joins in a lock that comes back" "$ADDED_C"
+pin_base 3; gitc "$T" checkout -qb side || fail "git checkout side pins"
+hand_join h 3; pin_commit
+gitc "$T" checkout -q work || fail "git checkout work pins"
+printf 'x\n' >"$T/note"; pin_commit
+gitc "$T" merge -q --no-ff -m merge side || fail "git merge side pins"
+expect_fail "kind e pin joined on a side branch" "$ADDED_C"
+# A count that is lowered, or left out for a commit, and raised again pays for nothing.
+WITH_C='{"t_a": "a1", "t_c": "c1"}' WITHOUT_C='{"t_a": "a1"}'
+pin_base 3; pin_lock t_b b3 h 2 "$WITHOUT_C"; pin_commit; pin_lock t_b b4 h 3 "$WITH_C"
+expect_fail "kind e pin joins as a lowered count goes back" "$ADDED_C"
+pin_commit; expect_fail "kind e pin joined as a lowered count went back" "$ADDED_C"
+pin_base 3; pin_lock t_b b2 h 4 "$WITHOUT_C"; pin_commit; pin_lock t_b b3 h 3 "$WITHOUT_C"; pin_commit
+pin_lock t_b b4 h 4 "$WITH_C" t_a; expect_fail "kind e pin joins as the count of an amendment goes back" "$ADDED_C"
+pin_base 3; pin_lock t_b b3 h2 '' "$WITH_C"; pin_commit; pin_lock t_b b4 h 3 "$WITH_C"
+expect_fail "kind e pin joined while the count was gone" "$ADDED_C"
+# A line that does not come from the base is held to it: another root, and a
+# clone without the commits between.
+pin_base 3; gitc "$T" checkout -q --orphan other || fail "git checkout other root"
+hand_join h 3; pin_commit; gitc "$T" checkout -q work || fail "git checkout work of two roots"
+printf 'x\n' >"$T/note"; pin_commit
+gitc "$T" merge -q --no-ff --allow-unrelated-histories -X theirs -m merge other || fail "git merge other root"
+expect_fail "kind e pin joined in a commit without parents" "$ADDED_C"
+pin_base 3; hand_join h 3; pin_commit; printf 'x\n' >"$T/note"; pin_commit
+WHOLE=$T T="$WORK/shallow"; rm -rf "$T"; git init -q "$T"
+gitc "$T" fetch -q --depth 1 "file://$WHOLE" main:main || fail "git fetch main"
+gitc "$T" fetch -q --depth 2 "file://$WHOLE" work:work || fail "git fetch work"
+gitc "$T" checkout -q work || fail "git checkout shallow"
+"$CHECK" --root "$T" --base "$(gitc "$T" rev-parse main)" >"$WORK/out" 2>&1 && fail "kind e pin joined in a shallow clone (not detected)"
+grep -qF "$ADDED_C" "$WORK/out" || fail "kind e pin joined in a shallow clone (no finding)"
+# Two lines that each spent the fourth amendment: a merge keeps the pins of one,
+# those of both need the fifth.
+two_lines() { # <count of the merged lock> <its pins>
+    pin_base 3; gitc "$T" checkout -qb side || fail "git checkout side of two"
+    pin_lock t_b b5 h2 4 '{}'; pin_commit; gitc "$T" checkout -q work || fail "git checkout work of two"
+    pin_lock t_b b6 h3 4 "$WITH_C"; pin_commit
+    gitc "$T" merge -q --no-ff -s ours -m merge side || fail "git merge two lines"
+    pin_lock t_b b7 h4 "$1" "$2"; gitc "$T" commit -qa --amend --no-edit || fail "git commit two lines"
+}
+two_lines 4 '{"t_c": "c1"}'; expect_fail "kind e pins of two lines with one count" "$DROPPED_A"
+two_lines 5 '{"t_c": "c1"}'; expect_pass "the pins of two lines, paid"
+two_lines 4 "$WITH_C"; expect_pass "the pins of one line"
+# An amendment and a free re-pin in one commit: the record is listed.
+pin_base 3; pin_lock t_a a2 h2 1 '{}'; pin_lock t_b b2 h2 4 '{"t_a": "a2", "t_c": "c1"}' t_a; pin_commit
+expect_pass "a re-pin beside an amendment is listed" "REPIN t_b core/t_b/.tartarus-lock.json"
+# A pin that its dependency never locked to counts, after an amendment too.
+pin_base 3; pin_lock t_b b2 h2 4 '{"t_a": "a1", "t_c": "c1"}'; repin_after_amendment 4
+pin_lock t_a a3 h3 2 '{}'
+expect_fail "kind e pin of an amended slice off its dependency" "LOOSENING e core/t_b/.tartarus-lock.json:0 dependency re-pin of t_a does not match t_a's current lock"
+# Three wrong rules, each caught by a case above: every commit counts as an
+# amendment, the count alone decides, a later amendment settles the pin.
+wrong_rule() { # <name> <old text> <new text> <what the right rule says>
+    cp "$CHECK" "$WORK/wrong.sh"; subst "$WORK/wrong.sh" "$2" "$3"
+    "$CHECK" --root "$T" >"$WORK/out" 2>&1 && fail "$1: the right rule passes"
+    grep -qF "$4" "$WORK/out" || fail "$1: the right rule says something else"
+    sh "$WORK/wrong.sh" --root "$T" >"$WORK/out" 2>&1 || fail "$1: the wrong rule is caught by nothing"
+}
+pin_base 3; hand_join h 3 t_a; pin_commit
+wrong_rule "every commit an amendment" 'paid = all(is_amended(b, lock) for b in before)' 'paid = True' "$ADDED_C"
+pin_base 3; hand_join h2 3
+wrong_rule "an own change as an amendment" 'if before.high is None:' 'if True:' "$ADDED_C"
+pin_base 3; hand_join h 3 t_a; pin_commit; pin_lock t_b b10 h3 4 '{"t_a": "a1", "t_c": "c1"}'; pin_commit
+wrong_rule "a later amendment settles it" 'all((dep in pins(b.lock)) != here for b in before))' 'True)' "$ADDED_C"
 
 # Spent amendments (CP 9.13a): the lock's amendments_spent never drops below
 # the base or any commit since.
@@ -701,6 +831,9 @@ spent_base; printf '{"slice": ["x"], "amendments_spent": 7}\n' >"$T/testdata/fx/
 printf '{"slice": ["x"], "amendments_spent": 6}\n' >"$T/testdata/fx/.tartarus-lock.json"
 expect_fail "kind e lock without a name" "LOOSENING e testdata/fx/.tartarus-lock.json:1 amendments_spent 7 -> 6"
 
+fi
+
+if [ "$PART" = rest ]; then
 # (f) Verify block of a done card
 fresh; subst "$T/docs/v0.4.0/checkpoints/M1.md" 'scripts/thing.sh --strict' 'scripts/thing.sh'
 expect_fail "kind f changed line" "LOOSENING f docs/v0.4.0/checkpoints/M1.md:3 CP 1.1 Verify lost: scripts/thing.sh --strict"

@@ -2417,6 +2417,16 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		NoMechanicalFix: "making harness bounds concrete requires formal-modelling choices by the verifier",
 	},
 
+	"T-L5-EVERY-INPUT": {
+		ID:         "T-L5-EVERY-INPUT",
+		FaultClass: FaultProofFailure, Layer: "L5",
+		Summary:           "An exported function fails for an input that its callers may give it.",
+		Rationale:         "The gate calls each exported function that takes values, or one object to fill, with any argument and in any state of the slice (CP 9.13l). A test shows only its own values. An assertion at the start of the function that speaks of its parameters alone is a duty of the caller, so inputs against it are left out; the report lists it.",
+		Hint:              "Handle the value (NULL always), or state the duty of the caller: a t_assert at the start of the function that speaks only of its parameters. A function that needs another call first asks its own state and answers with a status.",
+		Example:           "t_u32 look(t_u32 i) { return table[i]; }",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "whether the function handles the value or forbids it is a decision about its contract",
+	},
 	"T-L5-OOM": {
 		ID:         "T-L5-OOM",
 		FaultClass: FaultInfrastructure, Layer: "L5",

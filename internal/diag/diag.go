@@ -178,6 +178,8 @@ type GateResult struct {
 	// harness past its time budget. A note is never a diagnostic: it changes
 	// no verdict and does not stop the report from being cached.
 	Notes []string `json:"notes,omitempty"`
+	// Functions (CP 9.13l) is what L5-cbmc proved of each exported function.
+	Functions *FunctionProofs `json:"functions,omitempty"`
 	// Account (CP 9.13h) is what the gate shows that it looked at. A gate that
 	// has one can pass in no other way (internal/gates/account.go).
 	Account *Account `json:"account,omitempty"`
@@ -1086,6 +1088,7 @@ func (r *Report) FormatHuman() string {
 		for _, note := range g.Notes {
 			fmt.Fprintf(&b, "      note: %s\n", note)
 		}
+		g.Functions.writeHuman(&b)
 	}
 
 	if len(r.Diagnostics) > 0 {

@@ -271,6 +271,19 @@ func TestAffectedMap(t *testing.T) {
 				t.Errorf("core/%s is a dependency of a passing fixture, but its change does not select TestPassingFixturesE2E: %+v", name, sel)
 			}
 		}
+		// CP 9.13l: and for the examples that TestPositiveExamplesE2E mirrors.
+		clear(passing)
+		for _, name := range positiveExamples {
+			mirror(filepath.Join(repo, "examples", name))
+		}
+		if len(passing) == 0 {
+			t.Fatal("the examples reach no core")
+		}
+		for name := range passing {
+			if sel := m.Select([]string{"core/" + name + "/" + name + ".c"}); !sel.All && !slices.Contains(sel.Tests, "TestPositiveExamplesE2E") {
+				t.Errorf("core/%s is a dependency of an example, but its change does not select TestPositiveExamplesE2E: %+v", name, sel)
+			}
+		}
 		for name := range core {
 			if sel := m.Select([]string{"core/" + name + "/" + name + ".c"}); !sel.All && !slices.Contains(sel.Tests, "TestMisra25") {
 				t.Errorf("core/%s is staged beside a testdata/misra25 fixture, but its change does not select TestMisra25: %+v", name, sel)

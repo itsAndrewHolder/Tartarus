@@ -58,6 +58,7 @@ t_u32 t_threads_pick(const t_threads_pool_t *pool, t_u32 bytes)
 
 t_u32 t_threads_next(t_u32 generation)
 {
+    t_assert((generation < 4096U) ? T_TRUE : T_FALSE);
     return (generation + 1U) & 4095U;
 }
 

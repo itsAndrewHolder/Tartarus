@@ -14,6 +14,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -140,6 +141,16 @@ func holdToolSlot(ctx context.Context) (context.Context, func()) {
 	}
 }
 
+// memoryLimitKey is the context key of withMemoryLimit.
+type memoryLimitKey struct{}
+
+// withMemoryLimit gives each command under ctx at most limit bytes of memory. A
+// prover that wants more then says so and ends; the kernel would kill it, and
+// that is an alarm on the desktop (CP 9.13l).
+func withMemoryLimit(ctx context.Context, limit int64) context.Context {
+	return context.WithValue(ctx, memoryLimitKey{}, limit)
+}
+
 // runCmd runs one tool to its end or to timeout, which starts once the tool
 // has a CPU slot; Duration leaves the wait out. A timed-out tool's Stderr ends
 // with a line saying so, or a caller that prints Stderr would report nothing.
@@ -151,6 +162,9 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 
 	start := time.Now()
 	cmd := exec.CommandContext(cctx, bin, args...)
+	if limit, ok := ctx.Value(memoryLimitKey{}).(int64); ok {
+		cmd = exec.CommandContext(cctx, "sh", append([]string{"-c", `ulimit -v "$0" && exec "$@"`, strconv.FormatInt(limit>>10, 10), bin}, args...)...)
+	}
 	if dir != "" {
 		cmd.Dir = dir
 	}

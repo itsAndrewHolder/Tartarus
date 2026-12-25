@@ -51,6 +51,7 @@ double t_f64_div(double a, double b)
     t_assert(a >= -1.7976931348623157e308);
     t_assert(b <= 1.7976931348623157e308);
     t_assert(b >= -1.7976931348623157e308);
+    t_assert((b > 0.0) || (b < 0.0));
     if (b > 0.0) {
         q = a / b;
         if (t_f64_x87_suspect(q) == T_TRUE) {

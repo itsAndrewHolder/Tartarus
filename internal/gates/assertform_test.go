@@ -195,6 +195,10 @@ func TestAssertForm(t *testing.T) {
 		tools := t.TempDir()
 		traceFile := filepath.Join(tools, "cbmc.trace")
 		fakeLint := fmt.Sprintf(`#!/bin/sh
+if [ "$1" = --exports ]; then
+  printf '{}\n'
+  exit 0
+fi
 for a; do
   case "$a" in
   *t_two_sites.c)

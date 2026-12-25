@@ -259,7 +259,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13l | Prove by itself every function a harness can be generated for | E1 | `v0.4.1.guards` | a slice whose author wrote no proof is still asked about every input |
 | 9.13m | Fail an exported function that no proof reaches | E1 | `v0.4.1.guards` | a proof that proves nothing, or a function outside every proof, is not a pass |
 | 9.14 | Build `t_ctx` context switch and coroutines | E2 | `olympos-poc.switch` | a kernel changes threads with it |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | E2 | `v0.4.1.classes` | it catches code that reads differently from what the compiler sees |

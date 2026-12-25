@@ -506,6 +506,10 @@ func askTopic(ctx context.Context, topic string, a invocationArgs) bool {
 		}
 		return true
 	}
+	if topic == exportsTopic {
+		_, err := askExports(ctx, a.lockedDir, a.original)
+		return err == nil
+	}
 	for _, form := range []opencode.FormalAssertForm{opencode.FormalAssertBare, opencode.FormalAssertHalting} {
 		if topic == formalTopic(form) {
 			stages := newL5StageCache(a.lockedDir, a.original)

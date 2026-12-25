@@ -398,6 +398,11 @@
       "checkpoint": "9.13j",
       "bytes": 10257,
       "reason": "Measured 2026-12-23 on tartarus:dev rebuilt for CP 9.13j (0e943e9e95ae, 3684551488 bytes, up from 3684541231 on pre-9.13j 771b98297bce). The files grew by 9552 bytes: tartarus-core -3968 (one reader of C text in t_cscan), tartarus-lint +13520 (the lock rule knows ordered atomic operations; constants written with casts are folded, each known by the place of its definition). The other 705 bytes are Docker's own accounting of the layers. No new component."
+    },
+    {
+      "checkpoint": "9.13l",
+      "bytes": 1665858,
+      "reason": "Measured 2026-12-24 on tartarus:dev rebuilt for CP 9.13l (f7098455f4d7, 3686217346 bytes, up from 3684551488 on pre-9.13l 0e943e9e95ae). The files grew by 1404578 bytes: tartarus-lint +1404416 (`--exports`, one more reader of the syntax tree: which functions a slice exports, what their parameters are and which assertions are duties of the caller), t_rtmath.c +162. The other 261280 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

@@ -44,6 +44,16 @@ struct AtomicsCrossTU {
 bool isOrderedTAtomicCall(const clang::FunctionDecl *Callee, const clang::SourceManager &SM,
                           const LintConfig &Cfg);
 
+// True when an object of type T has an address in it. An incomplete type counts.
+bool holdsPointer(clang::QualType T);
+
+// The address that a C11 atomic operation works on when each of its orders is a
+// constant acquire, release, acq_rel or seq_cst that the operation can have
+// (CP 9.13l), or null: relaxed, consume, an order that is computed, atomic_init,
+// which is not atomic, and an object that holds an address. Only the operation itself counts, never a
+// function that has the name of one.
+const clang::Expr *orderedC11Object(const clang::AtomicExpr *AE, const clang::ASTContext &Ctx);
+
 // Report every pending relaxed store whose flag some translation unit reads
 // with acquire order.
 void reportRelaxedPublish(const AtomicsCrossTU &Cross, std::vector<LintDiagnostic> &Diags);

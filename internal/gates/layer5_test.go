@@ -76,6 +76,17 @@ func TestCbmcCxx(t *testing.T) {
 		}
 	})
 
+	// Two functions of one name, one of them static, share a header (CP 9.13l).
+	t.Run("classify_failure_in_another_file", func(t *testing.T) {
+		out := "** Results:\n/slice/a.c function s_at\n[s_at.assertion.1] line 1 x: SUCCESS\n" +
+			"[s_at.array_bounds.1] file /slice/b.c line 3 array 'table' upper bound in table[i$link1]: FAILURE\n" +
+			"** 1 of 2 failed (2 iterations)\nVERIFICATION FAILED\n"
+		st, _, diags := classifyCBMCOutput("L5-cbmc", 10, out, "/slice", "--c89", 4, true)
+		if st != diag.StatusFail || len(diags) != 1 || diags[0].File != "b.c" || diags[0].Line != 3 {
+			t.Fatalf("%s: %+v, want one finding at b.c:3", st, diags)
+		}
+	})
+
 	t.Run("classify_parse_error_honest_skip", func(t *testing.T) {
 		out := strings.Join([]string{
 			"CBMC version 6.6.0 (cbmc-6.6.0) 64-bit x86_64 linux",

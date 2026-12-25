@@ -101,6 +101,7 @@
         "TestCoreSizesE2E",
         "TestCoverageContinuous",
         "TestDogfoodSelfVerifyE2E",
+        "TestEveryInputE2E",
         "TestF64BitsDiffExecE2E",
         "TestGeneratedFindingE2E",
         "TestKernelLanesE2E",
@@ -114,6 +115,7 @@
         "TestOsThunksSparcE2E",
         "TestPagingStateE2E",
         "TestPassingFixturesE2E",
+        "TestPositiveExamplesE2E",
         "TestReportSchemaE2E",
         "TestSecondCheckIsCachedE2E",
         "TestStackReportE2E",
@@ -391,7 +393,9 @@
         "core/*/.tartarus-lock.json"
       ],
       "tests": [
+        "TestEveryInputE2E",
         "TestPassingFixturesE2E",
+        "TestPositiveExamplesE2E",
         "TestThreadCreationE2E"
       ],
       "why": "CP 9.13 thread creation fixtures, parked pool and transitive dependencies"
@@ -442,6 +446,7 @@
         "testdata/atomics_ok/**",
         "testdata/bench_ok/**",
         "testdata/c11_atomics/**",
+        "testdata/c11_atomics_unlocked_ok/**",
         "testdata/c11_threads/**",
         "testdata/cbmc_cxx_ok/**",
         "testdata/concurrency_ok/**",
@@ -456,6 +461,7 @@
         "testdata/floor_c17/**",
         "testdata/floor_c99/**",
         "testdata/gen_container/**",
+        "testdata/index_ok/**",
         "testdata/kernel_ok/**",
         "testdata/lockorder_ok/**",
         "testdata/migrate_cxx_extract/**",

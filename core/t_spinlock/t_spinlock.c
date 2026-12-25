@@ -4,6 +4,7 @@
 
 void t_spinlock_init(t_spinlock_t *lock)
 {
+    t_assert((lock != NULL) ? T_TRUE : T_FALSE);
     t_atomic_u32_init(&lock->word, 0U);
 }
 

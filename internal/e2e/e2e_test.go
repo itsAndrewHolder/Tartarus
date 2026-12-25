@@ -199,14 +199,19 @@ func TestDoctorE2E(t *testing.T) {
 	}
 }
 
+// positiveExamples are those that TestPositiveExamplesE2E copies and locks.
+var positiveExamples = []string{"ringbuf", "concurrent_counter", "cxx_ringbuf"}
+
 func TestPositiveExamplesE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 
-	for _, name := range []string{"ringbuf", "concurrent_counter", "cxx_ringbuf"} {
+	for _, name := range positiveExamples {
 		t.Run(name, func(t *testing.T) {
-			workDir := t.TempDir()
+			mirror := t.TempDir()
+			workDir := filepath.Join(mirror, "examples", name)
 			copyDir(t, fixture(root, "examples", name), workDir)
+			mirrorFixtureDeps(t, root, mirror, fixture(root, "examples", name), map[string]bool{})
 
 			// Lock contract via --phase contract on a temporary failing stub first
 			m, err := contract.LoadManifest(workDir)
@@ -521,6 +526,12 @@ var negativeFixtures = []struct {
 	// CP 9.13j: what the repaired cores and the lock rule must still see.
 	{"149_atomic_word_unlocked", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
 	{"150_undef_after_quote", "L1-tartarus-lint", "T-L1-NO-FN-MACRO"},
+	// CP 9.13l: what no proof harness asks, and what a harness or _Pragma may not say.
+	{"151_unchecked_index", "L5-cbmc", "T-L5-EVERY-INPUT"},
+	{"152_c11_atomic_unlocked", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"153_c11_atomic_more", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
+	{"154_pragma_operator", "L1-no-suppress", "T-L1-SUPPRESSION"},
+	{"155_harness_text", "L1-cppcheck-misra", "T-MISRA-15.1"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 
@@ -822,7 +833,7 @@ func TestNegativeFixturesE2E(t *testing.T) {
 			t.Fatalf("run 2: no diagnostic with repeat_of_attempt 1: %+v", second.Diagnostics)
 		}
 		third := verify()
-		assertFinding(t, third, planted{"L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER", "", 0, `^Retry budget exhausted \(2/2\)\. 5 of 5 findings repeated`})
+		assertFinding(t, third, planted{"L0-circuit-breaker", "T-L0-CIRCUIT-BREAKER", "", 0, `^Retry budget exhausted \(2/2\)\. 6 of 6 findings repeated`})
 		for _, d := range third.Diagnostics {
 			if d.RuleID == "T-L0-CIRCUIT-BREAKER" {
 				if !strings.Contains(d.Message, "repeated unchanged since attempt 1") || !strings.Contains(d.Message, repeatedFP) {

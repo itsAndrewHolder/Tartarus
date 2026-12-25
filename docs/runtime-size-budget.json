@@ -4,13 +4,13 @@
   "probe": "testdata/site_assert_bench/t_rtonly",
   "lanes": {
     "dos16": {
-      "text": 6082,
+      "text": 6094,
       "rodata": 174,
       "data": 120,
       "bss": 106
     },
     "leon3-bare": {
-      "text": 12880,
+      "text": 12900,
       "rodata": 280,
       "data": 0,
       "bss": 64

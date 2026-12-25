@@ -658,8 +658,8 @@ func TestLayer1PlansEveryKindOfFile(t *testing.T) {
 	compiled := []string{"model.c", "s.c", "sub/t.c", "test_s.c"}
 	named := []string{"bench.c", "formal.c", "s.h", "s.x86_64.S"}
 	want := map[string][]string{
-		"L1-gcc": compiled, "L1-clang": compiled, "L1-c23-forward": compiled, "L1-tartarus-lint": compiled,
-		"L1-clang-tidy": {"s.c", "sub/t.c"}, "L1-cppcheck-misra": {"s.c", "sub/t.c"},
+		"L1-gcc": compiled, "L1-clang": compiled, "L1-c23-forward": compiled, "L1-tartarus-lint": append(slices.Clone(compiled), "formal.c"),
+		"L1-clang-tidy": {"s.c", "sub/t.c"}, "L1-cppcheck-misra": {"formal.c", "s.c", "sub/t.c"},
 		"L1-no-suppress": slices.Concat(compiled, named),
 		asmGate:          slices.Concat(compiled, named),
 	}
@@ -681,6 +681,24 @@ func TestLayer1PlansEveryKindOfFile(t *testing.T) {
 	quarantine := &contract.Manifest{SchemaVersion: 2, Triage: "foreign_quarantine", ForeignDialect: "gnu11", Header: "s.h", Sources: []string{"s.c"}, Tests: []string{"test_s.c"}}
 	if got := layer1Plans(t.TempDir(), quarantine, false, false)["L1-quarantine-shell"].items; !slices.Equal(got, []string{"s.c", "test_s.c"}) {
 		t.Errorf("the quarantine shell plans %v", got)
+	}
+}
+
+// TestHarnessFindings (CP 9.13l): a finding in a proof harness counts unless its
+// rule is one that a harness need not keep, and what the run says of the slice's
+// own files is left to their run.
+func TestHarnessFindings(t *testing.T) {
+	dir, _ := writeFiles(t, map[string]string{"s.h": "", "s.c": "#include \"s.h\"\n", "formal.c": "#include \"s.h\"\n#include \"help.h\"\n", "help.h": "", "test_s.c": ""})
+	m := &contract.Manifest{SchemaVersion: 2, Header: "s.h", Sources: []string{"s.c"}, Tests: []string{"test_s.c"}, FormalHarnesses: []string{"formal.c"}}
+	var kept []string
+	for _, d := range ofProofs(dir, m, []diag.Diagnostic{
+		{RuleID: "T-MISRA-14.4", File: "formal.c"}, {RuleID: "T-MISRA-8.9", File: "formal.c"}, {RuleID: "T-MISRA-14.4", File: "help.h"},
+		{RuleID: "T-MISRA-14.4", File: "s.h"}, {RuleID: "T-MISRA-14.4", File: "s.c"}, {RuleID: "T-CPPCHECK-uninitvar", File: "formal.c"}, {RuleID: "T-CPPCHECK-ERROR"},
+	}) {
+		kept = append(kept, d.RuleID+" "+d.File)
+	}
+	if want := []string{"T-MISRA-14.4 formal.c", "T-MISRA-14.4 help.h", "T-CPPCHECK-ERROR "}; !slices.Equal(kept, want) {
+		t.Errorf("kept %q, want %q", kept, want)
 	}
 }
 

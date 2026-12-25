@@ -776,16 +776,26 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     return true;
 }
 
-// The shared atomic word an argument hands to an ordered t_atomic_u32
-// operation (CP 9.13j), or null. Only &word and &words[i] count: a copy, a
-// member access and a pointer kept in shared state read the word directly.
+// The shared atomic object an argument hands to an ordered operation: a
+// t_atomic_u32 (CP 9.13j), an _Atomic object of C11 or an atomic_flag (CP 9.13l),
+// or null. Only &word and &words[i] count: a copy, a member access and a pointer
+// kept in shared state read the word directly.
 const clang::Expr *TartarusASTVisitor::atomicWordArgument(const clang::Expr *arg) const {
     const auto *uo = llvm::dyn_cast<clang::UnaryOperator>(arg->IgnoreParenImpCasts());
     if (!uo || uo->getOpcode() != clang::UO_AddrOf) {
         return nullptr;
     }
     const clang::Expr *obj = uo->getSubExpr()->IgnoreParens();
-    if (!isRecordNamed(obj->getType(), "t_atomic_u32_s")) {
+    // <stdatomic.h> hands on the member _Value of the flag that &flag names.
+    if (const auto *me = llvm::dyn_cast<clang::MemberExpr>(obj)) {
+        const auto *flag = llvm::dyn_cast<clang::UnaryOperator>(me->getBase()->IgnoreParenImpCasts());
+        if (!me->isArrow() || me->getMemberDecl()->getName() != "_Value" || !flag ||
+            flag->getOpcode() != clang::UO_AddrOf ||
+            !isRecordNamed(flag->getSubExpr()->getType(), "atomic_flag")) {
+            return nullptr;
+        }
+        obj = flag->getSubExpr()->IgnoreParens();
+    } else if (!isRecordNamed(obj->getType(), "t_atomic_u32_s") && !obj->getType()->isAtomicType()) {
         return nullptr;
     }
     const clang::Expr *base = obj;
@@ -803,11 +813,12 @@ bool TartarusASTVisitor::readsAtomicWord(const clang::Stmt *S, const clang::Expr
     if (!S) {
         return false;
     }
-    if (const auto *CE = llvm::dyn_cast<clang::CallExpr>(S)) {
+    if (llvm::isa<clang::CallExpr>(S) || llvm::isa<clang::AtomicExpr>(S)) {
         llvm::FoldingSetNodeID want;
         word->Profile(want, Ctx_, true);
-        for (const clang::Expr *arg : CE->arguments()) {
-            if (const clang::Expr *other = atomicWordArgument(arg)) {
+        for (const clang::Stmt *child : S->children()) {
+            const auto *arg = llvm::dyn_cast_or_null<clang::Expr>(child);
+            if (const clang::Expr *other = arg ? atomicWordArgument(arg) : nullptr) {
                 llvm::FoldingSetNodeID got;
                 other->Profile(got, Ctx_, true);
                 if (got == want) {
@@ -1582,26 +1593,25 @@ void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *F
             // An ordered operation on an atomic word is its own protection; its
             // other arguments, and the index of the word, are read as usual.
             if (isOrderedTAtomicCall(Callee, Ctx_.getSourceManager(), Cfg_)) {
-                const clang::Expr *target =
-                    CE->getNumArgs() > 0U ? atomicWordArgument(CE->getArg(0)) : nullptr;
-                for (const clang::Expr *arg : CE->arguments()) {
-                    const clang::Expr *word = atomicWordArgument(arg);
-                    if (!word) {
-                        if (target && !llvm::StringRef(cn).contains("_cas_") &&
-                            readsAtomicWord(arg, target)) {
-                            addDiag("T-L1-CONCURRENT-LOCK", arg->getBeginLoc(),
-                                    "Shared state is read and written back in two steps, so a "
-                                    "change that another thread makes in between is lost.",
-                                    "Use one t_atomic_u32_fetch_* operation, a loop over "
-                                    "t_atomic_u32_cas_acqrel, or a lock.");
-                        }
-                        checkExprForUnlockedShared(FD, arg, HeldLocks);
-                    } else if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(word)) {
-                        checkExprForUnlockedShared(FD, ase->getIdx(), HeldLocks);
-                    }
-                }
+                const llvm::ArrayRef<const clang::Expr *> args(CE->getArgs(), CE->getNumArgs());
+                checkOrderedOperation(FD, args, args.empty() ? nullptr : atomicWordArgument(args[0]),
+                                      llvm::StringRef(cn).contains("_cas_"));
                 return;
             }
+        }
+    }
+    if (const auto *AE = llvm::dyn_cast<clang::AtomicExpr>(S)) {
+        const clang::Expr *object = orderedC11Object(AE, Ctx_);
+        const clang::Expr *target = object ? atomicWordArgument(object) : nullptr;
+        if (target && !isRecordNamed(target->getType(), "t_atomic_u32_s")) {
+            llvm::SmallVector<const clang::Expr *, 6> args;
+            for (const clang::Stmt *child : AE->children()) {
+                if (const auto *arg = llvm::dyn_cast_or_null<clang::Expr>(child)) {
+                    args.push_back(arg);
+                }
+            }
+            checkOrderedOperation(FD, args, target, AE->isCmpXChg());
+            return;
         }
     }
     if (const auto *DRE = llvm::dyn_cast<clang::DeclRefExpr>(S)) {
@@ -1618,6 +1628,31 @@ void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *F
     }
     for (const clang::Stmt *Child : S->children()) {
         checkExprForUnlockedShared(FD, Child, HeldLocks);
+    }
+}
+
+// The arguments of an ordered atomic operation on Target, which needs no lock.
+void TartarusASTVisitor::checkOrderedOperation(const clang::FunctionDecl *FD,
+                                               llvm::ArrayRef<const clang::Expr *> Args,
+                                               const clang::Expr *Target, bool Exchange) {
+    const HeldLocksList none;
+    for (const clang::Expr *arg : Args) {
+        const clang::Expr *word = atomicWordArgument(arg);
+        if (!word || word != Target) { // the address of another word is a value
+            if (Target && !Exchange && readsAtomicWord(arg, Target)) {
+                addDiag("T-L1-CONCURRENT-LOCK", arg->getBeginLoc(),
+                        "Shared state is read and written back in two steps, so a "
+                        "change that another thread makes in between is lost.",
+                        isRecordNamed(Target->getType(), "t_atomic_u32_s")
+                            ? "Use one t_atomic_u32_fetch_* operation, a loop over "
+                              "t_atomic_u32_cas_acqrel, or a lock."
+                            : "Use one atomic_fetch_* operation, a loop over "
+                              "atomic_compare_exchange_strong, or a lock.");
+            }
+            checkExprForUnlockedShared(FD, arg, none);
+        } else if (const auto *ase = llvm::dyn_cast<clang::ArraySubscriptExpr>(word)) {
+            checkExprForUnlockedShared(FD, ase->getIdx(), none);
+        }
     }
 }
 

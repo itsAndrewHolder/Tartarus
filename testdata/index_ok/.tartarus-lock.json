@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "pick",
+  "locked_at": "2026-12-24T16:49:05Z",
+  "manifest_hash": "359e5aa6c4d1dcbab7dc66068292b2a18ad8940721f73e65240aa3827f9b934c",
+  "header_file": "pick.h",
+  "header_hash": "27aedbaafe7cdf64176311c25625dcc6c269ddb36d6a10e2c25c4950877160fd",
+  "test_hashes": {
+    "test_pick.c": "95cc7890d9110083532c0d357abe19c96084ea869b8d24cdf58ce9daa88f8d2d"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "de53772f366179ac3d4230c62ba24a24a58303580908dfc3ff9f184c3a225c6e"
+}

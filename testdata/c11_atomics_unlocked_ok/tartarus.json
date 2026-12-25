@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11free",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Each operation of <stdatomic.h> with an order from acquire to seq_cst, on _Atomic objects and an atomic_flag that no lock guards, in a concurrent slice (CP 9.13l).",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "c11_strict",
+  "compliance_reason": "Operations of <stdatomic.h> without a lock (CP 9.13l)",
+  "header": "c11free.h",
+  "sources": [
+    "c11free.c"
+  ],
+  "tests": [
+    "test_c11free.c"
+  ],
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -43,6 +43,13 @@ func FormalTimeout() time.Duration {
 	return d
 }
 
+// DefaultSandboxTimeout is what a check container gets with the default CBMC
+// timeout.
+const DefaultSandboxTimeout = 180 * time.Second
+
+// SandboxTimeout is what this check's container gets.
+func SandboxTimeout() time.Duration { return DefaultSandboxTimeout + FormalTimeoutExtra() }
+
 // FormalTimeoutExtra is how much longer than the default the CBMC timeout is,
 // so callers that bound a whole run (the sandbox) can grow by the same amount.
 func FormalTimeoutExtra() time.Duration {

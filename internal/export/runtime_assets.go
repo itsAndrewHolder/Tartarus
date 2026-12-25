@@ -623,36 +623,39 @@ void t_be32_write(t_u8 *p, t_u32 v)
 /*
  * Bit primitives (CP 6.3). The field helpers accept width in 1..32 and
  * lsb + width <= 32; anything else is a t_assert failure and returns x
- * unchanged. Every shift count stays in 0..31 and no step wraps. The four
+ * unchanged. Every shift count stays in 0..31. The four
  * functions holding a t_assert are hot but not @tartarus-inline: the C99/C++
  * export copies inline bodies raw into the consumer header, where the
  * slice-private assertion runtime is not visible.
  */
+/* room is what a field of width bits leaves of a word: 0..31, and more than 31
+ * for a width that is 0 or, by wrapping, over 32. */
 /* @tartarus-hot */
 t_u32 t_bits_get_u32(t_u32 x, t_u32 lsb, t_u32 width)
 {
-    t_bool ok = T_FALSE;
     t_u32 r = x;
-    if ((width >= (t_u32)1U) && (width <= (t_u32)32U) && (lsb <= ((t_u32)32U - width))) {
-        t_u32 mask = (t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width);
-        r = (x >> lsb) & mask;
-        ok = T_TRUE;
+    t_u32 room;
+    t_assert(((width <= (t_u32)32U) && (width != (t_u32)0U) && (lsb <= ((t_u32)32U - width)))
+             ? T_TRUE : T_FALSE);
+    room = (t_u32)32U - width;
+    if ((room < (t_u32)32U) && (lsb <= room)) {
+        r = (x << (room - lsb)) >> room;
     }
-    t_assert(ok == T_TRUE);
     return r;
 }
 
 /* @tartarus-hot */
 t_u32 t_bits_set_u32(t_u32 x, t_u32 lsb, t_u32 width, t_u32 v)
 {
-    t_bool ok = T_FALSE;
     t_u32 r = x;
-    if ((width >= (t_u32)1U) && (width <= (t_u32)32U) && (lsb <= ((t_u32)32U - width))) {
-        t_u32 field = ((t_u32)0xFFFFFFFFUL >> ((t_u32)32U - width)) << lsb;
+    t_u32 room;
+    t_assert(((width <= (t_u32)32U) && (width != (t_u32)0U) && (lsb <= ((t_u32)32U - width)))
+             ? T_TRUE : T_FALSE);
+    room = (t_u32)32U - width;
+    if ((room < (t_u32)32U) && (lsb <= room)) {
+        t_u32 field = ((t_u32)0xFFFFFFFFUL >> room) << lsb;
         r = (x & ~field) | ((v << lsb) & field);
-        ok = T_TRUE;
     }
-    t_assert(ok == T_TRUE);
     return r;
 }
 

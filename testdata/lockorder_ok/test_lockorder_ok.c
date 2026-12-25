@@ -1,5 +1,5 @@
 /* @tartarus-file version=0.3.0 schema=1 env=hosted mem=no_alloc */
-#include "lockorder_ok.h"
+#include "lockorder_ok_steps.h"
 
 int main(void)
 {

@@ -223,7 +223,8 @@ func invokeLayer4(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyI
 
 func invokeLayer5(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
 	if a.opts.NoFormal {
-		return VerifyInvocation{Gates: []diag.GateResult{deferredProof.concluded(proofGate, nil).Gate}, Deferred: true}
+		out := functionProofs(ctx, a.lockedDir, a.original, nil, deferredProof.concluded(proofGate, nil))
+		return VerifyInvocation{Gates: []diag.GateResult{out.Gate}, Diags: out.Diags, Deferred: true}
 	}
 	gs, ds := RunLayer5(ctx, a.lockedDir, a.original)
 	return VerifyInvocation{Gates: gs, Diags: ds}

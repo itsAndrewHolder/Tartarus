@@ -31,16 +31,22 @@ t_u32 t_atomic_u32_load_acquire(const t_atomic_u32 *a)
 
 void t_atomic_u32_store_relaxed(t_atomic_u32 *a, t_u32 val)
 {
-    t_dos_irq_disable();
-    a->v = val;
-    t_dos_irq_enable();
+    t_assert((a != NULL) ? T_TRUE : T_FALSE);
+    if (a != NULL) {
+        t_dos_irq_disable();
+        a->v = val;
+        t_dos_irq_enable();
+    }
 }
 
 void t_atomic_u32_store_release(t_atomic_u32 *a, t_u32 val)
 {
-    t_dos_irq_disable();
-    a->v = val;
-    t_dos_irq_enable();
+    t_assert((a != NULL) ? T_TRUE : T_FALSE);
+    if (a != NULL) {
+        t_dos_irq_disable();
+        a->v = val;
+        t_dos_irq_enable();
+    }
 }
 
 t_u32 t_atomic_u32_exchange_acqrel(t_atomic_u32 *a, t_u32 val)

@@ -7493,12 +7493,18 @@
  },
  "examples/concurrent_counter": {
   "variants": [
-   "analysis|"
+   "i386-gcc|",
+   "dos16|t_atomic_dos.c"
   ],
   "lanes": {
    "(parse-only)": {
     "slice": [
      "examples/concurrent_counter/counter.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c"
     ],
     "all_kinds": [
      "counter.c"
@@ -7508,6 +7514,10 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
     "all_kinds": [
      "counter.c"
     ]
@@ -7515,6 +7525,11 @@
    "dos16": {
     "slice": [
      "examples/concurrent_counter/counter.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c"
     ],
     "all_kinds": [
      "counter.c"
@@ -7524,6 +7539,11 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c",
+     "core/t_atomic/t_atomic_dos.c"
+    ],
     "all_kinds": [
      "counter.c"
     ]
@@ -7531,6 +7551,13 @@
    "i386-gcc": {
     "slice": [
      "examples/concurrent_counter/counter.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.i386.S"
     ],
     "all_kinds": [
      "counter.c"
@@ -7540,6 +7567,13 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
+    ],
     "all_kinds": [
      "counter.c"
     ]
@@ -7547,6 +7581,13 @@
    "sparc-user": {
     "slice": [
      "examples/concurrent_counter/counter.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.sparc.S"
     ],
     "all_kinds": [
      "counter.c"
@@ -7556,6 +7597,10 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
     "all_kinds": [
      "counter.c"
     ]
@@ -7563,6 +7608,10 @@
    "win-llp64-mingw": {
     "slice": [
      "examples/concurrent_counter/counter.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
     ],
     "all_kinds": [
      "counter.c"
@@ -7572,6 +7621,13 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
+    ],
     "all_kinds": [
      "counter.c"
     ]
@@ -7580,6 +7636,13 @@
     "slice": [
      "examples/concurrent_counter/counter.c"
     ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
+    ],
     "all_kinds": [
      "counter.c"
     ]
@@ -7587,6 +7650,13 @@
    "x86_64-musl": {
     "slice": [
      "examples/concurrent_counter/counter.c"
+    ],
+    "deps": [
+     "core/t_atomic/t_atomic.c",
+     "core/t_atomic/t_atomic_model.c"
+    ],
+    "asm": [
+     "core/t_atomic/t_atomic.x86_64.S"
     ],
     "all_kinds": [
      "counter.c"

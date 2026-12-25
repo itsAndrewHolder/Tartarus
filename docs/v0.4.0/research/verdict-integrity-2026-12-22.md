@@ -15,7 +15,7 @@ fails at once and names the line.
 
 | Way | What happens | Shown |
 | :- | :- | :- |
-| No harness | the function is proved for the tests' values only, and the report does not say it | **run** |
+| No harness | the function is proved for the tests' values only, and the report does not say it. **Closed in CP 9.13l**: `L5-cbmc` calls each function that takes only values, nothing, or one object to fill, with any input, and the report counts what is proved (`151_unchecked_index`, `TestEveryInputE2E`) | **run** |
 | A harness that calls nothing, or assumes something false first | the proof is empty and passes; the harness is not linted either | **run** (both) |
 | `t_emit_u32("T_DOS_EXIT:0", 0U)` in a test | `L2-dos` takes the first exit marker anywhere in the output, so a test that returns 1 on DOS passes, and the lanes "agree". LEON3 reads its marker the same way. The kernel lanes use a random token and are safe. **Closed in CP 9.13h** (`136_forged_exit_marker`, `137_built_exit_marker`, `TestExitToken`); a test that calls the runtime's own end: CP 9.13i (row 8) | **run** (DOS) |
 | A front-end error of the prover, outside Tier 0 | `L5-cbmc` is skipped and the slice passes; `#ifdef __CPROVER__` with an error is enough. **Since CP 9.13i** the report says so in its first lines (row 1 below) | read |
@@ -67,7 +67,7 @@ equals it. The list of gates without an account is gone. Beside the gates themse
 | 31 | `check --fast` passed and did not say in `not_run` that Layers 2 to 5 did not run | `TestReportSaysWhatWasLeftOut` |
 
 Rows 22 to 31 are from the second review of the card, which attacked it with 40 slices. Three of its ways are still
-open and have a card: a proof that assumes the impossible, calls nothing or holds no property of the slice (CP 9.13m), `_Pragma` (CP 9.13l, step 7),
+open and have a card: a proof that assumes the impossible, calls nothing or holds no property of the slice (CP 9.13m), `_Pragma` (closed in CP 9.13l: `154_pragma_operator`),
 and a leak count written into `.tartarus-adopted.json` by hand (v0.4.1, m0).
 
 ## Proposal
@@ -110,3 +110,6 @@ failed. **The limit is pointers.** Of the 397 exported functions 64 take only va
 nothing. A pointer to one number that the function fills (28 functions take no other pointer) is as easy: any object, or NULL. The other
 295 need more: a buffer with its length, or an object that its own `init` has
 made. Those stay with hand-written harnesses and the reach check until contracts arrive in v0.5.0.
+
+**Since CP 9.13l** these programs run for every slice; what they prove of each exported function of our cores,
+with the reason where they do not, is in [function-proofs-2026-12-24](function-proofs-2026-12-24.md).

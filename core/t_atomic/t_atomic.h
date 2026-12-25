@@ -22,6 +22,9 @@
  *   - dos16 / dos32: single-core interrupt exclusion via Open Watcom _disable/_enable
  *     in arch/dos/t_dos_irq.c (not multiprocessor ordering; assumes interrupts enabled
  *     on entry because Watcom exposes no FLAGS-read intrinsic).
+ *
+ * No call takes NULL: a t_assert says so in t_atomic_u32_init on every lane and
+ * in the stores where they are C. The assembly does not check it.
  */
 
 /* 32-bit atomic word wrapped in a struct so callers access it only via this API. */

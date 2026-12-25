@@ -32,6 +32,8 @@ type gateOutput struct {
 	// end (CP 9.13i), and lost says what it could not look at, which fails the
 	// gate. hints are what went wrong elsewhere, said only beside a gap.
 	seen, lost, hints []string
+	// reached are the functions that a passing proof went through (CP 9.13l).
+	reached []string
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
@@ -365,7 +367,34 @@ var tidyChatRe = regexp.MustCompile(`^(?:\[\d+/\d+\] Processing file .*|\d+ warn
 // backend sources (CP 6.5 source_when) is checked once per backend variant:
 // the addon's whole-program rules (8.6: one external definition) must see
 // one backend at a time, as every build does. Diagnostics are merged.
+//
+// CP 9.13l: the proof harnesses follow, each in a run of its own, since each is
+// a program of its own.
 func runL1Cppcheck(ctx context.Context, a *account, m *contract.Manifest, files []string) verdict {
+	v := cppcheckSources(ctx, a, m, files)
+	for _, f := range cHarnesses(m) {
+		proof := runL1CppcheckOnce(ctx, a, m, harnessLabel, []string{filepath.Join(a.sliceDir, f)})
+		v.ms += proof.ms
+		if proof.failed && !v.failed {
+			v.failed, v.summary = true, proof.summary
+		}
+		v.diags = append(v.diags, proof.diags...)
+	}
+	return v
+}
+
+// cHarnesses are the proof harnesses that are C: Cppcheck reads no other.
+func cHarnesses(m *contract.Manifest) []string {
+	var out []string
+	for _, f := range m.FormalHarnesses {
+		if isCSource(f) {
+			out = append(out, filepath.Clean(f))
+		}
+	}
+	return out
+}
+
+func cppcheckSources(ctx context.Context, a *account, m *contract.Manifest, files []string) verdict {
 	runs := cppcheckRuns(a.sliceDir, m, files)
 	if len(runs) == 0 { // a slice of assembly only: the plan says so
 		return verdict{summary: a.plan.none}
@@ -443,6 +472,9 @@ func writeRuntimeFacts(name, text string) (string, error) {
 	return path, nil
 }
 
+// harnessLabel is the label of a run that reads one proof harness.
+const harnessLabel = "proof"
+
 // runL1CppcheckOnce runs it on the files of one backend; label is "" for a
 // slice with one set of sources.
 func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, label string, files []string) verdict {
@@ -474,6 +506,9 @@ func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, la
 	)
 	args = append(args, depIncludeArgs(m)...)
 	args = append(args, u64OptIncludeArgs("analysis", m.EffectiveCompliance())...)
+	if label == harnessLabel { // as L5-cbmc builds it
+		args = append(args, "-D__CPROVER__", "--include="+cproverHeaderPath())
+	}
 	args = append(args, files...)
 
 	// CP 9.13i: Cppcheck takes the addon and its library from the folder it
@@ -498,11 +533,18 @@ func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, la
 	if len(ds) == 0 && res.ExitCode != 0 {
 		return a.toolFault("cppcheck", "T-CPPCHECK-ERROR", res)
 	}
+	if label == harnessLabel {
+		ds = ofProofs(a.sliceDir, m, ds)
+	}
 	analyzed, err := cppcheckAnalyzed(cbDir)
 	if err != nil {
 		a.missed(err.Error())
 	}
 	for _, f := range analyzed {
+		if label == harnessLabel {
+			a.saw(a.file(f))
+			continue
+		}
 		a.saw(backendItem(label, a.file(f)))
 	}
 	return verdict{ms: res.Duration.Milliseconds(), failed: len(ds) > 0, diags: ds}
@@ -640,6 +682,7 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 	if m.EffectiveCompliance() == contract.CompliancePortable {
 		args = append(args, "--c89-headers")
 	}
+	harnessArgs := slices.Clone(args)
 	if assertFixes {
 		args = append(args, "--assert-fixes")
 		allFiles = slices.Clone(allFiles)
@@ -668,11 +711,12 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 	// lookup macro, which hides the call T-L1-CTYPE-CAST (Rule 21.13) checks.
 	// __NO_CTYPE is glibc's own switch for plain function declarations; it is
 	// set for this analysis only and never for a build.
-	args = append(args, "--", stdFlag, "-D__NO_CTYPE")
+	flags := []string{"--", stdFlag, "-D__NO_CTYPE"}
 	if resDir != "" {
-		args = append(args, "-resource-dir="+resDir)
+		flags = append(flags, "-resource-dir="+resDir)
 	}
-	args = append(args, incArgs...)
+	flags = append(flags, incArgs...)
+	args = append(args, flags...)
 
 	// Ensure tmp exists for any clang driver temp paths inside read-only containers
 	env := []string{"TMPDIR=" + os.TempDir()}
@@ -687,6 +731,11 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 	} else {
 		ds, v.lockOrder, v.stack = lintFindings(lintOutDir, sliceDir, m, res)
 		a.looked(lintJudged(lintOutDir))
+	}
+	if !assertFixes && len(m.FormalHarnesses) > 0 {
+		found, ms := lintHarnesses(ctx, a, m, harnessArgs, flags)
+		ds = append(ds, found...)
+		v.ms += ms
 	}
 	// CP 4.1: Tier 0 (portable) slices may never include tartarus_u64opt.h.
 	if m.EffectiveCompliance() == contract.CompliancePortable {
@@ -731,6 +780,91 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 		v.diags = append(v.diags, a.toolFault("tartarus-lint", "T-LINT-ERROR", res).diags...)
 	}
 	return v
+}
+
+// lintHarnesses judges the proof harnesses, and what only they include, as test
+// code (CP 9.13l). It is a run of its own: a harness is a program that only the
+// prover builds, with the prover's declarations in front of it, and what it uses
+// says nothing about the slice's own program.
+func lintHarnesses(ctx context.Context, a *account, m *contract.Manifest, args, flags []string) ([]diag.Diagnostic, int64) {
+	const gate = "L1-tartarus-lint"
+	outDir, err := os.MkdirTemp("", "tartarus-lint-proofs-*")
+	if err != nil {
+		return a.fault("tartarus", "T-LINT-ERROR", "create lint outdir failed", "create lint outdir: "+err.Error()).diags, 0
+	}
+	defer os.RemoveAll(outDir)
+	own := proofTexts(a.sliceDir, m)
+	args = append(slices.Clone(args), "--outdir="+outDir)
+	for _, f := range own {
+		args = append(args, "--test-file="+f)
+	}
+	for _, f := range m.FormalHarnesses {
+		args = append(args, filepath.Join(a.sliceDir, filepath.Clean(f)))
+	}
+	args = append(args, flags...)
+	args = append(args, "-D__CPROVER__")
+	if !contract.IsCxxTier(m.EffectiveCompliance()) {
+		args = append(args, "-include", cproverHeaderPath())
+	}
+	res := runCmd(ctx, CompileTimeout, []string{"TMPDIR=" + os.TempDir()}, a.sliceDir, "tartarus-lint", args...)
+	ms := res.Duration.Milliseconds()
+	if fault := lintFault(gate, res); fault != nil {
+		return []diag.Diagnostic{*fault}, ms
+	}
+	found, err := diag.ParseTartarusLintJSON(gate, res.Stdout)
+	if err != nil {
+		return a.toolFault("tartarus-lint", "T-LINT-PARSE", res).because(err).diags, ms
+	}
+	a.looked(lintJudged(outDir))
+	diag.ApplyComplianceSeverity(found, m.EffectiveCompliance())
+	return ofProofs(a.sliceDir, m, found), ms
+}
+
+// notOfProofs are the rules that a proof harness need not keep (CP 9.13l). It is
+// no part of any product, only the prover builds it, and its text is locked: a
+// rule stands here because a harness of ours breaks it, and leaves when that
+// harness is written again. Every other rule holds for a harness too.
+var notOfProofs = map[string]bool{
+	// An object without a value stands for any value: the prover tries them all.
+	"T-CPPCHECK-uninitvar": true, "T-CPPCHECK-uninitdata": true,
+	"T-CPPCHECK-uninitStructMember": true, "T-CPPCHECK-legacyUninitvar": true,
+	// The prover runs the operands in one order.
+	"T-M25-R13-2": true,
+	// A case that cannot happen is written down so that the prover shows it.
+	"T-CPPCHECK-arrayIndexOutOfBoundsCond": true, "T-CPPCHECK-duplicateExpression": true,
+	"T-CPPCHECK-redundantInitialization": true, "T-CPPCHECK-redundantAssignment": true,
+	"T-CPPCHECK-unreadVariable": true,
+	// Form: where a name stands, how a line looks, which type a literal has.
+	"T-L1-LINE-LEN": true, "T-L1-PROVENANCE-STAMP": true,
+	"T-CPPCHECK-variableScope": true, "T-CPPCHECK-constVariablePointer": true,
+	"T-MISRA-4.1": true, "T-MISRA-7.4": true, "T-MISRA-8.7": true, "T-MISRA-8.9": true, "T-MISRA-9.3": true,
+	"T-MISRA-10.3": true, "T-MISRA-10.4": true, "T-MISRA-10.6": true, "T-MISRA-10.8": true,
+	"T-MISRA-12.1": true, "T-MISRA-15.7": true, "T-MISRA-17.8": true,
+}
+
+// ofProofs drops what an analyzer of the proof harnesses says of other files,
+// which their own runs judge, and the rules that a harness need not keep.
+func ofProofs(sliceDir string, m *contract.Manifest, ds []diag.Diagnostic) []diag.Diagnostic {
+	own := proofTexts(sliceDir, m)
+	return slices.DeleteFunc(ds, func(d diag.Diagnostic) bool {
+		return notOfProofs[d.RuleID] || d.File != "" && !slices.Contains(own, filepath.ToSlash(filepath.Clean(d.File)))
+	})
+}
+
+// proofTexts are the proof harnesses of the slice and the files that only they
+// include.
+func proofTexts(sliceDir string, m *contract.Manifest) []string {
+	var harnesses, others []string
+	for _, f := range m.FormalHarnesses {
+		harnesses = append(harnesses, filepath.ToSlash(filepath.Clean(f)))
+	}
+	for _, f := range slices.Concat([]string{m.Header}, m.AllSources(), m.Tests, m.GeneratedHeaders(), m.SpillFiles(), m.FormalModels) {
+		others = append(others, filepath.ToSlash(filepath.Clean(f)))
+	}
+	others = withIncluded(sliceDir, m, others)
+	return slices.DeleteFunc(uniqueStrings(withIncluded(sliceDir, m, harnesses)), func(f string) bool {
+		return !slices.Contains(harnesses, f) && slices.Contains(others, filepath.ToSlash(f))
+	})
 }
 
 // lintFindings reads what a finished tartarus-lint run wrote: its findings,

@@ -1349,6 +1349,43 @@
       ],
       "reason": "CP 9.13k: t_page's lock moved for its 64-bit counts (L-092); a re-pin is free, but the guard cannot tell a pin that a signed amendment added earlier on the branch from a new one. The same case as L-096",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQBJd2b61tUo8Y/jTjBgOuAYTD8zeJcD+m5y8mQeaWfQVEz\nH12AlPMFiaru9PUDgzzNVv4uOwHzyDNVtGjJ1drA0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-098",
+      "date": "2026-12-24",
+      "checkpoint": "9.13l",
+      "kind": "j",
+      "what": "T-L1-CONCURRENT-LOCK (every slice with concurrency: concurrent, on the tiers that have <stdatomic.h>: c11_strict, c17_strict, c23_strict, gnu11_linux) no longer asks for a held mutex where a shared _Atomic object or atomic_flag, &word or &words[i], is handed directly to an operation of <stdatomic.h> whose memory order is acquire, release, acq_rel or seq_cst and is one that the operation can have; the short names (atomic_load, atomic_store, ...) are seq_cst. Still a finding, as before: a plain read or write of such an object, ++ and +=, atomic_init, atomic_is_lock_free, a relaxed, consume or variable order, also as the failure order of a compare-exchange, an order that the operation cannot have, an object reached through a pointer, a cast, a member or a bare array name, a plain object given to a builtin, the plain expected or desired object beside the word, an unlocked index, an _Atomic object that holds an address, and what that address leads to. An address kept as an integer in such an object (_Atomic(uintptr_t)) gets no finding of this rule any more; T-M25-R11-4 still refuses the conversion. The operation is accepted, not what a program builds from two of them: t = atomic_load(&g); atomic_store(&g, t + 1U); gets no finding, as with t_atomic_u32 (L-093). Failing examples: testdata/negative/152_c11_atomic_unlocked, 153_c11_atomic_more; accepted: testdata/c11_atomics_unlocked_ok",
+      "paths": [
+        "tools/tartarus-lint/src/checks_atomics.cpp:0 T-L1-CONCURRENT-LOCK: an ordered operation of <stdatomic.h> on a shared _Atomic object needs no lock"
+      ],
+      "reason": "Andrew 2026-12-23 and 2026-12-24 (card CP 9.13l, step 7): since L-093 an ordered operation on the Tier 0 word needs no lock, and the same operation on a C11 atomic object is as safe; the rule asked for a mutex around it",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCLZDz+AC+K2Py806FQ4q/dZz2u9EIaid1e4oOEDJTeBbS\nTUn5OCZaS1q/D4guBFt9qzsauWamxi0BKOZrhSUQw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-099",
+      "date": "2026-12-24",
+      "checkpoint": "9.13l",
+      "kind": "k",
+      "what": "One rule of the strictness guard gets more exact. A free re-pin was compared with the lock at the start of the branch, so a pin that a signed amendment had added earlier on the branch counted as added again (L-096 and L-097 are signatures for pins that nobody added). It is now compared with the lock of the last commit in which the slice's amendments_spent rose above every earlier value, or with the start of the branch when it did not rise. Still a loosening: a pin that joins or leaves without an amendment, in the working tree and in any earlier commit of the branch, also when an amendment follows (one that was taken back again owes nothing); a count that was lowered and raised again; a lock whose count is missing; a pin off its dependency's lock. Stricter: a merge keeps only the pins that one of its lines has, a commit without a known parent (a shallow clone, another root) is compared with the start of the branch. The guard's suite has a case for each, and the guard of 661b3e5 fails the cases of L-096 and L-097",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=419126827962feabc2ab6c6e0995c29ce68d236086c9fc3063e9e3586f6cfcf3",
+        "scripts/test-strictness-check.sh:0 sha256=0558fb22a8c6b1ee57b060278bf956345f835999e99ed5375f638b3d75dc4cb3"
+      ],
+      "reason": "Andrew 2026-12-24 (rulings after CP 9.13k, row 2; card CP 9.13l, step 8): repair the rule here, and no more signatures for pins that nobody added",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQADhj8rN+2Ewby78fcnXE3NIrWO/WDPhB3prW1H6jTpi2r\nlaG8Nr2RR9vipG6DgPqank8w91jcpxgQN0CywXTAw=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-100",
+      "date": "2026-12-24",
+      "checkpoint": "9.13l",
+      "kind": "l",
+      "what": "The runtime on DOS may be 9 bytes larger: .text 6085 -> 6094 (0.15 %). The other budgets stay at or below those of main. t_bits_get_u32 and t_bits_set_u32 asserted their duty at the end, on a local variable; it now stands at the start, where the proof reads it as a duty of the caller, and the functions ask once more for a build whose assertions do not stop, as their locked header promises. The prover shows the new and the old functions equal for every input",
+      "paths": [
+        "docs/runtime-size-budget.json:6 lane dos16 text 6085 -> 6094"
+      ],
+      "reason": "CP 9.13l, step 4: a duty is an assertion at the start that speaks only of the parameters. Of the forms tried this is the smallest that every lint accepts, in the core and in an export, and that leaves the other functions alone. The smaller ones rewrote t_ranges_disjoint to pay for it, which then took about one cycle more on x86-64 with one of the two compilers",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQNxyDGviGQsqjj9vRfEa4Ynk6avFlcSjpaz/bCZoP892yY\nc3PlBvY2Kc3pF3oePhZl1M1NPn7O8xHifNUPuibwE=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

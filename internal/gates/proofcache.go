@@ -27,7 +27,8 @@ import (
 // is stored once and replayed on an exact key: the raw prover output is
 // replayed, so the classification, the site properties, the merge, the
 // summaries and the hot-assert records are recomputed from it exactly as on
-// a cold run. Failures are never stored. The key is engine-neutral: the
+// a cold run (of a generated program, step "every-input", without the lines of
+// the properties that hold: withoutProved). Failures are never stored. The key is engine-neutral: the
 // prover's name and version string are fields, not the key's shape, so a
 // later verifier (Horkos) can reuse the layer.
 //
@@ -470,31 +471,6 @@ var gotoFrontendFlags = []string{
 	"--no-library", "--cpp98", "--cpp03",
 }
 
-// splitCBMCArgs splits a prover argv into the C front end's flags (for
-// goto-cc), the check options and the input files, as runCBMCWithAsm does.
-func splitCBMCArgs(args []string) (front, checks, inputs []string) {
-	for i := 0; i < len(args); i++ {
-		a := args[i]
-		switch {
-		case a == "--c89", a == "--c99", a == "--c11", a == "--c23":
-			front = append(front, "-std="+strings.TrimPrefix(a, "--"))
-		case a == "--cpp11":
-			front = append(front, "-std=c++11")
-		case a == "--gcc":
-		case strings.HasPrefix(a, "-D"), strings.HasPrefix(a, "-I"):
-			front = append(front, a)
-		case (a == "--object-bits" || a == "--unwind") && i+1 < len(args):
-			checks = append(checks, a, args[i+1])
-			i++
-		case strings.HasPrefix(a, "--"):
-			checks = append(checks, a)
-		default:
-			inputs = append(inputs, a)
-		}
-	}
-	return front, checks, inputs
-}
-
 // gotoKey compiles the run's C with goto-cc into a scratch file and keys on
 // the result, with every root path named by token. Any failure (a front-end
 // error, an arch flag, a tool missing) returns false: the caller falls back
@@ -506,7 +482,7 @@ func (p *proofScope) gotoKey(ctx context.Context, step, engine string, versionBi
 			return "", false
 		}
 	}
-	front, checks, inputs := splitCBMCArgs(argv)
+	front, checks, inputs := splitAsmCBMCArgs(argv)
 	if len(inputs) == 0 {
 		return "", false
 	}

@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -8,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 )
 
 // TestPrivateRuntimeNames (CP 9.13i): the check knows every function that the
@@ -148,6 +151,64 @@ func TestForeignLines(t *testing.T) {
 	} {
 		if hits := foreignLines("gen/parser.c", line+"\nint x;\n"); (len(hits) == 1) != foreign {
 			t.Errorf("%q: %+v, want a finding: %v", line, hits, foreign)
+		}
+	}
+}
+
+// TestProverNames (CP 9.13l): only a proof harness, what it alone includes, and
+// a formal model may ask whether the prover reads them.
+func TestProverNames(t *testing.T) {
+	const asks = "#ifdef __CPROVER__\nint proof;\n#endif\n"
+	files := map[string]string{
+		"s.h": asks, "s.c": "#include \"s.h\"\n#include \"both.h\"\n" + asks, "formal.c": "#include \"help.h\"\n#include \"both.h\"\n" + asks,
+		"help.h": asks, "both.h": asks, "model.c": "#include \"s.h\"\n" + asks, "test_s.c": "/* __CPROVER__ */ const char *s = \"__CPROVER__\";\nint a__CPROVER__;\nvoid __CPROVER_assume(int);\n",
+	}
+	dir, _ := writeFiles(t, files)
+	m := &contract.Manifest{SchemaVersion: 2, Header: "s.h", Sources: []string{"s.c"}, Tests: []string{"test_s.c"},
+		FormalHarnesses: []string{"formal.c"}, FormalModels: []string{"model.c"}}
+	var got []string
+	for _, d := range runL1NoSuppress(newAccount("L1-no-suppress", dir, gatePlan{}), m).diags {
+		got = append(got, fmt.Sprintf("%s:%d", d.File, d.Line))
+	}
+	slices.Sort(got)
+	if want := []string{"both.h:1", "s.c:3", "s.h:1", "test_s.c:3"}; !slices.Equal(got, want) {
+		t.Errorf("findings at %q, want %q", got, want)
+	}
+}
+
+// TestPragmaOperators (CP 9.13l): _Pragma may not say what #pragma may not.
+func TestPragmaOperators(t *testing.T) {
+	for text, want := range map[string]int{
+		`_Pragma("GCC diagnostic push")`:                                    1,
+		`#define QUIET _Pragma ("GCC diagnostic ignored \"-Wall\"")`:        1,
+		`_Pragma(L"clang diagnostic ignored \"-Wx\"") int a;`:               1,
+		`_Pragma("warning(disable: 4996)")`:                                 1,
+		`_Pragma("GCC system_header")`:                                      1,
+		`_Pragma /* why */ ( "GCC diagnostic pop" )`:                        1,
+		"_Pra\\\ngma(\"GCC diagnostic pop\")":                               1,
+		`#define SAY(x) _Pragma(#x)`:                                        1, // what it says is not in the text
+		"_Pragma(\n\"GCC diagnostic pop\")":                                 1,
+		`const char *s = "x"; _Pragma("GCC diagnostic pop")`:                1,
+		`/* _Pragma("pack(1)") */ _Pragma(QUIET)`:                           1,
+		`const char *s = "_Pragma(\"pack(1)\")"; _Pragma(QUIET)`:            1,
+		`_Pragma("GCC diagnostic push") f(); _Pragma("GCC diagnostic pop")`: 2,
+		`_Pragma("GCC/**/diagnostic ignored \"-Wx\"")`:                      1,
+		`#define HUSH _Pragma`:                                              1,
+		`_Pragma("once") _Pragma("clang attribute pop")`:                    1,
+		`char q = '"'; _Pragma("GCC diagnostic pop")`:                       1,
+		`_Pragma("  GCC   diagnostic pop")`:                                 1,
+		`f("a", "b"); _Pragma("pack(1)") g("GCC diagnostic pop");`:          0,
+		`_Pragma("GCC unroll 4") _Pragma("GCC warning \"x\"")`:              0,
+		`int x; // _Pragma("GCC diagnostic pop")`:                           0,
+		`_Pragma("pack(1)")`:                                                0,
+		`_Pragma("once") _Pragma("STDC FP_CONTRACT OFF")`:                   0,
+		`const char *s = "_Pragma(\"GCC diagnostic pop\")";`:                0,
+		`/* _Pragma("GCC diagnostic pop") */ int a;`:                        0,
+		"/* a\n_Pragma(\"GCC diagnostic pop\")\n*/":                         0,
+		`int my_Pragma(int x);`:                                             0,
+	} {
+		if hits := pragmaOperators(text + "\nint x;\n"); len(hits) != want {
+			t.Errorf("%q: %+v, want %d", text, hits, want)
 		}
 	}
 }

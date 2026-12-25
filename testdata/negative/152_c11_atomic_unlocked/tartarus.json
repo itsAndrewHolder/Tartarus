@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "c11word",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 152_c11_atomic_unlocked (CP 9.13l): in a concurrent C11 slice an operation with a constant order from acquire to seq_cst on an _Atomic object needs no lock; every other access does.",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "c11_strict",
+  "compliance_reason": "C11 strict fixture for the orders of <stdatomic.h> operations (CP 9.13l)",
+  "header": "c11word.h",
+  "sources": [
+    "c11word.c"
+  ],
+  "tests": [
+    "test_c11word.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -6,7 +6,7 @@ static t_u64n host_ok_s4(t_u64n seed)
     t_u8 buf[1800];
     t_u64n sub;
 
-    t_assert(seed < 1000000UL);
+    t_assert(seed < 999996UL);
     buf[0U] = (t_u8)(seed & 0xFFUL);
     buf[1799U] = (t_u8)((seed + 4UL) & 0xFFUL);
     sub = stack_ok_host_part2(seed + 1UL);
@@ -18,7 +18,7 @@ static t_u64n host_ok_s3(t_u64n seed)
     t_u8 buf[1800];
     t_u64n sub;
 
-    t_assert(seed < 1000000UL);
+    t_assert(seed < 999995UL);
     buf[0U] = (t_u8)(seed & 0xFFUL);
     buf[1799U] = (t_u8)((seed + 3UL) & 0xFFUL);
     sub = host_ok_s4(seed + 1UL);
@@ -30,7 +30,7 @@ static t_u64n host_ok_s2(t_u64n seed)
     t_u8 buf[1800];
     t_u64n sub;
 
-    t_assert(seed < 1000000UL);
+    t_assert(seed < 999994UL);
     buf[0U] = (t_u8)(seed & 0xFFUL);
     buf[1799U] = (t_u8)((seed + 2UL) & 0xFFUL);
     sub = host_ok_s3(seed + 1UL);
@@ -42,7 +42,7 @@ t_u64n stack_ok_host_entry(t_u64n seed)
     t_u8 buf[1800];
     t_u64n sub;
 
-    t_assert(seed < 1000000UL);
+    t_assert(seed < 999993UL);
     buf[0U] = (t_u8)(seed & 0xFFUL);
     buf[1799U] = (t_u8)((seed + 1UL) & 0xFFUL);
     sub = host_ok_s2(seed + 1UL);
