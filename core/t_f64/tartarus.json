@@ -32,7 +32,9 @@
   "formal_harnesses": [
     "formal_t_f64_special.c",
     "formal_t_f64_mul.c",
-    "formal_t_f64_div.c"
+    "formal_t_f64_div.c",
+    "formal_t_f64_div_lane.c",
+    "formal_t_f64_div_checked.c"
   ],
   "benches": [
     "bench_t_f64.c"
@@ -52,7 +54,7 @@
     }
   ],
   "cbmc_unwind": 66,
-  "unverified_boundary": "none",
+  "unverified_boundary": "CBMC proves the lane multiplication and division equal to the reference for every sign and exponent, but only for written-out patterns of the two significands with three or four free bits; other significands and a subnormal dividend are left to the Go oracle tests. It computes with one rounding to 53 bits, so of an x87 it shows neither the rounding nor the choice between the hardware result and the reference: the test vectors compare both on the DOS lanes.",
   "max_retries": 10,
-  "max_amendments": 4
+  "max_amendments": 5
 }

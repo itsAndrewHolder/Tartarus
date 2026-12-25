@@ -51,7 +51,8 @@ const (
 	ProofStoreMaxBytes = int64(2) << 30
 )
 
-// ProofRecord is one stored prover run whose program passed.
+// ProofRecord is one stored prover run: its program passed, or (LimitMs) the run
+// had no answer.
 type ProofRecord struct {
 	Schema        int    `json:"schema"`
 	Key           string `json:"key"`
@@ -62,6 +63,10 @@ type ProofRecord struct {
 	Step          string `json:"step"`
 	Stdout        string `json:"stdout"`
 	Stderr        string `json:"stderr"`
+	// LimitMs is set for a run that ended without an answer and nowhere else:
+	// the limit that it had, and the processor time that it got (CP 9.13m).
+	LimitMs     int64 `json:"limit_ms,omitempty"`
+	ProcessorMs int64 `json:"processor_ms,omitempty"`
 }
 
 // ProofCacheInput is what the host sends the runner: the image the run is
@@ -117,7 +122,7 @@ var proofNameRe = regexp.MustCompile(`^[A-Za-z0-9_.+-]{1,128}$`)
 // depends on the image (the fallback key) carries the image ID itself.
 func (r ProofRecord) valid(slice string) bool {
 	return r.Schema == proofSchema && proofKeyRe.MatchString(r.Key) && r.Engine != "" && r.EngineVersion != "" &&
-		r.ImageID != "" && r.Slice == slice && r.Step != ""
+		r.ImageID != "" && r.Slice == slice && r.Step != "" && r.LimitMs >= 0 && r.ProcessorMs >= 0
 }
 
 // ---- runner side ----------------------------------------------------------
@@ -134,6 +139,8 @@ type ProofSession struct {
 	// and what those runs found.
 	audit  int
 	audits []CacheAudit
+	// hasOpen: a record of a run without an answer is among records.
+	hasOpen bool
 }
 
 // NewProofSession returns nil (no proof reuse, every program cold) without
@@ -156,6 +163,7 @@ func NewProofSessionAudit(in *ProofCacheInput, auditPercent int) *ProofSession {
 	for _, r := range in.Records {
 		if r.valid(r.Slice) {
 			s.records[r.Key] = r
+			s.hasOpen = s.hasOpen || r.LimitMs > 0
 		}
 	}
 	return s
@@ -226,6 +234,16 @@ type proofScope struct {
 	// live are the digests of the roots a run does not write to (all but
 	// L5's temp dir), read again before a proof is stored.
 	live map[string]string
+	// open: the key is that of a run without an answer, which every limit shares.
+	open bool
+}
+
+// limit is the time limit as a key names it.
+func (p *proofScope) limit() string {
+	if p.open {
+		return "any limit"
+	}
+	return FormalTimeout.String()
 }
 
 // proverVersion runs `<bin> --version` once per binary; "" disables reuse.
@@ -471,6 +489,16 @@ var gotoFrontendFlags = []string{
 	"--no-library", "--cpp98", "--cpp03",
 }
 
+// proverMacros make goto-cc read C with the macros that cbmc reads it with (CP
+// 9.13m): cbmc asks gcc for its own dialect, goto-cc for the plain standard.
+func proverMacros(front []string) []string {
+	macros := []string{"-U__STRICT_ANSI__", "-Dlinux=1", "-Dunix=1"}
+	if slices.Contains(front, "-std=c99") {
+		macros = append(macros, "-D__STDC_UTF_16__=1", "-D__STDC_UTF_32__=1")
+	}
+	return macros
+}
+
 // gotoKey compiles the run's C with goto-cc into a scratch file and keys on
 // the result, with every root path named by token. Any failure (a front-end
 // error, an arch flag, a tool missing) returns false: the caller falls back
@@ -491,6 +519,9 @@ func (p *proofScope) gotoKey(ctx context.Context, step, engine string, versionBi
 		return "", false
 	}
 	defer os.RemoveAll(scratch)
+	if !slices.Contains(versionBins, "goto-instrument") { // with it goto-cc builds the program itself
+		front = append(front, proverMacros(front)...)
+	}
 	gb := filepath.Join(scratch, "key.gb")
 	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
 	if r := runCmd(ctx, FormalTimeout, nil, work, "goto-cc", ccArgs...); r.ExitCode != 0 {
@@ -503,7 +534,7 @@ func (p *proofScope) gotoKey(ctx context.Context, step, engine string, versionBi
 	norm := strings.ReplaceAll(p.normalize(string(raw)), scratch, "<<scratch>>")
 	gsum := sha256.Sum256([]byte(norm))
 	in := gotoKeyInput{
-		Schema: proofSchema, Kind: "goto", Engine: engine, FormalTimeout: FormalTimeout.String(), Step: step,
+		Schema: proofSchema, Kind: "goto", Engine: engine, FormalTimeout: p.limit(), Step: step,
 		AssertForm: p.form(), Sites: p.sites, Goto: hex.EncodeToString(gsum[:]), Extra: extra, Files: map[string]string{},
 	}
 	var versions []string
@@ -586,7 +617,7 @@ func (p *proofScope) inputKey(ctx context.Context, step, engine string, versionB
 	form := p.form()
 	in := proofKeyInput{
 		Schema: proofSchema, Engine: engine, EngineVersion: strings.Join(versions, "\n"),
-		ImageID: p.s.imageID, FormalTimeout: FormalTimeout.String(), Step: step, AssertForm: form,
+		ImageID: p.s.imageID, FormalTimeout: p.limit(), Step: step, AssertForm: form,
 		Roots: p.base, Sites: p.sites, Work: p.normalize(work), Extra: extra, Files: map[string]string{},
 	}
 	for _, a := range argv {
@@ -640,6 +671,8 @@ type proofRun struct {
 	// audited is set when a stored proof of this key was sampled for the
 	// audit (CP 8.21e): the program runs again and audit compares.
 	audited bool
+	// said is the stored output of an audited run, for auditWords.
+	said string
 }
 
 // lookupProof returns the replayed result of an exact key, or a pending run
@@ -650,7 +683,7 @@ func (p *proofScope) lookup(ctx context.Context, step, engine string, versionBin
 		return cmdResult{}, false, nil
 	}
 	r, hit := p.s.records[key]
-	hit = hit && r.Slice == p.slice && r.Step == step && r.Engine == engine
+	hit = hit && r.Slice == p.slice && r.Step == step && r.Engine == engine && r.LimitMs == 0
 	audited := hit && auditSample(p.s.audit)
 	if hit && !audited {
 		p.s.mu.Lock()
@@ -667,7 +700,7 @@ func (p *proofScope) lookup(ctx context.Context, step, engine string, versionBin
 	return cmdResult{}, false, &proofRun{
 		scope: p, key: key, step: step, engine: engine, version: strings.Join(versions, "\n"),
 		recheck: func() (string, bool) { return p.key(ctx, step, engine, versionBins, work, argv, extra) },
-		audited: audited,
+		audited: audited, said: r.Stdout,
 	}
 }
 
@@ -687,6 +720,18 @@ func (r *proofRun) audit(res cmdResult) {
 	r.scope.s.audits = append(r.scope.s.audits, a)
 	r.scope.s.mu.Unlock()
 	r.audited = false
+}
+
+// auditWords is audit for a question that ends with 0 whatever its answer is: the
+// words have to be the same (CP 9.13m).
+func (r *proofRun) auditWords(res cmdResult) {
+	if r != nil && r.audited && res.ExitCode == 0 && r.scope.normalize(res.Stdout) != r.said {
+		r.scope.s.mu.Lock()
+		r.scope.s.audits = append(r.scope.s.audits, CacheAudit{Kind: "proof", Key: r.key, Gate: r.step, Detail: "stored: another answer to the same question"})
+		r.scope.s.mu.Unlock()
+		r.audited = false
+	}
+	r.audit(res)
 }
 
 // commit stores a passing run. Inputs read again must give the same key (an
@@ -710,6 +755,83 @@ func (r *proofRun) commit(res cmdResult) {
 	r.scope.s.mu.Lock()
 	r.scope.s.stored = append(r.scope.s.stored, rec)
 	r.scope.s.mu.Unlock()
+}
+
+// The store also remembers that a program had no answer (CP 9.13m, Andrew
+// 2026-12-24), or each check would wait for the whole limit again. Such a record
+// has a key of its own, without the limit; it stands for the same program under a
+// limit that is not higher, and nothing takes it for a proof.
+
+// openProcessorShare is how much of its limit a run without an answer must have
+// had the processor, in percent: one that waited says nothing of the program.
+const openProcessorShare = 90
+
+// openRecord finds the record of a program that had no answer. audited: it is to
+// run again, and auditOpen compares.
+func (p *proofScope) openRecord(ctx context.Context, step, engine string, versionBins []string, work string, argv, extra []string) (res cmdResult, hit bool, audited *proofRun) {
+	if p == nil || !p.s.hasOpen {
+		return cmdResult{}, false, nil
+	}
+	q := *p
+	q.open = true
+	key, ok := q.key(ctx, step, engine, versionBins, work, argv, extra)
+	r, known := p.s.records[key]
+	limit := time.Duration(r.LimitMs) * time.Millisecond
+	if !ok || !known || r.Slice != p.slice || r.Step != step || r.Engine != engine || limit <= 0 || FormalTimeout > limit {
+		return cmdResult{}, false, nil
+	}
+	if auditSample(p.s.audit) {
+		return cmdResult{}, false, &proofRun{scope: &q, key: key, step: step, engine: engine, audited: true}
+	}
+	p.s.mu.Lock()
+	if !slices.Contains(p.s.hits, key) {
+		p.s.hits = append(p.s.hits, key)
+	}
+	p.s.mu.Unlock()
+	return cmdResult{ExitCode: -1, TimedOut: true, Duration: limit, Processor: time.Duration(r.ProcessorMs) * time.Millisecond}, true, nil
+}
+
+// auditOpen compares a record without an answer with the same run made again. An
+// answer that comes now is no contradiction when it is a proof, which the next
+// lookup finds first; a failure is one, and the host then drops the record.
+func (r *proofRun) auditOpen(failed bool) {
+	if r == nil || !r.audited {
+		return
+	}
+	a := CacheAudit{Kind: "proof", Key: r.key, Gate: r.step, Match: !failed}
+	if failed {
+		a.Detail = "stored: no answer; now the program fails"
+	}
+	r.scope.s.mu.Lock()
+	r.scope.s.audits = append(r.scope.s.audits, a)
+	r.scope.s.mu.Unlock()
+	r.audited = false
+}
+
+// keepOpen stores that the run ended at its limit without an answer. One that the
+// check cut short, or that hardly had the processor, is not kept.
+func (p *proofScope) keepOpen(ctx context.Context, step, engine string, versionBins []string, work string, argv, extra []string, res cmdResult) {
+	if p == nil || !res.TimedOut || ctx.Err() != nil || res.Duration < FormalTimeout ||
+		res.Processor < FormalTimeout*openProcessorShare/100 {
+		return
+	}
+	q := *p
+	q.open = true
+	key, ok := q.key(ctx, step, engine, versionBins, work, argv, extra)
+	if !ok || !p.unchanged() {
+		return
+	}
+	var versions []string
+	for _, b := range versionBins {
+		versions = append(versions, proverVersion(ctx, b))
+	}
+	p.s.mu.Lock()
+	defer p.s.mu.Unlock()
+	p.s.stored = append(p.s.stored, ProofRecord{
+		Schema: proofSchema, Key: key, Engine: engine, EngineVersion: strings.Join(versions, "\n"),
+		ImageID: p.s.imageID, Slice: p.slice, Step: step,
+		LimitMs: FormalTimeout.Milliseconds(), ProcessorMs: res.Processor.Milliseconds(),
+	})
 }
 
 // ---- host side ------------------------------------------------------------

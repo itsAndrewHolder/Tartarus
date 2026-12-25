@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "idle",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 157_empty_harness (CP 9.13m): the proof harness calls nothing. Its last line is reached, so a check of the last line alone passes it; the function itself is proved for every input by the program that L5-cbmc makes.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "idle.h",
+  "sources": [
+    "idle.c"
+  ],
+  "tests": [
+    "test_idle.c"
+  ],
+  "formal_harnesses": [
+    "formal_idle.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

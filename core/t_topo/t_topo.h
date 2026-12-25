@@ -114,7 +114,9 @@ t_topo_status_t t_topo_sort(t_topo_t *g, t_u32 *out_ids, t_u32 out_cap,
  * out_vec (cleared first). Returns T_TOPO_FULL without altering out_vec if
  * t_vec_cap(out_vec) < node_count; T_TOPO_CYCLE (leaving out_vec empty and
  * writing a cycle member to *cycle_node when non-NULL) if a cycle exists; or
- * T_TOPO_ERR_ARG on invalid arguments or underlying vector failure.
+ * T_TOPO_ERR_ARG on invalid arguments, when the epoch of its space ends or
+ * when a page of out_vec cannot be pinned: out_vec then holds what it held,
+ * nothing, or the first ids that the sort gave, and *cycle_node may be written.
  */
 t_topo_status_t t_topo_sort_vec(t_topo_t *g, t_vec_t *out_vec,
                                 t_u32 *cycle_node);

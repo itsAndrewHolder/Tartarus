@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: e00f72e4072801e06933478783f587c66a894ca1c69c9ba4062a686873ad70d7 -->
+<!-- source-sha256: d42759fb8aba988926a9ee45398fdbe72a32dda3d64f88fa3dbaafe42111364c -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **314 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **317 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -293,17 +293,20 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **314 static rules** a
 | `T-L4-WIN-LLP64` | `L4` | Windows LLP64 (mingw-w64 / clang-msvc / clang-cl UCRT) check failed. | Never cast pointers to long, and fix any MSVC/mingw-w64 conversion warnings. _(fix: `none`)_ | - |
 | `T-TEST-EXIT` | `L4` | A test program ended cleanly with a status other than the one its test_exit entry names. | Make the program end with the status test_exit names, or correct test_exit if the expectation is wrong. _(fix: `none`)_ | - |
 
-## Layer L5 (7 rules)
+## Layer L5 (10 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
 | `T-L5-CBMC` | `L5` | CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample. | Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Horkos work). _(fix: `none`)_ | CWE-617 (T) |
 | `T-L5-CBMC-FRONTEND` | `L5` | CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers). | Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line. _(fix: `none`)_ | - |
 | `T-L5-CBMC-TIMEOUT` | `L5` | CBMC symbolic execution timed out after FormalTimeout (30s). | Keep loop-driving lengths concrete in formal_*.c (e.g. buf[8]), avoid 3-level nested loops, and use compositional harnesses for multi-dep slices. _(fix: `none`)_ | - |
+| `T-L5-EMPTY-PROOF` | `L5` | A proof that says nothing: no input brings it to its end, or it checks nothing of the slice. | Assert what the function has to answer, return 0, and take back the assumption that no value meets, or the loop or exit before the end. _(fix: `none`)_ | - |
 | `T-L5-EVERY-INPUT` | `L5` | An exported function fails for an input that its callers may give it. | Handle the value (NULL always), or state the duty of the caller: a t_assert at the start of the function that speaks only of its parameters. A function that needs another call first asks its own state and answers with a status. _(fix: `none`)_ | - |
 | `T-L5-HANDLE-LEAK` | `L5` | CBMC found a path on which the program ends with a file it opened still open. | Close every handle on every path before the program ends (error paths included); end with t_os_fini and check its status. _(fix: `none`)_ | CWE-762 (M) |
 | `T-L5-OOM` | `L5` | A CBMC program was killed (SIGKILL without a timeout): the check container ran out of memory. | Lower TARTARUS_L5_JOBS (1 runs the programs one at a time) or raise TARTARUS_SANDBOX_MEMORY, then run the check again. _(fix: `none`)_ | - |
+| `T-L5-PROOF-GAP` | `L5` | An entry of proof_gaps is not true. | Take the entry back, or name the test that calls the function or the gate that checks it. _(fix: `none`)_ | - |
 | `T-L5-SETUP` | `L5` | Failed to create temporary directory for CBMC. | Verify container /tmp is writable. _(fix: `none`)_ | - |
+| `T-L5-UNREACHED` | `L5` | No proof reaches an exported function. | Add a harness that calls the function where it does its work. Only for what the prover cannot see (assembly, the operating system, other threads) name in proof_gaps what covers it instead. _(fix: `none`)_ | - |
 
 ## Layer Adopt (9 rules)
 

@@ -32,8 +32,16 @@ type gateOutput struct {
 	// end (CP 9.13i), and lost says what it could not look at, which fails the
 	// gate. hints are what went wrong elsewhere, said only beside a gap.
 	seen, lost, hints []string
-	// reached are the functions that a passing proof went through (CP 9.13l).
-	reached []string
+	// reached are the functions that one passing proof went through (CP 9.13l), and
+	// reachedOn those of all proofs of a gate, by backend variant.
+	reached   []string
+	reachedOn []map[string]bool
+	// asked: every proof said what it reaches. After one that failed, a function
+	// that is missing in reachedOn may be there all the same (CP 9.13m).
+	asked bool
+	// moreSteps counts the proofs that were asked with more loop steps than
+	// cbmc_unwind (CP 9.13m).
+	moreSteps int
 }
 
 // RunLayer1 runs all 7 static C89 / MISRA / JPL / JSF-AV / custom AST checks in parallel,
@@ -530,11 +538,11 @@ func runL1CppcheckOnce(ctx context.Context, a *account, m *contract.Manifest, la
 	if err != nil {
 		return a.toolFault("cppcheck", "T-CPPCHECK-PARSE", res).because(err)
 	}
-	if len(ds) == 0 && res.ExitCode != 0 {
-		return a.toolFault("cppcheck", "T-CPPCHECK-ERROR", res)
-	}
 	if label == harnessLabel {
 		ds = ofProofs(a.sliceDir, m, ds)
+	}
+	if len(ds) == 0 && res.ExitCode != 0 { // after ofProofs: a finding that it drops explains nothing
+		return a.toolFault("cppcheck", "T-CPPCHECK-ERROR", res)
 	}
 	analyzed, err := cppcheckAnalyzed(cbDir)
 	if err != nil {
@@ -826,19 +834,18 @@ func lintHarnesses(ctx context.Context, a *account, m *contract.Manifest, args, 
 // harness is written again. Every other rule holds for a harness too.
 var notOfProofs = map[string]bool{
 	// An object without a value stands for any value: the prover tries them all.
-	"T-CPPCHECK-uninitvar": true, "T-CPPCHECK-uninitdata": true,
-	"T-CPPCHECK-uninitStructMember": true, "T-CPPCHECK-legacyUninitvar": true,
+	"T-CPPCHECK-uninitvar": true,
 	// The prover runs the operands in one order.
 	"T-M25-R13-2": true,
 	// A case that cannot happen is written down so that the prover shows it.
-	"T-CPPCHECK-arrayIndexOutOfBoundsCond": true, "T-CPPCHECK-duplicateExpression": true,
-	"T-CPPCHECK-redundantInitialization": true, "T-CPPCHECK-redundantAssignment": true,
-	"T-CPPCHECK-unreadVariable": true,
+	"T-CPPCHECK-duplicateExpression": true, "T-CPPCHECK-redundantInitialization": true,
+	"T-CPPCHECK-redundantAssignment": true, "T-CPPCHECK-unreadVariable": true,
+	// Cppcheck takes the array of char name[] = "f" for a pointer (examples/host_cat).
+	"T-MISRA-7.4": true,
 	// Form: where a name stands, how a line looks, which type a literal has.
-	"T-L1-LINE-LEN": true, "T-L1-PROVENANCE-STAMP": true,
-	"T-CPPCHECK-variableScope": true, "T-CPPCHECK-constVariablePointer": true,
-	"T-MISRA-4.1": true, "T-MISRA-7.4": true, "T-MISRA-8.7": true, "T-MISRA-8.9": true, "T-MISRA-9.3": true,
-	"T-MISRA-10.3": true, "T-MISRA-10.4": true, "T-MISRA-10.6": true, "T-MISRA-10.8": true,
+	"T-L1-LINE-LEN": true, "T-CPPCHECK-variableScope": true, "T-CPPCHECK-constVariablePointer": true,
+	"T-MISRA-4.1": true, "T-MISRA-8.7": true, "T-MISRA-8.9": true, "T-MISRA-9.3": true,
+	"T-MISRA-10.4": true, "T-MISRA-10.6": true, "T-MISRA-10.8": true,
 	"T-MISRA-12.1": true, "T-MISRA-15.7": true, "T-MISRA-17.8": true,
 }
 

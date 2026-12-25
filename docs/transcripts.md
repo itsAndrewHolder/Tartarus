@@ -5,8 +5,8 @@ under `internal/e2e/transcripts/` holding a `tartarus` command, its expected
 exit code and its expected stdout after normalizing. `TestTranscripts`
 (`internal/e2e/transcript_test.go`) replays every file as a parallel subtest
 of `make test-e2e`; `make transcripts-regen` rewrites the expected blocks from
-a run and prints the diff. A transcript is data, not code: when v0.6.0
-deletes Go, the Tier 0 test harness replays the same files.
+a run and prints the diff. A transcript is data, not code: when Ascension
+retires Go, the Tier 0 test harness replays the same files.
 
 Write a Go test instead only when the check needs logic a transcript cannot
 express (several dependent commands, files the command writes, a timing

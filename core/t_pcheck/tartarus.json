@@ -16,10 +16,12 @@
     "test_t_pcheck.c"
   ],
   "formal_harnesses": [
-    "formal_t_pcheck.c"
+    "formal_t_pcheck.c",
+    "formal_t_pcheck_safety.c",
+    "formal_t_pcheck_stamp.c"
   ],
   "cbmc_unwind": 12,
-  "unverified_boundary": "Caller supplies a readable buffer of len bytes. Trigraphs, the digraph for the hash sign and C++ raw strings are not read. CBMC covers texts of 6 bytes; longer ones are covered by the unit tests and by the shared table of C text examples, whose answers two compilers confirm.",
+  "unverified_boundary": "Caller supplies a readable buffer of len bytes. Trigraphs, the digraph for the hash sign and C++ raw strings are not read. CBMC covers texts of 6 bytes, scanned as a source and as a header, with the kind, line and column of each finding; one written-out stamp of 51 bytes with eight different bytes as its schema; and for the SAFETY marker texts of 10 bytes that hold the word; longer ones are covered by the unit tests and by the shared table of C text examples, whose answers two compilers confirm.",
   "max_retries": 10,
   "max_amendments": 7
 }

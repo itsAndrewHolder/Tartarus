@@ -3,15 +3,15 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_prng",
-  "locked_at": "2026-12-18T12:27:45Z",
-  "manifest_hash": "9fd4aacf5dea83bcd8f2f1c8f0cdeb9b581e6a18a6f9642dafb4b18912ab8383",
+  "locked_at": "2026-12-25T08:19:51Z",
+  "manifest_hash": "b6acb72be475f0d2960c540b4c34ac6b9ac88f6f2d8854e5ce1f37c44045d3e6",
   "header_file": "t_prng.h",
   "header_hash": "796cce07ecf55a584b8f9b3008ffcf32ef8c3056fe992c54134986eb5a943858",
   "test_hashes": {
     "test_t_prng.c": "14ec13ec2d2208972bfe613374153f0ea80737b28273c5d148deb22d416fd15b"
   },
   "formal_hashes": {
-    "formal_t_prng.c": "996b72acc3de7cc476b604eb65a34881372fec5a0806dc0edff3157d4d096bb0"
+    "formal_t_prng.c": "e1558f8d712b56b6e6244947c59a4d6c0e285d942803641ffd2ae74c0a7fd3e2"
   },
   "bench_hashes": {
     "bench_t_prng.c": "4b76ee1859d62939e0bc776e5b1fb2f386790b9921d5929230e9d5c9c562a532"
@@ -21,6 +21,6 @@
   },
   "compliance": "portable",
   "memory": "no_alloc",
-  "amendments_spent": 2,
-  "lock_digest": "2ba70ded719edf2f2ccf69bbf41c213aa385fd08f76515fc090acfd5be830216"
+  "amendments_spent": 3,
+  "lock_digest": "cfe781a3c6dd7a78b988bd6eae22cf8cabaf08268a5fec043b7ff367a53af9de"
 }

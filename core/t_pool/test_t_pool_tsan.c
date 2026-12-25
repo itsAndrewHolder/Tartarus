@@ -6,7 +6,7 @@
 
 /*
  * Cross-thread use of the shared pool (CP 9.9, under L4-tsan). Four workers
- * mix by-value calls with pointer access between enter and leave: a leave
+ * mix the by-value calls with pointer access between enter and leave: a leave
  * while the record is pinned refuses with PIN_ACROSS_UNLOCK and keeps the
  * lock and a leave after the release succeeds. Only the entering thread
  * leaves, so the double leave (NOT_LOCKED) runs on main once every worker
@@ -49,6 +49,21 @@ static void check_leave(t_page_shared_status_t got, t_page_shared_status_t expec
     t_assert((got == expected) ? T_TRUE : T_FALSE);
 }
 
+/* The by-value calls that only read, while the caller's own record key is live:
+ * the others only add to that, so an iterator finds one unless it is old. */
+static void read_by_value(t_pool_shared_t *shared, t_u32 key)
+{
+    t_pool_iter_t it;
+    t_pool_status_t next;
+    t_u32 found = 0U;
+
+    t_assert((t_pool_shared_is_live(shared, key) == T_TRUE) ? T_TRUE : T_FALSE);
+    t_assert((t_pool_shared_live_count(shared) >= 1U) ? T_TRUE : T_FALSE);
+    check(t_pool_shared_iter_begin(shared, &it), T_POOL_OK);
+    next = t_pool_shared_iter_next(shared, &it, &found);
+    t_assert(((next == T_POOL_OK) || (next == T_POOL_ITER_INVALIDATED)) ? T_TRUE : T_FALSE);
+}
+
 static void *worker(void *arg)
 {
     /* SAFETY: main keeps the job and its shared pool live until every join. */
@@ -67,6 +82,9 @@ static void *worker(void *arg)
 
         check(t_pool_shared_alloc(shared, &key), T_POOL_OK);
         check(t_pool_shared_put(shared, key, &i), T_POOL_OK);
+        if ((i % 4U) == 0U) {
+            read_by_value(shared, key);
+        }
         pool = t_pool_shared_enter(shared);
         check(t_pool_get_write(pool, key, &slot), T_POOL_OK);
         t_assert((*slot == i) ? T_TRUE : T_FALSE);
@@ -167,6 +185,21 @@ static void check_wide(t_pool_wide_status_t got, t_pool_wide_status_t expected)
     t_assert((got == expected) ? T_TRUE : T_FALSE);
 }
 
+/* read_by_value for handles of two words. */
+static void read_wide(t_pool_wide_shared_t *shared, t_pool_wide_handle_t key)
+{
+    t_pool_wide_iter_t it;
+    t_pool_wide_status_t next;
+    t_pool_wide_handle_t found = { 0U, 0U };
+
+    t_assert((t_pool_wide_shared_is_live(shared, key) == T_TRUE) ? T_TRUE : T_FALSE);
+    t_assert((t_pool_wide_shared_live_count(shared) >= 1U) ? T_TRUE : T_FALSE);
+    check_wide(t_pool_wide_shared_iter_begin(shared, &it), T_POOL_WIDE_OK);
+    next = t_pool_wide_shared_iter_next(shared, &it, &found);
+    t_assert(((next == T_POOL_WIDE_OK) || (next == T_POOL_WIDE_ITER_INVALIDATED)) ? T_TRUE
+                                                                                 : T_FALSE);
+}
+
 static void *wide_worker(void *arg)
 {
     /* SAFETY: main keeps the job and its shared pool live until every join. */
@@ -185,6 +218,9 @@ static void *wide_worker(void *arg)
 
         check_wide(t_pool_wide_shared_alloc(shared, &key), T_POOL_WIDE_OK);
         check_wide(t_pool_wide_shared_put(shared, key, &i), T_POOL_WIDE_OK);
+        if ((i % 4U) == 0U) {
+            read_wide(shared, key);
+        }
         pool = t_pool_wide_shared_enter(shared);
         check_wide(t_pool_wide_get_write(pool, key, &slot), T_POOL_WIDE_OK);
         t_assert((*slot == i) ? T_TRUE : T_FALSE);

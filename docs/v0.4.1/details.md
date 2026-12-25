@@ -17,6 +17,9 @@ The grill-me was held 2026-12-10, so this draft is scope-decided; the plan pack 
 - **A11:** one pair-against-native harness with two backends covers what the lemma cannot; the residue is a named declared-gap row.
 - **A12:** proof budgets: floor 10 s, k = 2, re-tuned once from the frozen L5 baseline.
 - **A13:** the vacuity gate: an unreachable site reports `not_checked`, never `pass`.
+  - *What CP 9.13m did:* `askReach` (`internal/gates/reachproof.go`) builds a program that passed a second time with `--cover location` and asks for one input that ends it and one that enters each exported function. The same question, asked for the place of each assertion, is this gate; the store, the audit and the memory of a question without an answer (`docs/gate-keys.md`) are there.
+  - *What is left:* (1) every `t_assert` and every hot assertion, in each harness that names it: "entered" does not say that an input gets past the first refusal. (2) The answer: a harness that calls a function and compares nothing passes as long as something in the slice can fail; mutation of the function's result (CP 10.12, 10.13) shows it, this gate cannot. (3) A harness that calls a function only with arguments that it refuses still counts as reaching it; the place after the last refusal answers that. (4) The slices of the other tiers, which report a function outside every proof and do not fail.
+  - *A stored verdict of `L4-tsan`:* since CP 9.13m no run of a program with threads is stored, but the gate cache still repeats the verdict of the whole gate while nothing in its key changes. Way out: leave `L4-tsan` out of the gate cache too, about half a second for each concurrent slice at each check; recommended, since it only makes a gate stricter.
 - **A14:** caps of 60 logical lines, complexity 10 and nesting 3 in m5, measured before and after; the nesting cap is a new lint rule. *[Moved before the m4 baseline by A18, Andrew 2026-12-19.]*
 - **A15:** the Horkos behavioural spec is written privately, off the critical path.
 - **A16:** abstracts are structured comments in the slice header; one core is the dry run.
@@ -274,6 +277,68 @@ A review of the lanes without a ruling found five classes that the register did 
    - Until then the report says "64-bit model" beside the number, and `skills/tartarus/SKILL.md` lists what is left out.
 
 **Load (for the plan pack).** m0 is the fullest milestone: gate truth, the compiler spikes, the layer-skip catcher, the holes above and the guard-fire tests. The lanes that returned on 2026-12-17 have no milestone yet. If m0 is split, the holes and the guard-fire tests go first, because every later check relies on them.
+
+## Holes found while a function without a proof became a failure (CP 9.13m, 2026-12-24)
+
+Found by reading the gates and the cores, not by a failing build. **Read** means that the lines were
+checked by hand and say what the row says; **open** means that nobody has checked it yet. None has a
+failing example, so each card starts with one. Proposed home: m0 "gate truth", one card for the gates
+(about as large as CP 9.13i) and one for the cores, which spends amendments.
+
+**Gates**
+
+| # | What gets past | State | Way out |
+| :- | :- | :- | :- |
+| 1 | `T-L1-PP-ALLOWLIST` holds only for `greenfield` slices. A Tier 0 slice that says `brownfield`, without a `legacy_oracle`, may use any `#if`, and no gate asks why it is brownfield | read (`checks_pp.cpp`, `ppAllowlistApplies`; `manifest.go`) | the allowlist for every Tier 0 slice, and `brownfield` only with an oracle |
+| 2 | `"env": "hosted"` with `"concurrency": "concurrent"` leaves out `L2-dos` and the tests as proofs. Nothing asks whether the slice has a thread or calls an OS | read (`manifest.go`) | the same question that `proof_gaps` asks since CP 9.13m (`goesTo`): a slice that touches neither is refused |
+| 3 | `L4` sanitizers and coverage build the x86-64 lane only. A C file that `source_when` selects for another lane is named in a note | open | each C backend once under the sanitizers and in the coverage |
+| 4 | A loop of more than 70 steps in a function that the gate calls with every input has no answer; the report says so, and nothing fails when a test of three steps enters the function | open | a Tier 0 slice needs a harness for such a function; the function contracts of "Prove the guards", item 8, for the loop |
+| 5 | Files under `generated[]` may hold `_Pragma` and a `#line` that names a foreign file | open | the preprocessor's question of CP 9.13m for them too; `#line` only to the entry's own `inputs` |
+| 6 | A pasted `_Pragma` inside `#if defined(__GNUC__) && !defined(__clang__)`: the preprocessor that reports pragmas is clang's | read (`checks_pp.cpp`) | compare the `#pragma` lines of `gcc -E` with the reported ones; Tier 0 has row 1 |
+| 7 | `L1-asm-isolation` finds exported symbols by a line that starts with `.globl`, `.global` or `public`: `.weak f` and `nop; .globl f` stay unseen | read (`asmcheck.go`, `asmGlobalRe`) | read the symbols of the assembled object, as `L4-asm-check` does |
+| 8 | `L2-dos` goes to 32 bits for any message of Open Watcom with a word such as "segment", "too large" or "64-bit" | read (`layer2.go`, `is16BitOverflowOr64BitErr`) | the numbers of the messages in place of words; Tier 0 allows 32 bits only for a slice that says so |
+| 9 | A program that defines a sanitizer's hook as a weak function keeps it when clang links the runtime into the program | read (`layer4.go`, `sanitizerMissing`) | compare with the hooks of an empty program: any other one is the slice's |
+| 10 | `L4-asm-check` misses the second `@tartarus-hot` of a file when only another lane compiles it | read (`asmhot.go`, `askHotSymbols`) | count the marks of the file against the functions found, on every lane of the slice |
+| 11 | A program in `L3-kernel` can read the token of the boot from the kernel's command line and print the end marker itself | read (`kernel.go`, `kernelQEMUArgs`) | hand the token to init through a file that it deletes before the first program |
+| 12 | The stack check takes the indirect targets of one file when there are any, and does not look at those of the others | read (`stackgraph.go`, `resolveIndirect`) | always both |
+| 13 | `--only L4-diff-exec` on a slice whose lock cannot be read leaves out the comparison with the old program | read (`laneplan.go`, `verify.go`) | a lock that cannot be read is a finding there too |
+| 14 | `TARTARUS_L5_ONLY_PROGRAM` on a slice with one program ends as a pass although the questions about each function were not asked | read (`layer5.go`) | such a run is `skipped`, never `pass` |
+| 15 | The store of runs treats two programs as one when they differ only in a text that looks like the name of our temporary folder | read (`execcache.go`, `maskTempDirs`) | mask only the names that this run made |
+| 16 | An entry of `proof_gaps` counts a test that names the function in a prototype or under `#if 0`, and a file under `review` that only names it: nothing asks what the file says, and the lock does not pin it | read (`proofgaps.go`, `namesFunction`) | the list of functions that `L4-coverage` saw run, and the digest of the review file in the lock |
+| 17 | A test that stands for a harness may end with another number than 0 for some input: only one input has to end with 0 | read (`reachproof.go`) | `gate:vacuity` asks it (A13) |
+| 18 | The other way round, a right program that fails: Cppcheck's rule 7.4 takes the array of `char name[] = "f";` for a pointer. A source with such a line fails `L1-cppcheck-misra`; tests are not asked, and a proof harness need not keep the rule | read (run on a copy of `testdata/index_ok`) | our own rule for 7.4 in `tartarus-lint`, which knows the type, with a failing and a passing example; then the tool's finding leaves, with Andrew's signature |
+| 19 | The test that an entry of `proof_gaps` names may be selected (`source_when`) only for lanes where the function is not assembly: the gate looks for the call in the text, not at the lane | read (`proofgaps.go`, `wrongGap`) | the test has to run on a lane whose build has the assembly |
+| 20 | The prover cannot read `examples/cxx_ringbuf`: its C++ parser stops at `noexcept`, so `L5-cbmc` is skipped, with the reason. The example still says `"unverified_boundary": "none"`, and nothing compares the two | read (the report of the example) | the contract refuses "none" where `L5-cbmc` proves nothing; the example says it with its next amendment. A proof of C++ itself needs another front end for the prover, and no card has that yet |
+| 21 | Outside Tier 0 the report counts a C++ function that a harness reaches as "nothing proved", because no program is made for C++; and in some C++ bodies, such as one that only deletes an object, the prover names no place, so a harness that reaches nothing else passes without the word "empty" | read (`everyinput.go`, `call`) and seen (`destroy_counter` in `testdata/cbmc_cxx_ok`) | Take the state of a C++ function from what the harnesses reach, and ask for the place of the call where the body has none; with row 20 |
+
+**Cores**
+
+| # | What | State | Way out |
+| :- | :- | :- | :- |
+| 1 | `t_host_out` and `t_host_err` answer `T_HOST_IO` where there is no OS; every other call of the core answers `T_HOST_UNSUPPORTED` | read (`t_host.c`, `host_send`) | `host_status`, with a line in the header |
+| 2 | On DOS, `t_spinlock_lock_irq` followed by the unlock turns interrupts on, also when they were off before. `arch/dos/t_dos_irq.c` says so, the header of `t_spinlock` does not | read | save the flags (`pushf`, `popf`) |
+| 3 | On SPARC V8 the operations with acquire and release have no `stbar` before the store. Linux and LEON3 run in the stronger order (TSO), where none is needed | read (`t_atomic.sparc.S`) | `stbar` in `arch/ops/atomics.json`, with a row in the litmus table |
+| 4 | `t_threads_init` gives every worker the smallest stack of the lane (`T_LANE_THREAD_MIN_STACK`). The largest class promises a task 16384 bytes, and the C library keeps the data of the thread on the same stack | open: how much is left has not been measured | the class plus what the lane's library takes, measured by the doctor |
+| 5 | `t_threads_init` that fails to create one worker and then to join another leaves the pool half open; after `t_threads_reinit_after_fork` the settings are gone; a handle comes back after 4096 uses of its slot | open | three tests with a refusing OS, then the repair |
+| 6 | When a program starts with descriptor 0, 1 or 2 closed, the next open gets that number, and what is meant for the console goes into the file | open | `t_os_init` opens `/dev/null` for each one that is closed |
+| 7 | `t_os_numa_node_count` says "unsupported" when the process has no descriptor left; `T_OS_ERR_RANGE` is not in its header | read | `T_OS_ERR_IO` for that case, and the header |
+| 8 | Statuses that a function returns and its header does not name: `t_page_policy_probe`, `t_page_policy_flags`, `t_json_init`, a refused start in `t_lock` | open | a lint rule: every named status that a function can return stands in its comment (`T-L1-PUBLIC-DOC`) |
+| 9 | No test compares the bytes of `t_host_err`, and none shows that `t_spill_close` overwrites its file | read | one test each |
+| 10 | No test asks whether the OS gives a new thread the stack and the class that it was asked for; the proof ends at the call of the C library | read (`test_t_os.c`) | a task that uses nearly all of the stack it asked for, and one that reads its own policy and priority back |
+| 11 | The `T_TOPO_ERR_ARG` of `t_topo_sort_vec` for a page of the vector that cannot be pinned has no proof and no test, and `t_diff_next_event` is not asked for the end of a list by itself | read | one test with a space whose frames are all pinned, and one assertion |
+| 12 | Four texts of `t_os` say more than its proof shows. A take "clears only a flag it read as set": the proof sets the flag only between two takes, never inside one. "Affinity is proven for the CPUs 0 to 63 and any 32 more": the 32 more are refused or counted, never set or read. Wrong values of an enum or a `t_bool` are tried up to 3, 7 or 15, not every one (`t_os_seek`, `t_os_shutdown`, `t_os_sock_open`, `t_os_sock_nonblock`, the FP mode, the signal, the thread class). "Refuses opens until t_os_init" is asked for one of the opens only | read (`tartarus.json`, `formal_t_os*.c`) | **CP 9.14,** which opens the lock of `t_os` anyway: any 32-bit value, a set inside the take, and the sentences |
+| 13 | The model of the OS says that every call may fail, but `getpid` always gives a number from 1 up | read (`include/tartarus_cbmc_os.c`) | one sentence there, with the next change of the image |
+
+**The prover's model**
+
+| # | What | Way out |
+| :- | :- | :- |
+| 1 | A proof lets an assembly function answer anything, but write only the first element behind each pointer. The good path of `t_os_pipe` was therefore never proven, and no gate said so. CP 9.13m repaired the five harnesses that this touched with a stand-in that writes what the kernel writes | a stated frame for each assembly function (what it may write, with which size), for `t_os` from `arch/os/syscalls.tbl`; the gate then makes the body from it (`asmBodyArgs` in `internal/gates/layer5.go`). Best before CP 9.14, whose switch is assembly |
+| 2 | `pthread_join` in the model does not refuse a thread that it never gave (a harness with one thread can ask, `t_model_same_thread`; the pool of `t_threads` has two), and one entry at most waits for its join | a table of threads in `include/tartarus_cbmc_os.c` |
+| 3 | CBMC has no place for `exit` and `abort` in its list, so a function that can call one counts as "the tests' values" since CP 9.13m, also when no input gets there | bodies of our own for both in the prover's runtime |
+| 4 | Speed, no hole: `docs/bench/l5-assert-forms.json` (CP 7.19g) names the faster of two assert forms for 92 of the 192 written proofs of today. Since CP 9.13m `t_os` is among them (321 s instead of 469 s) and `t_list` (467 s instead of 483 s, so there the form is not the answer). The other 100 run in the safe default, and 7 rows name programs that no longer exist | `scripts/measure-assert-forms.sh <core>…` for the 30 other cores, alone on the computer (two to three hours; it can go core by core), and a line in `scripts/drift-check.sh` that names a program without a row |
+| 5 | Speed, no hole: a check of `t_list` with nothing stored takes 341 s of the 360 s that its sandbox has, `t_os` and `t_f64` 332 s. The question whether an input gets there (CP 9.13m) is a second run of the prover for each program. A check that is cut off fails and sends no finished proof back, so the next one starts from nothing | the runner writes each proof to the store as soon as it ends, so a second check goes on where the first one stopped; then `t_list` in two checks, or a shorter second question. Until then: such a core alone on the computer once after a new image |
+| 6 | Speed, no hole: a harness that reaches one function which differs between backends is proved on every backend, also on two that differ only in a file it never reaches. In `t_os` 185 of 401 s of written proofs belong to a backend that differs from another one in the `t_u64` or `t_f64` part alone (measured 2026-12-25) | a harness runs once for each set of differing files that it reaches (`l5reach.go` knows them), with a test that every backend's own code is still proved and the reports of all cores compared before and after. It widens a skip, so it needs Andrew's ruling |
 
 ## Function size and assertion strength (Andrew, 2026-12-19)
 

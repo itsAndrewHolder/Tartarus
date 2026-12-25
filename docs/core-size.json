@@ -234,16 +234,16 @@
    }
   },
   "t_pcheck": {
-   "code": "f54790a7ca62669195be9967f1fc37c88101d65251d838d3c8716c99dabfed4d",
-   "reason": "CP 9.13j: one reader of C text, set up field by field without memcpy, for the scan, single directives and the comment above a declaration",
+   "code": "4b8e3a890f03d6a16ef37989f17fa07beaecd46f06ac8af8b68903373cbba51c",
+   "reason": "CP 9.13m: t_pcheck stops at a text of the largest length, t_spill disarms its fault plan when it refuses a new one, t_topo reports a clear that was refused",
    "lanes": {
-    "dos16": {"text": 6701, "rodata": 282, "data": 46, "bss": 0},
-    "leon3-bare": {"text": 6964, "rodata": 264, "data": 0, "bss": 0},
+    "dos16": {"text": 6714, "rodata": 282, "data": 46, "bss": 0},
+    "leon3-bare": {"text": 7028, "rodata": 264, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 9563, "rodata": 317, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 7600, "rodata": 416, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 5770, "rodata": 252, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 7235, "rodata": 329, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 7235, "rodata": 329, "data": 0, "bss": 0}
+    "win-llp64-mingw": {"text": 7616, "rodata": 416, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 5786, "rodata": 252, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 7267, "rodata": 329, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 7267, "rodata": 329, "data": 0, "bss": 0}
    }
   },
   "t_pool": {
@@ -338,14 +338,14 @@
    }
   },
   "t_spill": {
-   "code": "ba2a539e51073a417642bcf5afb44e295bfd983574656113e170193658f52b59",
-   "reason": "first recorded, CP 9.13g",
+   "code": "b7ee121aa8a829abc2945b91fbe86e365f90a4fb5ed4396128d71637b7d05d5b",
+   "reason": "CP 9.13m: t_pcheck stops at a text of the largest length, t_spill disarms its fault plan when it refuses a new one, t_topo reports a clear that was refused",
    "lanes": {
-    "dos16": {"text": 1564, "rodata": 128, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 1172, "rodata": 128, "data": 0, "bss": 0},
+    "dos16": {"text": 1569, "rodata": 128, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 1184, "rodata": 128, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 2087, "rodata": 128, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 1632, "rodata": 192, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 1117, "rodata": 128, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 1111, "rodata": 128, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 1210, "rodata": 128, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 1210, "rodata": 128, "data": 0, "bss": 0}
    }
@@ -390,14 +390,14 @@
    }
   },
   "t_topo": {
-   "code": "49588699688642a8adb8265044a8475244d7ebaacfb9c3641f755dd5753d2262",
-   "reason": "CP 9.13f: seeding the ready queue is a function of its own",
+   "code": "71ef73c26fc27fb0f7ad3f83528da7f5b74ffd1461bf469993e1b573cc9225e8",
+   "reason": "CP 9.13m: t_pcheck stops at a text of the largest length, t_spill disarms its fault plan when it refuses a new one, t_topo reports a clear that was refused",
    "lanes": {
-    "dos16": {"text": 4653, "rodata": 0, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 3532, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 5513, "rodata": 0, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 4688, "rodata": 32, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 3286, "rodata": 0, "data": 0, "bss": 0},
+    "dos16": {"text": 4655, "rodata": 0, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 3552, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 5529, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 4704, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 3302, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 3405, "rodata": 0, "data": 0, "bss": 0},
     "x86_64-musl": {"text": 3405, "rodata": 0, "data": 0, "bss": 0}
    }

@@ -7,6 +7,7 @@
 #include "clang/AST/ParentMapContext.h"
 #include "clang/AST/PrettyPrinter.h"
 #include "clang/AST/RecursiveASTVisitor.h"
+#include "clang/Analysis/CFG.h"
 #include "clang/Basic/SourceManager.h"
 #include "clang/Frontend/FrontendAction.h"
 #include "clang/Lex/Lexer.h"
@@ -16,7 +17,7 @@
 #include "llvm/Support/JSON.h"
 #include "llvm/Support/raw_ostream.h"
 
-#include <iterator>
+#include <map>
 #include <memory>
 #include <optional>
 #include <set>
@@ -370,10 +371,9 @@ private:
 
 // PointerUse is what a function does with the object that one pointer parameter
 // names. first is its first touch in the order of the text: "writes", "reads",
-// "calls" (hands it on, see calls) or "" (none). later says that it reads a part
-// that it has not written before: a write in a branch or a loop counts for what
-// stands in there, unless only NULL goes past it. A pointer that is moved, kept
-// or indexed is no pointer to one object: array.
+// "calls" (hands it on, see calls) or "" (none). later says that some path reads a
+// part that nothing on it has written before (settle, CP 9.13m). A pointer that is
+// moved, kept or indexed is no pointer to one object: array.
 class PointerUse : public clang::RecursiveASTVisitor<PointerUse> {
 public:
     PointerUse(clang::ASTContext &Ctx, const clang::ParmVarDecl *Param) : Ctx_(Ctx), Param_(Param) {}
@@ -408,51 +408,63 @@ public:
         return TraverseStmt(Bin->getLHS()) && TraverseStmt(Bin->getRHS());
     }
 
-    bool TraverseIfStmt(clang::IfStmt *If, DataRecursionQueue * = nullptr) {
-        TraverseStmt(If->getInit());
-        TraverseStmt(If->getConditionVariableDeclStmt());
-        TraverseStmt(If->getCond());
-        const Parts Before = Written_;
-        TraverseStmt(If->getThen());
-        const Parts Then = std::exchange(Written_, Before);
-        TraverseStmt(If->getElse());
-        // Where the pointer is NULL there is no object to read.
-        const std::optional<bool> Object = objectIf(If->getCond());
-        if (Object == true) {
-            Written_ = Then;
-        } else if (!Object) {
-            keepCommon(Then);
+    // settle follows the paths through the function, on the compiler's own graph:
+    // later is true when one of them reads a part before it is written there. Every
+    // case of a switch, a loop that may not run and a branch that returns are paths
+    // like any other; a path on which the pointer is NULL has no object to read.
+    void settle(const clang::FunctionDecl *FD) {
+        if (Later || Reads_.empty()) {
+            return;
         }
-        return true;
-    }
-
-    bool TraverseConditionalOperator(clang::ConditionalOperator *Choice, DataRecursionQueue * = nullptr) {
-        TraverseStmt(Choice->getCond());
-        const Parts Before = Written_;
-        TraverseStmt(Choice->getTrueExpr());
-        const Parts Then = std::exchange(Written_, Before);
-        TraverseStmt(Choice->getFalseExpr());
-        keepCommon(Then);
-        return true;
-    }
-
-    bool TraverseWhileStmt(clang::WhileStmt *Loop, DataRecursionQueue * = nullptr) { return maybe(Loop); }
-    bool TraverseForStmt(clang::ForStmt *Loop, DataRecursionQueue * = nullptr) { return maybe(Loop); }
-    bool TraverseDoStmt(clang::DoStmt *Loop, DataRecursionQueue * = nullptr) { return maybe(Loop); }
-    bool TraverseSwitchStmt(clang::SwitchStmt *Switch, DataRecursionQueue * = nullptr) {
-        const Parts Outer = std::exchange(Switch_, Written_);
-        maybe(Switch);
-        Switch_ = Outer;
-        return true;
-    }
-    // Each case can be the first, and a label can be reached from anywhere.
-    bool VisitSwitchCase(clang::SwitchCase *) {
-        Written_ = Switch_;
-        return true;
-    }
-    bool VisitLabelStmt(clang::LabelStmt *) {
-        Written_.clear();
-        return true;
+        clang::CFG::BuildOptions Options;
+        Options.setAllAlwaysAdd();
+        const std::unique_ptr<clang::CFG> Graph = clang::CFG::buildCFG(FD, FD->getBody(), &Ctx_, Options);
+        if (Graph == nullptr) {
+            Later = true; // no graph, no answer
+            return;
+        }
+        // What is written on every path found so far to the start of a block. It only
+        // shrinks, so a read that lacks its write once lacks it at the end too.
+        std::map<const clang::CFGBlock *, Parts> At;
+        std::vector<const clang::CFGBlock *> Open{&Graph->getEntry()};
+        At[&Graph->getEntry()];
+        while (!Open.empty()) {
+            const clang::CFGBlock *Block = Open.back();
+            Open.pop_back();
+            Parts Written = At[Block];
+            for (const auto &Element : *Block) {
+                const auto Part = Element.getAs<clang::CFGStmt>();
+                if (!Part) {
+                    continue;
+                }
+                if (const auto Read = Reads_.find(Part->getStmt()); Read != Reads_.end() && !has(Written, Read->second)) {
+                    Later = true;
+                    return;
+                }
+                if (const auto Write = Writes_.find(Part->getStmt()); Write != Writes_.end() && !has(Written, Write->second)) {
+                    if (Write->second == nullptr) {
+                        Written.clear();
+                    }
+                    Written.insert(Write->second);
+                }
+            }
+            const clang::Expr *Last = Block->getLastCondition();
+            const bool Asks = Last != nullptr && Block->succ_size() == 2 && !isa_and_nonnull<clang::SwitchStmt>(Block->getTerminatorStmt());
+            const std::optional<bool> Object = Asks ? objectIf(Last) : std::nullopt;
+            bool Yes = true; // the first way out is the one of a true condition
+            for (const auto &Way : Block->succs()) {
+                const bool Null = Object && *Object != Yes;
+                const clang::CFGBlock *To = Way.getReachableBlock();
+                Yes = false;
+                if (To == nullptr || Null) {
+                    continue;
+                }
+                const auto [Place, New] = At.try_emplace(To, Written);
+                if (New || keepCommon(Place->second, Written)) {
+                    Open.push_back(To);
+                }
+            }
+        }
     }
 
     std::string First;
@@ -461,26 +473,29 @@ public:
     llvm::json::Array Calls;
 
 private:
-    // The parts written so far; nullptr stands for the whole object.
+    // Parts that are written; nullptr stands for the whole object.
     using Parts = std::set<const clang::ValueDecl *>;
 
-    // maybe walks through a statement that may not run, or not from its start.
-    bool maybe(clang::Stmt *S) {
-        const Parts Before = Written_;
-        for (clang::Stmt *Child : S->children()) {
-            TraverseStmt(Child);
-        }
-        Written_ = Before;
-        return true;
+    static bool has(const Parts &Written, const clang::ValueDecl *Part) {
+        return Written.count(nullptr) > 0 || Written.count(Part) > 0;
     }
 
-    void keepCommon(const Parts &Other) {
-        if (Written_.count(nullptr) > 0) {
-            Written_.insert(Other.begin(), Other.end());
+    // keepCommon leaves what both hold, and says whether that is less than before.
+    static bool keepCommon(Parts &Into, const Parts &Other) {
+        Parts Both;
+        for (const auto *Part : Into) {
+            if (has(Other, Part)) {
+                Both.insert(Part);
+            }
         }
-        for (auto It = Written_.begin(); It != Written_.end();) {
-            It = Other.count(*It) > 0 || Other.count(nullptr) > 0 ? std::next(It) : Written_.erase(It);
+        for (const auto *Part : Other) {
+            if (has(Into, Part)) {
+                Both.insert(Part);
+            }
         }
+        const bool Less = Both != Into;
+        Into = std::move(Both);
+        return Less;
     }
 
     // objectIf says whether a condition that asks for nothing but NULL is true or
@@ -598,7 +613,7 @@ private:
                 Bin && Bin->getOpcode() == clang::BO_Assign && Bin->getLHS()->IgnoreParens() == Object) {
                 note("writes");
                 if (Object == Start) {
-                    Written_.insert(Field);
+                    Writes_[Bin] = Field;
                 }
                 return;
             }
@@ -619,7 +634,7 @@ private:
                 return;
             }
             note("reads");
-            Later = Later || (Written_.count(nullptr) == 0 && Written_.count(Field) == 0);
+            Reads_[Start] = Field;
             return;
         }
     }
@@ -652,8 +667,9 @@ private:
 
     clang::ASTContext &Ctx_;
     const clang::ParmVarDecl *Param_;
-    Parts Written_;
-    Parts Switch_; // those before the switch around
+    // Where the function writes and reads which part.
+    std::map<const clang::Stmt *, const clang::ValueDecl *> Writes_;
+    std::map<const clang::Stmt *, const clang::ValueDecl *> Reads_;
 };
 
 // Facts is what runExports prints.
@@ -859,6 +875,7 @@ private:
             PointerUse Use(*Ctx_, P);
             if (P->getType()->isPointerType()) {
                 Use.TraverseStmt(FD->getBody());
+                Use.settle(FD);
             }
             Params.push_back(llvm::json::Object{
                 {"name", P->getNameAsString()}, {"first", Use.First}, {"later", Use.Later}, {"array", Use.Array}, {"calls", std::move(Use.Calls)}});

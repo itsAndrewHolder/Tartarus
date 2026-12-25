@@ -71,7 +71,7 @@ typedef struct t_pcheck_finding_s {
 } t_pcheck_finding_t;
 
 /* Summary counters produced by t_pcheck_scan_file. total_lines is the number
- * of line ends plus one. */
+ * of line ends plus one, modulo 2^32: 0 for 2^32 - 1 line ends and no other text. */
 typedef struct t_pcheck_summary_s {
     t_u32 total_lines;
     t_u32 finding_count;
@@ -87,8 +87,8 @@ t_bool t_pcheck_has_provenance_stamp(const t_u8 *buf, t_u32 len);
 
 /*
  * Parse the line 1 stamp of buf[0..len) into out without allocating. The
- * accepted forms, fields in this order and separated by single spaces (more
- * blanks may stand before the end of the comment):
+ * accepted forms, fields in this order and separated by single spaces (a second
+ * one may stand before the end of the comment, and blanks after it):
  *   / * @tartarus-file version=V schema=1 env=E mem=M * /
  *   / * @tartarus-file version=V schema=2 env=E mem=M compliance=portable * /
  *   / * @tartarus-file version=V schema=2 env=E mem=M compliance=non_portable

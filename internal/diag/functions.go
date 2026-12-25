@@ -37,6 +37,8 @@ type FunctionGap struct {
 	Function string `json:"function"`
 	Proved   string `json:"proved"`
 	Why      string `json:"why"`
+	// CoveredBy is what checks it instead, from the manifest's proof_gaps (CP 9.13m).
+	CoveredBy string `json:"covered_by,omitempty"`
 }
 
 // CallerDuty is an assertion at the start of a function that speaks only of its
@@ -69,6 +71,11 @@ func (p *FunctionProofs) writeHuman(b *strings.Builder) {
 	}
 	fmt.Fprintf(b, "      functions: %d exported: %d proved for every input (64-bit model), %d for the tests' values only, %d not at all\n",
 		p.Exported, p.EveryInput, p.TestValues, p.NotAtAll)
+	for _, g := range p.Gaps {
+		if g.CoveredBy != "" {
+			fmt.Fprintf(b, "      no proof: %s: %s; covered by %s\n", g.Function, g.Why, g.CoveredBy)
+		}
+	}
 	for _, d := range p.Duties {
 		fmt.Fprintf(b, "      duty of the caller: %s: %s (%s:%d)\n", d.Function, d.Condition, d.File, d.Line)
 	}

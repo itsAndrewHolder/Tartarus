@@ -81,14 +81,15 @@ static void prove_pin_unpin(void)
 
     t_assume(((n >= 1U) && (n <= (t_u32)PROOF_PAGES)) ? T_TRUE : T_FALSE);
     t_assume(((nf >= n) && (nf <= ((t_u32)PROOF_PAGES + 1U))) ? T_TRUE : T_FALSE);
-    t_assert((t_page_space_init(&sp, nf, table, n, &T_PAGE_OPS_NONE) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_page_space_init(&sp, nf, table, n, &T_PAGE_OPS_NONE)
+              == T_PAGE_OK) ? T_TRUE : T_FALSE);
     epoch0 = t_page_epoch(&sp);
     for (i = 0U; i < (t_u32)PROOF_PAGES; ++i) {
         model[i] = 0U;
     }
     for (k = 0U; k < (t_u32)PROOF_STEPS; ++k) {
         t_u32 page = t_nondet_u32();
-        t_u32 frame = 0xFFFFFFFFUL;
+        t_u32 frame = (t_u32)0xFFFFFFFFUL;
         t_bool do_pin = (t_nondet_u8() != 0U) ? T_TRUE : T_FALSE;
         t_bool w = (t_nondet_u8() != 0U) ? T_TRUE : T_FALSE;
         t_page_status_t st;
@@ -156,15 +157,16 @@ static void prove_args(void)
     t_page_status_t st;
     t_page_stats_t s;
     t_page_count_t none;
-    t_u32 frame = 0xFFFFFFFFUL;
+    t_u32 frame = (t_u32)0xFFFFFFFFUL;
 
     /* The table has two entries; any frame count, up to two pages. */
     t_assume((np <= 2U) ? T_TRUE : T_FALSE);
-    t_assert((t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE)
+              == T_PAGE_OK) ? T_TRUE : T_FALSE);
     /* PIN_LIMIT at T_PAGE_PIN_MAX pins changes nothing. */
     t_assert((t_page_pin(&sp, 1U, T_TRUE, &frame) == T_PAGE_OK) ? T_TRUE : T_FALSE);
     table[1].pins = (t_u32)T_PAGE_PIN_MAX;
-    frame = 0xFFFFFFFFUL;
+    frame = (t_u32)0xFFFFFFFFUL;
     t_assert((t_page_pin(&sp, 1U, T_FALSE, &frame) == T_PAGE_PIN_LIMIT) ? T_TRUE : T_FALSE);
     t_assert(((frame == 0xFFFFFFFFUL) && (table[1].pins == (t_u32)T_PAGE_PIN_MAX)
               && (sp.tick.lo == 1U) && (sp.stats.hits == 0U)) ? T_TRUE : T_FALSE);
@@ -182,16 +184,19 @@ static void prove_args(void)
     if (st != T_PAGE_OK) {
         t_assert(((sp.epoch.hi == 5U) && (sp.epoch.lo == 6U) && (sp.n_pages == 2U)
                   && (sp.n_frames == 2U)) ? T_TRUE : T_FALSE);
-        t_assert(((sp.n_used == 1U) && (sp.tick.hi == 0U) && (sp.tick.lo == 1U) && (sp.stats.misses == 1U)
-                  && (table[1].flags == 6U) && (table[1].pins == 1U) && (table[1].frame == 0U))
+        t_assert(((sp.n_used == 1U) && (sp.tick.hi == 0U) && (sp.tick.lo == 1U)
+                  && (sp.stats.misses == 1U)) ? T_TRUE : T_FALSE);
+        t_assert(((table[1].flags == 6U) && (table[1].pins == 1U) && (table[1].frame == 0U))
                  ? T_TRUE : T_FALSE);
     } else {
         t_assert(((sp.epoch.hi == 0U) && (sp.epoch.lo == 0U) && (sp.n_pages == np)
                   && (sp.n_frames == nf)) ? T_TRUE : T_FALSE);
         t_assert(((sp.tick.hi == 0U) && (sp.tick.lo == 0U)) ? T_TRUE : T_FALSE);
     }
-    t_assert((t_page_space_init(NULL, 2U, table, 2U, &T_PAGE_OPS_NONE) == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);
-    t_assert((t_page_space_init(&sp, 2U, NULL, 2U, &T_PAGE_OPS_NONE) == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_page_space_init(NULL, 2U, table, 2U, &T_PAGE_OPS_NONE)
+              == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_page_space_init(&sp, 2U, NULL, 2U, &T_PAGE_OPS_NONE)
+              == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((t_page_space_init(&sp, 2U, table, 2U, NULL) == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((t_page_stats(&sp, NULL) == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((t_page_stats(NULL, &s) == T_PAGE_ERR_ARG) ? T_TRUE : T_FALSE);

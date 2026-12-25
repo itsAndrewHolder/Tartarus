@@ -255,12 +255,18 @@ func (s execSpec) endedAs(code int) bool {
 	return err == nil && said&0xff == code
 }
 
+// threads reports a run under ThreadSanitizer (CP 9.13m). It sees one order of
+// the threads, so a pass is one sample: it is neither stored nor reused.
+func (s execSpec) threads() bool {
+	return slices.ContainsFunc(s.env, func(kv string) bool { return strings.HasPrefix(kv, "TSAN_OPTIONS=") })
+}
+
 // runExec runs one program through the session: an exact key replays the
 // stored run (and, sampled, runs it again to compare the verdict), a miss
 // runs it and keeps the result pending until its gate passes.
 func runExec(ctx context.Context, s execSpec) cmdResult {
 	sess := execSessionFrom(ctx)
-	if sess == nil {
+	if sess == nil || s.threads() {
 		return s.direct(ctx)
 	}
 	sess.mu.Lock()

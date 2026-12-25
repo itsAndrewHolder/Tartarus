@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "gauge",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 156_unreached_export (CP 9.13m): the test calls both functions and the proof harness calls one; the other reads an object through a pointer, so L5-cbmc cannot make a program for it, and no proof goes near it.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "gauge.h",
+  "sources": [
+    "gauge.c"
+  ],
+  "tests": [
+    "test_gauge.c"
+  ],
+  "formal_harnesses": [
+    "formal_gauge.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -3,40 +3,41 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_spill",
-  "locked_at": "2026-12-24T18:19:23Z",
-  "manifest_hash": "18f704b94c6b4e0282a46ac401972c8d75588ef5eb6cf87331762ab6be703bbb",
+  "locked_at": "2026-12-25T09:18:20Z",
+  "manifest_hash": "ce1977b27e98c417dfd562147a80f588a95cf6dcbde107e1bf4a01d37308ea52",
   "header_file": "t_spill.h",
   "header_hash": "758e2f0573f642acd0681edba6f3ca5b1d0c77bbb5eeeddfffb9d45134d63c2e",
   "test_hashes": {
     "test_t_spill.c": "5f5d4be53276c7000e93652326040ced342b34bc57fc2f6f74618fc91fbb18b0"
   },
   "formal_hashes": {
-    "formal_t_spill.c": "48da4248dbb73f489da03d586bd6a1e4875442979c63d62b13582fb8400c36f8"
+    "formal_t_spill.c": "56f6195f373c5269488439941e4a8a71904aeca76299851f141f62e15dc46b08",
+    "formal_t_spill_write.c": "9a65bc19b19be9151347eea7b36ef18b9accf4f9c7d192dc87eb39bd07b8f7ab"
   },
   "bench_hashes": {
     "bench_t_spill.c": "4d0eb02289b1dc500b1fc1951812a19959e9d41a5fbf732f7d66f48d6ca5d82c"
   },
   "dep_locks": {
     "t_atomic": "fc88ef927bf3e77ee9c15c583c67b47b440aa64d55a79f42715bc8669b23e18f",
-    "t_f64": "db1a9b8cd07c9282a50392227549561460a1d68191bb92484e929eb0b6815189",
-    "t_os": "a80078345b8fafdfab8da6241a9f193c3de92e8dfddd54735d21ced7c057a827",
-    "t_page": "0ab54404f947ab331d390a380b80c59bc37d70387a52783deee910f4356a4f21",
-    "t_page_policy": "d20c085f1cfd751f77715f2495c76cd1ca09c3d75a9634f184950175bf0afb61",
+    "t_f64": "bad5778b5035d83d6141bf1f5efe44ddb4be61b9078fac56c02a692e3d8e2815",
+    "t_os": "2acb8f75388705f5c9d6491800cf03df9748d0483d7c09b543abfcec635e5a65",
+    "t_page": "a0e7018d04708e73c2fdf1e8a53e0766fce2f6fabdce34059831895c7af55017",
+    "t_page_policy": "f110ccee60b23a751b2edaf52ea4985426c9e8149980fec564d3fbd98cbe4917",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "spill_hashes": {
-    "t_spill_fault.c": "23276ab9465a2760ac7dc175d67bc323e64e3f54c450fb9de9c839a661a5b18d",
+    "t_spill_fault.c": "f125226cf7e56880e7465c1590ca93c0dce2f8b2fae6c1ef7a00298ff3c282eb",
     "t_spill_fault.h": "2d16d6f1add62a8ff5b994109562c2263bde10b128721e2e2406c96f1147bac8"
   },
   "compliance": "portable",
   "memory": "paged",
   "dep_refresh": {
-    "prev_lock_digest": "144e8c232806f1390edeab6be296bfa3b57a12b350727ac2fbd3ee3342203010",
+    "prev_lock_digest": "b23d490c8b84aea891234d43275d5276986cc2eb0ef5112da5ceb3041d17c708",
     "moved": [
-      "t_atomic",
+      "t_os",
       "t_page_policy"
     ]
   },
-  "amendments_spent": 5,
-  "lock_digest": "56577d31a86f9fcabfb01ceddf86799669bb3e670c2322f6e823684aeb31a017"
+  "amendments_spent": 6,
+  "lock_digest": "8684f1d2dca8e8a3631d8370254f67fe255395142428c4f76d5305e2147145e7"
 }

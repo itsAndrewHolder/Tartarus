@@ -582,6 +582,22 @@ rm "$T/core/t_a/tartarus.json"; ln -s "$WORK/looser.json" "$T/core/t_a/tartarus.
 expect_fail "kind e through a symlink" "LOOSENING e core/t_a/tartarus.json:.* max_amendments 3 -> 7"
 fresh; subst "$T/core/t_a/tartarus.json" '"max_amendments": 3' '"max_amendments": 2'
 expect_pass "kind e tightening" "TIGHTENED e"
+# A function without a proof (CP 9.13m): a new entry, a changed one, and one that goes.
+gap='"proof_gaps": [{"function": "t_f", "unseen": "assembly", "covered_by": "test_f.c", "why": "a reason"}],'
+fresh; subst "$T/core/t_a/tartarus.json" '"triage"' "$gap
+  \"triage\""
+expect_fail "kind e proof gap" "LOOSENING e core/t_a/tartarus.json:3 proof_gaps t_f added: .*a reason"
+stage L-100 e; sign_all; expect_pass "kind e proof gap signed"
+gitc "$T" add -A || fail "git add gap"
+gitc "$T" commit -qm gap || fail "git commit gap"
+release
+subst "$T/core/t_a/tartarus.json" '"assembly"' '"os"'
+expect_fail "kind e changed proof gap" "LOOSENING e core/t_a/tartarus.json:3 proof_gaps t_f changed: .*\"os\""
+subst "$T/core/t_a/tartarus.json" '"os"' '"assembly"'
+subst "$T/core/t_a/tartarus.json" "$gap" ''
+expect_pass "kind e proof gap removed" "TIGHTENED e core/t_a/tartarus.json:.* proof_gaps t_f removed"
+fresh; mkdir -p "$T/core/t_x"; printf '{"name": "t_x", "proof_gaps": {"function": "t_f"}}\n' >"$T/core/t_x/tartarus.json"
+expect_fail "kind e proof gap of another shape" "LOOSENING e core/t_x/tartarus.json:.* proof_gaps t_f added"
 fresh; mkdir -p "$T/examples/e_a"; printf '{"name": "e_a", "max_amendments": 5}\n' >"$T/examples/e_a/tartarus.json"
 expect_fail "kind e examples manifest" "LOOSENING e examples/e_a/tartarus.json:.* max_amendments 3 -> 5"
 

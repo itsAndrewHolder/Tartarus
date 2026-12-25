@@ -27,11 +27,13 @@ var (
 	// pragmaOperatorRe finds _Pragma in code with blanked strings, and its operand
 	// when that is one plain string.
 	pragmaOperatorRe = regexp.MustCompile(`\b_Pragma\b(?:\s*\(\s*(?:L\s*)?("")\s*\))?`)
-	unsanitizedRe    = regexp.MustCompile(`\b_*(?:no_sanitize\w*|no_address_safety_analysis\w*|disable_sanitizer_instrumentation\w*|no_profile_instrument_function\w*)|\b__(?:clang_analyzer|cppcheck|SANITIZE_\w+)__\b|\b_*(?:address|memory|thread|hwaddress|leak|type|dataflow|undefined_behavior)_sanitizer_*\b`)
-	proverNameRe     = regexp.MustCompile(`\b__CPROVER\w*`)
-	sanitizerCallRe  = regexp.MustCompile(`\b__(?:(?:a|l|m|t|ty|ub|h)san|sanitizer)_\w+`)
-	lineDirectiveRe  = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\b|\d)`)
-	plainLineRe      = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\s+)?\d+(?:\s+"([^"\\]*)")?(?:\s+\d+)*\s*(?:/[/*].*)?$`)
+	// pragmaKeywordRe is Microsoft's operator, which only the Windows compilers obey.
+	pragmaKeywordRe = regexp.MustCompile(`\b__pragma\b`)
+	unsanitizedRe   = regexp.MustCompile(`\b_*(?:no_sanitize\w*|no_address_safety_analysis\w*|disable_sanitizer_instrumentation\w*|no_profile_instrument_function\w*)|\b__(?:clang_analyzer|cppcheck|SANITIZE_\w+)__\b|\b_*(?:address|memory|thread|hwaddress|leak|type|dataflow|undefined_behavior)_sanitizer_*\b`)
+	proverNameRe    = regexp.MustCompile(`\b__CPROVER\w*`)
+	sanitizerCallRe = regexp.MustCompile(`\b__(?:(?:a|l|m|t|ty|ub|h)san|sanitizer)_\w+`)
+	lineDirectiveRe = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\b|\d)`)
+	plainLineRe     = regexp.MustCompile(`^\s*(?:#|%:)\s*(?:line\s+)?\d+(?:\s+"([^"\\]*)")?(?:\s+\d+)*\s*(?:/[/*].*)?$`)
 )
 
 // sanitizerAid are the calls that make a sanitizer see more: an allocator marks
@@ -146,13 +148,19 @@ func proverNames(src string) []suppressionHit {
 
 // pragmaOperators returns the _Pragma operators in C text that stand for a
 // #pragma that scanSuppressions refuses, and those whose operand is no plain
-// string on the same line: what they say is not in the text (CP 9.13l).
+// string on the same line: what they say is not in the text (CP 9.13l). __pragma
+// counts whatever it says (CP 9.13m): no other compiler reads it, so it can only
+// tell the Windows lanes something that the others do not know. A _Pragma that a
+// macro pastes together is found by tartarus-lint, which asks the preprocessor.
 func pragmaOperators(src string) []suppressionHit {
 	var hits []suppressionHit
 	inBlock := false
 	for lineNo, text := range logicalLines(src) {
 		line := scanCLine(text, inBlock)
 		inBlock = line.inBlock
+		for range pragmaKeywordRe.FindAllStringIndex(line.code, -1) {
+			hits = append(hits, suppressionHit{lineNo, "__pragma"})
+		}
 		for _, at := range pragmaOperatorRe.FindAllStringSubmatchIndex(line.code, -1) {
 			if at[2] < 0 {
 				hits = append(hits, suppressionHit{lineNo, "_Pragma"})
@@ -301,8 +309,8 @@ func runL1NoSuppress(a *account, m *contract.Manifest) verdict {
 				v.diags = append(v.diags, diag.Diagnostic{
 					Gate: "L1-no-suppress", Tool: "tartarus", RuleID: "T-L1-SUPPRESSION",
 					Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,
-					Message: fmt.Sprintf("suppression marker %q: _Pragma silences a compiler as #pragma does", h.Marker),
-					Hint:    "Remove the _Pragma and fix the code. A generator's output belongs into generated[] of the manifest.",
+					Message: fmt.Sprintf("suppression marker %q: %s silences a compiler as #pragma does", h.Marker, strings.Fields(h.Marker)[0]),
+					Hint:    "Remove it and fix the code. A generator's output belongs into generated[] of the manifest.",
 				})
 			}
 			for _, h := range foreignLines(rel, text) {

@@ -163,7 +163,9 @@ enum { T_PAGE_SECRET = 1 };
  * words t_u32 words for all frames together (at least one per frame). Release
  * wipes every word and invalidates the space once no frame is pinned.
  * Always release a secret space before reuse. Initializers accept uninitialized
- * storage and cannot inspect or release an earlier binding. */
+ * storage and cannot inspect or release an earlier binding.
+ * SECRET_NO_SPILL when ops is neither NULL nor T_PAGE_OPS_NONE; ERR_ARG when data
+ * is NULL, when words < frames, and where t_page_space_init refuses. */
 t_page_status_t t_page_secret_init(t_page_space_t *sp, t_u32 frames, t_page_entry_t *table,
                                    const t_page_ops_t *ops, t_u32 *data,
                                    t_u32 words);

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"sort"
 	"strings"
 )
@@ -55,6 +56,54 @@ func checkManifestKeys(data []byte) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&m); err != nil {
 		return fmt.Errorf("parse %s: %w (docs/manifest.md lists the keys)", ManifestFilename, err)
+	}
+	if err := keysAsWritten(data, reflect.TypeFor[Manifest]()); err != nil {
+		return fmt.Errorf("parse %s: %w", ManifestFilename, err)
+	}
+	return nil
+}
+
+// keysAsWritten (CP 9.13m) refuses a key that differs from the manifest's only in
+// case. Go's decoder takes "Proof_Gaps" for proof_gaps, and what reads the file as
+// text (scripts/strictness-check.sh, jq) does not.
+func keysAsWritten(data []byte, t reflect.Type) error {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Slice:
+		var parts []json.RawMessage
+		if json.Unmarshal(data, &parts) != nil {
+			return nil // a type with a form of its own, which reads itself
+		}
+		for _, part := range parts {
+			if err := keysAsWritten(part, t.Elem()); err != nil {
+				return err
+			}
+		}
+	case reflect.Struct:
+		var keys map[string]json.RawMessage
+		if json.Unmarshal(data, &keys) != nil {
+			return nil
+		}
+		for i := range t.NumField() {
+			field := t.Field(i)
+			name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if name == "" || name == "-" {
+				continue
+			}
+			for key, value := range keys {
+				if !strings.EqualFold(key, name) {
+					continue
+				}
+				if key != name {
+					return fmt.Errorf("%q is written %s", key, name)
+				}
+				if err := keysAsWritten(value, field.Type); err != nil {
+					return err
+				}
+			}
+		}
 	}
 	return nil
 }

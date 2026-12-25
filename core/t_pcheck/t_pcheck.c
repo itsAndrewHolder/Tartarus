@@ -312,7 +312,8 @@ t_bool t_pcheck_has_safety_comment(const t_u8 *buf, t_u32 len, t_u32 target_line
                     return T_TRUE;
                 }
             }
-            if (cur_line >= target_line) {
+            /* At the end of the text i may be the largest t_u32: no step past it. */
+            if ((i == len) || (cur_line >= target_line)) {
                 return T_FALSE;
             }
             cur_line = cur_line + (t_u32)1U;

@@ -22,10 +22,11 @@
     "bench_t_spill.c"
   ],
   "formal_harnesses": [
-    "formal_t_spill.c"
+    "formal_t_spill.c",
+    "formal_t_spill_write.c"
   ],
-  "cbmc_unwind": 10,
-  "unverified_boundary": "File contents, short transfers, OS errors and the runtime probe are tested outside CBMC. The proof covers invalid geometry and transfer bounds.",
+  "cbmc_unwind": 14,
+  "unverified_boundary": "The model of the OS keeps no file contents, so CBMC shows neither that a read gives back what was written, nor that a transfer which was cut goes on where it stopped, nor that close writes zeros; the unit tests check the first on real files, the fault lane L4-spill cuts transfers short, and no test checks the third. The proof covers any encoded word, invalid geometry, transfer bounds, transfers of one byte that the OS refuses or takes late, a page that was written in part, and a close at both ends that one write of a byte can leave, in stores of two and three pages. The runtime probe is tested outside CBMC.",
   "max_retries": 10,
   "max_amendments": 6,
   "deps": [

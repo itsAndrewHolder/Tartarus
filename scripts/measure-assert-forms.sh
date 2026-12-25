@@ -6,6 +6,10 @@
 # TARTARUS_PROOF_CACHE=off), using the CP 7.19f internal/l5timing records, and
 # writes the generated table docs/bench/l5-assert-forms.json.
 #
+# With core names as arguments it measures only those and keeps every other row
+# of the table; each new row then says when it was measured and with which
+# limit (CP 9.13m).
+#
 # Never hand-edit docs/bench/l5-assert-forms.json; re-run this script instead.
 set -euo pipefail
 
@@ -164,16 +168,29 @@ done
 
 MEASURED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 TMP_OUT="$WORK/l5-assert-forms.json"
-jq -s \
-  --arg measured_at "$MEASURED_AT" \
-  --argjson timeout_s "$FORMAL_TIMEOUT" \
-  '{
-    schema: "l5-assert-forms/1",
-    generated_by: "scripts/measure-assert-forms.sh",
-    measured_at: $measured_at,
-    formal_timeout_s: $timeout_s,
-    programs: (sort_by(.slice, .harness, .backend))
-  }' "$MEASURE_FILE" > "$TMP_OUT"
+if [ "$#" -gt 0 ] && [ -s "$OUT" ]; then
+  jq -s \
+    --slurpfile old "$OUT" \
+    --arg measured_at "$MEASURED_AT" \
+    --argjson timeout_s "$FORMAL_TIMEOUT" \
+    '($ARGS.positional) as $named
+    | $old[0] + {
+      programs: ([$old[0].programs[] | select(.slice as $s | $named | index($s) | not)]
+        + [.[] + {measured_at: $measured_at, formal_timeout_s: $timeout_s}]
+        | sort_by(.slice, .harness, .backend))
+    }' "$MEASURE_FILE" --args "$@" > "$TMP_OUT"
+else
+  jq -s \
+    --arg measured_at "$MEASURED_AT" \
+    --argjson timeout_s "$FORMAL_TIMEOUT" \
+    '{
+      schema: "l5-assert-forms/1",
+      generated_by: "scripts/measure-assert-forms.sh",
+      measured_at: $measured_at,
+      formal_timeout_s: $timeout_s,
+      programs: (sort_by(.slice, .harness, .backend))
+    }' "$MEASURE_FILE" > "$TMP_OUT"
+fi
 
 mkdir -p "$(dirname "$OUT")"
 mv "$TMP_OUT" "$OUT"

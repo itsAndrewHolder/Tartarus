@@ -25,10 +25,11 @@
   ],
   "formal_harnesses": [
     "formal_t_sort.c",
-    "formal_t_sort_heap.c"
+    "formal_t_sort_heap.c",
+    "formal_t_sort_perm.c"
   ],
   "cbmc_unwind": 8,
-  "unverified_boundary": "Caller supplies accessible, disjoint storage as documented. CBMC covers zero through six two-byte records with symbolic byte keys and original positions, ascending, including stable ties in merge and lower bounds. Wider encodings, descending order, typed permutations and longer inputs are exercised by tests and differential fuzzing.",
+  "unverified_boundary": "Caller supplies accessible, disjoint storage as documented. CBMC covers zero through six two-byte records with symbolic byte keys and original positions, ascending, including stable ties in merge and lower bounds, and the typed permutations of three keys of any value. Wider encodings, descending order, longer permutations and longer inputs are exercised by tests and differential fuzzing.",
   "max_retries": 10,
   "max_amendments": 4
 }

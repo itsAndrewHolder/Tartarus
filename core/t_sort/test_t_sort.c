@@ -122,11 +122,58 @@ static void test_perm(void)
     t_emit_u32("perm_last", p[2]);
 }
 
+/* CP 9.13m: what a wrong t_sort passed until now. A 16-bit key, a key of two
+ * bytes that differ in the last one only, more records than a shallow heap or
+ * a short search can put right, and ties of i32 and u64 keys. */
+static void test_weak_spots(void)
+{
+    t_sort_key_t key = { 0U, T_SORT_U16, 0U, T_SORT_ASC };
+    t_u8 pairs[6] = { 0U, 2U, 1U, 1U, 0U, 1U };
+    t_u8 two[4] = { 1U, 2U, 1U, 1U };
+    t_u8 many[32];
+    const t_i32 same_s[2] = { -1, -1 };
+    t_u64 same_w[2];
+    t_u32 perm[2];
+    t_u32 pos = 0U;
+    t_u32 i;
+
+    t_assert(!t_sort_is_sorted(pairs, 3U, 2U, key));
+    t_assert(t_sort_records(pairs, 3U, 2U, key, NULL, 0U));
+    t_assert((t_le16_read(pairs) == 0x0100U) && (t_le16_read(&pairs[2]) == 0x0101U));
+    t_assert(t_le16_read(&pairs[4]) == 0x0200U);
+    key.kind = T_SORT_BYTES;
+    key.width = 2U;
+    t_assert(!t_sort_is_sorted(two, 2U, 2U, key));
+    t_assert(t_sort_records(two, 2U, 2U, key, NULL, 0U));
+    t_assert((two[1] == 1U) && (two[3] == 2U));
+
+    key.kind = T_SORT_U8;
+    for (i = 0U; i < 32U; ++i) {
+        many[i] = (t_u8)(((i * 11U) + 5U) & 31U);
+    }
+    t_assert(t_sort_records(many, 32U, 1U, key, NULL, 0U));
+    for (i = 0U; i < 32U; ++i) {
+        const t_u8 value = (t_u8)i;
+
+        t_assert(many[i] == value);
+        t_assert(t_sort_search(many, 32U, 1U, key, &value, &pos));
+        t_assert(pos == i);
+    }
+
+    same_w[0] = t_u64_from_u32(7U);
+    same_w[1] = same_w[0];
+    t_assert(t_sort_perm_i32(same_s, perm, 2U));
+    t_assert((perm[0] == 0U) && (perm[1] == 1U));
+    t_assert(t_sort_perm_u64(same_w, perm, 2U));
+    t_assert((perm[0] == 0U) && (perm[1] == 1U));
+}
+
 int main(void)
 {
     test_records();
     test_numbers();
     test_args();
     test_perm();
+    test_weak_spots();
     return 0;
 }

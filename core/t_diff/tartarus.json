@@ -16,10 +16,12 @@
     "test_t_diff.c"
   ],
   "formal_harnesses": [
-    "formal_t_diff.c"
+    "formal_t_diff.c",
+    "formal_t_diff_events.c",
+    "formal_t_diff_count.c"
   ],
   "cbmc_unwind": 10,
-  "unverified_boundary": "none",
+  "unverified_boundary": "Caller supplies readable buffers of the lengths it names. CBMC covers traces of at most two events and 25 bytes: written-out ones with blanks, the three line endings and a line that is no event, and one-line traces with one payload byte that is any of 64, or with any third marker byte. Longer lines are covered by the unit tests.",
   "max_retries": 10,
   "max_amendments": 5
 }

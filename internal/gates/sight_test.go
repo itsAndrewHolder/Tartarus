@@ -310,6 +310,63 @@ func TestProofNamesItsProgram(t *testing.T) {
 	}
 }
 
+// TestProofChecksTheSlice (CP 9.13m): what holds in the runtime, in the model OS or in
+// a dependency says nothing of the slice, whatever its files are called. Outside Tier 0
+// the one property of t_assert lies in the runtime, so there the call counts.
+func TestProofChecksTheSlice(t *testing.T) {
+	const (
+		end     = "\n** 0 of 1 failed (1 iterations)\nVERIFICATION SUCCESSFUL\n"
+		holds   = " function f\n[f.overflow.1] line 3 arithmetic overflow: SUCCESS\n"
+		runtime = "/tmp/w/cbmc-runtime/tartarus_runtime_verify.c function t_assert_fail\n[t_assert_fail.assertion.1] line 9 t_assert: SUCCESS\n"
+	)
+	dir := t.TempDir()
+	put := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	slice := filepath.Join(dir, "slice")
+	source, harness := put("slice/map.c", "int f(void) { return 1; }\n"), "int main(void) { t_assert(f() == 1); return 0; }\n"
+	asserts := put("tmp/cbmc-harness/0-formal_a.c", "#line 1 \""+filepath.Join(slice, "formal_a.c")+"\"\n"+harness)
+	silent := put("tmp/cbmc-harness/1-formal_b.c", "#line 1 \""+filepath.Join(slice, "formal_b.c")+"\"\n/* t_assert( */ int main(void) { return 0; }\n")
+	dep, inner := filepath.Join(dir, "dep"), filepath.Join(slice, "deps", "d")
+	put("dep/map.c", "int g(void) { return 1; }\n")
+	put("slice/deps/d/map.c", "int g(void) { return 1; }\n")
+	put("slice/map.h", "static int h(void) { return 1; }\n")
+	for name, c := range map[string]struct {
+		tier, said, harness string
+		want                bool
+	}{
+		"a source":                       {contract.CompliancePortable, source + holds, silent, true},
+		"a source by its name":           {contract.CompliancePortable, "map.c" + holds, silent, true},
+		"a header":                       {contract.ComplianceC99Strict, filepath.Join(slice, "map.h") + holds, silent, true},
+		"the harness":                    {contract.CompliancePortable, filepath.Join(slice, "formal_a.c") + holds, asserts, true},
+		"the harness's copy":             {contract.CompliancePortable, asserts + holds, asserts, true},
+		"the runtime":                    {contract.CompliancePortable, "", silent, false},
+		"a dependency":                   {contract.CompliancePortable, filepath.Join(dep, "map.c") + holds, silent, false},
+		"a dependency below the slice":   {contract.CompliancePortable, filepath.Join(inner, "map.c") + holds, silent, false},
+		"the model OS":                   {contract.CompliancePortable, "/tmp/w/cbmc-os/tartarus_cbmc_os.c" + holds, silent, false},
+		"C99, the harness asserts":       {contract.ComplianceC99Strict, "", asserts, true},
+		"C99, a silent harness":          {contract.ComplianceC99Strict, "", silent, false},
+		"Tier 0, the runtime's t_assert": {contract.CompliancePortable, "", asserts, false},
+	} {
+		m := &contract.Manifest{SchemaVersion: 2, Compliance: c.tier, Sources: []string{"map.c"}, FormalHarnesses: []string{"formal_a.c", "formal_b.c"},
+			ResolvedDeps: []contract.ResolvedDep{{Name: "dep", Dir: dep}, {Name: "d", Dir: inner}}}
+		args := []string{"--c89", "-I" + slice, source, "/tmp/w/cbmc-runtime/tartarus_runtime_verify.c", c.harness}
+		if !cbmcProvedIn(runtime+end, args) {
+			t.Fatal("the runtime is a file that the prover was given")
+		}
+		if got := checksTheSlice(runtime+c.said+end, args, slice, m); got != c.want {
+			t.Errorf("%s: %v, want %v", name, got, c.want)
+		}
+	}
+}
+
 // TestReportSaysWhatWasLeftOut (CP 9.13i): `check --fast` names the layers that
 // it did not run, and the coverage the C that only other lanes build.
 func TestReportSaysWhatWasLeftOut(t *testing.T) {

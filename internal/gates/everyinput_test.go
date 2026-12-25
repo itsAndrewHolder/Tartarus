@@ -13,6 +13,7 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
 )
 
 // TestEveryInputAnswers (CP 9.13l): only a run that checked something and came
@@ -163,34 +164,6 @@ func TestEveryInputSettles(t *testing.T) {
 	}
 }
 
-// TestReachedFunctions (CP 9.13l): the reached functions are those with a
-// reached line, whichever order the report writes its attributes in, and a run
-// without a report reaches none.
-func TestReachedFunctions(t *testing.T) {
-	dir := t.TempDir()
-	res := cmdResult{Stdout: "VERIFICATION SUCCESSFUL\n"}
-	addReached(&res, dir)
-	if got := reachedIn(res.Stdout); got != nil {
-		t.Errorf("without a report: %q", got)
-	}
-	report := `<class><methods>
-<method branch-rate="1" line-rate="1 (1/1)" name="s_at" signature="t_u32 (t_u32 i)">
-<method name="s_sum" line-rate="0.0714286 (1/14)">
-<method branch-rate="1" line-rate="0 (0/8)" name="s_never" signature="void (void)">
-<method branch-rate="1" name="s_unknown" signature="void (void)">
-</methods></class>`
-	if err := os.WriteFile(filepath.Join(dir, "reached.xml"), []byte(report), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	addReached(&res, dir)
-	if got := reachedIn(res.Stdout); !slices.Equal(got, []string{"s_at", "s_sum"}) {
-		t.Errorf("reached: %q", got)
-	}
-	if got := reachedIn("[main.assertion.1] line 1 tartarus-reached: s_never: SUCCESS\n"); got != nil {
-		t.Errorf("a line of the prover's own: %q", got)
-	}
-}
-
 // TestTracedValue (CP 9.13l): the value is the last one that the program's
 // main gave the variable, never one of the function under proof.
 func TestTracedValue(t *testing.T) {
@@ -237,7 +210,12 @@ func everyInputSlice(t *testing.T) (string, *contract.Manifest) {
 func everyInputTools(t *testing.T, exports, prover string) {
 	t.Helper()
 	dir := t.TempDir()
+	if !strings.Contains(prover, "--cover") {
+		// A harness has to reach something: s_gone has no body, so it counts for no proof.
+		prover = proverReaches(true, "s_gone") + prover
+	}
 	for tool, script := range map[string]string{
+		"goto-cc":       "exit 0\n",
 		"tartarus-lint": "case \"$*\" in *--exports*)\n" + exports + "\nexit;; esac\necho '[]'\n",
 		"cbmc":          "last=; for a; do case \"$a\" in --*) ;; *.c) last=$a;; esac; done\n" + prover + "\n",
 	} {
@@ -246,6 +224,18 @@ func everyInputTools(t *testing.T, exports, prover string) {
 		}
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// proverReaches answers the question what an input reaches: these functions, and
+// with end the end of main.
+func proverReaches(end bool, functions ...string) string {
+	list, said := "echo 'Property tartarus_l5_program.coverage.1:'; echo 'Property tartarus_l5_last_line.coverage.1:'", ""
+	answer := map[bool]string{true: "SATISFIED", false: "FAILED"}[end]
+	for _, f := range functions {
+		list += "; echo 'Property " + f + ".coverage.1:'"
+		said += "; echo '[" + f + ".coverage.1] file s.c line 1 function " + f + " block 1 (lines s.c:1): SATISFIED'"
+	}
+	return "case \"$*\" in *--show-properties*) " + list + "; exit 0;; *--cover*) echo '[tartarus_l5_last_line.coverage.1] file r.c line 5 function tartarus_l5_last_line block 1 (lines r.c:9): " + answer + "'" + said + "; exit 0;; esac\n"
 }
 
 // proverHolds is the answer of a prover that proved something of its program.
@@ -276,19 +266,17 @@ const everyInputFacts = `{"declared":[
 func TestEveryInputCountsAddUp(t *testing.T) {
 	const holds = proverHolds
 	const bad = `echo "s/s.c function s_two"; echo "[s_two.array_bounds.1] line 8 array 'table' upper bound in table[at]: FAILURE"; echo "** 1 of 1 failed (1 iterations)"; echo "VERIFICATION FAILED"; exit 10`
-	// The prover's list of the functions that a proof went through (no store keeps it here).
-	const reach = `prev=; for a; do if [ "$prev" = --symex-coverage-report ]; then echo '<method branch-rate="1" line-rate="1 (1/1)" name="s_text">' >"$a"; fi; prev=$a; done` + "\n"
 	duty := "case \"$last\" in *.duties.c) echo '[main.assertion.1] line 9 the duties allow an input: FAILURE'; exit 10;; esac\n"
 	for name, c := range map[string]struct {
 		prover string
 		want   [3]int
 		status string
 	}{
-		"all hold":     {holds, [3]int{3, 0, 3}, statusRan},
-		"one reached":  {reach + holds, [3]int{3, 1, 2}, statusRan},
+		"all hold":     {holds, [3]int{3, 0, 3}, diag.StatusFail},
+		"one reached":  {proverReaches(true, "s_text") + holds, [3]int{3, 1, 2}, diag.StatusFail},
 		"one fails":    {"case \"$last\" in *s_two.every_input.c) " + bad + ";; esac\n" + holds, [3]int{2, 0, 4}, diag.StatusFail},
-		"no answer":    {"case \"$last\" in *every_input.c) echo no; exit 6;; esac\n" + holds, [3]int{0, 0, 6}, statusRan},
-		"empty duties": {"case \"$last\" in *.duties.c) " + holds + "; exit 0;; esac\n" + holds, [3]int{2, 0, 4}, statusRan},
+		"no answer":    {"case \"$last\" in *every_input.c) echo no; exit 6;; esac\n" + holds, [3]int{0, 0, 6}, diag.StatusFail},
+		"empty duties": {"case \"$last\" in *.duties.c) " + holds + "; exit 0;; esac\n" + holds, [3]int{2, 0, 4}, diag.StatusFail},
 	} {
 		t.Run(name, func(t *testing.T) {
 			dir, m := everyInputSlice(t)
@@ -311,8 +299,20 @@ func TestEveryInputCountsAddUp(t *testing.T) {
 			}
 			if fails := slices.ContainsFunc(out.Diags, func(d diag.Diagnostic) bool {
 				return d.RuleID == everyInputRule && d.File == "s.c" && d.Line == 8
-			}); fails != (c.status == diag.StatusFail) {
+			}); fails != (name == "one fails") {
 				t.Errorf("findings: %+v", out.Diags)
+			}
+			// Each function without a proof is a finding, once (CP 9.13m).
+			for _, g := range f.Gaps {
+				n := 0
+				for _, d := range out.Diags {
+					if strings.Contains(d.Message, g.Function+" ") {
+						n++
+					}
+				}
+				if want := map[bool]int{true: 1}[g.Proved == diag.ProvedNothing]; n != want {
+					t.Errorf("%s has %d findings, want %d", g.Function, n, want)
+				}
 			}
 			// A duty is listed where something is proved under it.
 			if listed := slices.Contains(f.Duties, diag.CallerDuty{Function: "s_two", File: "s.c", Line: 7, Condition: "at < S_COUNT"}); listed != (c.want[0] == 3) || len(f.Duties) > 1 {
@@ -351,35 +351,19 @@ func TestEveryInputCountsAddUp(t *testing.T) {
 	}
 }
 
-// TestCoverageCrash (CP 9.13l): when the prover ends in the middle of its
-// coverage report, the proof runs again without the report and says what it says.
-func TestCoverageCrash(t *testing.T) {
-	const crash = `case "$*" in *--symex-coverage-report*) echo "File: ../src/goto-symex/symex_coverage.cpp:148 function: build_successor_map" >&2; exit 134;; esac` + "\n"
-	const wrong = `echo "s/test_s.c function main"; echo "[main.assertion.1] line 4 claim: FAILURE"; echo "** 1 of 1 failed (1 iterations)"; echo "VERIFICATION FAILED"; exit 10`
-	for name, c := range map[string]struct{ prover, status string }{
-		"holds": {crash + proverHolds, statusRan},
-		"fails": {crash + `case "$last" in *every_input.c) ` + proverHolds + "; exit 0;; esac\n" + wrong, diag.StatusFail},
-	} {
-		dir, m := everyInputSlice(t)
-		everyInputTools(t, "cat <<'J'\n"+fmt.Sprintf(everyInputFacts, dir)+"\nJ", c.prover)
-		out := (&CBMCVerifier{}).Verify(context.Background(), dir, m)
-		if out.Gate.Status != c.status || out.Gate.Functions == nil || out.Gate.Functions.TestValues != 0 || (len(out.Diags) > 0) != (c.status == diag.StatusFail) {
-			t.Errorf("%s: %s (%s) %+v %+v", name, out.Gate.Status, out.Gate.Summary, out.Gate.Functions, out.Diags)
-		}
-	}
-}
-
 // TestNoHarnessNeedsAProof (CP 9.13l): a concurrent hosted slice without a
 // harness has only the programs that L5 makes; where none of them proves
 // anything, the gate says skipped and not pass.
 func TestNoHarnessNeedsAProof(t *testing.T) {
 	const open = "case \"$last\" in *every_input.c) echo no; exit 6;; esac\n"
-	for name, c := range map[string]struct{ prover, status, summary string }{
-		"something": {proverHolds, diag.StatusPass, "no formal_harnesses; 2 of 6"},
-		"nothing":   {open + proverHolds, diag.StatusSkipped, noHarnessSkip},
+	for name, c := range map[string]struct{ tier, prover, status, summary string }{
+		"something":         {"c99_strict", proverHolds, diag.StatusPass, "no formal_harnesses; 2 of 6"},
+		"nothing":           {"c99_strict", open + proverHolds, diag.StatusSkipped, noHarnessSkip},
+		"something, Tier 0": {"portable", proverHolds, diag.StatusFail, "no proof reaches an exported function"},
+		"nothing, Tier 0":   {"portable", open + proverHolds, diag.StatusFail, "no proof reaches an exported function"},
 	} {
 		dir, m := everyInputSlice(t)
-		m.Env, m.Concurrency = "hosted", "concurrent"
+		m.Env, m.Concurrency, m.Compliance = "hosted", "concurrent", c.tier
 		everyInputTools(t, "cat <<'J'\n"+fmt.Sprintf(everyInputFacts, dir)+"\nJ", c.prover)
 		out := proofPlan(m).concluded(proofGate, func() gateOutput { return (&CBMCVerifier{}).Verify(context.Background(), dir, m) })
 		if out.Gate.Status != c.status || !strings.HasPrefix(out.Gate.Summary, c.summary) || out.Gate.Functions == nil || out.Gate.Functions.Exported != 6 {
@@ -451,8 +435,67 @@ func TestEveryInputLeavesTheCheckItsTime(t *testing.T) {
 	if f := out.Gate.Functions; f == nil || f.EveryInput != 0 || f.NotAtAll != 6 || !strings.Contains(f.Gaps[0].Why, noTimeLeft) {
 		t.Errorf("%+v", f)
 	}
-	if out.Gate.Status == diag.StatusFail || !interrupted.Load() {
-		t.Errorf("status %s, kept %v: want no failure and nothing kept", out.Gate.Status, !interrupted.Load())
+	timeless := slices.DeleteFunc(slices.Clone(out.Diags), func(d diag.Diagnostic) bool {
+		return d.RuleID != unreachedRule || !strings.Contains(d.Message, noTimeLeft)
+	})
+	if out.Gate.Status != diag.StatusFail || len(timeless) == 0 || !interrupted.Load() {
+		t.Errorf("status %s, kept %v: want a failure that names the time, and nothing kept: %+v", out.Gate.Status, !interrupted.Load(), out.Diags)
+	}
+}
+
+// TestReachLeavesTheCheckItsTime (CP 9.13m): the same for the question what an
+// input reaches. The proofs hold at once, and only that question is cut short.
+func TestReachLeavesTheCheckItsTime(t *testing.T) {
+	const slow = `case "$*" in *every-input*--show-properties*) ;; *every-input*--property*) exec sleep 9;; esac` + "\n"
+	dir, m := everyInputSlice(t)
+	processStart = time.Now().Add(everyInputReserve + 3*time.Second - envcfg.SandboxTimeout())
+	everyInputTools(t, "cat <<'J'\n"+fmt.Sprintf(everyInputFacts, dir)+"\nJ", slow+proverReaches(true, "s_one")+proverHolds)
+	ctx, interrupted := trackCacheInterruption(context.Background())
+	out := (&CBMCVerifier{}).Verify(ctx, dir, m)
+	asked := slices.ContainsFunc(out.Gate.Functions.Gaps, func(g diag.FunctionGap) bool {
+		return strings.Contains(g.Why, "whether an input comes back from it is open") && strings.Contains(g.Why, noTimeLeft)
+	})
+	if !asked || !interrupted.Load() {
+		t.Errorf("asked %v, kept %v: want a question without time, and nothing kept: %+v", asked, !interrupted.Load(), out.Gate.Functions.Gaps)
+	}
+}
+
+// TestDutiesLeaveTheCheckItsTime (CP 9.13m): and for the question whether the
+// duties of a function allow any input.
+func TestDutiesLeaveTheCheckItsTime(t *testing.T) {
+	const slow = `case "$last" in *.duties.c) exec sleep 9;; esac` + "\n"
+	dir, m := everyInputSlice(t)
+	processStart = time.Now().Add(everyInputReserve + 3*time.Second - envcfg.SandboxTimeout())
+	everyInputTools(t, "cat <<'J'\n"+fmt.Sprintf(everyInputFacts, dir)+"\nJ", slow+proverReaches(true, "s_one")+proverHolds)
+	ctx, interrupted := trackCacheInterruption(context.Background())
+	out := (&CBMCVerifier{}).Verify(ctx, dir, m)
+	asked := slices.ContainsFunc(out.Gate.Functions.Gaps, func(g diag.FunctionGap) bool {
+		return strings.Contains(g.Why, "about its duties") && strings.Contains(g.Why, noTimeLeft)
+	})
+	if !asked || !interrupted.Load() {
+		t.Errorf("asked %v, kept %v: want a question without time, and nothing kept: %+v", asked, !interrupted.Load(), out.Gate.Functions.Gaps)
+	}
+}
+
+// TestOnlyChanceIsNotKept (CP 9.13m): the share of the memory is part of the key, so
+// a function that needs more is a result to keep. A prover that the kernel ended,
+// because of what ran beside it, is not.
+func TestOnlyChanceIsNotKept(t *testing.T) {
+	for _, c := range []struct {
+		does, why string
+		kept      bool
+	}{
+		{"echo 'Out of memory' >&2; exit 6", overItsShare, true},
+		{"kill -9 $$", "the prover ran out of memory", false},
+	} {
+		dir, m := everyInputSlice(t)
+		everyInputTools(t, "cat <<'J'\n"+fmt.Sprintf(everyInputFacts, dir)+"\nJ", `case "$last $*" in *.duties.c\ *) ;; *every-input*) `+c.does+`;; esac`+"\n"+proverReaches(true, "s_one")+proverHolds)
+		ctx, interrupted := trackCacheInterruption(context.Background())
+		out := (&CBMCVerifier{}).Verify(ctx, dir, m)
+		said := slices.ContainsFunc(out.Gate.Functions.Gaps, func(g diag.FunctionGap) bool { return strings.Contains(g.Why, c.why) })
+		if !said || interrupted.Load() == c.kept {
+			t.Errorf("%s: said %v, kept %v: %+v", c.does, said, !interrupted.Load(), out.Gate.Functions.Gaps)
+		}
 	}
 }
 

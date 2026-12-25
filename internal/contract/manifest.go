@@ -398,8 +398,10 @@ type Manifest struct {
 	ExecOracle         *ExecOracle `json:"exec_oracle,omitempty"`
 	CBMCUnwind         int         `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string      `json:"unverified_boundary"`
-	MaxRetries         int         `json:"max_retries"`
-	MaxAmendments      int         `json:"max_amendments"`
+	// CP 9.13m: the exported functions that no proof can reach.
+	ProofGaps     []ProofGap `json:"proof_gaps,omitempty"`
+	MaxRetries    int        `json:"max_retries"`
+	MaxAmendments int        `json:"max_amendments"`
 	// CP 7.19: the L4-spill workload or fault backend (schema v2 only).
 	Spill        *SpillConfig  `json:"spill,omitempty"`
 	ResolvedDeps []ResolvedDep `json:"-"`
@@ -913,6 +915,9 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
+	if err := m.validateProofGaps(); err != nil {
+		return err
+	}
 	if err := m.validateLimits(); err != nil {
 		return err
 	}
@@ -1214,6 +1219,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error
 	}
 	if strings.TrimSpace(m.UnverifiedBoundary) == "" {
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
+	}
+	if err := m.validateProofGaps(); err != nil {
+		return err
 	}
 	if err := m.validateLimits(); err != nil {
 		return err

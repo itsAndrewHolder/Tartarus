@@ -532,6 +532,14 @@ var negativeFixtures = []struct {
 	{"153_c11_atomic_more", "L1-tartarus-lint", "T-L1-CONCURRENT-LOCK"},
 	{"154_pragma_operator", "L1-no-suppress", "T-L1-SUPPRESSION"},
 	{"155_harness_text", "L1-cppcheck-misra", "T-MISRA-15.1"},
+	// CP 9.13m: a function outside every proof, and proofs that say nothing.
+	{"156_unreached_export", "L5-cbmc", "T-L5-UNREACHED"},
+	{"157_empty_harness", "L5-cbmc", "T-L5-EMPTY-PROOF"},
+	{"158_false_assumption", "L5-cbmc", "T-L5-EMPTY-PROOF"},
+	{"159_call_against_assumption", "L5-cbmc", "T-L5-UNREACHED"},
+	{"160_pasted_pragma", "L1-tartarus-lint", "T-L1-SUPPRESSION"},
+	{"161_silent_harness", "L5-cbmc", "T-L5-EMPTY-PROOF"},
+	{"162_harness_ends_with_one", "L5-cbmc", "T-L5-EMPTY-PROOF"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 
@@ -1675,6 +1683,7 @@ int main(void)
     t_assert(t_wrap_sub_u32(sum, b) == a);
     t_assert(t_rotr_u32(t_rotl_u32(a, n), n) == a);
     t_assert(t_wrap_mul_u32(a, (t_u32)1U) == a);
+    t_assert(wraptest_step(a, b, n) == t_rotl_u32(sum, n));
     return 0;
 }
 `,

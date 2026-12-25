@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "low",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 161_silent_harness (CP 9.13m): the proof harness calls the function and says nothing about its answer, and nothing in the function can fail, so the only property that holds is one of the runtime.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "low.h",
+  "sources": [
+    "low.c"
+  ],
+  "tests": [
+    "test_low.c"
+  ],
+  "formal_harnesses": [
+    "formal_low.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

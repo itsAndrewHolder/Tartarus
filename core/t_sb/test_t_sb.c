@@ -192,6 +192,16 @@ static void test_str_bounds(void)
     status_is("t_neg", t_sb_append_i32_dec(&sb, -1234), 0U);
     status_is("t_v64", t_sb_append_u64_dec(&sb, u64_of(0U, 7U)), 1U);
 }
+/* CP 9.13m: a 64-bit decimal that fits; until now only refusals ran. */
+static void test_u64_text(void)
+{
+    char buf[24];
+    t_sb_t sb;
+
+    status_is("v_in", t_sb_init_fixed(&sb, buf, 24U), 0U);
+    status_is("v_dec", t_sb_append_u64_dec(&sb, u64_of(1U, 7U)), 0U);
+    text_is("v_txt", buf, t_sb_len(&sb), "4294967303");
+}
 static void test_copy_out(void)
 {
     char buf[8];
@@ -365,6 +375,7 @@ int main(void)
     test_fixed_basics();
     test_sticky();
     test_str_bounds();
+    test_u64_text();
     test_copy_out();
     test_overlap();
     test_paged();

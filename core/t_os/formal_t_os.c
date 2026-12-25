@@ -3,10 +3,10 @@
 
 /*
  * CBMC proof for t_os (CP 7.12). L5 proves it once per backend variant
- * (posix, uart, none). In the posix variant the C library calls are CBMC's
- * library models or bodiless, so the OS answers nondeterministically: the
- * proof holds for every result the OS can give, which makes it the stub
- * backend the card asks for. Over PROOF_STEPS symbolic operations (open
+ * (posix, uart, none). In the posix variant the C library calls meet the
+ * model OS (include/tartarus_cbmc_os.c), which refuses or answers with any
+ * result that the call can have, so the proof holds for each of them. Over
+ * PROOF_STEPS symbolic operations (open
  * with symbolic flags and path bytes, temp_open, read, write, close, on a
  * handle opened earlier, a handle closed earlier, a standard handle or an
  * arbitrary value) an independent model of the open handles checks:
@@ -17,8 +17,8 @@
  *     write of one not opened for writing are ERR_MODE; the standard
  *     handles cannot be closed;
  *   - the buffer is respected: *done <= n always and 0 unless OK, the
- *     backend only touches buf[0 .. n-1] (bounds and pointer checks), and
- *     two handles the model holds open are different;
+ *     backend only touches buf[0 .. n-1] (the bytes after them keep their
+ *     value), and two handles the model holds open are different;
  *   - argument checks: open with a flag set the model calls invalid, or a
  *     path with a NUL byte, is ERR_ARG and opens nothing;
  *   - halt: with a state it is never ERR_ARG, and no path continues past
@@ -27,14 +27,15 @@
  *   - signals (CP 7.15): the signal calls refuse bad arguments on every
  *     backend and answer only OK or ERR_IO on posix, and t_os_flag_take
  *     reports each set exactly once with the handler body's store of 1
- *     interleaved in any order (prove_flag_take), and t_os_pipe gives two
- *     distinct handles with the right modes (prove_pipe).
+ *     interleaved in any order (prove_flag_take). Not shown: that a watch
+ *     that fails leaves the earlier action of the signal in place.
  */
 
 /*
  * Sockets (CP 7.17): prove_addr proves the address pack and unpack round
- * trip both ways with no overflow, and prove_sockets the socket and poll
- * invariants over any OS answer (above each function).
+ * trip both ways with no overflow. Pipes, the socket calls and poll are in
+ * formal_t_os_calls.c and formal_t_os_poll.c, with a stand-in for the kernel
+ * (CP 9.13m).
  */
 
 /* Symbolic operations and the handles the model tracks. */
@@ -152,28 +153,28 @@ static void step_temp(void)
     }
 }
 
-/* One read or write of up to 4 bytes. */
+/* One read or write of up to 4 bytes; the bytes after them stay. */
 static void step_io(t_bool is_write)
 {
-    t_u8 b[4];
+    t_u8 b[5] = { 0 };
     t_u32 idx = 0U;
     t_u32 n = t_nondet_u32() & 7U;
     t_u32 done = 99U;
     t_u32 need = (is_write == T_TRUE) ? 2U : 1U;
+    t_u32 k;
     t_os_fd_t fd = pick_handle(&idx);
     t_os_status_t st;
 
     t_assume((n <= 4U) ? T_TRUE : T_FALSE);
-    b[0] = 0U;
-    b[1] = 0U;
-    b[2] = 0U;
-    b[3] = 0U;
     if (is_write == T_TRUE) {
         st = t_os_write(&g_os, fd, b, n, &done);
     } else {
         st = t_os_read(&g_os, fd, b, n, &done);
     }
     t_assert(((done <= n) && ((st == T_OS_OK) || (done == 0U))) ? T_TRUE : T_FALSE);
+    for (k = 0U; k < 5U; ++k) {
+        t_assert(((k < n) || (b[k] == 0U)) ? T_TRUE : T_FALSE);
+    }
     if (idx < (t_u32)PROOF_HANDLES) {
         if (g_open[idx] == T_FALSE) {
             t_assert((st == T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
@@ -241,7 +242,13 @@ static void prove_clocks(void)
     t_os_status_t st;
     t_os_backend_t kind = t_os_backend();
 
-    st = (t_nondet_bool() == T_TRUE) ? t_os_clock_mono(&out) : t_os_clock_real(&out);
+    t_assert((t_os_clock_mono(NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_clock_real(NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    if (t_nondet_bool() == T_TRUE) {
+        st = t_os_clock_mono(&out);
+    } else {
+        st = t_os_clock_real(&out);
+    }
     t_assert(((st == T_OS_OK) || (t_u64_eq(out, initial) == T_TRUE)) ? T_TRUE : T_FALSE);
     if (kind == T_OS_BACKEND_UART) {
         t_assert((t_os_clock_unit() == T_OS_UNIT_TICKS) ? T_TRUE : T_FALSE);
@@ -254,8 +261,9 @@ static void prove_clocks(void)
     }
 }
 
-/* A modeled wait may wake, time out or be refused. Outputs remain bounded
- * even when the kernel outcome is arbitrary. */
+/* A wait and a sleep of 1000 ns: the wait may wake, time out or be refused.
+ * Outputs remain bounded even when the kernel outcome is arbitrary. Other
+ * times, and the time that reaches the kernel, are left to the tests. */
 static void prove_wait_notify(void)
 {
     volatile t_u32 word = t_nondet_u32();
@@ -268,7 +276,7 @@ static void prove_wait_notify(void)
     t_os_status_t notify_st = t_os_notify(&word, count, &n);
     t_os_status_t sleep_st = t_os_sleep(duration);
 
-    t_assert(((wait_st == T_OS_OK) == (woken == T_TRUE)) ? T_TRUE : T_FALSE);
+    t_assert((woken == ((wait_st == T_OS_OK) ? T_TRUE : T_FALSE)) ? T_TRUE : T_FALSE);
     t_assert(((notify_st == T_OS_OK) ? (n <= count) : (n == 0U)) ? T_TRUE : T_FALSE);
     t_assert(((notify_st == T_OS_ERR_RANGE) == (count > (t_u32)0x7FFFFFFFUL)) ? T_TRUE : T_FALSE);
     if (kind != T_OS_BACKEND_POSIX) {
@@ -304,10 +312,11 @@ static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
     }
 }
 
-/* Signal calls (CP 7.15) refuse what is not a t_os_signal_t value (PIPE
- * cannot be watched) and a NULL flag before any backend runs; otherwise
- * posix answers OK or ERR_IO and uart and none are UNSUPPORTED. The
- * generated tables and rt_sigaction answer nondeterministically. */
+/* A halt without a state comes back. Signal calls (CP 7.15) refuse what is
+ * not a t_os_signal_t value (PIPE cannot be watched) and a NULL flag before
+ * any backend runs; otherwise posix answers OK or ERR_IO and uart and none are
+ * UNSUPPORTED. The generated tables and rt_sigaction answer
+ * nondeterministically. */
 static void prove_signal_calls(void)
 {
     volatile t_u32 word = 0U;
@@ -319,6 +328,7 @@ static void prove_signal_calls(void)
     t_bool bad;
     t_os_status_t st;
 
+    t_assert((t_os_halt(NULL, 0U) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
     raw_store((t_u8 *)&sig, (t_u32)sizeof(sig), raw & 15U);
     if (op == 0U) {
         bad = (((raw & 15U) >= 6U) || (with_flag == T_FALSE)) ? T_TRUE : T_FALSE;
@@ -373,45 +383,6 @@ static void prove_flag_take(void)
             pending = T_FALSE;
         }
     }
-}
-
-/* t_os_pipe (CP 7.15) on a state of its own: on OK two different handles
- * past the standard ones whose modes hold (the read end cannot be written,
- * the write end cannot be read) and that each close once; otherwise the
- * outputs are unchanged. uart and none are UNSUPPORTED; bad arguments are
- * refused first. */
-static void prove_pipe(void)
-{
-    t_os_t p;
-    t_u8 b[1];
-    t_u32 done = 0U;
-    t_os_fd_t rd = 7U;
-    t_os_fd_t wr = 7U;
-    t_os_status_t st;
-
-    b[0] = 0U;
-    t_assert((t_os_init(&p) == T_OS_OK) ? T_TRUE : T_FALSE);
-    t_assert((t_os_pipe(&p, &rd, &rd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
-    t_assert((t_os_pipe(NULL, &rd, &wr) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
-    st = t_os_pipe(&p, &rd, &wr);
-    if (t_os_backend() != T_OS_BACKEND_POSIX) {
-        t_assert((st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
-    } else {
-        t_assert(((st == T_OS_OK) || (st == T_OS_ERR_IO)) ? T_TRUE : T_FALSE);
-    }
-    if (st == T_OS_OK) {
-        t_assert(((rd != wr) && (rd > (t_u32)T_OS_STDERR) && (wr > (t_u32)T_OS_STDERR)) ? T_TRUE
-                                                                                   : T_FALSE);
-        t_assert((t_os_write(&p, rd, b, 1U, &done) == T_OS_ERR_MODE) ? T_TRUE : T_FALSE);
-        t_assert((t_os_read(&p, wr, b, 1U, &done) == T_OS_ERR_MODE) ? T_TRUE : T_FALSE);
-        t_assert((t_os_close(&p, rd) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
-        t_assert((t_os_close(&p, wr) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
-        t_assert((t_os_close(&p, rd) == T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
-    } else {
-        t_assert(((rd == 7U) && (wr == 7U)) ? T_TRUE : T_FALSE);
-    }
-    /* Balanced (CP 8.21a): both ends are closed. */
-    t_assert((t_os_fini(&p) == T_OS_OK) ? T_TRUE : T_FALSE);
 }
 
 /* FP environment calls (CP 7.16) refuse a mode above T_OS_FP_ZERO, a flag
@@ -481,14 +452,43 @@ static t_u16 nondet_u16(void)
     return (t_u16)(t_nondet_u32() & 0xFFFFU);
 }
 
-/* Addresses (CP 7.17): every IPv4 or IPv6 address and port packs into at
- * most a t_os_sockaddr_t (16 or 28 bytes) and unpacks to itself; any
+/* The record k names the address and port given: the 4 bytes of quad, or the
+ * 8 words of w in network order; every byte beside them is 0. */
+static void check_record(const t_os_sockaddr_t *k, const t_u16 *w, const t_u8 *quad, t_u16 port)
+{
+    const t_u32 from = (w == NULL) ? 0U : 4U;
+    const t_u32 n = (w == NULL) ? 4U : 16U;
+    t_u32 i;
+
+    t_assert((k->family == ((w == NULL) ? 2U : 10U)) ? T_TRUE : T_FALSE);
+    t_assert((((t_u32)k->port[0] * 256U) + (t_u32)k->port[1]) == (t_u32)port);
+    for (i = 0U; i < 24U; ++i) {
+        t_u32 want = 0U;
+
+        if ((i >= from) && (i < (from + n))) {
+            const t_u32 at = i - from;
+
+            if (w == NULL) {
+                want = (t_u32)quad[at];
+            } else if ((at & 1U) == 0U) {
+                want = (t_u32)w[at / 2U] / 256U;
+            } else {
+                want = (t_u32)w[at / 2U] % 256U;
+            }
+        }
+        t_assert(((t_u32)k->rest[i] == want) ? T_TRUE : T_FALSE);
+    }
+}
+
+/* Addresses (CP 7.17): every IPv4 or IPv6 address and port packs into the
+ * record that check_record names (16 or 28 bytes) and unpacks to itself; any
  * record of any length either is refused or unpacks to an address that
  * packs back to the same family, port and address bytes in no more bytes;
  * a refused record leaves the address untouched. */
 static void prove_addr(void)
 {
     t_u16 w[8];
+    t_u8 quad[4];
     t_os_addr_t a;
     t_os_addr_t b;
     t_os_sockaddr_t k;
@@ -505,12 +505,22 @@ static void prove_addr(void)
         }
         t_assert((t_os_addr_v6(w, port, &a) == T_OS_OK) ? T_TRUE : T_FALSE);
     } else {
-        t_assert((t_os_addr_v4(nondet_u8(), nondet_u8(), nondet_u8(), nondet_u8(), port, &a) ==
-                  T_OS_OK)
+        for (i = 0U; i < 4U; ++i) {
+            quad[i] = nondet_u8();
+        }
+        t_assert((t_os_addr_v4(quad[0], quad[1], quad[2], quad[3], port, &a) == T_OS_OK)
                      ? T_TRUE
                      : T_FALSE);
     }
+    t_assert(((a.family == ((v6 == T_TRUE) ? T_OS_INET6 : T_OS_INET4)) && (a.port == port))
+                 ? T_TRUE
+                 : T_FALSE);
     t_assert((t_os_addr_pack(&a, &k, &len) == T_OS_OK) ? T_TRUE : T_FALSE);
+    if (v6 == T_TRUE) {
+        check_record(&k, w, NULL, port);
+    } else {
+        check_record(&k, NULL, quad, port);
+    }
     t_assert((len == ((v6 == T_TRUE) ? 28U : 16U)) ? T_TRUE : T_FALSE);
     t_assert((len <= (t_u32)sizeof(t_os_sockaddr_t)) ? T_TRUE : T_FALSE);
     t_assert((t_os_addr_unpack(&k, len, &b) == T_OS_OK) ? T_TRUE : T_FALSE);
@@ -543,117 +553,6 @@ static void prove_addr(void)
             t_assert((b.ip[i] == a.ip[i]) ? T_TRUE : T_FALSE);
         }
     }
-}
-
-/* Sockets and poll (CP 7.17) with the OS answering anything: a socket
- * handle is a new handle, never a standard one; the calls refuse a handle
- * that is no socket and, once it is closed, a closed one; counts never
- * exceed the request and are 0 unless OK; accept takes a slot only on OK;
- * poll counts only entries with events found, and on failure leaves every
- * revents 0; uart and none refuse with UNSUPPORTED. */
-static void prove_sockets(void)
-{
-    t_os_t s;
-    t_os_fd_t fd = 0U;
-    t_os_fd_t c = 0U;
-    t_os_addr_t a;
-    t_os_pollfd_t p[2];
-    t_u8 b[2];
-    t_u32 done = 9U;
-    t_u32 ready = 9U;
-    t_u32 i;
-    t_os_status_t code = T_OS_ERR_BROKEN_PIPE;
-    t_os_status_t st;
-    t_os_backend_t kind = t_os_backend();
-
-    b[0] = nondet_u8();
-    b[1] = nondet_u8();
-    t_assert((t_os_init(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
-    t_assert((t_os_addr_v4(127U, 0U, 0U, 1U, nondet_u16(), &a) == T_OS_OK) ? T_TRUE : T_FALSE);
-    t_assert((t_os_sock_bind(&s, T_OS_STDOUT, &a) == T_OS_ERR_MODE) ? T_TRUE : T_FALSE);
-    st = t_os_sock_open(&s, (t_nondet_u32() == 0U) ? T_OS_INET4 : T_OS_INET6,
-                        (t_nondet_u32() == 0U) ? T_OS_TCP : T_OS_UDP, &fd);
-    if (kind != T_OS_BACKEND_POSIX) {
-        t_assert((st == T_OS_UNSUPPORTED) ? T_TRUE : T_FALSE);
-        fd = (t_os_fd_t)T_OS_STDOUT;
-    } else if (st == T_OS_OK) {
-        t_assert((fd > (t_u32)T_OS_STDERR) ? T_TRUE : T_FALSE);
-        (void)t_os_sock_bind(&s, fd, &a);
-        st = t_os_sock_send(&s, fd, b, 2U, (t_nondet_u32() == 0U) ? &a : NULL, &done);
-        t_assert(((done <= 2U) && ((st == T_OS_OK) || (done == 0U))) ? T_TRUE : T_FALSE);
-        st = t_os_sock_recv(&s, fd, b, 2U, &a, &done);
-        t_assert(((done <= 2U) && ((st == T_OS_OK) || (done == 0U))) ? T_TRUE : T_FALSE);
-        st = t_os_sock_accept(&s, fd, &c, &a);
-        t_assert(((st != T_OS_OK) || ((c > (t_u32)T_OS_STDERR) && (c != fd))) ? T_TRUE : T_FALSE);
-        if (st == T_OS_OK) {
-            t_assert((t_os_close(&s, c) != T_OS_ERR_BADF) ? T_TRUE : T_FALSE);
-        }
-        st = t_os_sock_error(&s, fd, &code);
-        t_assert(((st == T_OS_OK) || (code == T_OS_ERR_BROKEN_PIPE)) ? T_TRUE : T_FALSE);
-    } else {
-        fd = (t_os_fd_t)T_OS_STDOUT;
-    }
-    p[0].fd = fd;
-    p[0].events = (t_u32)T_OS_POLL_IN;
-    p[0].revents = 9U;
-    p[1].fd = (t_os_fd_t)T_OS_STDOUT;
-    p[1].events = t_nondet_u32() & 3U;
-    p[1].revents = 9U;
-    st = t_os_poll(&s, p, 2U, t_u64_from_u32(t_nondet_u32()), &ready);
-    if (st == T_OS_OK) {
-        t_assert((ready <= 2U) ? T_TRUE : T_FALSE);
-        for (i = 0U; i < 2U; ++i) {
-            t_assert((p[i].revents <= 15U) ? T_TRUE : T_FALSE);
-        }
-    } else {
-        t_assert(((ready == 0U) && (p[0].revents == 0U) && (p[1].revents == 0U)) ? T_TRUE
-                                                                               : T_FALSE);
-        t_assert(((kind == T_OS_BACKEND_POSIX) || (st == T_OS_UNSUPPORTED)) ? T_TRUE : T_FALSE);
-        t_assert(((kind != T_OS_BACKEND_POSIX) || (st == T_OS_INTR) || (st == T_OS_ERR_IO))
-                     ? T_TRUE : T_FALSE);
-    }
-    if (fd > (t_u32)T_OS_STDERR) {
-        (void)t_os_close(&s, fd);
-        t_assert((t_os_sock_shutdown(&s, fd, T_OS_SHUT_RDWR) == T_OS_ERR_BADF) ? T_TRUE
-                                                                             : T_FALSE);
-    }
-    /* Balanced (CP 8.21a): every handle this state opened is closed. */
-    t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
-}
-
-/*
- * t_os_poll takes any n over a set of T_OS_POLL_MAX entries (CP 9.13j): a
- * larger n is ERR_ARG and leaves the set as it was; on every other failure
- * each of the n revents is 0, and the entries past n never change. k is any
- * entry.
- */
-static void prove_poll_any_n(void)
-{
-    t_os_t s;
-    t_os_pollfd_t set[T_OS_POLL_MAX];
-    t_u32 n = t_nondet_u32();
-    t_u32 k = t_nondet_u32() & ((t_u32)T_OS_POLL_MAX - 1U);
-    t_u32 ready = 9U;
-    t_u32 i;
-    t_os_status_t st;
-
-    t_assert((t_os_init(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
-    for (i = 0U; i < (t_u32)T_OS_POLL_MAX; ++i) {
-        set[i].fd = (t_os_fd_t)T_OS_STDOUT;
-        set[i].events = (t_u32)T_OS_POLL_OUT;
-        set[i].revents = 99U;
-    }
-    set[k].events = t_nondet_u32();
-    st = t_os_poll(&s, set, n, t_u64_from_u32(0U), &ready);
-    if (n > (t_u32)T_OS_POLL_MAX) {
-        t_assert(((st == T_OS_ERR_ARG) && (set[k].revents == 99U)) ? T_TRUE : T_FALSE);
-    } else if (k >= n) {
-        t_assert((set[k].revents == 99U) ? T_TRUE : T_FALSE);
-    } else {
-        t_assert(((st == T_OS_OK) ? (set[k].revents <= 15U) : (set[k].revents == 0U)) ? T_TRUE
-                                                                                     : T_FALSE);
-    }
-    t_assert(((st == T_OS_OK) ? (ready <= n) : (ready == 0U)) ? T_TRUE : T_FALSE);
 }
 
 /*
@@ -711,13 +610,10 @@ int main(void)
     t_u32 step;
 
     prove_addr();
-    prove_sockets();
-    prove_poll_any_n();
     prove_clocks();
     prove_wait_notify();
     prove_signal_calls();
     prove_flag_take();
-    prove_pipe();
     prove_fp_calls();
     prove_fini();
     t_assert((t_os_init(&g_os) == T_OS_OK) ? T_TRUE : T_FALSE);

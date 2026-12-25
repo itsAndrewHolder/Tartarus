@@ -16,7 +16,15 @@
   "tests": [
     "test_asm_ok.c"
   ],
-  "unverified_boundary": "Test fixture boundary",
+  "unverified_boundary": "The body of t_asm_add32 is assembly: test_asm_ok.c shows what it adds, no proof does",
+  "proof_gaps": [
+    {
+      "function": "t_asm_add32",
+      "unseen": "assembly",
+      "covered_by": "test_asm_ok.c",
+      "why": "its body is x86-64 assembly, which the prover replaces by any result"
+    }
+  ],
   "max_retries": 10,
   "max_amendments": 3
 }

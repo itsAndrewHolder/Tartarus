@@ -72,7 +72,7 @@ static void prove_reserve_full_and_once(void)
     t_u32 expect;
     t_u32 idx = 0U;
     t_u32 handle = 0U;
-    t_u32 gen_before;
+    t_u32 gen_before = 0U;
 
     cfg.classes[0].ceiling = (t_u32)T_THREADS_MAX;
     cfg.classes[1].ceiling = 0U;
@@ -98,10 +98,10 @@ static void prove_reserve_full_and_once(void)
         if ((i < n) && (expect == (t_u32)T_THREADS_MAX) &&
             (stv == (t_u32)T_THREADS_PARKED)) {
             expect = i;
+            gen_before = pool.slots[i].generation;
         }
     }
 
-    gen_before = (expect < n) ? pool.slots[expect].generation : 0U;
     st = t_threads_reserve(&pool, &ok_task, NULL, &idx, &handle);
     if (expect == (t_u32)T_THREADS_MAX) {
         /* FULL iff no slot < count is PARKED. */
@@ -135,21 +135,16 @@ static void prove_consume_reuse_and_generation(void)
     t_threads_slot_t slot;
     t_u32 gen = t_nondet_u32() & 4095U;
     t_u32 next_exp = (gen == 4095U) ? 0U : (gen + 1U);
-    t_u32 dist = t_nondet_u32() & 4095U;
     t_u32 stv = formal_pick_state(t_nondet_u32());
-    t_u32 req_gen = (t_nondet_u8() == 0U) ? gen : (gen ^ 1U);
+    t_u32 req_gen = t_nondet_u32() & 4095U;
     t_threads_status_t st;
     t_bool ok;
     t_u32 idx = 0U;
     t_u32 h1 = 0U;
     t_u32 h2 = 0U;
 
-    if (dist == 0U) {
-        dist = 1U;
-    }
-    /* Exact step (+1 mod 4096) implies no repeat within 4095 reuses. */
+    /* A step of one modulo 4096: no generation comes again within 4095 reuses. */
     t_assert((t_threads_next(gen) == next_exp) ? T_TRUE : T_FALSE);
-    t_assert((((gen + dist) & 4095U) != gen) ? T_TRUE : T_FALSE);
 
     /* Consume succeeds iff DONE and matching generation; then clears joining -> PARKED. */
     slot.bytes = 4096U;
@@ -171,7 +166,8 @@ static void prove_consume_reuse_and_generation(void)
     }
     t_assert((slot.generation == gen) ? T_TRUE : T_FALSE);
 
-    /* Concrete 1-slot lifecycle: reserve -> FULL while ASSIGNED/DONE -> consume -> reserve new handle. */
+    /* Concrete 1-slot lifecycle: reserve -> FULL while ASSIGNED/DONE -> consume ->
+     * reserve new handle. */
     cfg.classes[0].ceiling = 1U;
     cfg.classes[1].ceiling = 0U;
     cfg.classes[2].ceiling = 0U;

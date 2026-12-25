@@ -275,6 +275,24 @@ func withoutSlotEnv(env []string) []string {
 	return out
 }
 
+// acquireTwoSlots takes a second share of the computer for the one check that
+// needs it, and returns the environment for that check: twice the CPUs and the
+// memory, and no slot of its own. A run that has a single slot leaves the check as
+// every other one. Only one test may call it: two that hold a slot each would wait
+// for each other.
+func acquireTwoSlots(t *testing.T) ([]string, func()) {
+	t.Helper()
+	if e2eRun.slots == "" || e2eRun.perProc || e2eRun.n < 2 {
+		return os.Environ(), func() {}
+	}
+	first := acquireSlot(t)
+	second := acquireSlot(t)
+	size := envcfg.SandboxResources()
+	return append(withoutSlotEnv(os.Environ()),
+		fmt.Sprintf("%s=%d", envcfg.SandboxCPUsEnv, 2*size.CPUs),
+		fmt.Sprintf("%s=%dm", envcfg.SandboxMemoryEnv, 2*size.MemoryBytes>>20)), func() { second(); first() }
+}
+
 // acquireProcessSlot is for a tartarus process run outside the wrapper, or an
 // in-process internal/docker call: it takes a slot only in the CP 7.19b
 // process mode; at container start (the default) internal/docker takes it,

@@ -3,6 +3,7 @@
 
 #include "clang/Basic/SourceManager.h"
 #include "clang/Lex/PPCallbacks.h"
+#include "clang/Lex/Pragma.h"
 #include "clang/Lex/Preprocessor.h"
 
 #include "json_out.h"
@@ -50,6 +51,10 @@ public:
                       const clang::MacroDefinition &MD,
                       clang::SourceRange Range,
                       const clang::MacroArgs *Args) override;
+
+    // CP 9.13m: a pragma that silences a compiler and does not show in the text.
+    void PragmaDirective(clang::SourceLocation Loc,
+                         clang::PragmaIntroducerKind Introducer) override;
 
     void EndOfMainFile() override;
 

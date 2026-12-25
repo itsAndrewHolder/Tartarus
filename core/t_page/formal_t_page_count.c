@@ -114,8 +114,8 @@ static void prove_victim(void)
     t_page_entry_t t[VICTIM_PAGES];
     t_page_entry_t copy[VICTIM_PAGES];
     t_u32 n = t_nondet_u32();
-    t_u32 v = 0xFFFFFFFFUL;
-    t_u32 v2 = 0xFFFFFFFFUL;
+    t_u32 v = (t_u32)0xFFFFFFFFUL;
+    t_u32 v2 = (t_u32)0xFFFFFFFFUL;
     t_bool any = T_FALSE;
     t_page_status_t st;
     t_page_status_t st2;
@@ -167,7 +167,8 @@ static void prove_epoch(void)
     t_u32 frame = 0U;
     t_page_status_t st;
 
-    t_assert((t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE)
+              == T_PAGE_OK) ? T_TRUE : T_FALSE);
     now = t_page_epoch(&sp);
     t_assert(((now.hi == 0U) && (now.lo == 0U)) ? T_TRUE : T_FALSE);
     sp.epoch = e0;
@@ -202,7 +203,8 @@ static void prove_clock(void)
     t_u32 frame = 0U;
     t_u32 v = 9U;
 
-    t_assert((t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE) == T_PAGE_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_page_space_init(&sp, 2U, table, 2U, &T_PAGE_OPS_NONE)
+              == T_PAGE_OK) ? T_TRUE : T_FALSE);
     sp.tick = t0;
     t_assert((t_page_pin(&sp, first, T_FALSE, &frame) == T_PAGE_OK) ? T_TRUE : T_FALSE);
     t_assert((t_page_unpin(&sp, first) == T_PAGE_OK) ? T_TRUE : T_FALSE);

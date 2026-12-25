@@ -9,6 +9,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/audit"
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
+	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
 
 // lockSlice copies testdata/<rel> into a temp dir and writes its contract lock.
@@ -64,6 +65,56 @@ func TestAsmFixtures(t *testing.T) {
 			}
 		}
 	})
+
+	// CP 9.13m: a function that is assembly on one backend and C on another is
+	// proved on one of them only. The prover's stand-in for the assembly is no
+	// proof of it, so the function needs its entry, and the entry is true.
+	for name, listed := range map[string]bool{"C on one backend": true, "C on one backend, no entry": false} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			copyDir(t, filepath.Join(root, "testdata", "asm_ok"), dir)
+			twin := `/* @tartarus-file version=` + version.Number + ` schema=2 env=freestanding mem=no_alloc compliance=portable */
+#include "asm_ok.h"
+t_u32 t_asm_add32(t_u32 a, t_u32 b)
+{
+    t_assert(t_wrap_sub_u32(t_wrap_add_u32(a, b), b) == a);
+    return t_wrap_add_u32(a, b);
+}
+`
+			if err := os.WriteFile(filepath.Join(dir, "asm_add_c.c"), []byte(twin), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			mp := filepath.Join(dir, contract.ManifestFilename)
+			raw, err := os.ReadFile(mp)
+			if err != nil {
+				t.Fatal(err)
+			}
+			s := strings.Replace(string(raw), `"asm_add.x86_64.S"
+  ],`, `"asm_add.x86_64.S",
+    "asm_add_c.c"
+  ],
+  "source_when": {
+    "asm_add.x86_64.S": {"u64_backend": "native"},
+    "asm_add_c.c": {"u64_backend": "pair"}
+  },`, 1)
+			if !listed {
+				from, to := strings.Index(s, `  "proof_gaps"`), strings.Index(s, `  "max_retries"`)
+				s = s[:from] + s[to:]
+			}
+			if err := os.WriteFile(mp, []byte(s), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			lockSliceDir(t, dir)
+			code, rep, out := runTartarusJSON(t, bin, "check", dir, "--phase", "verify", "--only", "L5-cbmc", "--image", image, "--json")
+			var rules []string
+			for _, d := range rep.Diagnostics {
+				rules = append(rules, d.RuleID)
+			}
+			if want := map[bool]string{true: "", false: "T-L5-UNREACHED"}[listed]; strings.Join(rules, " ") != want || (code == 0) != listed {
+				t.Errorf("exit %d, rules %q, want %q:\n%s", code, rules, want, out)
+			}
+		})
+	}
 
 	for _, tc := range negativeFixtures {
 		if !strings.Contains(tc.dir, "_asm_") {

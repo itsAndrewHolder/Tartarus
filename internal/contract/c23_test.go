@@ -97,8 +97,10 @@ func TestC23RejectsMisraClaim(t *testing.T) {
 // any depth, never a limit that is silently absent.
 func TestManifestUnknownKeyRefused(t *testing.T) {
 	for name, edit := range map[string]func(map[string]any){
-		`unknown field "stack_buget"`: func(m map[string]any) { m["stack_buget"] = 64 },
-		`unknown field "wehn"`:        func(m map[string]any) { m["static_checks"] = []any{map[string]any{"expr": "1", "why": "w", "wehn": 1}} },
+		`unknown field "stack_buget"`:        func(m map[string]any) { m["stack_buget"] = 64 },
+		`"Proof_Gaps" is written proof_gaps`: func(m map[string]any) { m["Proof_Gaps"] = []any{} },
+		`"Expr" is written expr`:             func(m map[string]any) { m["static_checks"] = []any{map[string]any{"Expr": "1", "why": "w"}} },
+		`unknown field "wehn"`:               func(m map[string]any) { m["static_checks"] = []any{map[string]any{"expr": "1", "why": "w", "wehn": 1}} },
 	} {
 		if err := loadEdited(t, "dialect_c23", edit); err == nil || !strings.Contains(err.Error(), name) {
 			t.Errorf("err = %v, want %s", err, name)

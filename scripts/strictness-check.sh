@@ -33,7 +33,8 @@
 #
 # Kinds (card CP 8.11a): a coverage.json status/ids, b grp.json, c compiler or
 # sanitizer flag literal removed from internal/gates, d gate removed from the
-# registry or a new skip path, e slice manifest relaxed, f a done card's
+# registry or a new skip path, e slice manifest relaxed (a new or changed
+# proof_gaps entry too, CP 9.13m), f a done card's
 # Verify line lost or changed, g name-keyed rule/gate condition (absolute
 # inventory, every site needs an entry), h own-findings entry added, or a file
 # docs/gates-without-account.json: no gate may pass without an account (CP
@@ -472,6 +473,18 @@ def leaves(obj, prefix=""):
     return out
 
 
+def proof_gaps(manifest):
+    # The proof gaps of a slice (CP 9.13m): function -> the whole entry as text.
+    # What is no list of objects with a name counts as one entry of its own.
+    gaps = manifest.get("proof_gaps") or []
+    out = {}
+    for i, gap in enumerate(gaps if isinstance(gaps, list) else [gaps]):
+        name = gap.get("function") if isinstance(gap, dict) else None
+        key = name if isinstance(name, str) and name not in out else "entry %d" % i
+        out[key] = json.dumps(gap, sort_keys=True)
+    return out
+
+
 def check_manifests(repo, f):
     rels = set(p for p in repo.base_files if MANIFEST_RE.match(p))
     rels |= set(p for p in repo.cur_files("core") if MANIFEST_RE.match(p))
@@ -500,6 +513,14 @@ def check_manifests(repo, f):
             if cur.get(field) == bad and b.get(field) != bad:
                 f.loose("e", rel, line_of(ctext, '"%s"' % field),
                         "%s %s -> %s" % (field, b.get(field), bad))
+        bg, cg = proof_gaps(b), proof_gaps(cur)
+        for name in sorted(set(bg) | set(cg)):
+            ln = line_of(ctext, '"%s"' % name)
+            if name not in cg:
+                f.tight("e", rel, ln, "proof_gaps %s removed" % name)
+            elif bg.get(name) != cg[name]:
+                f.loose("e", rel, ln, "proof_gaps %s %s: %s" % (
+                    name, "changed" if name in bg else "added", cg[name]))
         bl, cl = leaves(b), leaves(cur)
         for key in sorted(set(bl) | set(cl)):
             last = key.rsplit(".", 1)[-1]

@@ -125,11 +125,12 @@ t_spill_status_t t_spill_close(t_spill_t *s)
     t_spill_status_t st = T_SPILL_ARG;
 
     if ((s != NULL) && (s->width > 0U)) {
+        const t_u32 end = s->end; /* the zeros stay below it, so the wipe never moves it */
         t_u32 off = 0U;
 
         st = T_SPILL_OK;
-        while (off < s->end) {
-            t_u32 n = s->end - off;
+        while (off < end) {
+            t_u32 n = end - off;
 
             if (n > (t_u32)SPILL_CHUNK) {
                 n = (t_u32)SPILL_CHUNK;

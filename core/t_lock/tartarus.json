@@ -22,10 +22,11 @@
   ],
   "benches": ["bench_lock.c"],
   "formal_harnesses": [
-    "formal_t_lock.c"
+    "formal_t_lock.c",
+    "formal_t_lock_json.c"
   ],
   "cbmc_unwind": 66,
-  "unverified_boundary": "none",
+  "unverified_boundary": "Caller supplies readable buffers of the lengths it names and room for tok_cap tokens. CBMC covers the hex check for any 64 bytes, one digest stream with an entry of each kind, the comparison of one written-out pair of digests in its variants, and three written-out lock texts. Other texts, and the formal, oracle source and dependency maps of a text, are covered by the unit tests.",
   "max_retries": 10,
-  "max_amendments": 6
+  "max_amendments": 7
 }

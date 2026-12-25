@@ -36,10 +36,11 @@
     "../t_page_shared"
   ],
   "formal_harnesses": [
-    "formal_t_vec.c"
+    "formal_t_vec.c",
+    "formal_t_vec_shared.c"
   ],
   "cbmc_unwind": 6,
-  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the vector's pages only through t_vec calls (one unpin per successful pin). CBMC covers a space with T_VEC_PAGES frames; the short-space capacity, the foreign-frame PAGE_FAULT path and EPOCH_LIMIT are covered by unit tests only. The shared owner (t_vec_shared_*) runs each by-value call inside one t_page_shared lock; pointer access goes through t_vec_shared_enter and t_vec_shared_leave on one thread, which refuses to unlock while a page is pinned. Only the entering thread may leave (t_spinlock has no owner identity) and entry is not recursive. Four hosted threads share it under L4-tsan; its cross-thread spill workload and fault plans run as ThreadSanitizer builds under L4-spill.",
+  "unverified_boundary": "Caller owns the page table and the space and pins or unpins the vector's pages only through t_vec calls (one unpin per successful pin). CBMC covers a space with T_VEC_PAGES frames; the capacity of a one-page space and EPOCH_LIMIT are proven through the shared calls, from a length and an epoch that the harness writes; the foreign-frame PAGE_FAULT path is covered by unit tests only. The shared owner (t_vec_shared_*) runs each by-value call inside one t_page_shared lock (CBMC proves these calls in one thread, with the lock's word as the C model of t_atomic; that threads exclude each other, and that a call holds the lock until its work is done, is tested under L4-tsan, where two or more threads make each of these calls at once, not proven; for the capacity call a missing lock would stay unseen there, since it reads only what no call writes); pointer access goes through t_vec_shared_enter and t_vec_shared_leave on one thread, which refuses to unlock while a page is pinned. Only the entering thread may leave (t_spinlock has no owner identity) and entry is not recursive. Four hosted threads share it under L4-tsan; its cross-thread spill workload and fault plans run as ThreadSanitizer builds under L4-spill.",
   "max_retries": 10,
   "max_amendments": 9,
   "spill": {

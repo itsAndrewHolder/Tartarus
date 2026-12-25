@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "idle",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 162_harness_ends_with_one (CP 9.13m): the proof calls the function and checks it for every input, but main says each time that the program failed. Such a program proves nothing; until then the gate asked only whether main returns at all.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "idle.h",
+  "sources": [
+    "idle.c"
+  ],
+  "tests": [
+    "test_idle.c"
+  ],
+  "formal_harnesses": [
+    "formal_idle.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

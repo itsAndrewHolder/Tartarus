@@ -4,7 +4,9 @@
 /*
  * CBMC proofs for the t_f64 reference (CP 6.10a), part 2 of 3: equality
  * with IEEE 754 binary64 multiplication as CBMC models it (bit-precise,
- * round to nearest, ties to even). Signs and both 11-bit exponent fields are
+ * round to nearest, ties to even). The lane target t_f64_mul gives the same
+ * product (CP 9.13m); as CBMC rounds once also where the lane has an x87,
+ * neither the x87's rounding nor its choice is shown. Signs and both 11-bit exponent fields are
  * fully symbolic, so every exponent pair is covered: normal, subnormal,
  * zero, infinity and NaN operands, overflow, and every subnormal result
  * shift, with the rounding position (guard and sticky) at every bit of the
@@ -43,9 +45,13 @@ static void check_pair(t_u32 ah, t_u32 al, t_u32 bh, t_u32 bl)
     t_u32 wl;
     t_u32 rh;
     t_u32 rl;
+    t_u32 lh;
+    t_u32 ll;
     t_f64_to_words(want, &wh, &wl);
     t_f64_to_words(t_f64_mul_ref(a, b), &rh, &rl);
     t_assert(same_or_both_nan(wh, wl, rh, rl) == T_TRUE);
+    t_f64_to_words(t_f64_mul(a, b), &lh, &ll);
+    t_assert(same_or_both_nan(wh, wl, lh, ll) == T_TRUE);
 }
 
 static void prove_low_bits(void)

@@ -99,11 +99,17 @@ static void test_compare_and_errors(void)
     t_assert(res.mismatch_index == (t_u32)1U);
     t_assert(res.ref_span.len == (t_u32)10U);
     t_assert(res.cand_span.len == (t_u32)10U);
+    t_assert((res.ref_span.offset == (t_u32)12U) && (res.cand_span.offset == (t_u32)11U));
 
     t_assert(t_diff_compare_traces(&tr_ref, &tr_short, &res) == (t_i32)T_DIFF_ERR_COUNT);
     t_assert(res.mismatch_index == (t_u32)1U);
+    /* The event too many may be on either side (CP 9.13m). */
+    t_assert(t_diff_compare_traces(&tr_short, &tr_ref, &res) == (t_i32)T_DIFF_ERR_COUNT);
+    t_assert(res.mismatch_index == (t_u32)1U);
 
     t_assert(t_diff_compare_traces(NULL, &tr_ok, &res) == (t_i32)T_DIFF_ERR_ARG);
+    t_assert(t_diff_compare_traces(&tr_ok, NULL, &res) == (t_i32)T_DIFF_ERR_ARG);
+    t_assert(t_diff_compare_traces(&tr_ok, &tr_ok, NULL) == (t_i32)T_DIFF_ERR_ARG);
     t_assert(t_diff_count_events(NULL, (t_u32)1U, &res.ref_events) == (t_i32)T_DIFF_ERR_ARG);
 }
 
@@ -147,6 +153,38 @@ static void test_arg_error_initializes_result(void)
     t_assert(res.mismatch_index == (t_u32)0U);
 }
 
+/* CP 9.13m: a span past the end of the second trace, two spans of which one
+ * is the start of the other, and a line that ends inside the marker. */
+static void test_span_ends(void)
+{
+    static const t_u8 text[8] = { 'T', '_', 'D', 'I', 'F', 'F', ':', 'x' };
+    t_diff_trace_t whole;
+    t_diff_trace_t part;
+    t_diff_span_t sa;
+    t_diff_span_t sb;
+    t_u32 count = (t_u32)9U;
+
+    whole.buf = text;
+    whole.len = (t_u32)8U;
+    whole.exit_code = (t_i32)0;
+    part = whole;
+    part.len = (t_u32)4U;
+    sa.offset = (t_u32)0U;
+    sa.len = (t_u32)6U;
+    sb = sa;
+    t_assert(t_diff_spans_equal(&whole, sa, &whole, sb) == T_TRUE);
+    t_assert(t_diff_spans_equal(&whole, sa, &part, sb) == T_FALSE);
+    t_assert(t_diff_spans_equal(&part, sa, &whole, sb) == T_FALSE);
+    sb.len = (t_u32)5U;
+    t_assert(t_diff_spans_equal(&whole, sa, &whole, sb) == T_FALSE);
+    t_assert(t_diff_spans_equal(&whole, sb, &whole, sa) == T_FALSE);
+    t_assert(t_diff_spans_equal(&whole, sa, NULL, sa) == T_FALSE);
+    t_assert(t_diff_count_events(text, (t_u32)6U, &count) == (t_i32)T_DIFF_OK);
+    t_assert(count == (t_u32)0U);
+    t_assert(t_diff_count_events(text, (t_u32)8U, &count) == (t_i32)T_DIFF_OK);
+    t_assert(count == (t_u32)1U);
+}
+
 /* CP 9.13j: a trace without bytes needs no buffer, in every function. */
 static void test_empty_traces(void)
 {
@@ -187,6 +225,7 @@ int main(void)
     test_next_and_count();
     test_compare_and_errors();
     test_arg_error_initializes_result();
+    test_span_ends();
     test_empty_traces();
     return 0;
 }

@@ -451,8 +451,8 @@ t_topo_status_t t_topo_sort_vec(t_topo_t *g, t_vec_t *out_vec,
             st = T_TOPO_OK;
         } else {
             st = topo_sort_core(g, NULL, out_vec, NULL, cycle_node);
-            if (st != T_TOPO_OK) {
-                (void)t_vec_clear(out_vec);
+            if ((st != T_TOPO_OK) && (t_vec_clear(out_vec) != T_VEC_OK)) {
+                st = T_TOPO_ERR_ARG; /* the epoch is spent, so ids are left in out_vec */
             }
         }
     }

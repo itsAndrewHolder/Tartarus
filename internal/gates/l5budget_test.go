@@ -29,8 +29,7 @@ func TestL5Budget(t *testing.T) {
 		t.Fatal(err)
 	}
 	tools := t.TempDir()
-	fake := `#!/bin/sh
-for a; do
+	fake := "#!/bin/sh\n" + proverReaches(true) + `for a; do
   case "$a" in
   *formal_slow.c)
     if [ "$L5_FAKE_HANG" = 1 ]; then exec sleep 60; fi
@@ -42,8 +41,10 @@ echo "[main.assertion.1] line 1 x: SUCCESS"
 echo "** 0 of 1 failed (1 iterations)"
 echo "VERIFICATION SUCCESSFUL"
 `
-	if err := os.WriteFile(filepath.Join(tools, "cbmc"), []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
+	for name, text := range map[string]string{"cbmc": fake, "goto-cc": "#!/bin/sh\n"} {
+		if err := os.WriteFile(filepath.Join(tools, name), []byte(text), 0o755); err != nil {
+			t.Fatal(err)
+		}
 	}
 	t.Setenv("PATH", tools+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv(envcfg.L5BudgetShareEnv, "")

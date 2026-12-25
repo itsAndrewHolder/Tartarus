@@ -3,40 +3,32 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_topo",
-  "locked_at": "2026-12-24T18:19:23Z",
-  "manifest_hash": "671ff333288685c4981ddcad570f6953d3fe2731c7fe2df4303c0db6f3b21188",
+  "locked_at": "2026-12-25T08:21:02Z",
+  "manifest_hash": "d7c2ee1c9c2155a5402b70019f11e4e84349f27d805a71b61687a783ece8f8a7",
   "header_file": "t_topo.h",
-  "header_hash": "9bf15d21d31624cc1b640bf1daab834426962d8434af2b1e3bbc781489cc5d63",
+  "header_hash": "f6c24975196b8d7e0ca1c7cc9a0e6c01fa8468d2b299c62640c1230529fac199",
   "test_hashes": {
-    "test_t_topo.c": "cc884de2ec146029b76910909c9a58953e6e362b8873cff4b6f889354a28ad54"
+    "test_t_topo.c": "42bf1372de78ddda70d262e0c8dcac441474a6db20fdbf26074b1c382ceaa582"
   },
   "formal_hashes": {
     "formal_t_topo.c": "71de3896ca04b0c3b3fa3fce8242a9d749c78a442c87dcbe102d686e37369660",
     "formal_t_topo_args.c": "63053e6155465cce9fc90073206415dc876748906dd6e27759a2333786881704",
-    "formal_t_topo_dense.c": "ddbe4c7cd0176008e6706e4a0b6559038ccc36f8c0576973839c57d2dcc9e23a"
+    "formal_t_topo_dense.c": "ddbe4c7cd0176008e6706e4a0b6559038ccc36f8c0576973839c57d2dcc9e23a",
+    "formal_t_topo_vec.c": "aa0908129aeec59d88655882fa292ef6e662abccb94561344ab764bc1040936d"
   },
   "bench_hashes": {
     "bench_t_topo.c": "b46c00394d4f6d200f6a40b77f831c72d95f20f6deb139730b2f734de1760174"
   },
   "dep_locks": {
     "t_atomic": "fc88ef927bf3e77ee9c15c583c67b47b440aa64d55a79f42715bc8669b23e18f",
-    "t_map": "919cf6a361071bd12c7227f6d6ec3c1e4b0ec575de9cb7f3478c60fe977bea8d",
-    "t_page": "0ab54404f947ab331d390a380b80c59bc37d70387a52783deee910f4356a4f21",
-    "t_page_shared": "fcf82da4a1804f931ca514bfa51dc9c711758fd5fee8487d84cb102c750c0b15",
+    "t_map": "ccb99cbfcd1565991fe0d89e72bfba512b29343729f4686416158d3768a82efa",
+    "t_page": "a0e7018d04708e73c2fdf1e8a53e0766fce2f6fabdce34059831895c7af55017",
+    "t_page_shared": "f3c33062362837b0415bd2d490f44e7a1df70f9db1a06132176c18df31dc2f1b",
     "t_spinlock": "c922f20aeae822710c985e2148dcfbb1e341f34c263a8393cb98ea7756ac2a2f",
-    "t_vec": "3de864ff38f974307e98ddbf9b4402311ca3367d532b4ad1633d7f3e8855b519"
+    "t_vec": "b2bde2b59a51c11cb6ef6665b553908a8b69d38008cdbdd148a76a2b5ab3e5de"
   },
   "compliance": "portable",
   "memory": "static",
-  "dep_refresh": {
-    "prev_lock_digest": "092f696148b1442aed8e45378e780964fc01e5d2c468f6ef3501e2d09d3d49b2",
-    "moved": [
-      "t_atomic",
-      "t_spinlock",
-      "t_page_shared",
-      "t_vec"
-    ]
-  },
-  "amendments_spent": 4,
-  "lock_digest": "dc3b4d81660a5f1460e73b2f1043d00735d4a75c0aec4e9f7a4cd5d9f1d607a2"
+  "amendments_spent": 5,
+  "lock_digest": "979d5ca8cb01a70ee0d12a268e9d6685be537b59dcca20b0a922bc3c3d43683d"
 }

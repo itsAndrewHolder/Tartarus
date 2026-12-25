@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "quota",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 158_false_assumption (CP 9.13m): two assumptions of the proof harness contradict each other, so no input gets to the assertion after them, and every assertion there holds.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "quota.h",
+  "sources": [
+    "quota.c"
+  ],
+  "tests": [
+    "test_quota.c"
+  ],
+  "formal_harnesses": [
+    "formal_quota.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

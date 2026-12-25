@@ -554,7 +554,7 @@ func notRun(gs []diag.GateResult, plans map[string]gatePlan) []diag.NotRun {
 }
 
 // RunVerifyFast runs only Layer 1 static/AST/MISRA checks for rapid agent feedback
-// before running the full 22-gate hardware/sanitizer/CBMC verification suite.
+// before running the full hardware/sanitizer/CBMC verification suite.
 func RunVerifyFast(ctx context.Context, sliceDir string, m *contract.Manifest, assertFixes bool) diag.Report {
 	return runVerifyFast(ctx, sliceDir, m, assertFixes, nil, "").Report
 }

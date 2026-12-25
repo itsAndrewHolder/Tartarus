@@ -43,6 +43,28 @@ func TestCppcheckWithoutResultFails(t *testing.T) {
 	}
 }
 
+// TestCppcheckFailsBesideADroppedFinding (CP 9.13m): a finding that a harness may
+// have explains no exit code.
+func TestCppcheckFailsBesideADroppedFinding(t *testing.T) {
+	m := &contract.Manifest{Name: "s", Header: "s.h", Sources: []string{"s.c"}, FormalHarnesses: []string{"formal.c"}, Compliance: contract.CompliancePortable}
+	finding := strings.Replace(answering, "<errors></errors>", `<errors><error id="uninitvar" severity="error" msg="why"><location file="formal.c" line="1" column="1"/></error></errors>`, 1)
+	for exit, want := range map[string]string{"exit 0": "", "exit 3": "T-CPPCHECK-ERROR"} {
+		dir, _ := writeFiles(t, map[string]string{"s.h": "", "s.c": "", "formal.c": ""})
+		fakeTool(t, "cppcheck", finding+"\n"+exit)
+		rule := ""
+		layer1Gate("L1-cppcheck-misra", dir, m, func(a *account) verdict {
+			v := runL1CppcheckOnce(context.Background(), a, m, harnessLabel, []string{filepath.Join(dir, "formal.c")})
+			if len(v.diags) > 0 {
+				rule = v.diags[0].RuleID
+			}
+			return v
+		})
+		if rule != want {
+			t.Errorf("%s: %q, want %q", exit, rule, want)
+		}
+	}
+}
+
 // Row 3.
 func TestAmendedTestThatOnlyReturnsZeroIsVacuous(t *testing.T) {
 	p := filepath.Join(t.TempDir(), "t.c")

@@ -3,38 +3,31 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_threads",
-  "locked_at": "2026-12-24T18:19:23Z",
-  "manifest_hash": "fa63b5a887b61aee0a52af26c3469dc3922ed69a9c11871acd434e645a622560",
+  "locked_at": "2026-12-25T09:17:58Z",
+  "manifest_hash": "43ab8c5f583a0f8d857ab82e9e363b77acf15345b97092f68397e9934dfb47eb",
   "header_file": "t_threads.h",
-  "header_hash": "2c7f5bf0ad294b94ab707ef2e716e14671e12d0a488ef4d74044a4554528e799",
+  "header_hash": "eb04d48ea665c26a96b45d3d324aaa974b69e5bef825ed32929bcd4318634049",
   "test_hashes": {
     "example_queue.c": "213f6db974d56b0762985f794325948596ac7a8c8ea46b8795ffc3a7e85a30c8",
     "test_t_threads.c": "d32526f51eeab2721a76408e4b709e431118268767dfe4e517532ad2acf473f0"
   },
   "formal_hashes": {
-    "formal_t_threads.c": "80b2e3dc7330d65f00c6a570a4e4251bbb2420d52e82b62c091397f6d1de1d9d"
+    "formal_t_threads.c": "c489f644b5380be98ed54caf4c92842a8e7d31c77cb8db2d104c58238f512f66",
+    "formal_t_threads_life.c": "5268195bb7187614666585cab492670eb86d8dc8d0cdc35c52d06203ed9c17fe"
   },
   "bench_hashes": {
     "bench_t_threads.c": "848a9127339533c982b5066e487f36607408603c44cdab68f29ba31f66c41cf6"
   },
   "dep_locks": {
     "t_atomic": "fc88ef927bf3e77ee9c15c583c67b47b440aa64d55a79f42715bc8669b23e18f",
-    "t_f64": "db1a9b8cd07c9282a50392227549561460a1d68191bb92484e929eb0b6815189",
-    "t_os": "a80078345b8fafdfab8da6241a9f193c3de92e8dfddd54735d21ced7c057a827",
+    "t_f64": "bad5778b5035d83d6141bf1f5efe44ddb4be61b9078fac56c02a692e3d8e2815",
+    "t_os": "2acb8f75388705f5c9d6491800cf03df9748d0483d7c09b543abfcec635e5a65",
     "t_ring": "a632f69d1787b5c41dd450d8075c703714bb6c0bf2e115844a4bb78e7e552a8f",
     "t_spinlock": "c922f20aeae822710c985e2148dcfbb1e341f34c263a8393cb98ea7756ac2a2f",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
   "compliance": "portable",
   "memory": "static",
-  "dep_refresh": {
-    "prev_lock_digest": "5a94474a12d0fb0bdbf9551187cc4661298cac9b57514116071563516bec6250",
-    "moved": [
-      "t_atomic",
-      "t_spinlock",
-      "t_ring"
-    ]
-  },
-  "amendments_spent": 0,
-  "lock_digest": "b492739f4162821ee7b364e7bce8e457ccb2f07701ea8e4aa016df86992d705e"
+  "amendments_spent": 2,
+  "lock_digest": "42b32b554169e14935e96900d498ce2441b5df9a31b5c94ff023ee6a53cdee6e"
 }

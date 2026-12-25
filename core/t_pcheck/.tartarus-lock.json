@@ -3,16 +3,18 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_pcheck",
-  "locked_at": "2026-12-24T05:10:16Z",
-  "manifest_hash": "e5132c688e73f35bfb8bbd5353a97453ca4d1513250267c053a33d417147d250",
+  "locked_at": "2026-12-25T08:19:49Z",
+  "manifest_hash": "488953fcf7346fb3ed797c40458b6ccfe6dfbba2b91896bfdf1975fe3da1ecb1",
   "header_file": "t_pcheck.h",
-  "header_hash": "0e5c1203b7c698e0c74611a2841fc7937b10c116c2e2885304a01ce6ace6644c",
+  "header_hash": "755ec5eb8f76d1e847ea55bdf0d0ba21eae619d38173fde3dbc8f6b0ffe428df",
   "test_hashes": {
     "test_t_pcheck.c": "d6e990fcbfc9e2e14322079341185a6e21ed60918bab726db057a69c3bd3b31a"
   },
   "formal_hashes": {
-    "formal_t_pcheck.c": "5f66cabd1d28aba527b35596229862e129ef12dcf2da9c882521a9da38091a91"
+    "formal_t_pcheck.c": "b0b683770ebeef37ae32accfb4f88ed1e85a7354937d30490a1ce5a5686fd86d",
+    "formal_t_pcheck_safety.c": "bb85cbb06e11ccd5399303fce4c3feb4c80a7759d2e1028646c3d9df7e074509",
+    "formal_t_pcheck_stamp.c": "977e49b51b1216b840bae25b8025d4c335dbd96839ecaaf7a28f191c4be26bca"
   },
-  "amendments_spent": 6,
-  "lock_digest": "692feffd16338d9b29eb7403dea098f279b45e2e01d15ed4dc5c08f8ab0248eb"
+  "amendments_spent": 7,
+  "lock_digest": "29d94af46d4ba4bbddf6921c80b39da3bf754d37fb29821939d6e6fb6f682d78"
 }

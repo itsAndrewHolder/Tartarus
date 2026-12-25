@@ -75,6 +75,12 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 			}
 		}
 	}
+	// The lanes compile no proof harness, but its sites and constants are read
+	// with those of the slice, and it may name what only that header declares
+	// (CP 9.13m).
+	withHeader := func(manifest *contract.Manifest, file string) bool {
+		return !formal && slices.Contains(manifest.FormalHarnesses, file)
+	}
 	treeFiles := func(manifest *contract.Manifest) []string {
 		files := append(slices.Clone(manifest.AllSources()), manifest.Header)
 		files = append(files, manifest.Tests...)
@@ -137,6 +143,9 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 				continue
 			}
 			clangFlags := append(slices.Clone(flags), "-x", "c", "-I"+tree.dir)
+			if withHeader(manifest, file) {
+				clangFlags = append(clangFlags, "-include", cproverHeaderPath())
+			}
 			rel := filepath.ToSlash(filepath.Join(tree.name, file))
 			output, sites, err := rewrite(ctx, path, rel, body, clangFlags, manifest.SiteSalts)
 			if err != nil {
@@ -214,12 +223,12 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 		var constFiles []opencode.ConstFile
 		keyPath := make(map[string]string)
 		scanned := make(map[string]bool)
-		scanTree := func(i int, pick func(body []byte) bool) error {
+		scanFiles := func(i int, harnesses bool, pick func(body []byte) bool) error {
 			var scan []string
 			bodies := make(map[string][]byte)
 			for _, file := range treeFiles(trees[i].manifest) {
 				path := filepath.Join(paths[i], file)
-				if filepath.Ext(file) != ".c" || scanned[path] {
+				if filepath.Ext(file) != ".c" || scanned[path] || withHeader(trees[i].manifest, file) != harnesses {
 					continue
 				}
 				body, err := os.ReadFile(path)
@@ -235,6 +244,9 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 				return nil
 			}
 			clangFlags := append(slices.Clone(flags), "-x", "c", "-I"+paths[i])
+			if harnesses {
+				clangFlags = append(clangFlags, "-include", cproverHeaderPath())
+			}
 			report, err := opencode.ScanConstFiles(ctx, scan, clangFlags)
 			if err != nil {
 				return err
@@ -246,6 +258,12 @@ func stageAssertionModeHotpath(ctx context.Context, dir string, m *contract.Mani
 				constFiles = append(constFiles, opencode.ConstFile{Key: key, Body: bodies[path], Report: report.Split(path)})
 			}
 			return nil
+		}
+		scanTree := func(i int, pick func(body []byte) bool) error {
+			if err := scanFiles(i, false, pick); err != nil {
+				return err
+			}
+			return scanFiles(i, true, pick)
 		}
 		// Pass 1: files that may define a typed constant.
 		for i := range trees {

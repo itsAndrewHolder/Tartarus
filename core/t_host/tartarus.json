@@ -26,7 +26,7 @@
     "formal_t_host.c"
   ],
   "cbmc_unwind": 16,
-  "unverified_boundary": "L5 checks file lifetime, mode and capacity against the t_os handle table and nondeterministic OS results for transfers up to three bytes. Startup, environment, clocks and console are checked by lane tests.",
+  "unverified_boundary": "L5 checks file lifetime, mode and capacity against the t_os handle table and nondeterministic OS results for transfers up to three bytes, and that a file of up to four bytes is read whole, is TOO_BIG, or is IO when the OS refuses its open, the first or a later read, or its close. On posix a write that is OK has given the OS every byte; that the bytes are the right ones is left to a test on the host. What a guest console took is not visible to the proof. It also checks the borrowed arguments up to three bytes, the search in an environment of three variables that the harness gives, and console writes up to three bytes. The assembly that reads the real environment, startup, clocks and the 32767 limits are outside the proof; lane tests run startup, the environment, clocks and console.",
   "max_retries": 10,
   "max_amendments": 7,
   "deps": [

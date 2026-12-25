@@ -58,6 +58,10 @@ var (
 func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.Manifest) gateOutput {
 	stages := newL5StageCache(sliceDir, m)
 	defer stages.cleanup()
+	if facts, err := askExports(ctx, sliceDir, m); err == nil { // else functionProofs says why
+		stages.exports = &facts
+		ctx = withExportedNames(ctx, facts)
+	}
 	written := v.verifyWritten(ctx, sliceDir, m, stages)
 	if envcfg.L5OnlyProgram() != "" { // a measurement of one written program
 		return written.ran(everyInputItem)
@@ -69,7 +73,7 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 // harnesses, or its tests used as harnesses.
 func (v *CBMCVerifier) verifyWritten(ctx context.Context, origDir string, origM *contract.Manifest, stages *l5StageCache) gateOutput {
 	if noProofHarness(origM) {
-		return gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: statusRan, Summary: noHarnessSkip}}
+		return gateOutput{Gate: diag.GateResult{Name: v.Name(), Status: statusRan, Summary: noHarnessSkip}, asked: true}
 	}
 	firstForm := initialL5Form(origM)
 	first, err := stages.get(ctx, firstForm)
@@ -118,6 +122,7 @@ func (v *CBMCVerifier) verifyWritten(ctx context.Context, origDir string, origM 
 			return v.runProgramAt(ctx, stages, matchIdx, p, false)
 		})
 		out.Gate.Notes = append(out.Gate.Notes, l5BudgetNotes([]l5Program{p}, []time.Duration{elapsed}, FormalTimeout, envcfg.L5BudgetShare())...)
+		out.reachedOn = reachedOnEach([]l5Program{p}, []gateOutput{out})
 		return out
 	}
 
@@ -126,6 +131,7 @@ func (v *CBMCVerifier) verifyWritten(ctx context.Context, origDir string, origM 
 			return v.runProgramAt(ctx, stages, 0, programs[0], true)
 		})
 		out.Gate.Notes = append(out.Gate.Notes, l5BudgetNotes(programs, []time.Duration{elapsed}, FormalTimeout, envcfg.L5BudgetShare())...)
+		out.reachedOn = reachedOnEach(programs, []gateOutput{out})
 		out.Gate.ProvenAsserts = hotAssertRecordsForStages(ctx, origDir, origM, stages, first, out.Gate)
 		return out
 	}
@@ -162,16 +168,16 @@ func (v *CBMCVerifier) verifyWritten(ctx context.Context, origDir string, origM 
 		for _, variant := range first.variants {
 			labels = append(labels, variant.label)
 		}
-		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%d)",
-			l5Word(result), harnessCount, len(first.variants), strings.Join(labels, ", "), first.stdLabel, origM.EffectiveCBMCUnwind())
+		result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses x %d backends [%s] (%s, unwind=%s)",
+			l5Word(result), harnessCount, len(first.variants), strings.Join(labels, ", "), first.stdLabel, l5Unwind(origM, result, len(programs)))
 		if len(first.skipped) > 0 {
 			result.Gate.Summary += fmt.Sprintf("; %d programs, %d skipped as unreachable [%s]",
 				first.total, len(first.skipped), strings.Join(first.skipped, ", "))
 		}
 		return result
 	}
-	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%d)",
-		l5Word(result), harnessCount, first.stdLabel, origM.EffectiveCBMCUnwind())
+	result.Gate.Summary = fmt.Sprintf("%s across %d formal harnesses (%s, unwind=%s)",
+		l5Word(result), harnessCount, first.stdLabel, l5Unwind(origM, result, len(programs)))
 	return result
 }
 
@@ -205,6 +211,8 @@ type l5StageCache struct {
 	// sources show that the first backend's proof is theirs too.
 	unreached []string
 	total     int
+	// exports are the slice's functions, asked for once (CP 9.13m).
+	exports *exportFacts
 }
 
 func newL5StageCache(origDir string, origM *contract.Manifest) *l5StageCache {
@@ -282,6 +290,7 @@ func (c *l5StageCache) buildLocked(ctx context.Context, form opencode.FormalAsse
 	args = append(args,
 		"--unwind", fmt.Sprintf("%d", m.EffectiveCBMCUnwind()),
 		"--unwinding-assertions",
+		l5CellsOption, l5Cells,
 	)
 	verifyInputs, err := cbmcRuntimeInputs(tmpDir)
 	if err != nil {
@@ -595,6 +604,16 @@ func l5Backend(v backendVariant) string {
 	return "default"
 }
 
+// l5Unwind is the number of loop steps that the proofs took: cbmc_unwind, and how
+// many of all the programs were asked with more.
+func l5Unwind(m *contract.Manifest, out gateOutput, programs int) string {
+	steps := strconv.Itoa(m.EffectiveCBMCUnwind())
+	if out.moreSteps > 0 {
+		steps += fmt.Sprintf(", %d for %d of %d", everyInputUnwind, out.moreSteps, programs)
+	}
+	return steps
+}
+
 // l5Word is how a proof ended, for the summary and the timing file.
 func l5Word(out gateOutput) string {
 	if out.Gate.Status == statusRan {
@@ -669,8 +688,34 @@ func (v *CBMCVerifier) runProgramsWith(slice string, programs []l5Program, jobs 
 		labels[i] = p.label
 	}
 	result := mergeL5Programs(v.Name(), labels, outs)
+	result.reachedOn = reachedOnEach(programs, outs)
 	result.Gate.Notes = append(result.Gate.Notes, l5BudgetNotes(programs, elapsed, FormalTimeout, envcfg.L5BudgetShare())...)
 	return result
+}
+
+// reachedOnEach are the functions that the proofs reach, by backend variant (CP
+// 9.13m): a body that only one variant has is proved there or nowhere. Where a
+// harness was not run on a variant, because its program is the same (skipUnreached),
+// its program on the first one stands for it.
+func reachedOnEach(programs []l5Program, outs []gateOutput) []map[string]bool {
+	var on []map[string]bool
+	ran := map[[2]int]bool{}
+	for _, p := range programs {
+		for len(on) <= p.variant {
+			on = append(on, map[string]bool{})
+		}
+		ran[[2]int{p.group, p.variant}] = true
+	}
+	for v := range on {
+		for i, p := range programs {
+			if p.variant == v || p.variant == 0 && !ran[[2]int{p.group, v}] {
+				for _, name := range outs[i].reached {
+					on[v][name] = true
+				}
+			}
+		}
+	}
+	return on
 }
 
 // runL5Programs runs programs 0..n-1 with at most jobs at once and returns
@@ -704,14 +749,20 @@ func runL5Programs(n, jobs int, run func(i int) gateOutput) []gateOutput {
 // site is pass only when every program that instantiated it passed it and
 // the gate passed.
 func mergeL5Programs(name string, labels []string, outs []gateOutput) gateOutput {
-	result := gateOutput{Gate: diag.GateResult{Name: name, Status: statusRan}}
+	result := gateOutput{Gate: diag.GateResult{Name: name, Status: statusRan}, asked: true}
 	result.Gate.AssertProperties = make(map[string]diag.AssertProperty)
 	for i, out := range outs {
 		if out.Gate.Status == diag.StatusFail || result.Gate.Status == statusRan {
 			result.Gate.Status, result.Gate.Summary = out.Gate.Status, out.Gate.Summary
 		}
 		result.seen = append(result.seen, out.seen...)
-		result.reached = append(result.reached, out.reached...)
+		result.asked = result.asked && out.asked
+		result.moreSteps += out.moreSteps
+		for _, note := range out.Gate.Notes { // one harness on several backends says it once
+			if !slices.Contains(result.Gate.Notes, note) {
+				result.Gate.Notes = append(result.Gate.Notes, note)
+			}
+		}
 		for id, row := range out.Gate.AssertProperties {
 			current := result.Gate.AssertProperties[id]
 			switch {
@@ -846,59 +897,34 @@ func backendVariants(m *contract.Manifest) []backendVariant {
 }
 
 func (v *CBMCVerifier) verifyProgram(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) gateOutput {
-	out, unread := v.verifyProgramWith(ctx, sliceDir, tmpDir, stdLabel, append(reachArgs(tmpDir), args...), m)
-	if unread {
-		// The proof counts, not the list of what it went through.
-		out, _ = v.verifyProgramWith(ctx, sliceDir, tmpDir, stdLabel, args, m)
+	res, pending, fail := v.prove(ctx, sliceDir, tmpDir, stdLabel, args, m)
+	if fail != nil {
+		return *fail
 	}
-	return out
-}
-
-// cbmcFailed is CBMC's exit code for "a property can fail". With 0 it is all
-// that a finished proof ends with.
-const cbmcFailed = 10
-
-// verifyProgramWith is verifyProgram with these arguments; unread says that the
-// prover ended in its coverage report, so that nothing is known of the program.
-func (v *CBMCVerifier) verifyProgramWith(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) (_ gateOutput, unread bool) {
-	var res cmdResult
-	var pending *proofRun
-	stored := false
-	scope := proofScopeFrom(ctx).withWork(tmpDir)
-	if syms := asmSymbols(sliceDir, m); len(syms) > 0 {
-		// CP 3.4: CBMC cannot read assembly. Compile the C with goto-cc, give
-		// each assembly symbol a havocing body (any return value, arbitrary
-		// writes through its pointer arguments: a sound over-approximation),
-		// then check the C as usual.
-		// CP 7.17a: the whole pipeline is one proof (its key is the goto-cc
-		// input, the havoced symbols and all three tools' versions).
-		cached, hit, run := scope.lookup(ctx, "asm-prove", "cbmc", []string{"goto-cc", "goto-instrument", "cbmc"}, tmpDir, args, syms)
-		if stored = hit; hit {
-			res = cached
-		} else {
-			var fail *gateOutput
-			res, fail = runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms, isTier0Manifest(m))
-			run.audit(res)
-			if fail != nil {
-				return *fail, false
-			}
-			pending = run
+	unwind := m.EffectiveCBMCUnwind()
+	moreSteps := 0
+	var notes []string
+	// The loops of a dependency may need more steps than the author chose for the
+	// slice (CP 9.13m). A proof that lacks nothing else is asked once more, as the
+	// generated programs are; that loops end is still checked. Only an answer takes
+	// the place of the first one. How long the first took decides nothing: a busy
+	// computer would change the verdict.
+	if at := slices.Index(args, "--unwind") + 1; at > 0 && unwind < everyInputUnwind && readAnswer(res).steps {
+		more := slices.Clone(args)
+		more[at] = strconv.Itoa(everyInputUnwind)
+		again, run, _ := v.prove(ctx, sliceDir, tmpDir, stdLabel, more, m)
+		note := fmt.Sprintf("%s: a loop needs more steps than cbmc_unwind %d, so this proof was asked with %d", harnessOf(args, sliceDir, m), unwind, everyInputUnwind)
+		switch a := readAnswer(again); {
+		case a.holds || len(a.failed) > 0:
+			again.Duration += res.Duration
+			res, pending, args = again, run, more
+			unwind, moreSteps = everyInputUnwind, 1
+		case a.steps:
+			note += ", which is not enough either"
+		default:
+			note += ", without an answer: " + a.why
 		}
-	} else {
-		cached, hit, run := scope.lookup(ctx, "prove", "cbmc", []string{"cbmc"}, tmpDir, args, nil)
-		if stored = hit; hit {
-			res = cached
-		} else {
-			res = runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
-			run.audit(res)
-			pending = run
-		}
-	}
-	killed := res.TimedOut || res.Signaled && res.Signal == int(syscall.SIGKILL)
-	if slices.Contains(args, coverageReport) && !killed && res.ExitCode != 0 && res.ExitCode != cbmcFailed {
-		// No verdict. CBMC 6.6 ends itself when it writes the coverage of some
-		// programs, so ask once more without that; another fault stays one.
-		return gateOutput{}, true
+		notes = append(notes, note)
 	}
 	durMs := res.Duration.Milliseconds()
 	if res.TimedOut {
@@ -908,7 +934,7 @@ func (v *CBMCVerifier) verifyProgramWith(ctx context.Context, sliceDir, tmpDir, 
 				Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-CBMC-TIMEOUT",
 				Severity: "error", Message: fmt.Sprintf("CBMC verification timed out after %s.", FormalTimeout),
 			}},
-		}, false
+		}
 	}
 
 	if res.Signaled && res.Signal == int(syscall.SIGKILL) {
@@ -920,10 +946,10 @@ func (v *CBMCVerifier) verifyProgramWith(ctx context.Context, sliceDir, tmpDir, 
 				Gate: v.Name(), Tool: "cbmc", RuleID: "T-L5-OOM", Severity: "error",
 				Message: "CBMC was killed by SIGKILL without a timeout: the check container ran out of memory.",
 			}},
-		}, false
+		}
 	}
 	combined := res.Stdout + "\n" + res.Stderr
-	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, m.EffectiveCBMCUnwind(), isTier0Manifest(m))
+	status, summary, diags := classifyCBMCOutput(v.Name(), res.ExitCode, combined, sliceDir, stdLabel, unwind, isTier0Manifest(m))
 	if status == statusRan && !cbmcProvedIn(combined, args) {
 		status, summary = diag.StatusFail, "CBMC names no property of the program"
 		diags = append(diags, diag.Diagnostic{
@@ -968,28 +994,69 @@ func (v *CBMCVerifier) verifyProgramWith(ctx context.Context, sliceDir, tmpDir, 
 		status = diag.StatusFail
 		summary = fmt.Sprintf("VERIFICATION FAILED (%s)", stdLabel)
 	}
-	// Only a program that passed is stored; failures always run again.
+	// Only a program that passed is stored; failures always run again. What it
+	// proves holds for the inputs that get somewhere (CP 9.13m).
 	var reached []string
+	asked := false
 	if status == statusRan && len(diags) == 0 {
-		if !stored { // with or without a store to keep it in
-			addReached(&res, tmpDir)
-		}
 		if pending != nil {
 			pending.commit(res)
 		}
-		reached = reachedIn(res.Stdout)
+		names := exportedNames(ctx)
+		harness := harnessOf(args, sliceDir, m)
+		result, _ := m.TestExitOf(harness)
+		reach := askReach(ctx, tmpDir, args, asmSymbols(sliceDir, m), names, result, false)
+		reached, asked = reach.functions, reach.known
+		if why := reach.nothing(names, result); why != "" {
+			status, summary = diag.StatusFail, "a proof proves nothing"
+			diags = append(diags, emptyProof(v.Name(), harness, reach.line, why))
+		} else if len(m.FormalHarnesses) > 0 && !checksTheSlice(combined, args, sliceDir, m) {
+			status, summary = diag.StatusFail, "a proof proves nothing"
+			diags = append(diags, emptyProof(v.Name(), harness, reach.line, silentProof))
+		}
 	}
 	return gateOutput{
-		reached: reached,
+		reached: reached, asked: asked, moreSteps: moreSteps,
 		Gate: diag.GateResult{
 			Name:             v.Name(),
 			Status:           status,
 			DurationMs:       durMs,
 			Summary:          summary,
 			AssertProperties: properties,
+			Notes:            notes,
 		},
 		Diags: diags,
-	}, false
+	}
+}
+
+// prove runs CBMC on one written program, or takes the stored run of it. The third
+// result says what went wrong before CBMC started.
+func (v *CBMCVerifier) prove(ctx context.Context, sliceDir, tmpDir, stdLabel string, args []string, m *contract.Manifest) (cmdResult, *proofRun, *gateOutput) {
+	scope := proofScopeFrom(ctx).withWork(tmpDir)
+	if syms := asmSymbols(sliceDir, m); len(syms) > 0 {
+		// CP 3.4: CBMC cannot read assembly. Compile the C with goto-cc, give
+		// each assembly symbol a havocing body: any return value, and any value
+		// in the first element behind each pointer argument. It writes no
+		// further (CP 9.13m): a function that does needs a stand-in in the
+		// harness, as core/t_os/formal_t_os_calls.c has;
+		// then check the C as usual.
+		// CP 7.17a: the whole pipeline is one proof (its key is the goto-cc
+		// input, the havoced symbols and all three tools' versions).
+		cached, hit, run := scope.lookup(ctx, "asm-prove", "cbmc", []string{"goto-cc", "goto-instrument", "cbmc"}, tmpDir, args, syms)
+		if hit {
+			return cached, nil, nil
+		}
+		res, fail := runCBMCWithAsm(ctx, v.Name(), sliceDir, tmpDir, stdLabel, args, syms, isTier0Manifest(m))
+		run.audit(res)
+		return res, run, fail
+	}
+	cached, hit, run := scope.lookup(ctx, "prove", "cbmc", []string{"cbmc"}, tmpDir, args, nil)
+	if hit {
+		return cached, nil, nil
+	}
+	res := runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", args...)
+	run.audit(res)
+	return res, run, nil
 }
 
 // cbmcTraceStateRe is one step of a CBMC text trace.
@@ -1154,20 +1221,74 @@ func cbmcRelFile(path, sliceDir string) string {
 
 // cbmcProvedIn reports whether the results name a property that holds in one of
 // the C files among args (CP 9.13i): an answer that lists nothing is no proof.
-// The runtime is among them, so a proof that holds no property of the slice
-// itself still passes; CP 9.13m asks for one.
+// The runtime is among them; a written harness has to do more (checksTheSlice).
 func cbmcProvedIn(output string, args []string) bool {
-	own := false
+	return cbmcHoldsIn(output, func(file string) bool {
+		return slices.ContainsFunc(args, func(arg string) bool {
+			return (isCSource(arg) || isCppPath(arg)) && filepath.Base(arg) == filepath.Base(file)
+		})
+	})
+}
+
+// cbmcHoldsIn reports whether the results name a property that holds in a file
+// for which own is true.
+func cbmcHoldsIn(output string, own func(file string) bool) bool {
+	in := false
 	for _, line := range strings.Split(output, "\n") {
 		if m := cbmcFuncHeaderRe.FindStringSubmatch(strings.TrimSpace(line)); m != nil {
-			own = slices.ContainsFunc(args, func(arg string) bool {
-				return (isCSource(arg) || isCppPath(arg)) && filepath.Base(arg) == filepath.Base(m[1])
-			})
-		} else if own && cbmcHoldsRe.MatchString(line) {
+			in = own(m[1])
+		} else if in && cbmcHoldsRe.MatchString(line) {
 			return true
 		}
 	}
 	return false
+}
+
+// silentProof is what a written harness gets that checks nothing (CP 9.13m): the
+// only property that holds is one of the runtime, whatever the slice does. A unit
+// test that runs as a proof may do that, since what it compares is its exit code.
+const silentProof = "This proof checks nothing of the slice: it asserts nothing, and nothing in the slice's own files can fail."
+
+// checksTheSlice reports whether something that holds is about the slice: a property
+// in one of its files, a header or the harness among them. Outside Tier 0 t_assert is
+// a function of the runtime and has its one property there, whoever calls it, so
+// there a file of the slice that calls it counts.
+func checksTheSlice(combined string, args []string, sliceDir string, m *contract.Manifest) bool {
+	own := sliceOwns(sliceDir, m)
+	if cbmcHoldsIn(combined, own) {
+		return true
+	}
+	return !isTier0Manifest(m) && slices.ContainsFunc(args, func(arg string) bool {
+		if strings.HasPrefix(arg, "-") || !own(arg) {
+			return false
+		}
+		text, err := os.ReadFile(arg)
+		return err == nil && namesFunction(string(text), "t_assert")
+	})
+}
+
+// sliceOwns tells the slice's own files from those of the runtime, of the model OS
+// and of a dependency, also one whose folder lies in the slice's. L5's copy of a
+// harness is one of them. A name without a folder is one of the slice's folder.
+func sliceOwns(sliceDir string, m *contract.Manifest) func(file string) bool {
+	below := func(dir, file string) bool {
+		rel, err := filepath.Rel(dir, file)
+		return err == nil && filepath.IsLocal(rel)
+	}
+	return func(file string) bool {
+		if filepath.Base(filepath.Dir(file)) == "cbmc-harness" {
+			return true
+		}
+		if !filepath.IsAbs(file) {
+			file = filepath.Join(sliceDir, file)
+			if info, err := os.Stat(file); err != nil || !info.Mode().IsRegular() {
+				return false
+			}
+		}
+		return below(sliceDir, file) && !slices.ContainsFunc(m.ResolvedDeps, func(d contract.ResolvedDep) bool {
+			return below(sliceDir, d.Dir) && filepath.Clean(d.Dir) != filepath.Clean(sliceDir) && below(d.Dir, file)
+		})
+	}
 }
 
 // classifyCBMCOutput maps CBMC's exit code and combined output to an honest
@@ -1409,7 +1530,17 @@ func RunLayer5(ctx context.Context, sliceDir string, m *contract.Manifest) ([]di
 // cbmcValueOptions are the cbmc options L5 passes that take a value: the
 // value stays with its option among the check arguments, never an input.
 // CP 8.21a added --function and --unwindset (l5BalanceArgs).
-var cbmcValueOptions = map[string]bool{"--object-bits": true, "--unwind": true, "--unwindset": true, "--function": true, "--symex-coverage-report": true}
+var cbmcValueOptions = map[string]bool{"--object-bits": true, "--unwind": true, "--unwindset": true, "--function": true, "--cover": true, l5CellsOption: true}
+
+// l5CellsOption (CP 9.13m): CBMC follows an array of up to l5Cells elements
+// cell by cell, and a longer one as a whole. In a whole array it no longer
+// knows a constant once any cell was written, so a buffer of 128 known bytes
+// (its own limit is 64) made a proof ten times as long. The number changes
+// how the array is written down for the solver, never what is asked.
+const (
+	l5CellsOption = "--max-field-sensitivity-array-size"
+	l5Cells       = "256"
+)
 
 // splitAsmCBMCArgs splits one L5 program's cbmc arguments for the goto-cc
 // pipeline: the front end's options (language, -D, -I), cbmc's check
@@ -1466,13 +1597,18 @@ func runCBMCWithAsm(ctx context.Context, gate, sliceDir, tmpDir, stdLabel string
 		}
 		return r, setupFail("goto-cc", r)
 	}
-	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-instrument",
-		"--generate-function-body", "^("+strings.Join(syms, "|")+")$",
-		"--generate-function-body-options", "havoc,params:.*",
-		gb, asmGotoProgram(tmpDir)); r.ExitCode != 0 {
+	if r := runCmd(ctx, FormalTimeout, nil, tmpDir, "goto-instrument", asmBodyArgs(syms, gb, asmGotoProgram(tmpDir))...); r.ExitCode != 0 {
 		return r, setupFail("goto-instrument", r)
 	}
 	return runCmd(ctx, FormalTimeout, nil, tmpDir, "cbmc", asmCheckArgs(tmpDir, args)...), nil
+}
+
+// asmBodyArgs gives each assembly symbol of the goto program from a havocing body.
+func asmBodyArgs(syms []string, from, to string) []string {
+	return []string{
+		"--generate-function-body", "^(" + strings.Join(syms, "|") + ")$",
+		"--generate-function-body-options", "havoc,params:.*", from, to,
+	}
 }
 
 // asmGotoProgram is the goto program runCBMCWithAsm checks: the slice with a

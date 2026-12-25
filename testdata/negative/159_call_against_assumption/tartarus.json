@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "meter",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 159_call_against_assumption (CP 9.13m): the proof harness assumes v < 50 and calls one of its two functions only under v > 100. Its last line is reached, and CBMC's report of covered lines marks the call, but no input makes it.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "meter.h",
+  "sources": [
+    "meter.c"
+  ],
+  "tests": [
+    "test_meter.c"
+  ],
+  "formal_harnesses": [
+    "formal_meter.c"
+  ],
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

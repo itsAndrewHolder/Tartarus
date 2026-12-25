@@ -27,7 +27,7 @@
     "formal_t_prng.c"
   ],
   "cbmc_unwind": 10,
-  "unverified_boundary": "Seed before use. CBMC covers all positive bounds at the demo seed, concrete rejection and jumps 0 through 7. Additional rejection paths and longer jumps are tested separately.",
+  "unverified_boundary": "Seed before use. CBMC covers all positive bounds at the demo seed, concrete rejection, jumps 0 through 7 and fills of 0 through 9 bytes. Additional rejection paths and longer jumps are tested separately; longer fills have no proof.",
   "max_retries": 10,
   "max_amendments": 3
 }

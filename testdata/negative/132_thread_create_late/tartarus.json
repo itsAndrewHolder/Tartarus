@@ -21,6 +21,9 @@
   "tests": [
     "test_thread_create_late.c"
   ],
+  "formal_harnesses": [
+    "formal_thread_create_late.c"
+  ],
   "max_retries": 10,
   "max_amendments": 3
 }

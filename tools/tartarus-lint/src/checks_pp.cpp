@@ -646,6 +646,70 @@ void TartarusPPCallbacks::checkFileWithPcheck(const std::string &AbsPath,
     }
 }
 
+// silences reports whether the words of a #pragma are those of one that switches a
+// diagnostic off: the list of pragmaMarkerRe in internal/gates/nosuppress.go.
+static bool silences(const std::vector<std::string> &Words) {
+    if (Words.empty()) {
+        return false;
+    }
+    if (Words[0] == "warning") {
+        return true;
+    }
+    return Words.size() > 1 &&
+           (((Words[0] == "GCC" || Words[0] == "clang") &&
+             (Words[1] == "diagnostic" || Words[1] == "system_header")) ||
+            (Words[0] == "clang" && Words[1] == "attribute"));
+}
+
+// PragmaDirective (CP 9.13m): L1-no-suppress reads the text, which does not show a
+// _Pragma that a macro pastes together, nor a directive spelled with trigraphs. The
+// preprocessor reports each pragma that takes effect, so the hidden ones fail here.
+// What a pasted _Pragma says does not matter: nobody who reads the slice sees it.
+void TartarusPPCallbacks::PragmaDirective(clang::SourceLocation Loc,
+                                          clang::PragmaIntroducerKind Introducer) {
+    const clang::SourceManager &SM = PP_.getSourceManager();
+    const clang::SourceLocation Shown = SM.getExpansionLoc(Loc);
+    if (Cfg_.quarantine || Loc.isInvalid() ||
+        !isPathInSlice(SM.getFilename(Shown).str(), Cfg_)) {
+        return;
+    }
+    if (Introducer != clang::PIK_HashPragma) {
+        const clang::SourceLocation Spelled = SM.getSpellingLoc(Loc);
+        const llvm::StringRef Name =
+            Introducer == clang::PIK__Pragma ? "_Pragma" : "__pragma";
+        if (SM.isWrittenInScratchSpace(Spelled) ||
+            !llvm::StringRef(SM.getCharacterData(Spelled)).starts_with(Name)) {
+            addDiag("T-L1-SUPPRESSION", Shown,
+                    "The preprocessor puts a " + Name.str() + " together here that the text does not show.",
+                    "Remove the macro that builds it, and fix the code.");
+        }
+        return;
+    }
+    const auto Place = SM.getDecomposedLoc(Shown);
+    const llvm::StringRef Text = SM.getBufferData(Place.first);
+    clang::Lexer Lex(SM.getLocForStartOfFile(Place.first), PP_.getLangOpts(), Text.begin(),
+                     Text.begin() + Place.second, Text.end());
+    std::vector<std::string> Words;
+    bool Hidden = false;
+    clang::Token Tok;
+    // The hash, the word pragma, and the two words that say what it does.
+    for (unsigned i = 0; i < 4U; ++i) {
+        Lex.LexFromRawLexer(Tok);
+        if (Tok.is(clang::tok::eof) || (i > 0U && Tok.isAtStartOfLine())) {
+            break;
+        }
+        Hidden = Hidden || Tok.needsCleaning();
+        if (i > 1U) {
+            Words.push_back(PP_.getSpelling(Tok));
+        }
+    }
+    if (Hidden && silences(Words)) {
+        addDiag("T-L1-SUPPRESSION", Shown,
+                "A #pragma that silences a compiler is spelled so that the text does not show it.",
+                "Remove the #pragma, and fix the code.");
+    }
+}
+
 void TartarusPPCallbacks::EndOfMainFile() {
     for (const std::string &f : PPAllowFiles_) {
         checkDirectiveAllowlist(f);

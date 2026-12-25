@@ -5,17 +5,18 @@
 
 /*
  * Cross-thread use of the shared vector (CP 9.9, under L4-tsan). Four workers
- * mix by-value push and pop with pointer access between enter and leave: a
+ * mix the by-value calls with pointer access between enter and leave: a
  * leave while an element is pinned refuses with PIN_ACROSS_UNLOCK and keeps
  * the lock, a leave after the unpin succeeds. One worker pops the element
  * main pushed, so main's index 0 is out of range afterwards and main's
  * iterator, begun before the workers, sees ITER_INVALIDATED. Only the
  * entering thread leaves, so the double leave (NOT_LOCKED) runs on main once
- * every worker joined. The same workers then share a vector over a secret
- * space, which stays resident-only and refuses any spilling backend.
+ * every worker joined. Then two workers push into and clear one vector. The
+ * four workers also share a vector over a secret space, which stays
+ * resident-only and refuses any spilling backend.
  */
 
-enum { THREADS = 4, STEPS = 256 };
+enum { THREADS = 4, STEPS = 256, CLEARERS = 2, CLEAR_STEPS = 64 };
 
 typedef struct job_s {
     t_vec_shared_t *shared;
@@ -40,6 +41,40 @@ static void check_leave(t_page_shared_status_t got, t_page_shared_status_t expec
     t_assert((got == expected) ? T_TRUE : T_FALSE);
 }
 
+/* The by-value calls that a worker makes while an element of its own is in the
+ * vector: the others only add to that, so element 0 exists. */
+static void use_by_value(t_vec_shared_t *shared, t_u32 value)
+{
+    t_vec_iter_t it;
+    t_vec_status_t next;
+    t_u32 copy = 0U;
+    const t_u32 len = t_vec_shared_len(shared);
+
+    t_assert(((len >= 1U) && (len <= ((t_u32)THREADS + 1U))) ? T_TRUE : T_FALSE);
+    check(t_vec_shared_reserve(shared, 4U), T_VEC_OK);
+    t_assert((t_vec_shared_cap(shared) >= 4U) ? T_TRUE : T_FALSE);
+    check(t_vec_shared_set(shared, 0U, &value), T_VEC_OK);
+    check(t_vec_shared_get(shared, 0U, &copy), T_VEC_OK);
+    check(t_vec_shared_iter_begin(shared, &it), T_VEC_OK);
+    next = t_vec_shared_iter_next(shared, &it, &copy);
+    t_assert(((next == T_VEC_OK) || (next == T_VEC_ITER_INVALIDATED)) ? T_TRUE : T_FALSE);
+}
+
+/* A push and a clear, which may take the other worker's element too. */
+static void *clearer(void *arg)
+{
+    /* SAFETY: main keeps the job and its shared vector live until every join. */
+    const job_t *job = (const job_t *)arg;
+    t_u32 i;
+
+    for (i = 0U; i < (t_u32)CLEAR_STEPS; ++i) {
+        check(t_vec_shared_push(job->shared, &i), T_VEC_OK);
+        t_assert((t_vec_shared_len(job->shared) <= (t_u32)CLEARERS) ? T_TRUE : T_FALSE);
+        check(t_vec_shared_clear(job->shared), T_VEC_OK);
+    }
+    return NULL;
+}
+
 static void *worker(void *arg)
 {
     /* SAFETY: main keeps the job and its shared vector live until every join. */
@@ -59,6 +94,9 @@ static void *worker(void *arg)
         t_vec_t *vec;
 
         check(t_vec_shared_push(shared, &i), T_VEC_OK);
+        if ((i % 4U) == 0U) {
+            use_by_value(shared, i);
+        }
         check(t_vec_shared_pop(shared, &copy), T_VEC_OK);
         vec = t_vec_shared_enter(shared);
         check(t_vec_push(vec, &i), T_VEC_OK);
@@ -88,6 +126,24 @@ static void run_workers(t_vec_shared_t *shared, t_bool take_first)
         t_assert((pthread_create(&threads[i], NULL, &worker, &jobs[i]) == 0) ? T_TRUE : T_FALSE);
     }
     for (i = 0U; i < (t_u32)THREADS; ++i) {
+        void *result = NULL;
+
+        t_assert((pthread_join(threads[i], &result) == 0) ? T_TRUE : T_FALSE);
+    }
+}
+
+static void run_clearers(t_vec_shared_t *shared)
+{
+    pthread_t threads[CLEARERS];
+    job_t job;
+    t_u32 i;
+
+    job.shared = shared;
+    job.take_first = T_FALSE;
+    for (i = 0U; i < (t_u32)CLEARERS; ++i) {
+        t_assert((pthread_create(&threads[i], NULL, &clearer, &job) == 0) ? T_TRUE : T_FALSE);
+    }
+    for (i = 0U; i < (t_u32)CLEARERS; ++i) {
         void *result = NULL;
 
         t_assert((pthread_join(threads[i], &result) == 0) ? T_TRUE : T_FALSE);
@@ -128,6 +184,8 @@ static void test_plain_space(void)
     check_leave(t_vec_shared_leave(&shared), T_PAGE_SHARED_NOT_LOCKED);
     check(t_vec_shared_set(&shared, 0U, &value), T_VEC_OK);
     check(t_vec_shared_clear(&shared), T_VEC_OK);
+    t_assert((t_vec_shared_len(&shared) == 0U) ? T_TRUE : T_FALSE);
+    run_clearers(&shared);
     t_assert((t_vec_shared_len(&shared) == 0U) ? T_TRUE : T_FALSE);
 }
 

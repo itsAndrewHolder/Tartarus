@@ -124,7 +124,7 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | Proof budgets (A12) | A proof over its budget fails by name; exploratory proofs run nightly | COST |
 | Cheaper proofs | Small-domain enumeration runs before CBMC; the limb-multiply identity is proven once; equivalence proofs use the target's own structure; loops carry their own bounds; `t_map` gets its held-pin fast path | SCOPE, COST, CONTORT, LATER |
 | Better models | Register operations have a C model; pointers and structs can be symbolic inputs | LAST, LATER |
-| Vacuity gate (`gate:vacuity`, A13) | A site no proof reaches reports `not_checked` | LATER |
+| Vacuity gate (`gate:vacuity`, A13) | A site no proof reaches reports `not_checked`. CP 9.13m asks for an input that enters each exported function and one that ends each proof; what is left stands under A13 | LATER |
 | Work growth (`gate:work-growth`, A19) | Hostile input of doubling size stays within each slice's declared bound | GUARD 3 |
 | State on failure (`gate:state-on-failure`, A19) | A failed call leaves the state its header names | GUARD 3 |
 | Call order (`gate:call-order`, A19) | Every forbidden order is refused | GUARD 3 |
@@ -254,7 +254,9 @@ Each simulator also carries programs that must fail, so we can tell when it stop
 
 An adversarial review asked how this release could pass and still miss a class of bug.
 
-**Work that v0.4.0 does already.** m0 "Exported code is linted" is CP 9.13f; the size of every core in m4 starts from CP 9.13g's table (unused runtime bytes and 32-bit DOS stay here); m0 "9.4 and 18.8 apply on Tiers 1 to 3" is CP 13.6d. When those cards are closed, the rows here use their evidence and nothing is built twice. CP 9.13m (added the same day) does the first half of the vacuity gate: a function that no proof reaches and a harness that reaches nothing fail. `gate:vacuity` still asks it of every assertion.
+**Work that v0.4.0 does already.** m0 "Exported code is linted" is CP 9.13f; the size of every core in m4 starts from CP 9.13g's table (unused runtime bytes and 32-bit DOS stay here); m0 "9.4 and 18.8 apply on Tiers 1 to 3" is CP 13.6d. When those cards are closed, the rows here use their evidence and nothing is built twice. CP 9.13m does the first half of the vacuity gate: a function that no input of a proof enters fails, and so does a harness that no input brings to its end, that enters no exported function or that checks nothing of its slice. `gate:vacuity` still asks it of every assertion (`details.md`, A13).
+
+**Holes found on 2026-12-24** (CP 9.13m). Seventeen ways past a gate, one right program that fails, eleven slips in the cores and three limits of the prover's model, each with its way out, stand in `details.md` ("Holes found while a function without a proof became a failure"). Proposed for m0, one card for the gates and one for the cores; the row about assembly functions is best done before CP 9.14.
 
 **"Has a catcher that has run" is weaker than it reads.**
 

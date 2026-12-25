@@ -41,6 +41,10 @@ const (
 	// FormalTimeout lives in a var below: it honours TARTARUS_FORMAL_TIMEOUT.
 )
 
+// processorTime is the processor time of a program that has ended. A test puts
+// its own in its place: a loaded computer gives a program only what it has left.
+var processorTime = func(st *os.ProcessState) time.Duration { return st.UserTime() + st.SystemTime() }
+
 // FormalTimeout bounds one CBMC run (30s, raised by TARTARUS_FORMAL_TIMEOUT).
 var FormalTimeout = envcfg.FormalTimeout()
 
@@ -51,6 +55,8 @@ type cmdResult struct {
 	TimedOut bool
 	Err      error
 	Duration time.Duration
+	// Processor is the processor time that the program had (CP 9.13m).
+	Processor time.Duration
 	// CP 3.6 (D18): a process killed by a signal keeps ExitCode -1 (Go's
 	// convention); Signaled, Signal and SignalName carry the decoded signal.
 	Signaled   bool
@@ -184,6 +190,9 @@ func runCmd(ctx context.Context, timeout time.Duration, env []string, dir, bin s
 
 		argv:       append([]string{bin}, args...),
 		notStarted: cmd.Process == nil,
+	}
+	if st := cmd.ProcessState; st != nil {
+		res.Processor = processorTime(st)
 	}
 	if cctx.Err() != nil {
 		markCacheInterruption(ctx)

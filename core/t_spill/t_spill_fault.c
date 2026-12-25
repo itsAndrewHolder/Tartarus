@@ -31,12 +31,12 @@ t_bool t_spill_fault_arm(const t_spill_fault_t *plan, t_bool permanent)
     t_bool ok = T_FALSE;
     t_u32 i;
 
+    t_spill_fault_disarm();
     if ((plan != NULL) && (plan->nth > 0U) && (plan->kind <= T_SPILL_FAULT_DISK_FULL)) {
         if (kind_op(plan->kind) == plan->op) {
             armed_plan = *plan;
             armed = T_TRUE;
             sticky = permanent;
-            pending = T_FALSE;
             hits = 0U;
             for (i = 0U; i < (t_u32)FAULT_OPS; ++i) {
                 calls[i] = 0U;

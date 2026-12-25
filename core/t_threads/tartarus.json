@@ -33,10 +33,11 @@
     "bench_t_threads.c"
   ],
   "formal_harnesses": [
-    "formal_t_threads.c"
+    "formal_t_threads.c",
+    "formal_t_threads_life.c"
   ],
-  "cbmc_unwind": 16,
-  "unverified_boundary": "OS thread creation, scheduling, priority/affinity enforcement and stack reservation depend on the POSIX runtime behind core/t_os. Physical worker stacks request T_LANE_THREAD_MIN_STACK (24576 B on SPARC POSIX per glibc PTHREAD_STACK_MIN, 16384 B on other POSIX lanes) while Q27 logical classes (4096/8192/16384 B) and the 16384 B proven workload ceiling govern stack.by_entry[] routing. Callers own pool and cfg storage, keep cfg immutable through pool lifetime and arg live through join, discard handles before 4096 reuses per slot, and serialize lifecycle operations (init/shutdown/reinit_after_fork). Fork lifecycle is fork-before-init or shutdown-then-fork (single-threaded) plus t_threads_reinit_after_fork in the child; forking a live pool is exec-only. CBMC proves sequential slot bookkeeping, routing, FULL, DONE-reuse-only-after-join and 4095-reuse non-repeat; weak-memory interleavings on non-TSO hardware are deferred to v0.4.1 lane:litmus. Host POSIX fork+reinit and stub T_OS_UNSUPPORTED tests run in internal/slicetest.",
+  "cbmc_unwind": 34,
+  "unverified_boundary": "OS thread creation, scheduling, priority/affinity enforcement and stack reservation depend on the POSIX runtime behind core/t_os. Physical worker stacks request T_LANE_THREAD_MIN_STACK (24576 B on SPARC POSIX per glibc PTHREAD_STACK_MIN, 16384 B on other POSIX lanes) while Q27 logical classes (4096/8192/16384 B) and the 16384 B proven workload ceiling govern stack.by_entry[] routing. Callers own pool and cfg storage, keep cfg immutable through pool lifetime and arg live through join, discard handles before 4096 reuses per slot, and serialize lifecycle operations (init/shutdown/reinit_after_fork). Fork lifecycle is fork-before-init or shutdown-then-fork (single-threaded) plus t_threads_reinit_after_fork in the child; forking a live pool is exec-only. CBMC proves sequential slot bookkeeping, routing, FULL, DONE-reuse-only-after-join and 4095-reuse non-repeat, and for a pool of two workers init, start, join, shutdown and reinit_after_fork as the calling thread sees them, in the fixed orders of formal_t_threads_life.c with a stand-in for the workers (the worker functions themselves are outside the proof); weak-memory interleavings on non-TSO hardware are deferred to v0.4.1 lane:litmus. Host POSIX fork+reinit and stub T_OS_UNSUPPORTED tests run in internal/slicetest.",
   "max_retries": 10,
   "max_amendments": 3
 }

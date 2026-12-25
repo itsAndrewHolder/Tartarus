@@ -442,7 +442,9 @@ t_u32 inl_reg(void) { return *(volatile const t_u32 *)0x40001000UL; }
 t_u32 inl_regs(t_u32 v) { return *(volatile const t_u32 *)0x40001000UL & inl_table[v]; }
 `,
 			"inl_set.x86_64.S": "/* @tartarus-file version=" + version.Number + " schema=2 env=freestanding mem=no_alloc compliance=portable */\n    .text\n    .globl inl_set\n    .type inl_set, @function\ninl_set:\n    movl %edi, inl_at(%rip)\n    ret\n    .size inl_set, .-inl_set\n    .section .note.GNU-stack,\"\",@progbits\n"},
-		test: "(inl_pick(3U) == 7U) && (inl_moved(3U) == 7U) && (inl_literal() == 2U)",
+		// The prover does not see what assembly writes: a test that needs it, such as
+		// inl_pick(3U) == 7U, has a main that never returns 0 there (CP 9.13m).
+		test: "(inl_pick(0U) == 2U) && (inl_moved(0U) == 2U) && (inl_literal() == 2U)",
 		values: map[string]string{"inl_pick": "inline assembly", "inl_moved": "it calls inl_set, whose body is assembly",
 			"inl_errno": "errno", "inl_literal": "an object without a name"},
 		nothing: map[string]string{"inl_set": "its body is assembly", "inl_reg": "it uses a fixed address", "inl_regs": "it fails"},
@@ -473,10 +475,10 @@ t_u32 frag_two(t_u32 v) { return frag_table[v]; }
 		test:   "(t_q15_shr((t_q15)1, 0U) == (t_q15)1) && (again_at(3U) == 7U)",
 		every:  []string{"t_q15_shr", "again_at"},
 	},
-	// An object that is written in one branch and read after it is the caller's;
-	// one that is written in both, or wherever it exists, is not.
+	// An object that some path reads before it is written there is the caller's; one
+	// that is written on every path, or wherever it exists, is not.
 	"next": {
-		header: "t_u32 next_at(t_u32 v, t_u32 *at);\nt_u32 next_both(t_u32 v, t_u32 *at);\nt_u32 next_case(t_u32 v, t_u32 *at);\nt_u32 next_null(t_u32 *at);\n",
+		header: "t_u32 next_at(t_u32 v, t_u32 *at);\nt_u32 next_both(t_u32 v, t_u32 *at);\nt_u32 next_case(t_u32 v, t_u32 *at);\nt_u32 next_null(t_u32 *at);\nt_u32 next_ways(t_u32 v, t_u32 *at);\nt_u32 next_side(t_u32 v, t_u32 *at);\nt_u32 next_open(t_u32 v, t_u32 *at);\n",
 		files: map[string]string{"next.c": `#include "next.h"
 static const t_u32 next_table[4] = { 2U, 3U, 5U, 7U };
 t_u32 next_at(t_u32 v, t_u32 *at)
@@ -512,12 +514,37 @@ t_u32 next_null(t_u32 *at)
     if (at != NULL) { r = next_table[*at]; }
     return r;
 }
+t_u32 next_ways(t_u32 v, t_u32 *at)
+{
+    t_assert(at != NULL);
+    switch (v) {
+    case 0U: *at = 0U; break;
+    default: *at = 9U; break;
+    }
+    return next_table[*at];
+}
+t_u32 next_side(t_u32 v, t_u32 *at)
+{
+    t_assert(at != NULL);
+    if (v > 8U) { return 0U; } else { *at = v; }
+    return next_table[*at];
+}
+t_u32 next_open(t_u32 v, t_u32 *at)
+{
+    t_assert(at != NULL);
+    switch (v) {
+    case 0U: *at = 0U; break;
+    default: break;
+    }
+    return next_table[*at];
+}
 `},
 		test:   "test_next() == T_TRUE",
-		values: map[string]string{"next_at": "may be none that a caller has", "next_case": "may be none that a caller has"},
+		values: map[string]string{"next_at": "may be none that a caller has", "next_case": "may be none that a caller has", "next_open": "may be none that a caller has"},
 		nothing: map[string]string{
-			"next_both": "it fails", "next_null": "it fails"},
-		finds: []string{"next.c:16 next_both fails for v = ", "next.c:33 next_null fails for at = an object"},
+			"next_both": "it fails", "next_null": "it fails", "next_ways": "it fails", "next_side": "it fails"},
+		finds: []string{"next.c:16 next_both fails for v = ", "next.c:33 next_null fails for at = an object",
+			"next.c:43 next_ways fails for v = ", "next.c:49 next_side fails for v = "},
 	},
 	// What only a harness defines is no function of the slice.
 	"board": {
@@ -621,7 +648,7 @@ t_u32 shape_flag(t_bool b) { return shape_table[b]; }
 var inputTests = map[string]string{
 	"pile":  "static t_bool test_pile(void)\n{\n    pile_t p;\n    t_u8 b[2];\n    pile_init(&p);\n    pile_push(&p, 7U);\n    pile_count(&p, 1U);\n    pile_two(b);\n    return ((p.item[0] == 7U) && (b[1] == 2U)) ? T_TRUE : T_FALSE;\n}\n",
 	"step":  "t_u32 step_word(t_u32 n)\n{\n    return n;\n}\n",
-	"next":  "static t_bool test_next(void)\n{\n    t_u32 at = 0U;\n    return ((next_at(0U, &at) == 2U) && (next_both(3U, &at) == 7U) && (next_case(0U, &at) == 0U)) ? T_TRUE : T_FALSE;\n}\n",
+	"next":  "static t_bool test_next(void)\n{\n    t_u32 at = 0U;\n    return ((next_at(0U, &at) == 2U) && (next_both(3U, &at) == 7U) && (next_case(0U, &at) == 0U) && (next_open(0U, &at) == 2U)) ? T_TRUE : T_FALSE;\n}\n",
 	"board": "t_u32 board_word(t_u32 n)\n{\n    return n;\n}\nstatic t_bool test_board(void)\n{\n    t_u32 v = 3U;\n    return ((board_word(3U) == 3U) && (board_low(&v) == 1U) && (board_high(&v) == 1U)) ? T_TRUE : T_FALSE;\n}\n",
 }
 
@@ -712,7 +739,14 @@ func (s inputSlice) problems(rep diag.Report) []string {
 			out = append(out, fmt.Sprintf("%d of %s, want %d: %q", len(got), what, len(want), got))
 		}
 	}
-	var duties, finds, fails []string
+	// In Tier 0 a function that no proof reaches is a finding too, unless it has one
+	// of its own already (CP 9.13m).
+	var duties, finds, fails, unreached, outside []string
+	for name, why := range s.nothing {
+		if s.tier == "" && !strings.HasPrefix(why, "it fails") && !slices.ContainsFunc(s.finds, func(f string) bool { return strings.Contains(f, " "+name+" fails") }) {
+			outside = append(outside, "No proof reaches "+name+" (")
+		}
+	}
 	for _, d := range f.Duties {
 		duties = append(duties, d.Function+": "+d.Condition)
 	}
@@ -722,6 +756,8 @@ func (s inputSlice) problems(rep diag.Report) []string {
 			finds = append(finds, line)
 		case "T-L5-CBMC":
 			fails = append(fails, line)
+		case "T-L5-UNREACHED":
+			unreached = append(unreached, d.Message)
 		default:
 			out = append(out, "another rule: "+d.RuleID+" "+line)
 		}
@@ -729,7 +765,8 @@ func (s inputSlice) problems(rep diag.Report) []string {
 	matched("duty", s.duties, duties)
 	matched("finding", s.finds, finds)
 	matched("finding of a written proof", s.fails, fails)
-	if (g.Status == diag.StatusFail) != (len(s.finds)+len(s.fails) > 0) {
+	matched("function outside every proof", outside, unreached)
+	if (g.Status == diag.StatusFail) != (len(s.finds)+len(s.fails)+len(outside) > 0) {
 		out = append(out, "the gate says "+g.Status)
 	}
 	if len(out) > 0 {

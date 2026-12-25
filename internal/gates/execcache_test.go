@@ -5,9 +5,11 @@ import (
 	"context"
 	"debug/elf"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -285,6 +287,40 @@ func TestBinaryKeyedReuse(t *testing.T) {
 	})
 }
 
+// A run with threads is one sample of many orders: ThreadSanitizer missed a
+// planted race once, and the store repeated that pass (CP 9.13m).
+func TestThreadRunsAreNeverStored(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	for _, c := range []struct {
+		name, gate, env string
+		runs            int
+	}{
+		{"tsan", "L4-tsan", "TSAN_OPTIONS=halt_on_error=1", 2},
+		{"tsan_in_another_gate", "L4-other", "TSAN_OPTIONS=halt_on_error=1", 2},
+		{"asan", "L4-asan-ubsan", "ASAN_OPTIONS=detect_leaks=1", 1},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			marker := filepath.Join(t.TempDir(), "marker")
+			var recs []ExecRecord
+			for range 2 {
+				spec := specIn(t, marker, `echo "T_DIFF: v=1"`)
+				spec.gate, spec.env = c.gate, []string{c.env}
+				var stored []ExecRecord
+				var res cmdResult
+				if res, stored = runAndStore(t, session(recs, 0), spec, true); res.ExitCode != 0 {
+					t.Fatalf("exit %d", res.ExitCode)
+				}
+				recs = append(recs, stored...)
+			}
+			if got := execRuns(t, marker); got != c.runs || len(recs) != 2-c.runs {
+				t.Fatalf("one program checked twice ran %d times and left %d records, want %d and %d", got, len(recs), c.runs, 2-c.runs)
+			}
+		})
+	}
+}
+
 func mustRead(t *testing.T, path string) []byte {
 	t.Helper()
 	raw, err := os.ReadFile(path)
@@ -421,6 +457,51 @@ func TestProofKeyedReuse(t *testing.T) {
 			t.Fatal("delete kept the proof")
 		}
 	})
+}
+
+// TestProofKeySeesWhatTheProverSees (CP 9.13m): cbmc reads C with the macros of gcc's
+// own dialect, goto-cc with those of the plain standard. Code that only the first
+// one sees is part of the key, or an edit of it would leave an old proof standing.
+func TestProofKeySeesWhatTheProverSees(t *testing.T) {
+	cc, err := exec.LookPath("gcc")
+	if err != nil {
+		t.Skip("no gcc")
+	}
+	fakeProver(t)
+	gotoCC, err := exec.LookPath("goto-cc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := "#!/bin/sh\ncase \"$1\" in --version) echo 'goto-cc 6.6.0 (fake)'; exit 0;; esac\nexec " + cc + " -E -P \"$@\"\n"
+	if err := os.WriteFile(gotoCC, []byte(fake), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	key := func(std, src string) string {
+		work := t.TempDir()
+		if err := os.WriteFile(filepath.Join(work, "h.c"), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		scope := newProofScope(withProofSession(ctx, NewProofSession(&ProofCacheInput{ImageID: testImageA})), "t_demo", []proofRoot{{"l5tmp", work}}, map[string]string{}).withWork(work)
+		argv := []string{std, "--unwind", "4", filepath.Join(work, "h.c")}
+		k, ok := scope.gotoKey(ctx, "prove", "cbmc", []string{"cbmc"}, work, argv, nil)
+		if !ok {
+			t.Fatal("no goto key")
+		}
+		return k
+	}
+	for _, c := range []struct{ std, when string }{
+		{"--c89", "#ifndef __STRICT_ANSI__"}, {"--c11", "#ifndef __STRICT_ANSI__"}, {"--c89", "#ifdef linux"}, {"--c89", "#ifdef unix"},
+		{"--c99", "#ifdef __STDC_UTF_16__"}, {"--c99", "#ifdef __STDC_UTF_32__"},
+	} {
+		program := c.when + "\nint f(int x) { return %s; }\n#else\nint f(int x) { return x; }\n#endif\n"
+		if key(c.std, fmt.Sprintf(program, "x")) == key(c.std, fmt.Sprintf(program, "100 / x")) {
+			t.Errorf("%s: an edit under %q keeps the key, and the prover sees it", c.std, c.when)
+		}
+		if key(c.std, fmt.Sprintf(program, "x")) != key(c.std, fmt.Sprintf(program, "x")) {
+			t.Errorf("%s: the same program has two keys", c.std)
+		}
+	}
 }
 
 func TestCacheAudit(t *testing.T) {
@@ -699,5 +780,47 @@ func TestSpillMemorySkipReason(t *testing.T) {
 	}
 	if out, run := spillApplies(&contract.Manifest{Memory: contract.MemoryPaged}); run || !keyedSkip(out.Gate.Summary) || out.Gate.Summary != spillNoContainerReason {
 		t.Errorf("a paged slice without a container: spillApplies = %+v (run %v); want an allow-listed skip", out, run)
+	}
+}
+
+// TestThreadProfilesAreKnown reads the gate's source: a profile with
+// "-fsanitize=thread" and without TSAN_OPTIONS would be stored in silence.
+// Better, if the struct can say it: key the rule on Sanitizer == "tsan".
+func TestThreadProfilesAreKnown(t *testing.T) {
+	raw, err := os.ReadFile("layer4.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	profiles := regexp.MustCompile(`(?s)(?:buildProfile|qProfile)\{\s*Gate:\s*"L4-tsan".*?\n\t\t\}\)`).FindAllString(string(raw), -1)
+	if len(profiles) != 2 {
+		t.Fatalf("%d profiles of L4-tsan, want the core's and the quarantine's", len(profiles))
+	}
+	for _, p := range profiles {
+		if !strings.Contains(p, `"TSAN_OPTIONS=`) || !strings.Contains(p, `"tsan"`) {
+			t.Errorf("a run of this profile would be stored:\n%s", p)
+		}
+	}
+}
+
+// TestOldThreadRecordIsNotUsed: a run stored before CP 9.13m stays on the host
+// until it is old. The runner must run the program, and not audit the record.
+func TestOldThreadRecordIsNotUsed(t *testing.T) {
+	if _, err := exec.LookPath("sh"); err != nil {
+		t.Skip("no sh")
+	}
+	for _, audit := range []int{0, 100} {
+		marker := filepath.Join(t.TempDir(), "marker")
+		spec := specIn(t, marker, `echo "T_DIFF: v=1"`)
+		spec.gate, spec.env = "L4-tsan", []string{"TSAN_OPTIONS=halt_on_error=1"}
+		key, ok := spec.key(context.Background())
+		if !ok {
+			t.Fatal("no key")
+		}
+		s := session([]ExecRecord{{Schema: execSchema, Key: key, Slice: "t_demo", Gate: spec.gate, Step: spec.step, Stdout: "T_DIFF: v=1\n"}}, audit)
+		_, stored := runAndStore(t, s, spec, true)
+		_, hits, audits := s.Results()
+		if execRuns(t, marker) != 1 || len(stored) != 0 || len(hits) != 0 || len(audits) != 0 || s.ReuseNote(spec.gate) != "" {
+			t.Errorf("audit %d: %d runs, %d records, hits %q, audits %+v", audit, execRuns(t, marker), len(stored), hits, audits)
+		}
 	}
 }

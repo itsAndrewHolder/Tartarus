@@ -1,6 +1,7 @@
 package gates
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -210,7 +211,17 @@ type everyInput struct {
 	variants []backendVariant
 	stage    *l5Stage
 	asm      []string
+	// elsewhere is said of a function that is assembly on some backends only:
+	// whether its C is proved, or reached by a proof, on every other one.
+	elsewhere map[string]bool
 }
+
+// asmBody is why no program calls a function that is assembly.
+const asmBody = "its body is assembly"
+
+// asmModel is the same of one that the prover has a C model of (formal_models):
+// a harness can call it, so it needs no entry of proof_gaps.
+const asmModel = asmBody + ", and a proof reads only the C model of it"
 
 // calledFunc is one exported function on one backend: the program that calls
 // it, or why there is none.
@@ -260,7 +271,13 @@ func lockBody(name string) string {
 // what is proved of each exported function, and adds what it finds. Without
 // stages the prover did not run, so nothing is.
 func functionProofs(ctx context.Context, sliceDir string, m *contract.Manifest, stages *l5StageCache, written gateOutput) gateOutput {
-	facts, err := askExports(ctx, sliceDir, m)
+	var facts exportFacts
+	var err error
+	if stages != nil && stages.exports != nil {
+		facts = *stages.exports
+	} else {
+		facts, err = askExports(ctx, sliceDir, m)
+	}
 	if err != nil {
 		if stages == nil {
 			written.Gate.Notes = append(written.Gate.Notes, "the exported functions are not known: "+err.Error())
@@ -293,9 +310,7 @@ func functionProofs(ctx context.Context, sliceDir string, m *contract.Manifest, 
 	proofs := &diag.FunctionProofs{Exported: len(facts.Declared)}
 	for i, d := range facts.Declared {
 		n := len(e.variants)
-		// What a harness defines itself is no function of the slice.
-		own := slices.ContainsFunc(calls[i*n:(i+1)*n], func(c *calledFunc) bool { return c.def != nil })
-		state, why := e.settle(calls[i*n:(i+1)*n], answers[i*n:(i+1)*n], own && slices.Contains(written.reached, d.Name))
+		state, why := e.settleFunction(calls[i*n:(i+1)*n], answers[i*n:(i+1)*n], written.reachedOn)
 		if nothing != "" {
 			state, why = diag.ProvedNothing, nothing
 		}
@@ -305,6 +320,21 @@ func functionProofs(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		}
 	}
 	written.Gate.Functions = proofs
+	// What a proof that failed would reach is not known: its own finding comes first.
+	if nothing == "" && written.asked {
+		found, summary := e.coverGaps(proofs, calls), "an entry of proof_gaps is not true"
+		if isTier0Manifest(m) {
+			if bare := e.unreached(proofs, answers); len(bare) > 0 {
+				found, summary = append(found, bare...), "no proof reaches an exported function"
+			}
+		}
+		if len(found) > 0 {
+			written.Diags = append(written.Diags, found...)
+			if written.Gate.Status != diag.StatusFail {
+				written.Gate.Status, written.Gate.Summary = diag.StatusFail, summary
+			}
+		}
+	}
 	for i := 0; i < len(calls); i += len(e.variants) {
 		if found := e.findings(answers[i : i+len(e.variants)]); len(found) > 0 {
 			written.Diags = append(written.Diags, found...)
@@ -364,15 +394,19 @@ func (e *everyInput) call(d declaredFunc, variant int) *calledFunc {
 	c.def = e.definition(d.Name, sources, "")
 	if c.def == nil {
 		c.why = "no C source of the slice defines it"
-		if slices.Contains(e.asm, d.Name) {
-			c.why = "its body is assembly"
-		} else if len(e.facts.Unread) > 0 {
+		unread := slices.IndexFunc(e.facts.Unread, func(f string) bool { return slices.Contains(sources, f) })
+		switch {
+		case unread >= 0:
+			c.why = "tartarus-lint cannot read " + filepath.Base(e.facts.Unread[unread])
+		case slices.Contains(e.asm, d.Name):
+			c.why = asmBody
+		case len(e.facts.Unread) > 0:
 			c.why = "tartarus-lint cannot read " + filepath.Base(e.facts.Unread[0])
 		}
 		return c
 	}
 	if slices.Contains(formalModelPaths(e.sliceDir, e.m, lane), c.def.File) {
-		c.why = "its body is assembly, and a proof reads only the C model of it"
+		c.why = asmModel
 		return c
 	}
 	objects := 0
@@ -591,6 +625,7 @@ type inputAnswer struct {
 	holds bool
 	// partly: every argument holds, but only under what why says.
 	partly  bool
+	cut     bool // the check's own end or the memory stood in the way
 	why     string
 	finding *diag.Diagnostic
 }
@@ -650,12 +685,13 @@ func (e *everyInput) prove(ctx context.Context, stages *l5StageCache, calls []*c
 		programs[n] = l5Program{harness: "every input of " + calls[i].decl.Name, backend: l5Backend(e.variants[calls[i].variant]), form: string(st.form)}
 	}
 	// A function without an answer within the formal timeout is not proved, and
-	// that is a result to keep. One that the check had no time for is not.
+	// that is a result to keep. One that the check had no time for is not, nor one
+	// whose prover the kernel ended.
 	runCtx, _ := trackCacheInterruption(withProofScope(ctx, st.scope))
 	runCtx, cancel := context.WithDeadline(runCtx, everyInputEnd())
 	defer cancel()
 	defer func() {
-		if ctx.Err() != nil || slices.ContainsFunc(answers, func(a inputAnswer) bool { return a.why == noTimeLeft }) {
+		if ctx.Err() != nil || slices.ContainsFunc(answers, inputAnswer.byChance) {
 			markCacheInterruption(ctx)
 		}
 	}()
@@ -679,6 +715,16 @@ func (e *everyInput) prove(ctx context.Context, stages *l5StageCache, calls []*c
 		}
 	}
 	return nil
+}
+
+// overItsShare is the reason of a run that its share of the memory stopped. The
+// key of a kept result holds the memory and the number of programs side by side, so
+// the next check with the same ones would get the same answer.
+const overItsShare = "the prover needs more memory than its share"
+
+// byChance says that another run of the same check may answer otherwise.
+func (a inputAnswer) byChance() bool {
+	return a.why == noTimeLeft || a.cut && !strings.Contains(a.why, overItsShare)
 }
 
 // everyInputSpare is the part of the container's memory that these programs do
@@ -711,8 +757,8 @@ func (e *everyInput) ask(ctx context.Context, c *calledFunc) inputAnswer {
 		args = append(args, conversionCheck)
 	}
 	if len(c.def.Duties) > 0 {
-		if why := e.empty(ctx, c, work); why != "" {
-			return inputAnswer{ran: true, why: why}
+		if why, cut := e.empty(ctx, c, work); why != "" {
+			return inputAnswer{ran: true, why: why, cut: cut}
 		}
 	}
 	try := func(args []string) proverAnswer {
@@ -726,6 +772,24 @@ func (e *everyInput) ask(ctx context.Context, c *calledFunc) inputAnswer {
 		return a
 	}
 	a := try(append(slices.Clone(args), "--nondet-static"))
+	if a.holds {
+		// Nothing fails after the end of the program, so a proof needs an input that
+		// comes back from the call (CP 9.13m).
+		reach := askReach(ctx, work, a.args, e.asm, programEnds, 0, true)
+		if !reach.known {
+			return inputAnswer{ran: true, cut: reach.cut, why: "it holds, but whether an input comes back from it is open: " + reach.why}
+		}
+		if !reach.end {
+			empty := emptyProof(e.gate, e.place(cmp.Or(c.def.In, c.def.File)), c.def.Line, c.decl.Name+" comes back for no input, so a proof of it says nothing.")
+			return inputAnswer{ran: true, why: "no input comes back from it", finding: &empty}
+		}
+		if len(reach.functions) > 0 {
+			return inputAnswer{ran: true, partly: true, why: "it holds, but some input ends the program (" + strings.Join(reach.functions, ", ") + "), and nothing can fail after that"}
+		}
+		if end := e.libraryEnd(c.decl.Name); end != "" {
+			return inputAnswer{ran: true, partly: true, why: "it holds, but it can end the program (" + end + "), and the prover does not say for which input"}
+		}
+	}
 	if a.holds && c.under != "" {
 		return inputAnswer{ran: true, partly: true, why: "every argument holds, but " + c.under}
 	}
@@ -733,14 +797,21 @@ func (e *everyInput) ask(ctx context.Context, c *calledFunc) inputAnswer {
 		return inputAnswer{ran: true, holds: true}
 	}
 	if a.failed == nil {
-		return inputAnswer{ran: true, why: a.why}
+		return inputAnswer{ran: true, cut: a.cut, why: a.why}
 	}
 	b := try(args)
 	switch {
 	case b.holds:
+		// Another state may let it come back: no finding, and no proof.
+		switch reach := askReach(ctx, work, b.args, e.asm, nil, 0, true); {
+		case !reach.known:
+			return inputAnswer{ran: true, cut: reach.cut, why: "it holds in the state that the program starts with, but whether an input comes back from it is open: " + reach.why}
+		case !reach.end:
+			return inputAnswer{ran: true, why: "no input comes back from it in the state that the program starts with, and in others it can fail"}
+		}
 		return inputAnswer{ran: true, partly: true, why: "every argument holds, but only in the state that the program starts with"}
 	case b.failed == nil:
-		return inputAnswer{ran: true, why: b.why}
+		return inputAnswer{ran: true, cut: b.cut, why: b.why}
 	}
 	finding := e.finding(ctx, c, work, b)
 	if c.blind != "" { // what fails may come from that call, as with one that has no body
@@ -753,11 +824,12 @@ func (e *everyInput) ask(ctx context.Context, c *calledFunc) inputAnswer {
 }
 
 // empty asks whether the duties leave the function any input: a proof under a
-// condition that nothing meets proves nothing.
-func (e *everyInput) empty(ctx context.Context, c *calledFunc, work string) string {
+// condition that nothing meets proves nothing. cut says that the check's own end or
+// its memory stopped the question.
+func (e *everyInput) empty(ctx context.Context, c *calledFunc, work string) (why string, cut bool) {
 	path := filepath.Join(work, c.decl.Name+".duties.c")
 	if err := os.WriteFile(path, []byte(c.program(true)), 0o600); err != nil {
-		return err.Error()
+		return err.Error(), false
 	}
 	args := append(cbmcStdArgs(e.m), "-D__CPROVER__")
 	for _, dir := range includeDirsOf(e.stage.variantArgs[c.variant]) {
@@ -766,11 +838,14 @@ func (e *everyInput) empty(ctx context.Context, c *calledFunc, work string) stri
 	res := runCmd(ctx, FormalTimeout, nil, work, "cbmc", append(args, path)...)
 	switch {
 	case res.ExitCode == 10 && strings.Contains(res.Stdout, "the duties allow an input: FAILURE"):
-		return ""
+		return "", false
 	case res.ExitCode == 0 && strings.Contains(res.Stdout, "VERIFICATION SUCCESSFUL"):
-		return "its duties allow no input at all"
+		return "its duties allow no input at all", false
 	}
-	return "the prover gives no answer about its duties"
+	if a := readAnswer(res); a.cut {
+		return "the prover gives no answer about its duties: " + a.why, true
+	}
+	return "the prover gives no answer about its duties", false
 }
 
 // proverAnswer is what one run of the prover says. Without holds and failed,
@@ -800,17 +875,28 @@ func (e *everyInput) run(ctx context.Context, work string, args []string) prover
 		bins = []string{"goto-cc", "goto-instrument", "cbmc"}
 	}
 	res, hit, pending := scope.lookup(ctx, step, "cbmc", bins, work, args, asm)
+	var open *proofRun
+	if !hit && (pending == nil || !pending.audited) {
+		res, hit, open = scope.openRecord(ctx, step, "cbmc", bins, work, args, asm)
+	}
 	if !hit {
 		if len(asm) > 0 {
 			var fail *gateOutput
 			if res, fail = runCBMCWithAsm(ctx, e.gate, e.stage.sliceDir, work, e.stage.stdLabel, args, asm, false); fail != nil {
 				auditAnswer(pending, res)
+				if a := readAnswer(res); a.cut { // the check's end, while the program was built
+					return a
+				}
 				return proverAnswer{why: "the prover cannot read its program: " + fail.Gate.Summary}
 			}
 		} else {
 			res = runCmd(ctx, FormalTimeout, nil, work, "cbmc", args...)
 		}
 		auditAnswer(pending, res)
+		if a := readAnswer(res); !a.cut {
+			open.auditOpen(len(a.failed) > 0)
+		}
+		scope.keepOpen(ctx, step, "cbmc", bins, work, args, asm, res)
 	}
 	a := readAnswer(res)
 	if a.holds && res.ExitCode == 0 {
@@ -867,7 +953,7 @@ func readAnswer(res cmdResult) proverAnswer {
 	case res.Signaled && res.Signal == int(syscall.SIGKILL):
 		return proverAnswer{why: "the prover ran out of memory", cut: true}
 	case res.ExitCode != 0 && res.ExitCode != 10 && strings.Contains(combined, "ut of memory"):
-		return proverAnswer{why: "the prover needs more memory than its share", cut: true}
+		return proverAnswer{why: overItsShare, cut: true}
 	case res.ExitCode == 0 && strings.Contains(combined, "VERIFICATION SUCCESSFUL"):
 		if m := cbmcCheckedRe.FindStringSubmatch(combined); m != nil && strings.Trim(m[1], "0") != "" {
 			return proverAnswer{holds: true}
@@ -1046,6 +1132,33 @@ func (e *everyInput) owns(placed string) bool {
 	return !filepath.IsAbs(placed) && err == nil && info.Mode().IsRegular()
 }
 
+// settleFunction settles one function, given what the written proofs reach on each
+// backend. One that is assembly on some backends is outside every proof there, and
+// an entry of proof_gaps can stand for those, not for the others.
+func (e *everyInput) settleFunction(calls []*calledFunc, answers []inputAnswer, reachedOn []map[string]bool) (state, why string) {
+	var inC []*calledFunc
+	var answersInC []inputAnswer
+	reached, assembly := true, false
+	for i, c := range calls {
+		// What a harness defines itself is no function of the slice.
+		if c.def == nil {
+			assembly, reached = assembly || c.why == asmBody, reached && c.why == asmBody
+			continue
+		}
+		inC, answersInC = append(inC, c), append(answersInC, answers[i])
+		reached = reached && c.variant < len(reachedOn) && reachedOn[c.variant][plainName(c.decl.Name)]
+	}
+	reached = reached && len(inC) > 0
+	if assembly && len(inC) > 0 {
+		state, _ := e.settle(inC, answersInC, reached)
+		if e.elsewhere == nil {
+			e.elsewhere = map[string]bool{}
+		}
+		e.elsewhere[calls[0].decl.Name] = state != diag.ProvedNothing
+	}
+	return e.settle(calls, answers, reached && !assembly)
+}
+
 // settle folds a function's answers on all backends: every input only when
 // each backend's own C code holds for it.
 func (e *everyInput) settle(calls []*calledFunc, answers []inputAnswer, reached bool) (state, why string) {
@@ -1125,55 +1238,4 @@ func (e *everyInput) duties(calls []*calledFunc) []diag.CallerDuty {
 		}
 	}
 	return out
-}
-
-// reachedPrefix starts the line that addReached adds to a passing run's
-// output: the functions whose code the run went through.
-const reachedPrefix = "tartarus-reached: "
-
-// coverageMethodRe finds a function in CBMC's coverage report, coverageAttrRe
-// its name and its share of reached lines: line-rate="0.5 (1/2)".
-var (
-	coverageMethodRe = regexp.MustCompile(`<method [^>]*>`)
-	coverageAttrRe   = regexp.MustCompile(` (name|line-rate)="([^" ]+)`)
-)
-
-// coverageReport asks CBMC for its coverage report beside the proof.
-const coverageReport = "--symex-coverage-report"
-
-func reachArgs(tmpDir string) []string {
-	return []string{coverageReport, filepath.Join(tmpDir, "reached.xml")}
-}
-
-// addReached writes the reached functions into a passing run's output, so that a
-// stored proof has them too.
-//
-// Without a report no function counts as reached, which claims less.
-func addReached(res *cmdResult, tmpDir string) {
-	raw, err := os.ReadFile(filepath.Join(tmpDir, "reached.xml"))
-	if err != nil {
-		return
-	}
-	var names []string
-	for _, method := range coverageMethodRe.FindAllString(string(raw), -1) {
-		said := map[string]string{}
-		for _, attr := range coverageAttrRe.FindAllStringSubmatch(method, -1) {
-			said[attr[1]] = attr[2]
-		}
-		if rate, err := strconv.ParseFloat(said["line-rate"], 64); err == nil && rate > 0 {
-			names = append(names, said["name"])
-		}
-	}
-	slices.Sort(names)
-	res.Stdout += "\n" + reachedPrefix + strings.Join(slices.Compact(names), " ") + "\n"
-}
-
-// reachedIn reads that line.
-func reachedIn(output string) []string {
-	_, rest, ok := strings.Cut(output, "\n"+reachedPrefix)
-	if !ok {
-		return nil
-	}
-	line, _, _ := strings.Cut(rest, "\n")
-	return strings.Fields(line)
 }

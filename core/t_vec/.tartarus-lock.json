@@ -3,24 +3,25 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_vec",
-  "locked_at": "2026-12-24T18:19:23Z",
-  "manifest_hash": "fbadad8a9f44f708714ffcf95cbede97f84951491d57d0b8f45bc45724f9d956",
+  "locked_at": "2026-12-25T08:20:44Z",
+  "manifest_hash": "f1488436a558cdd418c0b3ab8a52c06c2b807cb8aa61a7b5dfbf3ba6acf01cef",
   "header_file": "t_vec.h",
   "header_hash": "e36508d06c94690f5c0bf6cbc4ce56199ff9d7c8fa4db071a04113e317bc9ffb",
   "test_hashes": {
-    "test_t_vec.c": "6c84d62558bd75cab73ee6005b7a317b9d5522616ebc4e8213e8ed44e4595cea",
-    "test_t_vec_tsan.c": "37760c8bbf7e6dc40f35ba00ae96c81db715a38f95f9ddac428cca839cfae1a8"
+    "test_t_vec.c": "3eb6c7da6d497b6a89bd4a5d84960086cc1ebe8d477d6512e432b3ee4bce3378",
+    "test_t_vec_tsan.c": "d864164cbd759c056b766d61bd70ff22b73294a419442dedbc27fb613745ae1e"
   },
   "formal_hashes": {
-    "formal_t_vec.c": "bbd423a9d61ff32d17d79ae8200d8bb49bacc53169cf31f381b38d87fcbe80b1"
+    "formal_t_vec.c": "bbd423a9d61ff32d17d79ae8200d8bb49bacc53169cf31f381b38d87fcbe80b1",
+    "formal_t_vec_shared.c": "4d20fb9f67ba23624b402426eb17036d045cfb79ce4013502f11874a2ebba39f"
   },
   "bench_hashes": {
     "bench_t_vec.c": "eb2837e977eb542f5755112e987825aa619c0d4ec0efc78eaf1b5e525af6dc28"
   },
   "dep_locks": {
     "t_atomic": "fc88ef927bf3e77ee9c15c583c67b47b440aa64d55a79f42715bc8669b23e18f",
-    "t_page": "0ab54404f947ab331d390a380b80c59bc37d70387a52783deee910f4356a4f21",
-    "t_page_shared": "fcf82da4a1804f931ca514bfa51dc9c711758fd5fee8487d84cb102c750c0b15",
+    "t_page": "a0e7018d04708e73c2fdf1e8a53e0766fce2f6fabdce34059831895c7af55017",
+    "t_page_shared": "f3c33062362837b0415bd2d490f44e7a1df70f9db1a06132176c18df31dc2f1b",
     "t_spinlock": "c922f20aeae822710c985e2148dcfbb1e341f34c263a8393cb98ea7756ac2a2f"
   },
   "generated_output_hashes": {
@@ -36,14 +37,6 @@
   },
   "compliance": "portable",
   "memory": "paged",
-  "dep_refresh": {
-    "prev_lock_digest": "b7f59db8e0900746d3c96f98e0b6d8cf74a9228ea3e96624f3135374f7c4a6a2",
-    "moved": [
-      "t_atomic",
-      "t_spinlock",
-      "t_page_shared"
-    ]
-  },
-  "amendments_spent": 8,
-  "lock_digest": "3de864ff38f974307e98ddbf9b4402311ca3367d532b4ad1633d7f3e8855b519"
+  "amendments_spent": 9,
+  "lock_digest": "b2bde2b59a51c11cb6ef6665b553908a8b69d38008cdbdd148a76a2b5ab3e5de"
 }

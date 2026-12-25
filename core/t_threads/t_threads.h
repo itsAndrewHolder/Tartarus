@@ -120,7 +120,7 @@ t_u32 t_threads_pick(const t_threads_pool_t *pool, t_u32 bytes);
 /* Advance a 12-bit slot generation counter modulo 4096 (no repeat over 4095 reuses). */
 t_u32 t_threads_next(t_u32 generation);
 
-/* Atomically reserve a parked slot for task under pool->lock and publish ASSIGNED state. */
+/* Reserve a parked slot for task and publish its ASSIGNED state (lock held). */
 t_threads_status_t t_threads_reserve(t_threads_pool_t *pool, const t_threads_task_t *task,
                                      void *arg, t_u32 *out_index, t_u32 *out_handle);
 

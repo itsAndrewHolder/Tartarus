@@ -24,7 +24,9 @@ gate's own code digest (§3; cache version 7) and `Go` the toolchain (`runtime.V
 | `SandboxCPUs`, `SandboxMemory`, `L5Jobs`, `Island`, `BenchCPU` | `envcfg` | the resources the verdict was reached with |
 
 Only a passing report with no diagnostics is stored (`cacheableReport`); `L4-bench` never is;
-skips only with an allow-listed reason. A missing key part (an unusable code table, §3) means
+skips only with an allow-listed reason. A report is not stored either when the check's own end or
+the kernel stopped one of its programs, since what ran beside it decided that; a program that
+needed more than its share of the memory is an answer, because the key has the share. A missing key part (an unusable code table, §3) means
 no key: nothing is read or stored. `HostBinary` (CP 7.15a) and `Runner` (CP 7.19d) left the
 key at CP 7.19e: the per-gate `Code` covers both.
 
@@ -34,8 +36,36 @@ key at CP 7.19e: the per-gate `Code` covers both.
 `--version` output, the image ID, the formal timeout, the step, the root-tree digests taken
 before any program ran (`Roots`, the generated harness files included), the sites table, the
 normalized argv and extra arguments, and the digest of every file or outside tree the argv
-names (`Files`). Only exit 0 without timeout or signal is stored. CP 8.21e keys proofs on
-the goto program instead and moves the store to `v2/<slice>/` (§5).
+names (`Files`). Of the written proofs only exit 0 without timeout or signal is stored. CP
+8.21e keys proofs on the goto program instead and moves the store to `v2/<slice>/` (§5).
+
+**What a proof reaches** (CP 9.13m). After a program passes, the prover is asked for an input that
+reaches its end, with 0 from `main`, and one that enters each exported function (step `reached`,
+`internal/gates/reachproof.go`). The answer is stored under a proof key of its own, as the names
+that were reached; the sampled audit compares the names, since the run exits 0 either way.
+
+**A second try with 70 loop steps** (CP 9.13m). A written proof that lacks nothing but the end of a
+loop is asked once more with `--unwind 70`, as the generated programs are, however long the first
+try took: a rule that looks at the clock would give another verdict on a busy computer.
+`--unwinding-assertions` stays on, so a loop that 70 steps do not end still fails. The second run
+has a proof key of its own and takes the first one's place only when it holds or finds a failure.
+The report has a note either way, and the summary says how many programs needed the 70 steps.
+
+**Macros of the key** (CP 9.13m). `cbmc` reads C with the macros of gcc's own dialect, `goto-cc`
+with those of the plain standard: `__STRICT_ANSI__` defined, `linux` and `unix` not. The goto
+program of a key, and the one that the question above runs on, are therefore built with
+`proverMacros`. Until then an edit that only the prover saw kept the old key.
+
+**Runs without an answer** (CP 9.13m, Andrew 2026-12-24). Of the generated programs (step
+`every-input`) and of the question above about them the store also remembers a run that ended at the formal
+timeout without an answer, with the limit and the processor time that the run had (`limit_ms`, `processor_ms`). Its key is
+the proof key with "any limit" in place of the timeout. The record is used again only for the same
+program and a limit that is not higher; it replays as the timeout that it was, so the function is
+never counted as proved. For a written proof "no answer" is a failure, so it is never kept and always
+asked again. A stored proof of the program comes first. Not kept: a run that the
+check's own end or its share of the memory cut short, and one that had the processor for less than
+90% of its limit. The sampled audit runs such a program again; when it then fails, the check fails
+with `T-CACHE-AUDIT` and the record is deleted.
 
 ## 2. The runner's place (S.1, CP 7.19d)
 
@@ -386,7 +416,9 @@ path a sanitizer embeds in `.rodata` keys alike run to run. A kernel boot's rand
 token is a word of its own, replaced on replay. Records live on the host in
 `<cache>/exec/v1/<slice>/<key>.json`, a sibling of `gates/` (so a fresh verification
 starts cold), go to the runner on stdin with the proofs and come back as new records;
-only runs whose gate passed, without timeout or signal, are stored. A reused run replays
+only runs whose gate passed, without timeout or signal, are stored. A run under
+ThreadSanitizer (`TSAN_OPTIONS` in its environment) is never stored or reused: it sees one
+order of the threads, so a pass is one sample (CP 9.13m). A reused run replays
 its exit code, output and output files, and its gate's report says `reused: identical
 program (<n> of <m> run(s))`. Timing (`L4-bench`, the ratio gates) and size gates never
 go through `runExec`. `TARTARUS_EXEC_CACHE=off` turns it off; `--no-cache` bypasses it.

@@ -23,12 +23,13 @@
   "formal_harnesses": [
     "formal_t_topo.c",
     "formal_t_topo_dense.c",
-    "formal_t_topo_args.c"
+    "formal_t_topo_args.c",
+    "formal_t_topo_vec.c"
   ],
   "cbmc_unwind": 10,
-  "unverified_boundary": "Caller owns the backing arrays in t_topo_buf_t and must supply disjoint arrays of the documented lengths (not runtime-checkable in C89). CBMC proves sort soundness (output permutation, forward edges, and cycle iff cycle_node reaches itself) across three parallel harnesses (unwind 10): 6 nodes with up to 3 symbolic edges, 4 nodes with up to 4 symbolic edges (including diamonds, 4-cycles, tails and parallel edges), and a 2-node public-API harness over symbolic IDs < 32 proving t_map_u32_hash linear probing, t_topo_add_edge forward-star insertion, idempotence, FULL on nodes/edges/out_cap, UNKNOWN_NODE, repeat sort, and 2-cycle/self-loop detection. The 6-node and 4-node sort harnesses populate the dense edge arrays directly (bypassing t_topo_add_edge hash lookup) to keep SAT solving bounded. Larger graphs (300 nodes, 900 edges), wider 32-bit node IDs, multi-node hash collisions and t_topo_sort_vec are covered by test_t_topo.c, L4-diff-exec across lanes and the 20000-step model fuzzer.",
+  "unverified_boundary": "Caller owns the backing arrays in t_topo_buf_t and must supply disjoint arrays of the documented lengths (not runtime-checkable in C89). CBMC proves sort soundness (output permutation, forward edges, and cycle iff cycle_node reaches itself) across four parallel harnesses (unwind 10): 6 nodes with up to 3 symbolic edges, 4 nodes with up to 4 symbolic edges (including diamonds, 4-cycles, tails and parallel edges), and a 2-node public-API harness over symbolic IDs < 32 proving t_map_u32_hash linear probing, t_topo_add_edge forward-star insertion, idempotence, FULL on nodes/edges/out_cap, UNKNOWN_NODE, repeat sort, and 2-cycle/self-loop detection, and t_topo_sort_vec with the two counts on eleven graphs over 3 nodes with written-out ids and at the last epochs of its space (on larger graphs it runs the sort that t_topo_sort runs). The 6-node and 4-node sort harnesses populate the dense edge arrays directly (bypassing t_topo_add_edge hash lookup) to keep SAT solving bounded. Larger graphs (300 nodes, 900 edges), wider 32-bit node IDs, multi-node hash collisions and the FULL answer of t_topo_sort_vec on a real graph are covered by test_t_topo.c, L4-diff-exec across lanes and the 20000-step model fuzzer. No proof and no test reaches the ERR_ARG of t_topo_sort_vec for a page of the vector that cannot be pinned.",
   "max_retries": 10,
-  "max_amendments": 4,
+  "max_amendments": 5,
   "deps": [
     "../t_map",
     "../t_vec",

@@ -316,7 +316,8 @@
                 "properties": {
                   "function": {"type": "string", "minLength": 1},
                   "proved": {"enum": ["test_values", "nothing"]},
-                  "why": {"type": "string", "minLength": 1}
+                  "why": {"type": "string", "minLength": 1},
+                  "covered_by": {"type": "string", "minLength": 1}
                 }
               }
             },

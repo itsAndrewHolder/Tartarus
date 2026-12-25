@@ -761,6 +761,8 @@ func stageUnits(dir, lane string, carried []*carriedSlice) ([]exportcheck.Unit, 
 // no proof, benchmark or fuzz entry (none is exported), everything Layer 1
 // judges by unchanged. A generated entry stays for the outputs the export
 // carries: it says which headers are public.
+// The number of amendments stays behind too: nobody amends the copy, and its
+// highest value depends on the number of files, of which one lane has fewer.
 func unitManifest(s *carriedSlice, tests []string) (string, error) {
 	raw, err := os.ReadFile(filepath.Join(s.dir, contract.ManifestFilename))
 	if err != nil {
@@ -775,7 +777,7 @@ func unitManifest(s *carriedSlice, tests []string) (string, error) {
 		man[key] = b
 	}
 	for _, k := range []string{"tree_sources", "formal_models", "benches", "bench_oracle", "spill",
-		"negative_probes", "exec_oracle", "clean_room", "size_budget", "legacy_oracle"} {
+		"negative_probes", "exec_oracle", "clean_room", "size_budget", "legacy_oracle", "proof_gaps", "max_amendments"} {
 		delete(man, k)
 	}
 	has := map[string]bool{}

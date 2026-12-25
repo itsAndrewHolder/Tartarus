@@ -1386,6 +1386,58 @@
       ],
       "reason": "CP 9.13l, step 4: a duty is an assertion at the start that speaks only of the parameters. Of the forms tried this is the smallest that every lint accepts, in the core and in an export, and that leaves the other functions alone. The smaller ones rewrote t_ranges_disjoint to pay for it, which then took about one cycle more on x86-64 with one of the two compilers",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQNxyDGviGQsqjj9vRfEa4Ynk6avFlcSjpaz/bCZoP892yY\nc3PlBvY2Kc3pF3oePhZl1M1NPn7O8xHifNUPuibwE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-101",
+      "date": "2026-12-24",
+      "checkpoint": "9.13m",
+      "kind": "e",
+      "what": "Raise max_amendments by one for four cores whose budget is spent: t_f64 4 -> 5, t_lock 6 -> 7, t_topo 4 -> 5, t_os 31 -> 32. (The paths show the change since the milestone began: t_topo 3 -> 5 and t_os 28 -> 32, of which L-077, L-080 and L-092 are signed.) Each gets the one amendment that CP 9.13m needs, and no spare. t_f64: harnesses for t_f64_div on each backend and for t_f64_div_checked. t_lock: a harness that reads a whole lock record, a test of the limit of 32 entries, and one header sentence that promised constant time for more than the code does. t_topo: a harness for t_topo_sort_vec and the two counts, and a repair: when t_vec_clear is refused, the answer is T_TOPO_ERR_ARG and no longer the status of the sort. t_os: a second amendment in this card. After the first one an independent review found four checks of single values that the text called checks of any value (the wait time and the answers of poll, the node list, the path of unlink, a refused open) and three sentences without an assertion; these are corrected, and no code of t_os changes. Four older texts of t_os still say more than the proof shows; they are listed in docs/v0.4.1/details.md and go with CP 9.14",
+      "paths": [
+        "core/t_f64/tartarus.json:59 max_amendments 4 -> 5",
+        "core/t_lock/tartarus.json:31 max_amendments 6 -> 7",
+        "core/t_topo/tartarus.json:32 max_amendments 3 -> 5",
+        "core/t_os/tartarus.json:238 max_amendments 28 -> 32"
+      ],
+      "reason": "Card CP 9.13m, step 4 (Andrew 2026-12-22, after CP 9.13e): every exported function is reached by a proof. Seven functions of the first three cores had none, a new harness changes the contract, and the contract opens only with an amendment. t_os used its last one before the review; leaving the harnesses as they were would keep proofs that say more than they prove",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQCKsR/B7gX9RqWsDJ5X3lD5RG1r0FQNzEIfiONzJc6EqWJ\neMRp8HgPr56JXAqhixEhiYg7uU3Sz/BX043dtr1A4=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-102",
+      "date": "2026-12-24",
+      "checkpoint": "9.13m",
+      "kind": "k",
+      "what": "The strictness guard gets stricter in one place: it reads the new manifest key proof_gaps, which names what covers an exported function that no proof can reach. A new or changed entry in a core or an example is a loosening of kind e and needs a signature; a removed one is reported as tightened. The guard suite has rows for a new, a changed and a removed entry. No existing rule changes",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=c4d0ed2e1ab8b0611b00332a9c36f6b62b46b710b0d9ee726e9551e76b4628d7",
+        "scripts/test-strictness-check.sh:0 sha256=55ef42a8ec218b2167b18a9ef80c9ab136ed038d827ef70a8d48174c0a347545"
+      ],
+      "reason": "Card CP 9.13m, step 3: an entry stands in place of a proof, so Andrew reads each one before it counts. No core and no example has one today",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFHmRLvuy1F+QtJosBaTWG/X1oR2jMHPdWZ9ADmSo8FObN\n2bxv3RNUPSP3sXuRB0V1SZiRpMRoFE8SzER1FWFQY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-103",
+      "date": "2026-12-24",
+      "checkpoint": "9.13m",
+      "kind": "j",
+      "what": "L5-cbmc (every slice with written proofs) asks a proof once more with 70 loop steps, the number that the generated programs have, when the prover's only complaint is that a loop, or a recursion where the tier allows one, needs more steps than cbmc_unwind. Before, such a proof failed. The same assertions are asked, the end of every loop is still checked, and a proof that finds a fault or lacks steps again fails as before; the report's line names the number of steps",
+      "paths": [
+        "internal/gates/layer5.go:0 L5-cbmc: a written proof that lacks only the end of a loop is asked again with 70 steps"
+      ],
+      "reason": "Card CP 9.13m, step 4: a harness that reaches a dependency meets loops of the dependency that the slice's author did not choose cbmc_unwind for. A higher cbmc_unwind makes every other proof of the slice slower; the second run is asked only where it is needed. It takes no assertion away: more steps prove more",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPZEYCVGjutWKXNRYELMlj+jqdvoex/0biLSGxIga56L+k\nFMc8rBYETgcOAArSNig67/PVkqIgwFiiECh9iVXww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-104",
+      "date": "2026-12-25",
+      "checkpoint": "9.13m",
+      "kind": "j",
+      "what": "The proof store remembers that a program which the gate itself makes for an exported function (every input) had no answer within the time limit. The same program is not run again under the same or a lower limit, so a later check does not ask a second time whether some input fails. Such a function is never counted as proved for every input; the report gives the reason. A changed program or a higher limit runs again, the sampled audit runs it again, and a run that was cut short or had the processor for less than 90 % of its limit is not kept. A written proof without an answer fails and is always asked again",
+      "paths": [
+        "internal/gates/proofcache.go:0 the proof store keeps a run without an answer for generated programs (openRecord, keepOpen)"
+      ],
+      "reason": "Andrew's ruling of 2026-12-24 after CP 9.13l, row 1: used again only for the same program and a limit that is not higher, never counted as proved. In CP 9.13l these programs took 830 s of prover time at every close that changes a gate",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLKLf+nVNLl4XGPoxEdXInfsdlt5U1L1ZXtLOSf5xwF+wl\nL9G4H7xzSGjt1u19qL1/HvD6OT0oYqhusrdRlXmgU=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

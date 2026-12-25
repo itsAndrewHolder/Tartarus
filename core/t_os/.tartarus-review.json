@@ -2,11 +2,11 @@
   "schema": 1,
   "directives": {
     "4.2": {
-      "reviewer": "Claude Opus 5.6 (CP 9.13j)",
-      "date": "2026-12-24",
-      "evidence": "Reviewed t_os after CP 9.13j. The slice still holds no inline assembly and no assembly file, and arch/linux is unchanged since CP 9.13i: one trap entry per Linux CPU, reached only through the generated typed bindings. The C changes check arguments before the backend, refuse a wake count above 2^31 - 1, and send t_os_write on a socket through the existing sendto binding.",
+      "reviewer": "Claude (CP 9.13m)",
+      "date": "2026-12-25",
+      "evidence": "Reviewed t_os after CP 9.13m. The slice still holds no inline assembly and no assembly file, and arch/linux and every C source of the slice are unchanged since CP 9.13j. New are five proof harnesses and the rewritten ones: some define a typed system-call binding themselves, in the harness alone, so that the proof writes what the kernel writes.",
       "covers": {
-        "manifest_hash": "a76db2e7b1386a6a7e6a6dbda4a519119374d6fc6a6671ecbf73bfbf0d65930e",
+        "manifest_hash": "7f442b1dc32bf73cb232ec7a1ae6db9cf1d1b722462ab9863c0343be0e89854c",
         "source_hashes": {
           "t_os.c": "3f0fc5f9adcf6c0ee193699ac4349628b875f70ffbf040b541dbf3f34ec9bc45",
           "t_os.h": "6d58fcf56e35fd5344a82ff621ed0ed266aa50d22f486bf5a6f2bcac6a1ab759",

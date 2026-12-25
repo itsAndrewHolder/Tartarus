@@ -13,7 +13,7 @@
     "../../core/t_threads"
   ],
   "purpose": "CP 9.13 passing pool client. Initialize the pool once, wake one parked worker, join it and shut down.",
-  "unverified_boundary": "The caller supplies zeroed pool storage and keeps the configuration and task argument live through shutdown. Non-POSIX backends report T_THREADS_UNSUPPORTED at initialization.",
+  "unverified_boundary": "The caller supplies zeroed pool storage and keeps the configuration and task argument live through shutdown. Non-POSIX backends report T_THREADS_UNSUPPORTED at initialization. The proof stands in for the worker, which is another thread; test_threads_ok.c runs a real one.",
   "header": "threads_ok.h",
   "sources": [
     "threads_ok.c"
@@ -21,6 +21,10 @@
   "tests": [
     "test_threads_ok.c"
   ],
+  "formal_harnesses": [
+    "formal_threads_ok.c"
+  ],
+  "cbmc_unwind": 34,
   "max_retries": 10,
   "max_amendments": 3
 }

@@ -168,6 +168,37 @@ static void test_unsorted_multidep_and_errors(void)
              (t_i32)T_LOCK_ERR_ARG);
 }
 
+/* A map of so many entries "a":"b" as test_hashes: 32 are read, and refused
+ * for their values; one more is over the limit. */
+static t_i32 verify_map_of(t_u32 entries)
+{
+    static const char head[] =
+        "{\"schema_version\":1,\"slice\":\"s\","
+        "\"manifest_hash\":\"1111111111111111111111111111111111111111111111111111111111111111\","
+        "\"header_file\":\"s.h\","
+        "\"header_hash\":\"2222222222222222222222222222222222222222222222222222222222222222\","
+        "\"test_hashes\":{\"a\":\"b\"";
+    static const char tail[] =
+        "},\"lock_digest\":\"0000000000000000000000000000000000000000000000000000000000000000\"}";
+    t_lock_report_t rep;
+    t_u32 len = (t_u32)0U;
+    t_u32 i;
+
+    lock_test_append(g_json_buf, &len, head);
+    for (i = (t_u32)1U; i < entries; ++i) {
+        lock_test_append(g_json_buf, &len, ",\"a\":\"b\"");
+    }
+    lock_test_append(g_json_buf, &len, tail);
+    return t_lock_verify_json(g_json_buf, len, g_toks, (t_u32)128U, &rep);
+}
+
+static void test_map_limit(void)
+{
+    t_assert(verify_map_of((t_u32)T_LOCK_MAX_MAP_ENTRIES) == (t_i32)T_LOCK_ERR_HEX);
+    t_assert(verify_map_of((t_u32)T_LOCK_MAX_MAP_ENTRIES + (t_u32)1U) ==
+             (t_i32)T_LOCK_ERR_LIMIT);
+}
+
 static void test_streaming_hasher_and_edge_cases(void)
 {
     static const char mhash[65] =
@@ -282,5 +313,6 @@ int main(void)
     test_rtmath_real_lock_json();
     test_unsorted_multidep_and_errors();
     test_streaming_hasher_and_edge_cases();
+    test_map_limit();
     return 0;
 }

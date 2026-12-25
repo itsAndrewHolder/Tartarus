@@ -640,6 +640,36 @@ static t_u32 test_clear_fault(void)
     return f;
 }
 
+/* The same for the map with t_u32 keys (CP 9.13m). */
+static t_u32 test_u32_clear_fault(void)
+{
+    t_map_u32_t m;
+    t_page_space_t sp;
+    t_page_entry_t table[T_MAP_U32_PAGES];
+    t_u32 a = 1U;
+    t_u32 b = 2U;
+    t_u32 o = 0U;
+    t_u32 f = 0U;
+
+    f += start_u(&m, &sp, table);
+    f += u_is("w_pa", t_map_u32_put(&m, 10U, &a), 0U);
+    f += u_is("w_pb", t_map_u32_put(&m, 20U, &b), 0U);
+    table[0].pins = (t_u32)T_PAGE_PIN_MAX;
+    f += u_is("w_cl", t_map_u32_clear(&m), 0U);
+    f += v_is("w_len", t_map_u32_len(&m), 0U);
+    f += u_is("w_ga", t_map_u32_get(&m, 10U, &o), 6U);
+    f += u_is("w_pc", t_map_u32_put(&m, 30U, &a), 6U);
+    f += v_is("w_len2", t_map_u32_len(&m), 0U);
+    table[0].pins = 0U;
+    f += u_is("w_ga2", t_map_u32_get(&m, 10U, &o), 2U);
+    f += u_is("w_pb2", t_map_u32_put(&m, 20U, &b), 0U);
+    f += u_is("w_gb", t_map_u32_get(&m, 20U, &o), 0U);
+    f += v_is("w_ob", o, 2U);
+    f += v_is("w_len3", t_map_u32_len(&m), 1U);
+    f += v_is("w_pins", pins_u(table), 0U);
+    return f;
+}
+
 int main(void)
 {
     t_u32 fails = 0U;
@@ -657,6 +687,7 @@ int main(void)
     fails += test_limits();
     fails += test_epoch_room();
     fails += test_clear_fault();
+    fails += test_u32_clear_fault();
     t_emit_u32("fails", fails);
     return (int)fails;
 }

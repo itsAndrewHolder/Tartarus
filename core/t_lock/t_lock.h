@@ -59,8 +59,9 @@ typedef struct t_lock_report_s {
 t_bool t_lock_is_hex64(const char *s, t_u32 len);
 
 /*
- * Constant-time comparison of two 64-character hex SHA-256 digests.
- * Decodes both digests into 32-byte buffers and compares via t_sha256_equal.
+ * Compares two 64-character hex SHA-256 digests: decodes both into 32-byte
+ * buffers and compares those in constant time (t_sha256_equal). The decoding
+ * is not constant in time: it stops at the first character that is no digit.
  * Returns T_FALSE if either digest is NULL or not valid hex64.
  */
 t_bool t_lock_digest_equal(const char *a,

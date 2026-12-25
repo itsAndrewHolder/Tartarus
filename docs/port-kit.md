@@ -154,14 +154,14 @@ raw system call and `__sanitizer_syscall_post_<call>` after it. So:
   in the image and compares it byte for byte). The seam function's
   arguments must be the call's own, in order: the generator refuses a hook
   whose argument count differs.
-- `internal/osgen` also writes, per function, the harness-side wrapper
-  `arch/linux/san/t_os_sys_<fn>_san.c`: the pre hook, the thunk under the
-  name `t_os_sys_<fn>_raw`, the post hook with the result (`_exit`: the pre
-  hook only). It is harness code, not Tier 0: no slice lists it, no lock
-  pins it and no export carries it.
+- `internal/osgen` also writes the harness-side wrappers, all in
+  `arch/linux/san/t_os_sys_k_san.c`, one per call: the pre hook, the thunk under
+  the name `t_os_sys_k_<fn>_raw`, the post hook with the result (`exit`: the pre
+  hook only). They are harness code, not Tier 0: no slice lists them, no lock
+  pins them and no export carries them.
 - In `L4-asan-ubsan`, `L4-msan` and `L4-tsan`, a build that links a thunk
   assembles it as every gate does, renames its symbol with
-  `objcopy --redefine-sym t_os_sys_<fn>=t_os_sys_<fn>_raw` and links the
+  `objcopy --redefine-sym t_os_sys_k_<fn>=t_os_sys_k_<fn>_raw` and links the
   wrapper, compiled with the same sanitizer flags (without the slice's
   language flags: the compiler's header is not C89). The gate's summary
   names the wrapped thunks. The thunk itself still runs under each

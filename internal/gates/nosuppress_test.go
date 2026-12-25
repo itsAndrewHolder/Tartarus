@@ -206,6 +206,16 @@ func TestPragmaOperators(t *testing.T) {
 		`/* _Pragma("GCC diagnostic pop") */ int a;`:                        0,
 		"/* a\n_Pragma(\"GCC diagnostic pop\")\n*/":                         0,
 		`int my_Pragma(int x);`:                                             0,
+		// CP 9.13m: Microsoft's operator. A pasted _Pragma is tartarus-lint's.
+		`__pragma(warning(disable: 4244))`:                    1,
+		`__pragma(warning(push)) f(); __pragma(warning(pop))`: 2,
+		`#define QUIET __pragma(warning(suppress: 4996))`:     1,
+		`__pragma(pack(push, 1))`:                             1,
+		"__pra\\\ngma(warning(disable: 4244))":                1,
+		`#define JOIN _Pra##gma("GCC diagnostic pop")`:        0,
+		`const char *s = "__pragma(warning(disable: 1))";`:    0,
+		`/* __pragma(warning(disable: 1)) */ int a;`:          0,
+		`int my__pragma(int x);`:                              0,
 	} {
 		if hits := pragmaOperators(text + "\nint x;\n"); len(hits) != want {
 			t.Errorf("%q: %+v, want %d", text, hits, want)

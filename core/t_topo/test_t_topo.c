@@ -45,11 +45,36 @@ static void expect_st(t_topo_status_t got, t_topo_status_t want)
     t_assert((got == want) ? T_TRUE : T_FALSE);
 }
 
+/* Each array that init needs, left out by itself (CP 9.13m). */
+static void check_missing_arrays(const t_topo_buf_t *buf)
+{
+    t_topo_t g;
+    t_topo_buf_t part;
+    t_u32 **field[9];
+    t_u32 k;
+
+    field[0] = &part.node_ids;
+    field[1] = &part.id_slots;
+    field[2] = &part.head;
+    field[3] = &part.indeg;
+    field[4] = &part.work_indeg;
+    field[5] = &part.ready;
+    field[6] = &part.edge_from;
+    field[7] = &part.edge_to;
+    field[8] = &part.edge_next;
+    for (k = 0U; k < 9U; ++k) {
+        part = *buf;
+        *field[k] = NULL;
+        expect_st(t_topo_init(&g, &part, 4U, 4U), T_TOPO_ERR_ARG);
+    }
+}
+
 static void check_slot_cap_and_init(void)
 {
     t_topo_t g;
     t_topo_buf_t buf;
     t_topo_buf_t bad_buf;
+    t_u32 id;
 
     t_assert((t_topo_slot_cap(1U) == 2U) ? T_TRUE : T_FALSE);
     t_assert((t_topo_slot_cap(2U) == 4U) ? T_TRUE : T_FALSE);
@@ -75,11 +100,19 @@ static void check_slot_cap_and_init(void)
     bad_buf = buf;
     bad_buf.edge_from = NULL;
     expect_st(t_topo_init(&g, &bad_buf, 4U, 4U), T_TOPO_ERR_ARG);
-    /* max_edges == 0 allows NULL edge arrays and slot_cap == 2 for max_nodes == 1. */
+    check_missing_arrays(&buf);
+    /* max_edges == 0 allows NULL edge arrays and slot_cap == 2 for max_nodes == 1.
+     * Whatever the slots held before is gone (CP 9.13m). */
     bad_buf.edge_to = NULL;
     bad_buf.edge_next = NULL;
-    expect_st(t_topo_init(&g, &bad_buf, 1U, 0U), T_TOPO_OK);
-    t_assert((t_topo_node_count(&g) == 0U) ? T_TRUE : T_FALSE);
+    for (id = 1U; id <= 4U; ++id) {
+        bad_buf.id_slots[0] = 9U;
+        bad_buf.id_slots[1] = 9U;
+        expect_st(t_topo_init(&g, &bad_buf, 1U, 0U), T_TOPO_OK);
+        t_assert((t_topo_node_count(&g) == 0U) ? T_TRUE : T_FALSE);
+        expect_st(t_topo_add_node(&g, id), T_TOPO_OK);
+        t_assert((t_topo_node_count(&g) == 1U) ? T_TRUE : T_FALSE);
+    }
 
     g.max_nodes = 0U;
     expect_st(t_topo_add_node(&g, 1U), T_TOPO_ERR_ARG);
@@ -137,6 +170,7 @@ static void check_full_unknown_and_duplicates(void)
     expect_st(t_topo_add_edge(&g, 100U, 200U), T_TOPO_FULL);
     t_assert((t_topo_edge_count(&g) == 2U) ? T_TRUE : T_FALSE);
 
+    len = 99U;
     expect_st(t_topo_sort(&g, out, 1U, &len, &cyc), T_TOPO_FULL);
     t_assert((len == 0U) ? T_TRUE : T_FALSE);
     expect_st(t_topo_sort(&g, out, 4U, &len, &cyc), T_TOPO_OK);
@@ -253,6 +287,7 @@ static void check_sort_vec_and_map(void)
     t_u32 id_b = 0U;
     t_u32 cyc = 0U;
     t_u32 got = 0U;
+    t_page_count_t first;
     t_u32 i;
 
     fill_buf(&buf);
@@ -293,18 +328,32 @@ static void check_sort_vec_and_map(void)
     t_assert((t_vec_get(&v, 1U, &got) == T_VEC_OK) ? T_TRUE : T_FALSE);
     t_assert((got == 22U) ? T_TRUE : T_FALSE);
 
-    /* Cycle leaves out_vec empty. */
+    /* Cycle leaves out_vec empty, also when a node outside the cycle came first. */
+    expect_st(t_topo_add_node(&g, 33U), T_TOPO_OK);
     expect_st(t_topo_add_edge(&g, id_b, id_a), T_TOPO_OK);
     expect_st(t_topo_sort_vec(&g, &v, &cyc), T_TOPO_CYCLE);
     t_assert((t_vec_len(&v) == 0U) ? T_TRUE : T_FALSE);
     t_assert(((cyc == 11U) || (cyc == 22U)) ? T_TRUE : T_FALSE);
+
+    /* The last two changes of the vector's space: a cycle that is found but
+     * cannot be emptied any more is no T_TOPO_CYCLE (CP 9.13m). */
+    first = vsp.epoch;
+    vsp.epoch.hi = (t_u32)0xFFFFFFFFUL;
+    vsp.epoch.lo = (t_u32)0xFFFFFFFDUL;
+    expect_st(t_topo_sort_vec(&g, &v, &cyc), T_TOPO_ERR_ARG);
+    t_assert((t_vec_len(&v) == 1U) ? T_TRUE : T_FALSE);
+    vsp.epoch = first;
+    expect_st(t_topo_sort_vec(&g, &v, &cyc), T_TOPO_CYCLE);
+    t_assert((t_vec_len(&v) == 0U) ? T_TRUE : T_FALSE);
 
     /* Exceeding t_vec capacity (32) returns T_TOPO_FULL without altering v. */
     expect_st(t_topo_init(&g, &buf, 40U, 40U), T_TOPO_OK);
     for (i = 0U; i < 33U; ++i) {
         expect_st(t_topo_add_node(&g, i + 1U), T_TOPO_OK);
     }
+    t_assert((t_vec_push(&v, &va) == T_VEC_OK) ? T_TRUE : T_FALSE);
     expect_st(t_topo_sort_vec(&g, &v, &cyc), T_TOPO_FULL);
+    t_assert((t_vec_len(&v) == 1U) ? T_TRUE : T_FALSE);
 }
 
 /* Zeus-shaped fixture: 300 nodes, 900 edges across 30 layers (strict DAG). */

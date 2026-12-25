@@ -84,7 +84,7 @@ basename "$h" > "$out"
 src=""; prev=""; for a; do src="$prev"; prev="$a"; done
 sleep 0.2; cp "$src" "$prev"
 `)
-		write("cbmc", `for a; do gb="$a"; done
+		write("cbmc", proverReaches(true)+`for a; do gb="$a"; done
 case "$(cat "$gb")" in
 *harness_a*) id=aaaaaaaa;;
 *harness_b*) id=bbbbbbbb;;
@@ -256,6 +256,17 @@ func TestL5SkipUnreached(t *testing.T) {
 		kept, skipped = skipUnreached(programs, []bool{true, true, true})
 		if len(kept) != 9 || len(skipped) != 0 {
 			t.Fatalf("every group reaches: kept %d skipped %v", len(kept), skipped)
+		}
+	})
+
+	// A function counts as reached when every variant reaches it (CP 9.13m), and a
+	// harness that was skipped on a variant counts there with its first program.
+	t.Run("reached on every variant", func(t *testing.T) {
+		programs := []l5Program{{variant: 0, group: 0}, {variant: 0, group: 1}, {variant: 1, group: 0}}
+		outs := []gateOutput{{reached: []string{"both", "first"}}, {reached: []string{"skipped"}}, {reached: []string{"both", "second"}}}
+		want := []map[string]bool{{"both": true, "first": true, "skipped": true}, {"both": true, "second": true, "skipped": true}}
+		if got := reachedOnEach(programs, outs); !reflect.DeepEqual(got, want) {
+			t.Fatalf("reached %v, want %v", got, want)
 		}
 	})
 

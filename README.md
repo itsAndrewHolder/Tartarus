@@ -14,7 +14,7 @@
   <img src="docs/tartarus-hero.jpg" alt="Tartarus — Chained robotic figures in a shadowed underworld cavern" width="100%">
 </p>
 
-**Tartarus** verifies C and C++ slices across **16 compliance tiers** — from **Tier 0 `portable` C89** (MISRA C:2025 compliant with zero deviations; moving in v0.4.0 M5 to a preprocessor-free surface keeping only `#include` and one whole-file include guard per header) through `c89_lp64`, strict `c99`/`c11`/`c17`/`c23`, GNU C (`gnu99`/`11`/`17_linux`, `gnu11_kernel`), and full C++ (`cxx17`/`20`/`23_strict`, `gnu++17`/`20`/`23_linux`). Every slice passes through a locked Layer 0 behavioral contract, multi-engine static/AST/MISRA enforcement, hostile 16-bit DOS and 32-bit big-endian SPARC execution (where applicable), 64-bit Linux sanitizers, Windows LLP64 ABI checks, cross-architecture differential execution, and bounded symbolic model checking (CBMC).
+**Tartarus** verifies C and C++ slices across **16 compliance tiers** — from **Tier 0 `portable` C89** (MISRA C:2025 compliant with zero deviations; with a preprocessor-free surface that keeps only `#include` and one whole-file include guard per header) through `c89_lp64`, strict `c99`/`c11`/`c17`/`c23`, GNU C (`gnu99`/`11`/`17_linux`, `gnu11_kernel`), and full C++ (`cxx17`/`20`/`23_strict`, `gnu++17`/`20`/`23_linux`). Every slice passes through a locked Layer 0 behavioral contract, multi-engine static/AST/MISRA enforcement, hostile 16-bit DOS and 32-bit big-endian SPARC execution (where applicable), 64-bit Linux sanitizers, Windows LLP64 ABI checks, cross-architecture differential execution, and bounded symbolic model checking (CBMC).
 
 ## Why Tartarus?
 
@@ -23,7 +23,7 @@ Coding agents naturally take shortcuts when verification is weak: weakening asse
 - **Anti-gaming contract locks:** SHA-256 lockfiles freeze `tartarus.json`, Tier 0 headers, characterization tests, formal harnesses, and pinned `"deps"` digests before implementation starts, backed by retry/amendment circuit-breakers.
 - **Carryforward rigor from hostile architectures:** 16-bit real-mode DOS (`int == 16-bit`) and bare-metal 32-bit big-endian SPARC LEON3 (`-nostdlib`, hardware unaligned-access traps) expose assumptions that 64-bit x86_64 Linux silently masks, while audited modular primitives (`t_wrap_*_u32`, `t_rotl_u32`, `t_rotr_u32` via `core/t_rtmath/`) support intentional wraparound without disabling UBSan checks.
 - **Brownfield incremental adoption & C++ slices:** `tartarus triage`, locked `legacy_oracle` characterization (`T_DIFF:` equivalence), C++ tiers (`cxx17_strict`/`cxx20_strict`/`cxx23_strict`, `gnu++17/20/23_linux` — full Tartarus QC with `claim: none (MISRA C:2025 does not cover C++)`), explicit opt-in `foreign_quarantine` thin shells, and a shrink-only `ratchet` let you harden existing C99–C23 / GNU / C++ codebases bite-by-bite. Tier 0 portable C89 is the gold path offered, never forced: collapse the pieces, not the codebase — keep your C++ where it is, and move hot or critical kernels into Tier 0 C89 slices that link into every C++ standard from C++98 to C++26 through the generated `.hpp` (measured 2026-12-05; see `tartarus migrate --extract`).
-- **9 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` Tier 0 C89 core libraries ([`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), [`core/t_pcheck/`](core/t_pcheck), [`core/t_u64/`](core/t_u64), and [`core/t_f64/`](core/t_f64), correctly rounded binary64 on every lane) verify across all Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
+- **32 Self-Verified Dogfooded Cores (RSI):** Tartarus's own freestanding `no_alloc` Tier 0 C89 core libraries (all in [`core/`](core); among them [`core/t_rtmath/`](core/t_rtmath), [`core/t_cscan/`](core/t_cscan), [`core/t_json/`](core/t_json), [`core/t_sha256/`](core/t_sha256), [`core/t_diff/`](core/t_diff), [`core/t_lock/`](core/t_lock), [`core/t_pcheck/`](core/t_pcheck), [`core/t_u64/`](core/t_u64), and [`core/t_f64/`](core/t_f64), correctly rounded binary64 on every lane) verify across all Tartarus gates including CBMC, power `tartarus-lint` + `/usr/local/bin/tartarus-core` (`cscan`, `diff`, `lock-verify`, `sha256`), and compose via first-class `"deps"`.
 - **Agent-Native Interface & Host Safety:** Every sandbox enforces `--init`, bounded `--cpus`/`--memory` (default a third of the host budget, 4 CPUs and 4 GiB at least where the host has them, 8 CPUs and 8g at most; set with `TARTARUS_SANDBOX_CPUS`/`TARTARUS_SANDBOX_MEMORY` and always clamped to the host), `--pids-limit=256`, `--ulimit core=1:1`, a `180s` watchdog, and `tartarus cleanup`; reports emit Diagnostic v2 JSON (`fingerprint`, `repro`, `--max-diagnostics`), `--format sarif`, mechanical `tartarus fix`, single-gate `--only <gate>`, `tartarus mcp` over stdio, `tartarus guide`, `tartarus explain [--tiers|--misra]`, and standalone `tartarus export`.
 
 ## Verification Architecture
@@ -119,7 +119,7 @@ make build          # or `make build-docker` if Go is not installed on the host
 # Run Tartarus's own full verification on every core/* slice
 make dogfood
 
-# Run formatting/vet checks, unit tests, doctor, 8-core dogfood, and full E2E suite
+# Run formatting/vet checks, unit tests, doctor, 32-core dogfood, and full E2E suite
 make check-all
 ```
 
@@ -136,7 +136,7 @@ Every rule, contract rule-of-thumb, brownfield triage workflow, and diagnostic r
 ## Roadmap (v0.4.0 → v0.6.0)
 
 Full post-v0.4.0 direction lives in [`docs/roadmap.md`](docs/roadmap.md):
-- **v0.4.0 "Foundry" (in progress, M7 of M0–M14):** 16 compliance tiers (including C++17/20/23), performance proof gates, preprocessor-free Tier 0 (`#include` + one whole-file include guard per header only; zero function-like macros and zero user object-like `#define` constants by M5 CP 5.12a), Tier 0 standard library, native MISRA C:2025 engine, workspaces, embedded/OS/HPC/GPU/WASM/Wine lanes.
+- **v0.4.0 "Foundry" (in progress, M9 of M0–M14):** 16 compliance tiers (including C++17/20/23), performance proof gates, preprocessor-free Tier 0 (`#include` + one whole-file include guard per header only; zero function-like macros and zero user object-like `#define` constants, enforced since M5), Tier 0 standard library, native MISRA C:2025 engine, workspaces, embedded/OS/HPC/GPU/WASM/Wine lanes.
 - **v0.4.1:** Cleanup release: trustworthy gates and the first measured baselines, before v0.5.0 builds on them.
 - **v0.5.0 "Rubicon":** Repeatable chained Tier 0 upgrade path + Tartarus-owned unbounded static analysis and verification engine in Tier 0 C89 slices behind a Tartarus-owned front end (covering C and C++ via `t_lower`; see [`docs/v0.5.0/vision.md`](docs/v0.5.0/vision.md)).
-- **v0.5.1 → v0.6.0 "Ascension":** Prepare and complete retirement of all Go host code (`cmd/`, `internal/`) and `libclang`, collapsing Tartarus itself into pure Tier 0 C89 + microkernel proof of concept.
+- **v0.6.0 "Tempering":** An owned C89 front end replaces `libclang`. The Go host (`cmd/`, `internal/`) stays until Ascension, when Tartarus itself becomes pure Tier 0 C89.

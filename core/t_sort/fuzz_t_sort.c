@@ -59,6 +59,45 @@ static void check_sort(const t_u8 *src, const t_u32 *ref, t_u32 n,
     t_assert(pos == expected);
 }
 
+/* The typed permutations of the n records as numbers: ref is their one stable
+ * ascending order when key says so, and the keys keep their values (CP 9.13m). */
+static void check_perm(const t_u8 *src, const t_u32 *ref, t_u32 n, t_sort_key_t key)
+{
+    t_u32 words[CAP];
+    t_i32 numbers[CAP];
+    t_u64 pairs[CAP];
+    t_u32 perm[CAP + 1];
+    t_u32 i;
+
+    if ((key.order != T_SORT_ASC)
+        || ((key.kind != T_SORT_U32) && (key.kind != T_SORT_I32) && (key.kind != T_SORT_U64))) {
+        return;
+    }
+    for (i = 0U; i < n; ++i) {
+        const t_u8 *at = &src[i * 8U];
+        t_u32 lo = (t_u32)at[0] | ((t_u32)at[1] << 8U) | ((t_u32)at[2] << 16U)
+                   | ((t_u32)at[3] << 24U);
+        t_u32 hi = (t_u32)at[4] | ((t_u32)at[5] << 8U) | ((t_u32)at[6] << 16U)
+                   | ((t_u32)at[7] << 24U);
+
+        words[i] = lo;
+        numbers[i] = (t_i32)lo;
+        pairs[i] = t_u64_add(t_u64_shl(t_u64_from_u32(hi), 32U), t_u64_from_u32(lo));
+    }
+    perm[n] = (t_u32)CAP;
+    if (key.kind == T_SORT_U32) {
+        t_assert(t_sort_perm_u32(words, perm, n));
+    } else if (key.kind == T_SORT_I32) {
+        t_assert(t_sort_perm_i32(numbers, perm, n));
+    } else {
+        t_assert(t_sort_perm_u64(pairs, perm, n));
+    }
+    for (i = 0U; i < n; ++i) {
+        t_assert(perm[i] == ref[i]);
+    }
+    t_assert(perm[n] == (t_u32)CAP);
+}
+
 t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
 {
     static const t_u32 widths[6] = { 1U, 2U, 4U, 4U, 8U, 0U };
@@ -91,5 +130,6 @@ t_i32 LLVMFuzzerTestOneInput(const t_u8 *data, size_t size)
     }
     check_sort(src, ref, n, key, scratch, &data[2]);
     check_sort(src, ref, n, key, NULL, &data[2]);
+    check_perm(src, ref, n, key);
     return 0;
 }

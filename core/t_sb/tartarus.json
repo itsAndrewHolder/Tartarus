@@ -36,10 +36,12 @@
   ],
   "formal_harnesses": [
     "formal_t_sb_fixed.c",
-    "formal_t_sb_paged.c"
+    "formal_t_sb_paged.c",
+    "formal_t_sb_u64_hex.c",
+    "formal_t_sb_u64_dec.c"
   ],
   "cbmc_unwind": 11,
-  "unverified_boundary": "CBMC proves every builder call against a model within these bounds. Fixed mode: capacities 1..8, three symbolic appends of up to 4 chars (bytes, NULL bytes, char, str) and then one number append with 10-bit values, then view and clear. Paged mode: a 1- or 2-page space of 16-char pages, two appends of up to 9 chars (bytes, NULL bytes, char), which reach the capacity of one page and the boundary between two, then one symbolic copy_out range and view. The digits of number appends are core/t_fmt's, proved there. PAGE_FAULT (a foreign frame, the pin limit), longer append sequences and number appends in paged mode are covered by the unit tests, the 64 KB paged-equals-fixed gate test and the fuzz model, not by CBMC.",
+  "unverified_boundary": "CBMC proves every builder call against a model within these bounds. Fixed mode: capacities 1..8, three symbolic appends of up to 4 chars (bytes, NULL bytes, char, str) and then one number append with 10-bit values, then view and clear. Paged mode: a 1- or 2-page space of 16-char pages, two appends of up to 9 chars (bytes, NULL bytes, char), which reach the capacity of one page and the boundary between two, then one symbolic copy_out range and view. The 32-bit digits of number appends are core/t_fmt's, proved there. append_u64_hex: every value below 2^36 at widths 0..9 and every refused width, in any capacity up to 10; append_u64_dec: six written-out values in any capacity up to 21. Widths 10 to 32, other hex values and other decimals are left to core/t_fmt's vectors and the fuzz model. PAGE_FAULT (a foreign frame, the pin limit), longer append sequences and number appends in paged mode are covered by the unit tests, the 64 KB paged-equals-fixed gate test and the fuzz model, not by CBMC.",
   "max_retries": 10,
   "max_amendments": 9,
   "spill": {

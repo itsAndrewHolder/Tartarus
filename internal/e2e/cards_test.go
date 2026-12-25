@@ -617,7 +617,14 @@ func TestCardCommandsE2E(t *testing.T) {
 			if args[0] != "audit" {
 				args = append(args, "--image", image)
 			}
-			out, code := runTartarusOut(t, bin, append(args, "--json")...)
+			env, release := os.Environ(), func() {}
+			if slices.Contains(args, "--lane-profile") {
+				// A test build reuses no stored proof, and the proofs of t_os alone
+				// take most of the time that a check has (CP 9.13m).
+				env, release = acquireTwoSlots(t)
+			}
+			out, code := runTartarusEnv(t, env, bin, append(args, "--json")...)
+			release()
 			var m map[string]any
 			if err := json.Unmarshal(out, &m); err != nil || code != tc.exit || m["report_schema"] != float64(diag.ReportSchemaVersion) || !tc.want(m) {
 				t.Errorf("CP %s: %v: exit %d (want %d), %v:\n%.1500s", tc.card, args, code, tc.exit, err, out)
@@ -644,7 +651,14 @@ func gcsCounts(m map[string]any) map[string]float64 {
 // runTartarusOut returns the stdout and exit code of one command.
 func runTartarusOut(t *testing.T, bin string, args ...string) ([]byte, int) {
 	t.Helper()
+	return runTartarusEnv(t, nil, bin, args...)
+}
+
+// runTartarusEnv is runTartarusOut with an environment of its own (nil: this one).
+func runTartarusEnv(t *testing.T, env []string, bin string, args ...string) ([]byte, int) {
+	t.Helper()
 	cmd := exec.Command(bin, args...)
+	cmd.Env = env
 	cmd.Dir = filepath.Join("..", "..") // audit and doctor read the repo they run in
 	out, err := cmd.Output()
 	if _, exited := err.(*exec.ExitError); err != nil && !exited {

@@ -103,7 +103,7 @@ Since CP 8.21b each Linux CPU has one assembly file, `arch/linux/t_os_sys.<cpu>.
 
 | Capability | Where it lives now | Test | Lanes |
 | :- | :- | :- | :- |
-| All 25 seam system calls (libc path, write-only profile, all-system-call profile) | generic entry `t_os_sys_call` + typed labels; C bindings `core/t_os/t_os_sys_<fn>_sys.c` | `TestThunkTraceEqualsLibcTrace` | x86_64, i386 (host) |
+| All 27 seam system calls (libc path, write-only profile, all-system-call profile) | generic entry `t_os_sys_call` + typed labels; C bindings `core/t_os/t_os_sys_<fn>_sys.c` | `TestThunkTraceEqualsLibcTrace` | x86_64, i386 (host) |
 | The same calls on SPARC and on real kernels | same | `TestOsThunksSparcE2E`, `TestKernelLanesE2E` | sparc-user, sparc64-user, i386/sparc/sparc64-kernel |
 | Sockets, poll, fcntl, `SOL_SOCKET`/`SO_ERROR` | bindings + `t_os_sys_sockopt` | `TestOsSockets` | x86_64, i386 |
 | Signal round trip for all six flag signals, restorer, default and ignore records | handler entries + shared body, `t_os_sys_sigreturn`, `t_os_sys_sigact` | `TestOsSignals`, the trace test's signal rows | x86_64, i386; SPARC and kernels in the e2e tests above |

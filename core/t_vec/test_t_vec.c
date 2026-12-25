@@ -227,6 +227,8 @@ static void test_get_set(void)
     }
     e0 = t_page_epoch(&sp);
     x = 777U;
+    /* A clean page, as after its write-out: set has to mark it again. */
+    table[1].flags = (table[1].flags & ~3U) | (t_u32)T_PAGE_RESIDENT;
     status_is("g_s17", t_vec_set(&v, 17U, &x), 0U);
     u32_is("g_ep", bumps(&sp, e0), 0U);
     x = 0U;
@@ -263,13 +265,19 @@ static void test_pins(void)
         x = i + 10U;
         status_is("p_pu", t_vec_push(&v, &x), 0U);
     }
+    table[1].flags = (table[1].flags & ~3U) | (t_u32)T_PAGE_RESIDENT;
     status_is("p_w17", t_vec_pin_write(&v, 17U, &wp), 0U);
+    u32_is("p_d1", table[1].flags & 3U, (t_u32)T_PAGE_DIRTY);
     u32_is("p_pin1", table[1].pins, 1U);
     *wp = 4242U;
     status_is("p_r17", t_vec_pin_read(&v, 17U, &rp), 0U);
     u32_is("p_pin2", table[1].pins, 2U);
     u32_is("p_rv", *rp, 4242U);
     u32_is("p_same", (rp == wp) ? 1U : 0U, 1U);
+    /* Any element of the page gives its pin back, also one past the length. */
+    status_is("p_r16", t_vec_pin_read(&v, 16U, &rp), 0U);
+    status_is("p_u19", t_vec_unpin(&v, 19U), 0U);
+    u32_is("p_pin3", table[1].pins, 2U);
     status_is("p_u1", t_vec_unpin(&v, 17U), 0U);
     status_is("p_u2", t_vec_unpin(&v, 16U), 0U);
     status_is("p_u3", t_vec_unpin(&v, 17U), 6U);

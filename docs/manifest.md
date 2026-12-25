@@ -22,7 +22,8 @@ See [C identifier conventions](identifier-naming.md) for source and generator na
 | `memory` | Storage policy (CP 7.1, Q39: no heap, no permits): `no_alloc` (fixed arrays only, no containers), `static` (typed static-capacity containers and `t_arena` over caller-supplied storage, resident only) or `paged` (`static` plus page spaces that may spill on hosted lanes under the lane policy). Stamp v2 repeats it as `mem=`, the lock pins it, and a `no_alloc` slice may not depend on a `static` or `paged` one (`T-L0-MEMORY-POLICY`). The removed `explicit_allocator`, `arena` and `pool` are refused with a pointer to [`mech-static-containers`](misra/mechanisms.md#mech-static-containers); `tartarus upgrade <dir> --to 0.4.0` rewrites them to `static`. Adopted projects (no compliance claim) may still declare `explicit_allocator`. |
 | `header` | The single public `.h`, relative to the slice. No path in the manifest may hold a colon. |
 | `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). Each test defines `main`. In a v2 greenfield slice each test is its own program (see "Test programs" below); otherwise every test links into one program. |
-| `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. Dependencies obey the tier firewall (below). |
+| `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. A proof that fails only because a loop needs more steps than `cbmc_unwind` is asked once more with 70, and the report says so, also when 70 do not help (CP 9.13m). Dependencies obey the tier firewall (below). |
+| `proof_gaps` | Exported functions that no proof can reach, and what checks each one instead (CP 9.13m). See "Functions outside every proof" below. |
 | `unverified_boundary` | What the slice assumes the caller guarantees. |
 | `max_retries`, `max_amendments` | Loop limits; default 10 and 3. |
 | `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
@@ -60,6 +61,54 @@ Any of these in a `schema_version: 1` file is an error, not a silent ignore.
 | `taint_sanitizers` | Optional validators for the Directive 4.14 taint check (CP 8.11): `["<function>", ...]`, 0 to 64 unique C identifiers, default `[]`. Each must be a function declared in the slice header or in a direct dependency's header, or the contract phase fails with `T-L0-MANIFEST` naming the entry; the lock covers the field. A value read through a `t_os_`/`t_host_` function stays tainted until a dominating comparison or a call to a listed function, which clears its first pointer or integer argument and its out-parameters; `T-M25-D4-14` reports a tainted array index, copy or fill length, loop bound, shift count or divisor. The check is intraprocedural (`partial`). |
 | `adopted` | Whole-project adopted-mode verification settings (`mode: "adopted"`, CP 4.9, Q8): `{"build_cmd", "compdb", "test_cmd", "env"}`. `test_cmd` begins with the path of the program that the project builds, such as `./test_kv`, and does not build it again: the sanitizers judge that program, and `adopt-sanitizers` fails when it did not run (CP 9.13i). |
 
+### Functions outside every proof (`proof_gaps`)
+
+`L5-cbmc` fails a Tier 0 slice with `T-L5-UNREACHED` for every exported function that no
+proof reaches on each of its backends, that is: no input of a harness, of a test that runs
+as a proof, or of the program that the gate makes for the function gets into it. A program
+of the gate that has no answer in its time counts as none. A program counts only when some
+input brings it to the end of `main` with 0 as its result (a test: with the one that
+`test_exit` gives it): one that ends before that, or always with another result, proves
+nothing (`T-L5-EMPTY-PROOF`). The answer is a harness.
+An entry is only for what the prover cannot see:
+
+```json
+"proof_gaps": [
+  {
+    "function": "t_asm_add32",
+    "unseen": "assembly",
+    "covered_by": "test_asm_ok.c",
+    "why": "its body is x86-64 assembly, which the prover replaces by any result"
+  }
+]
+```
+
+- `unseen` is `assembly` (the body of the function is assembly), `os` (the operating
+  system) or `threads` (other threads; only with `"concurrency": "concurrent"`). What the
+  function itself does decides, not what else is in the slice: with `os` it makes a system
+  call, with `threads` it touches a lock, an atomic object or a thread, in its own body or
+  in a function that it calls. A proof that is slow or hard is none of them.
+- `covered_by` is a file listed under `tests` that calls the function, a gate of layers 2
+  to 4 that runs these tests for the slice, when one of them calls the function, or
+  `review: ` and a text (`.md` or `.txt`) of the slice that names the function. A gate that
+  only compiles, measures or reads covers nothing.
+- `why` says in at least 10 characters why no proof can reach it.
+- A function that is assembly on some backends and C on others needs its entry with
+  `assembly`, and a proof on each backend where it is C: there the entry excuses nothing.
+  Another reason is refused for it. A function with a C model (`formal_models`) can be
+  reached by a harness, so it takes no entry at all.
+- The contract refuses an entry beside a boundary that says there is none (`"none"`, "no
+  known gaps"), a function that is listed twice, and the key in adopted or quarantined
+  code. The gate refuses an entry
+  (`T-L5-PROOF-GAP`) for a function that a proof reaches, that the slice does not export,
+  that the gate can make a program for, that has none of what `unseen` says, or whose
+  cover does not exist. For a function that is assembly on some backends only, the first and
+  the third of these are asked of the backends where it is C, and there a proof is needed.
+- The entries are part of the lock, and the report names each one with its cover. In this
+  repository a new or changed entry of a core or an example also needs a signature in
+  `docs/loosening-ledger.json` (`scripts/strictness-check.sh`, kind `e`).
+  `tartarus export` leaves them out.
+
 ### Selecting an implementation per lane (`source_when`)
 
 Every build in every gate, and the export, picks a slice's files (and its
@@ -79,8 +128,8 @@ predicate is on every lane. The keys a predicate may name are the
 | `u64_backend` | `native`, `pair` | The lane's `t_u64` backend (CP 6.5). |
 | `float_eval` | `binary64`, `x87` | How the lane evaluates `double` (CP 6.10a). |
 | `os_backend` | `posix`, `uart`, `none` | The lane's `core/t_os` backend (CP 7.12). |
-| `asm_arch` | `x86_64`, `i386`, `sparc`, `dos` (empty: the lane assembles nothing) | The arch token of the assembly the lane links. |
-| `os_decl.<fn>` | `libc`, `thunk` | Whether the lane's headers declare `<fn>` under strict C89 (`libc`) or not (`thunk`), for each `<fn>` the `os_decls.json` tables list (`open`, `read`, `write`, `close`, `lseek`, `unlink`, `getpid`, `_exit`). Empty on a lane with no table, so a predicate on it never holds there. |
+| `asm_arch` | `x86_64`, `i386`, `sparc`, `sparc64`, `dos` (empty: the lane assembles nothing) | The arch token of the assembly the lane links. |
+| `os_decl.<fn>` | `libc`, `thunk` | Whether the lane's headers declare `<fn>` under strict C89 (`libc`) or not (`thunk`), for each `<fn>` the `os_decls.json` tables list: the system calls of `core/t_os` (`open`, `read`, …, `futex`, `poll`). Empty on a lane with no table, so a predicate on it never holds there. |
 
 A lane's name, toolchain, emulator and other identity fields are not
 selection facts: a slice selects by what a lane is, never by which lane it
@@ -103,8 +152,9 @@ exported tree can be built for any arch; only the lane's builds link just
 their own.
 
 **Tree sources (CP 7.13).** `tree_sources` lists files of the Tartarus arch
-tree, outside the slice: today `core/t_os`'s generated OS-call thunks
-`arch/linux/t_os_sys_<fn>.<cpu>.S` (`docs/port-kit.md`). Each entry must be a
+tree, outside the slice. No core lists one today: the system calls of
+`core/t_os` are in one file per CPU, `arch/linux/t_os_sys.<cpu>.S`, which the
+lane's runtime links (`docs/port-kit.md`). Each entry must be a
 clean `arch/...` path to isolated GNU assembly with a valid arch token, must
 exist in the arch tree built into Tartarus, must not share a file name with a
 slice source, and must have a `source_when` predicate: a tree source is never
