@@ -2,7 +2,7 @@
 
 Fifteen milestones, M0–M14 (Q2). Each ends with a pre-release tag `v0.4.0-m<n>`, a short walkthrough, and an EverOS milestone note. The milestone close is not a checkpoint: it runs after the last checkpoint of the milestone. Git writes need Andrew's go-ahead, once per milestone for its checkpoint commits (D1); tags and pushes are confirmed separately. Ids and dependencies: `checkpoints/index.md`.
 
-**Total: 353 checkpoint rows (320 active, 13 superseded, 20 moved)**, as counted in `checkpoints/index.md`. After the Rev 8.2 sign-off there were 299 (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; plus the cards added after the Rev 8.2 sign-off: Rev 8.3's `6.10a`–`6.10c` and Andrew's `6.12a` (2026-12-09), `7.12a`, `7.13a` and `7.13b` (2026-12-10), `7.13c`–`7.13e` (2026-12-11, CP 7.13 risk review); `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
+**Total: 354 checkpoint rows (321 active, 13 superseded, 20 moved)**, as counted in `checkpoints/index.md`. After the Rev 8.2 sign-off there were 299 (279 in Rev 8, plus `2.10a`, `2.15a`, `4.0a`–`4.0c`, `4.6a`–`4.6d`, and `5.12a`; plus the cards added after the Rev 8.2 sign-off: Rev 8.3's `6.10a`–`6.10c` and Andrew's `6.12a` (2026-12-09), `7.12a`, `7.13a` and `7.13b` (2026-12-10), `7.13c`–`7.13e` (2026-12-11, CP 7.13 risk review); `13.9–13.11` superseded by `4.0c`, `13.13–13.15` by `4.0b`). Card writers copy each block below to the top of `checkpoints/M<n>.md`.
 
 Every exit condition also includes these: all of the milestone's checkpoints are `done` in `STATE.md`; `go test ./...` and CI are green; `tartarus cleanup --json` reports 0 orphaned containers; the image is within the cap enforced by 0.5; the foreign-dependency ledger (0.9) has not grown without a recorded entry.
 
@@ -76,7 +76,7 @@ Every exit condition also includes these: all of the milestone's checkpoints are
 **Purpose.** Deliver Tier 0 concurrency with zero deviations (`t_atomic_u32`, `t_spinlock`, thread-safe paging containers, the `t_threads` start-up pool, `t_ctx`) plus the lock, C11 thread and atomic checkers (Q41 = B). Close the remaining bug classes: stack depth, resource and padding leaks, Trojan Source, ISR rules.
 **Entry condition.** `v0.4.0-m8` tagged; the M8 rule harness (8.1), the `L4-spill` lane (7.19) and `t_os` clocks and wait/notify (7.14) exist.
 **Exit condition.** ABBA and indirect self-deadlock fixtures fail; C11 checkers pass their fixtures on `c11_strict`; paging containers shared under `t_spinlock` pass cross-thread spill and invalidation tests under TSan and CBMC; `t_threads` passes CBMC slot bookkeeping and a TSan run, and returns `T_THREADS_FULL` instead of queuing; the 6 × 1.8 KB stack chain fails; every bug-class and ISR fixture fails as expected; `audit` prints the weak-memory limitation.
-**Checkpoints.** 9.1 … 9.23, plus 9.13a–9.13m (36; 9.13a added by Andrew 2026-12-21 after CP 9.13, 9.13b–9.13e the same day after CP 9.13a, 9.13f and 9.13g on 2026-12-22 during CP 9.13c, 9.13h–9.13m the same day after CP 9.13e)
+**Checkpoints.** 9.1 … 9.23, plus 9.13a–9.13m and 9.14a (37; 9.13a added by Andrew 2026-12-21 after CP 9.13, 9.13b–9.13e the same day after CP 9.13a, 9.13f and 9.13g on 2026-12-22 during CP 9.13c, 9.13h–9.13m the same day after CP 9.13e, 9.14a on 2026-12-25 after CP 9.13m)
 
 ## M10: Design rules and test rigor
 

@@ -256,7 +256,7 @@ An adversarial review asked how this release could pass and still miss a class o
 
 **Work that v0.4.0 does already.** m0 "Exported code is linted" is CP 9.13f; the size of every core in m4 starts from CP 9.13g's table (unused runtime bytes and 32-bit DOS stay here); m0 "9.4 and 18.8 apply on Tiers 1 to 3" is CP 13.6d. When those cards are closed, the rows here use their evidence and nothing is built twice. CP 9.13m does the first half of the vacuity gate: a function that no input of a proof enters fails, and so does a harness that no input brings to its end, that enters no exported function or that checks nothing of its slice. `gate:vacuity` still asks it of every assertion (`details.md`, A13).
 
-**Holes found on 2026-12-24** (CP 9.13m). Seventeen ways past a gate, one right program that fails, eleven slips in the cores and three limits of the prover's model, each with its way out, stand in `details.md` ("Holes found while a function without a proof became a failure"). Proposed for m0, one card for the gates and one for the cores; the row about assembly functions is best done before CP 9.14.
+**Holes found on 2026-12-24** (CP 9.13m). Ways past a gate, right programs that fail, slips in the cores and limits of the prover's model, each with its way out, stand in `details.md` ("Holes found while a function without a proof became a failure"). Proposed for m0, one card for the gates and one for the cores. The row about assembly functions and the one about repeated backends are CP 9.14a (Andrew, 2026-12-25).
 
 **"Has a catcher that has run" is weaker than it reads.**
 

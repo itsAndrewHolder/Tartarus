@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -27,7 +28,14 @@ import (
 // proofFixtures cover every L5 path: assembly with backend variants and the
 // OS model (t_os), several formal harnesses on dependencies (t_sb), and the
 // hot-assert API-boundary runs (testdata/hot_assert).
-var proofFixtures = []string{"core/t_os", "core/t_sb", "testdata/hot_assert"}
+//
+// checks is how many checks a slice with nothing stored may need until every
+// question is asked: what a check has no time for, the next one asks (CP 9.13l).
+// core/t_os needs the second one since CP 9.13m wrote its missing harnesses.
+var proofFixtures = []struct {
+	dir    string
+	checks int
+}{{"core/t_os", 2}, {"core/t_sb", 1}, {"testdata/hot_assert", 1}}
 
 type proofHarness struct {
 	t      *testing.T
@@ -125,6 +133,32 @@ var durationRe = regexp.MustCompile(`\b[0-9]+(\.[0-9]+)? ?(ms|s)\b`)
 
 var proofLogRe = regexp.MustCompile(`proof cache: \S+: (\d+) record\(s\) sent, (\d+) reused, (\d+) stored`)
 
+// written counts the stored answers of a slice about its written proofs. The
+// others are about generated "every input" programs: the program itself, and
+// whether an input comes back from it, which names no function.
+func (h *proofHarness) written(dir string) int {
+	h.t.Helper()
+	files, err := filepath.Glob(filepath.Join(h.proofs, "*", filepath.Base(dir), "*.json"))
+	if err != nil || len(files) == 0 {
+		h.t.Fatalf("%s: no stored answers (%v)", dir, err)
+	}
+	n := 0
+	for _, f := range files {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			h.t.Fatal(err)
+		}
+		var stored struct{ Record ProofRecord }
+		if err := json.Unmarshal(raw, &stored); err != nil || stored.Record.Step == "" {
+			h.t.Fatalf("%s: a stored answer without a step (%v)", f, err)
+		}
+		if stored.Record.Step != "every-input" && !strings.HasPrefix(stored.Record.Stdout, reachedPrefix+"\n") {
+			n++
+		}
+	}
+	return n
+}
+
 type proofCheck struct {
 	report       diag.Report
 	sent, reused int
@@ -204,6 +238,47 @@ func sameVerdicts(t *testing.T, name string, cold, warm diag.Report) {
 	}
 }
 
+// functionLines is what the report says of each function, one line each, without
+// those in except. A program without an answer meets its limit of time or of
+// memory first depending on what runs beside it: both read the same here, as in
+// scripts/function-proofs.sh.
+func functionLines(r diag.Report, except []string) []string {
+	f := l5Gate(r).Functions
+	if f == nil {
+		return nil
+	}
+	lines := []string{fmt.Sprintf("exported: %d", f.Exported)}
+	if len(except) == 0 {
+		lines = append(lines, fmt.Sprintf("every input %d, the tests' values %d, not at all %d", f.EveryInput, f.TestValues, f.NotAtAll))
+	}
+	for _, g := range f.Gaps {
+		if !slices.Contains(except, g.Function) {
+			lines = append(lines, fmt.Sprintf("%s: %s, %s, %s", g.Function, g.Proved, noAnswerRe.ReplaceAllString(g.Why, "no answer"), g.CoveredBy))
+		}
+	}
+	for _, d := range f.Duties {
+		if !slices.Contains(except, d.Function) {
+			lines = append(lines, fmt.Sprintf("duty: %+v", d))
+		}
+	}
+	return lines
+}
+
+var noAnswerRe = regexp.MustCompile(`(no answer within |the prover (needs more memory|ran out of memory)).*$`)
+
+// openForTime names the functions that the check had no time to ask about.
+func openForTime(r diag.Report) []string {
+	var out []string
+	if f := l5Gate(r).Functions; f != nil {
+		for _, g := range f.Gaps {
+			if strings.Contains(g.Why, noTimeLeft) {
+				out = append(out, g.Function)
+			}
+		}
+	}
+	return out
+}
+
 func l5Gate(r diag.Report) diag.GateResult {
 	for _, g := range r.Gates {
 		if g.Name == "L5-cbmc" {
@@ -213,28 +288,104 @@ func l5Gate(r diag.Report) diag.GateResult {
 	return diag.GateResult{}
 }
 
+// TestFunctionLines: the comparison below sees a changed answer, a lost function
+// and a wrong count, and only the functions that it is told to leave out are out.
+func TestFunctionLines(t *testing.T) {
+	report := func(everyInput int, gaps ...diag.FunctionGap) diag.Report {
+		return diag.Report{Gates: []diag.GateResult{{Name: "L5-cbmc", Functions: &diag.FunctionProofs{Exported: 3, EveryInput: everyInput, Gaps: gaps}}}}
+	}
+	a := diag.FunctionGap{Function: "a", Proved: diag.ProvedTestValues, Why: "p points to an object"}
+	late := diag.FunctionGap{Function: "b", Proved: diag.ProvedTestValues, Why: "it holds, but whether an input comes back from it is open: " + noTimeLeft}
+	other, nothing := a, a
+	other.Why, nothing.Proved = "another reason", diag.ProvedNothing
+	if got := openForTime(report(1, a, late)); !slices.Equal(got, []string{"b"}) {
+		t.Errorf("without time: %v", got)
+	}
+	cold := functionLines(report(1, a, late), []string{"b"})
+	if warm := functionLines(report(2, a), []string{"b"}); !slices.Equal(cold, warm) {
+		t.Errorf("b is left out, and still\n%v\n%v", cold, warm)
+	}
+	for name, r := range map[string]diag.Report{"reason": report(2, other), "state": report(2, nothing), "lost": report(3)} {
+		if slices.Equal(cold, functionLines(r, []string{"b"})) {
+			t.Errorf("%s: not seen", name)
+		}
+	}
+	if slices.Equal(functionLines(report(1, a), nil), functionLines(report(2, a), nil)) {
+		t.Error("a wrong count is not seen")
+	}
+	if slices.Equal(functionLines(report(1, a), nil), functionLines(diag.Report{Gates: []diag.GateResult{{Name: "L5-cbmc", Functions: &diag.FunctionProofs{Exported: 2, EveryInput: 1, Gaps: []diag.FunctionGap{a}}}}}, nil)) {
+		t.Error("a function that is no longer counted is not seen")
+	}
+	duty := report(1, a)
+	duty.Gates[0].Functions.Duties = []diag.CallerDuty{{Function: "a", Condition: "p is not null"}}
+	if slices.Equal(functionLines(report(1, a), nil), functionLines(duty, nil)) || !slices.Equal(functionLines(report(1, a), []string{"a"}), functionLines(duty, []string{"a"})) {
+		t.Error("a duty has to be seen, and left out with its function")
+	}
+	limit, memory := a, a
+	limit.Why, memory.Why = "no answer within 3m30s (backend x)", overItsShare
+	if !slices.Equal(functionLines(report(2, limit), nil), functionLines(report(2, memory), nil)) {
+		t.Error("the limit of time and that of memory read differently")
+	}
+}
+
 // TestProofCacheEquivalence: a cold run (empty store) stores proofs; a warm
 // run of the same sources at another path with a fresh gate cache reuses
-// every one of them, stores nothing, and gives the same verdicts and gate
-// summaries.
+// every one of them, stores nothing, and gives the same verdicts, gate
+// summaries and lines about each function.
+//
+// A cold run that had no time for some functions names them, and one more check
+// asks what is left: only generated programs, never a written proof. Whatever the
+// first report says of the other functions, which are at least half of them and
+// which it worked out itself, is what the reused proofs have to say too.
 func TestProofCacheEquivalence(t *testing.T) {
 	t.Run("cold_equals_warm", func(t *testing.T) {
 		h := newProofHarness(t, "TestProofCacheEquivalence")
 		coldRoot, warmRoot := h.workspace(), h.workspace()
 		for _, fx := range proofFixtures {
-			cold := h.check(filepath.Join(coldRoot, fx))
+			cold := h.check(filepath.Join(coldRoot, fx.dir))
 			if cold.sent != 0 || cold.reused != 0 || cold.stored == 0 {
-				t.Fatalf("%s cold: sent %d, reused %d, stored %d (want 0, 0, >0)", fx, cold.sent, cold.reused, cold.stored)
+				t.Fatalf("%s cold: sent %d, reused %d, stored %d (want 0, 0, >0)", fx.dir, cold.sent, cold.reused, cold.stored)
 			}
-			if l5Gate(cold.report).Status != diag.StatusPass {
-				t.Fatalf("%s cold: L5-cbmc %s: %+v", fx, l5Gate(cold.report).Status, cold.report.Diagnostics)
+			runs := []proofCheck{cold}
+			stored, open, written := cold.stored, openForTime(cold.report), h.written(fx.dir)
+			if f := l5Gate(cold.report).Functions; f == nil || 2*len(open) > f.Exported {
+				t.Fatalf("%s cold: no time for %v, so too little is left to compare: %+v", fx.dir, open, f)
 			}
-			warm := h.check(filepath.Join(warmRoot, fx))
-			if warm.reused != cold.stored || warm.stored != 0 {
-				t.Errorf("%s warm: reused %d of %d stored, stored %d more (want all reused, none stored)", fx, warm.reused, cold.stored, warm.stored)
+			for left := open; len(left) > 0; left = openForTime(runs[len(runs)-1].report) {
+				t.Logf("%s check %d: %d stored so far, no time for %v", fx.dir, len(runs), stored, left)
+				if len(runs) == fx.checks {
+					t.Fatalf("%s: %d check(s) with nothing stored have to ask everything", fx.dir, fx.checks)
+				}
+				next := h.check(filepath.Join(coldRoot, fx.dir))
+				if next.reused != stored || next.stored == 0 {
+					t.Fatalf("%s check %d: reused %d of %d stored, stored %d more (want all reused, some stored)", fx.dir, len(runs)+1, next.reused, stored, next.stored)
+				}
+				stored += next.stored
+				runs = append(runs, next)
 			}
-			sameVerdicts(t, fx, cold.report, warm.report)
-			t.Logf("%s: %d proofs stored cold, %d reused warm; L5 %s, %q", fx, cold.stored, warm.reused, l5Gate(warm.report).Status, l5Gate(warm.report).Summary)
+			warm := h.check(filepath.Join(warmRoot, fx.dir))
+			if warm.reused != stored || warm.stored != 0 {
+				t.Errorf("%s warm: reused %d of %d stored, stored %d more (want all reused, none stored)", fx.dir, warm.reused, stored, warm.stored)
+			}
+			if now := h.written(fx.dir); now != written {
+				t.Errorf("%s: the first check stored %d answers about the written proofs, there are %d now", fx.dir, written, now)
+			}
+			for n, run := range append(runs, warm) {
+				if l5Gate(run.report).Status != diag.StatusPass || l5Gate(run.report).Functions == nil {
+					t.Fatalf("%s check %d: L5-cbmc %s: %+v", fx.dir, n+1, l5Gate(run.report).Status, run.report.Diagnostics)
+				}
+			}
+			for n, run := range runs {
+				except := open // the first run did not ask about these
+				if n > 0 {
+					except = nil
+				}
+				sameVerdicts(t, fx.dir, run.report, warm.report)
+				if c, w := functionLines(run.report, except), functionLines(warm.report, except); !slices.Equal(c, w) {
+					t.Errorf("%s: what check %d and the warm one say of the functions, without %v:\n%s\nwarm\n%s", fx.dir, n+1, except, strings.Join(c, "\n"), strings.Join(w, "\n"))
+				}
+			}
+			t.Logf("%s: %d proofs stored cold in %d check(s), %d reused warm; L5 %s, %q", fx.dir, stored, len(runs), warm.reused, l5Gate(warm.report).Status, l5Gate(warm.report).Summary)
 		}
 	})
 }

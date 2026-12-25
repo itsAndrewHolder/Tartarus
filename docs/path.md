@@ -17,7 +17,7 @@ Source: [`docs/v0.4.1/draft.md`](v0.4.1/draft.md)
 | Need | What | Given by |
 | :- | :- | :- |
 | `release` | v0.4.0 is released and one command checks the whole tree | `card:13.22`; `card:14.9`; `card:14.10`; `card:14.11` |
-| `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d`; `card:9.13h`; `card:9.13i`; `card:9.13l`; `card:9.13m` |
+| `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d`; `card:9.13h`; `card:9.13i`; `card:9.13l`; `card:9.13m`; `card:9.14a` |
 | `classes` | Every known bug class has a catcher (docs/bug-classes.json) | `item:gate:poison-fill`; `item:gate:hostile-os-seam`; `item:lane:kampe`; `card:9.15`; `card:9.16`; `card:9.17`; `card:9.19`; `card:9.20`; `card:9.21`; `card:12.19` |
 | `lanes` | A new machine is a row in the lane table, with its own linker script and runtime | `item:card:arch-facts`; `card:12.22` |
 | `baseline` | Proof time, size and agent results have a recorded baseline | `docs/v0.4.1/draft.md`: Per-harness unwind, then the frozen L5 baseline; `docs/v0.4.1/draft.md`: TartarusBench v1 and the write-loop benchmark; `card:9.13g`; `card:14.5` |
@@ -259,7 +259,9 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
+| 9.13m | Fail an exported function that no proof reaches | E1 | `v0.4.1.guards` | a proof that proves nothing, or a function outside every proof, is not a pass |
 | 9.14 | Build `t_ctx` context switch and coroutines | E2 | `olympos-poc.switch` | a kernel changes threads with it |
+| 9.14a | Say in the proofs what each assembly function may write | E1 | `v0.4.1.guards` | a proof never passes over the good path behind an assembly function |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | E2 | `v0.4.1.classes` | it catches code that reads differently from what the compiler sees |
 | 9.16 | Find every resource that is not given back, with one check | E2 | `v0.4.1.classes` | a resource not given back on some path is caught before the msvcrt.dll stress test |
 | 9.17 | Add `T-L1-PADDING-LEAK` | E2 | `v0.4.1.classes` | it catches old memory that leaves through structure padding |

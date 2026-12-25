@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **353 checkpoint rows (320 active, 13 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 36 · M10 13 (12 active, 1 superseded) · M11 9 (5 active, 4 superseded) · M12 38 (21 active; 1 superseded, 16 moved) · M13 29 (20 active; 7 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **354 checkpoint rows (321 active, 13 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 37 · M10 13 (12 active, 1 superseded) · M11 9 (5 active, 4 superseded) · M12 38 (21 active; 1 superseded, 16 moved) · M13 29 (20 active; 7 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -296,7 +296,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | done |
 
-## M9: Concurrency, threads, embedded safety and bug-class closure (36)
+## M9: Concurrency, threads, embedded safety and bug-class closure (37)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -325,8 +325,9 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.13j | Repair the 13 cores whose code and header disagree | 9.13g, 9.13i | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13k | Add 64-bit handles to `t_pool` and `t_list` | 9.13j | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | done |
 | 9.13l | Prove by itself every function a harness can be generated for | 9.13i, 9.13k | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | done |
-| 9.13m | Fail an exported function that no proof reaches | 9.13l | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | done |
+| 9.13m | Fail an exported function that no proof reaches | 9.13l | Andrew 2026-12-22 (after CP 9.13e) | new in Rev 8.3 (2026-12-22) | todo |
 | 9.14 | Build `t_ctx` context switch and coroutines | 3.4, 7.27, 9.10, 9.13m | Q39b; Andrew 2026-12-22 (after CP 9.13e), 2026-12-23 | new in Rev 8 | todo |
+| 9.14a | Say in the proofs what each assembly function may write | 9.13m, 9.14 | Andrew 2026-12-25 (after CP 9.13m) | new in Rev 8.3 (2026-12-25) | todo |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | todo |
 | 9.16 | Find every resource that is not given back, with one check | 8.1, 8.21a, 9.8, 9.9, 9.12 | Andrew 2026-12-22 (CP 9.13d) | 9.10 (renumbered; re-scoped 2026-12-22) | todo |
 | 9.17 | Add `T-L1-PADDING-LEAK` | 8.1 | — | 9.11 (renumbered) | todo |
