@@ -259,7 +259,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.13m | Fail an exported function that no proof reaches | E1 | `v0.4.1.guards` | a proof that proves nothing, or a function outside every proof, is not a pass |
 | 9.14 | Build `t_ctx` context switch and coroutines | E2 | `olympos-poc.switch` | a kernel changes threads with it |
 | 9.14a | Say in the proofs what each assembly function may write | E1 | `v0.4.1.guards` | a proof never passes over the good path behind an assembly function |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | E2 | `v0.4.1.classes` | it catches code that reads differently from what the compiler sees |
