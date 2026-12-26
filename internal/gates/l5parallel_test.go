@@ -80,7 +80,9 @@ func TestL5ParallelMatchesSerial(t *testing.T) {
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; *harness_*) h="$1";; esac; shift; done
 basename "$h" > "$out"
 `)
-		write("goto-instrument", `for a; do :; done
+		write("goto-instrument", `case "$*" in *--show-symbol-table*)
+echo '[{"symbolTable":{"t_x_fast":{"prettyType":"void (void)","type":{"id":"code"},"value":{"id":"nil"},"location":{"namedSub":{"file":{"id":"t_x.h"}}}}}}]'; exit 0;;
+esac
 src=""; prev=""; for a; do src="$prev"; prev="$a"; done
 sleep 0.2; cp "$src" "$prev"
 `)

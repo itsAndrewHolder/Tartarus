@@ -9,8 +9,13 @@
 
 t_u32 ctx_clobber_probe(ctx_clobber_probe_t *probe)
 {
-    /* SAFETY: a proof only asks whether sp is NULL; no memory is read there. */
+    t_assert((probe->side <= 1U) ? T_TRUE : T_FALSE);
+    /* SAFETY: a proof only asks whether sp is NULL; no memory is read there, nor at low. */
     probe->self->sp = (t_u8 *)probe->self;
+    /* As in t_ctx_cbmc.c: the switches of SPARC and DOS keep the stack's limit here. */
+    if ((t_nondet_u32() & 1U) != 0U) {
+        probe->self->low = probe->self->sp;
+    }
     if ((probe->side == 0U) && (probe->which == 0U)) {
         t_ctx_enter(probe->peer);
     }

@@ -1678,14 +1678,19 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 			}
 			var payload []byte
 			var err error
+			// CP 9.14a: a finished proof is stored at once, not at the check's end.
+			seal := gates.NewProofSeal()
+			finished := gates.ProofLines(seal, func(r gates.ProofRecord) {
+				proofStore.Save(id, m.Name, []gates.ProofRecord{r}, nil)
+			})
 			if cacheProtocol >= 2 {
-				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Execs: execs, Audit: audit, LintTool: files.LintTool()})
+				payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Execs: execs, Audit: audit, LintTool: files.LintTool(), Seal: seal})
 				// The runner reads at most 32 MiB: over 30, send no program
 				// runs, then no proofs, rather than lose the whole cache input.
 				if err == nil && len(payload) > 30<<20 && execs != nil {
 					fmt.Fprintf(os.Stderr, "exec cache: %s: input too large, program runs not sent\n", m.Name)
 					execs = nil
-					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Audit: audit, LintTool: files.LintTool()})
+					payload, err = json.Marshal(gates.VerifyCacheInput{Invocations: invocations, Proofs: proofs, Audit: audit, LintTool: files.LintTool(), Seal: seal})
 				}
 				if err == nil && len(payload) > 30<<20 && proofs != nil {
 					fmt.Fprintf(os.Stderr, "proof cache: %s: input too large, proofs not sent\n", m.Name)
@@ -1699,7 +1704,7 @@ func runCheckGates(ctx context.Context, image, dir string, m *contract.Manifest,
 				return gates.VerifyCacheResponse{}, err
 			}
 			cacheArgs := append(append([]string(nil), args...), "--cache-input")
-			raw, err := docker.RunInSandboxWithInput(ctx, image, dir, deps, payload, cacheArgs...)
+			raw, err := docker.RunInSandboxWithInput(ctx, image, dir, deps, payload, finished, cacheArgs...)
 			if err != nil {
 				return gates.VerifyCacheResponse{}, err
 			}

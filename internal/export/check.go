@@ -777,7 +777,7 @@ func unitManifest(s *carriedSlice, tests []string) (string, error) {
 		man[key] = b
 	}
 	for _, k := range []string{"tree_sources", "formal_models", "benches", "bench_oracle", "spill",
-		"negative_probes", "exec_oracle", "clean_room", "size_budget", "legacy_oracle", "proof_gaps", "max_amendments"} {
+		"negative_probes", "exec_oracle", "clean_room", "size_budget", "legacy_oracle", "proof_gaps", "asm_writes", "max_amendments"} {
 		delete(man, k)
 	}
 	has := map[string]bool{}

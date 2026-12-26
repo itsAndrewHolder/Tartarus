@@ -26,7 +26,7 @@ TestNearAsmSmoke by hand: its short form
 # These skip unless named, so that a plain "go test ./..." with the image stays
 # short; this script names them. SLOW are those of internal/slicetest, which
 # read TARTARUS_E2E.
-BY_NAME='TestSchedulerHostSafety TestProofCacheEquivalence TestProofCacheMutants'
+BY_NAME='TestSchedulerHostSafety TestProofCacheEquivalence TestProofCacheMutants TestProofCacheCutOff'
 SLOW='TestPageClockCarryE2E TestWideReuseProofsE2E'
 
 mapfile -t PKGS < <(grep -rl --include='*_test.go' 'TARTARUS_IMAGE' cmd internal | xargs -n1 dirname | sort -u | grep -vxE 'internal/(e2e|cards)' | sed 's#^#./#')

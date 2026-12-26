@@ -3,7 +3,7 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "ctx_clobber",
-  "locked_at": "2026-12-25T20:43:35Z",
+  "locked_at": "2026-12-26T11:53:12Z",
   "manifest_hash": "02ff060ea43620210ffd01d12258d1e57d8918611d60024440c40d7d96602951",
   "header_file": "ctx_clobber.h",
   "header_hash": "13eb8077bb2b3be4268500a603121b6c54e5f5591dbe8aa87f6e022c103d94ef",
@@ -15,13 +15,13 @@
     "formal_ctx_clobber.c": "3127e2d57f87a4c8f511778d7816b94b13fc2b347bc43bcf6fb5f664d9b49f76"
   },
   "formal_model_hashes": {
-    "ctx_clobber_cbmc.c": "dab2401c2c8d01f3d08aaa95d7669e44119e91a4b886fe64ae4cb0b2b5bdd8fe"
+    "ctx_clobber_cbmc.c": "b6e81effa2ca0d5442af0c4ff310e472ae1ca348d90925f5a838d590cdd4220b"
   },
   "dep_locks": {
     "t_ctx": "e79ff711097ef3689cc5aaf729679f7d5cd854a80547716bc2c74e61d61bc3b4"
   },
   "compliance": "portable",
   "memory": "no_alloc",
-  "amendments_spent": 0,
+  "amendments_spent": 1,
   "lock_digest": "5fe081f6e10ad3334dfe30ee91cfd25a1f85b319cbdb1ae8713ba78e46506fae"
 }

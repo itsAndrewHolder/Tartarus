@@ -44,8 +44,10 @@ func FormalTimeout() time.Duration {
 }
 
 // DefaultSandboxTimeout is what a check container gets with the default CBMC
-// timeout.
-const DefaultSandboxTimeout = 180 * time.Second
+// timeout. It was 180 s: with the 210 s for one proof that the project's own checks
+// set, a whole check of a core with nothing stored did not fit in 360 s on a
+// computer in power-saver. Now it has 480 s (Andrew, 2026-12-25).
+const DefaultSandboxTimeout = 300 * time.Second
 
 // SandboxTimeout is what this check's container gets.
 func SandboxTimeout() time.Duration { return DefaultSandboxTimeout + FormalTimeoutExtra() }
@@ -65,8 +67,9 @@ const (
 	SandboxMemoryEnv = "TARTARUS_SANDBOX_MEMORY"
 	// L5JobsEnv bounds how many L5 programs run at once; 1 is the serial path.
 	L5JobsEnv = "TARTARUS_L5_JOBS"
-	// L5SkipUnreachedEnv=0 proves every harness on every backend variant,
-	// even one its program never reaches (the pre-7.12a behaviour).
+	// L5SkipUnreachedEnv=0 proves every harness on every backend variant, even one
+	// its program never reaches (CP 7.12a) and one that gives the prover the same
+	// program as another (CP 9.14a).
 	L5SkipUnreachedEnv = "TARTARUS_L5_SKIP_UNREACHED"
 	// L5BudgetShareEnv sets each L5 program's time budget as a percentage
 	// (1 to 100) of the formal timeout (CP 7.19f). A program past it gets a

@@ -388,3 +388,71 @@ func TestProofCacheKey(t *testing.T) {
 		}
 	})
 }
+
+// TestKeyedProgramIsProved (CP 9.14a): goto-cc builds the program of a run once, for its
+// key and for the proof, so the key names the program that was proved even when a header
+// changes meanwhile. Where the prover reads the C itself, the files are read again before
+// the proof is stored, as ever.
+func TestKeyedProgramIsProved(t *testing.T) {
+	const builds = "BUILDS"
+	fakeTool(t, "goto-cc", `out=""; all=""
+while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift;; -I*/inc) all="$all ${1#-I}/tartarus_types.h";; *.c) all="$all $1";; esac; shift; done
+cat $all > "$out"; echo x >> "$`+builds+`"
+`)
+	for _, bin := range []string{"goto-cc", "goto-instrument", "cbmc"} {
+		setProverVersion(t, bin, "6.6.0")
+	}
+	for _, bin := range []string{"goto-instrument", "cbmc"} {
+		fakeTool(t, bin, "exit 0\n")
+	}
+	header := func(f proofKeyFixture) string { return filepath.Join(f.inc, "tartarus_types.h") }
+	source := func(f proofKeyFixture) string { return filepath.Join(f.slice, "s.c") }
+	for name, c := range map[string]struct {
+		bins   []string
+		edit   func(f proofKeyFixture) string // the file that changes while the proof runs
+		builds int
+		stored bool
+	}{
+		"nothing changes":                  {[]string{"goto-cc", "goto-instrument", "cbmc"}, nil, 1, true},
+		"a header outside the slice":       {[]string{"goto-cc", "goto-instrument", "cbmc"}, header, 1, true},
+		"a source of the slice":            {[]string{"goto-cc", "goto-instrument", "cbmc"}, source, 1, false},
+		"cbmc reads the C":                 {[]string{"cbmc"}, nil, 2, true},
+		"cbmc reads the C, and it changes": {[]string{"cbmc"}, header, 2, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newProofKeyFixture(t, t.TempDir())
+			count := filepath.Join(t.TempDir(), "builds")
+			t.Setenv(builds, count)
+			session := NewProofSession(&ProofCacheInput{ImageID: "sha256:" + strings.Repeat("1", 64)})
+			ctx := withProofSession(context.Background(), session)
+			scope := newProofScope(ctx, "t_s", f.roots(), nil).withWork(f.work)
+			_, hit, run := scope.lookup(ctx, "asm-prove", "cbmc", c.bins, f.work, f.argv(), nil)
+			if hit || run == nil {
+				t.Fatal("no run to store")
+			}
+			if c.edit != nil {
+				if err := os.WriteFile(c.edit(f), []byte("typedef long t_i32;\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if c.builds == 1 {
+				front, _, inputs := splitAsmCBMCArgs(f.argv())
+				gb, res := buildGoto(ctx, f.work, front, inputs, false)
+				if raw, err := os.ReadFile(gb); err != nil || res.ExitCode != 0 || strings.Contains(string(raw), "long") {
+					t.Errorf("the proof does not take the program of its key: %v %q", err, raw)
+				}
+			}
+			run.commit(cmdResult{Stdout: "VERIFICATION SUCCESSFUL\n"})
+			if stored, _ := session.Results(); (len(stored) == 1) != c.stored {
+				t.Errorf("stored %d proofs, want one: %t", len(stored), c.stored)
+			}
+			if raw, _ := os.ReadFile(count); len(raw) != 2*c.builds {
+				t.Errorf("built %d times, want %d", len(raw)/2, c.builds)
+			}
+			dropGoto(f.work)
+			if left, _ := filepath.Glob(filepath.Join(f.work, "*.gb*")); len(left) != 0 {
+				t.Errorf("left behind: %v", left)
+			}
+		})
+	}
+}

@@ -186,30 +186,30 @@ func invokeLayer1(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvoc
 
 func invokeLayer2(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
 	out, traces := runLayer2DOSBoth(ctx, a.sliceDir, a.m, sizes)
-	v := optionalInvocation(out, true)
-	v.Traces = traces
-	return v
+	return laneInvocation(a, out, traces, func(dir string, m *contract.Manifest) (gateOutput, []TraceResult) {
+		return runLayer2DOSBoth(ctx, dir, m, nil)
+	})
 }
 
 func invokeLayer3(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
 	out, traces := RunLayer3SPARC(ctx, a.sliceDir, a.m, sizes)
-	v := optionalInvocation(out, true)
-	v.Traces = traces
-	return v
+	return laneInvocation(a, out, traces, func(dir string, m *contract.Manifest) (gateOutput, []TraceResult) {
+		return RunLayer3SPARC(ctx, dir, m, nil)
+	})
 }
 
 func invokeLayer3Kernel(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
 	out, traces := RunLayer3Kernel(ctx, a.sliceDir, a.m)
-	v := optionalInvocation(out, true)
-	v.Traces = traces
-	return v
+	return laneInvocation(a, out, traces, func(dir string, m *contract.Manifest) (gateOutput, []TraceResult) {
+		return RunLayer3Kernel(ctx, dir, m)
+	})
 }
 
 func invokeLayer3SPARC64(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
 	out, traces := RunLayer3SPARC64(ctx, a.sliceDir, a.m, sizes)
-	v := optionalInvocation(out, true)
-	v.Traces = traces
-	return v
+	return laneInvocation(a, out, traces, func(dir string, m *contract.Manifest) (gateOutput, []TraceResult) {
+		return RunLayer3SPARC64(ctx, dir, m, nil)
+	})
 }
 
 func invokeLayer4(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyInvocation {
@@ -217,8 +217,29 @@ func invokeLayer4(ctx context.Context, a invocationArgs, sizes *sizeRun) VerifyI
 	if a.opts.part != nil {
 		want = a.opts.part.layer4
 	}
+	return layer4Invocation(ctx, a, sizes, want)
+}
+
+func layer4Invocation(ctx context.Context, a invocationArgs, sizes *sizeRun, want gateFilter) VerifyInvocation {
 	gs, ds, traces := runLayer4(ctx, a.sliceDir, a.m, sizes, want)
-	return VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}
+	v := withFrames(a, VerifyInvocation{Gates: gs, Diags: ds, Traces: traces}, func(dir string, m *contract.Manifest, want gateFilter) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+		return runLayer4(ctx, dir, m, nil, want)
+	})
+	if i := slices.IndexFunc(v.Gates, func(g diag.GateResult) bool { return g.Name == "L4-gcc-O2" }); i >= 0 {
+		v.Gates[i].Notes = append(v.Gates[i].Notes, framesNoLaneRuns(a.sliceDir, a.m)...)
+	}
+	return v
+}
+
+// laneInvocation is the answer of an invocation that is one lane gate, with what the
+// lane says of the frames of the slice's assembly (CP 9.14a).
+func laneInvocation(a invocationArgs, out gateOutput, traces []TraceResult, again func(string, *contract.Manifest) (gateOutput, []TraceResult)) VerifyInvocation {
+	v := optionalInvocation(out, true)
+	v.Traces = traces
+	return withFrames(a, v, func(dir string, m *contract.Manifest, _ gateFilter) ([]diag.GateResult, []diag.Diagnostic, []TraceResult) {
+		out, traces := again(dir, m)
+		return []diag.GateResult{out.Gate}, out.Diags, traces
+	})
 }
 
 func invokeLayer5(ctx context.Context, a invocationArgs, _ *sizeRun) VerifyInvocation {
@@ -715,6 +736,8 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	var ds []diag.Diagnostic
 	var lo *diag.LockOrderReport
 	var sr *diag.StackReport
+	alone := invocationArgs{sliceDir: sliceDir, m: m}
+	var lane VerifyInvocation
 	switch {
 	case gate == "L0-core-lock-verify":
 		if out, ran := VerifyLockIntegrityWithCore(ctx, sliceDir); ran {
@@ -735,23 +758,19 @@ func RunVerifyOnly(ctx context.Context, sliceDir string, m *contract.Manifest, g
 	case strings.HasPrefix(gate, "L1-"):
 		gs, ds, lo, sr = runLayer1WithReports(ctx, sliceDir, m, onlyGate(gate))
 	case gate == "L2-dos":
-		out, _ := RunLayer2DOS(ctx, sliceDir, m)
-		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+		lane = invokeLayer2(ctx, alone, nil)
 	case gate == kernelGate:
-		out, _ := RunLayer3Kernel(ctx, sliceDir, m)
-		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+		lane = invokeLayer3Kernel(ctx, alone, nil)
 	case gate == sparc64UserGate:
-		out, _ := RunLayer3SPARC64(ctx, sliceDir, m, nil)
-		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+		lane = invokeLayer3SPARC64(ctx, alone, nil)
 	case gate == sparc32Gate(m):
-		out, _ := RunLayer3SPARC(ctx, sliceDir, m, nil)
-		gs, ds = []diag.GateResult{out.Gate}, out.Diags
+		lane = invokeLayer3(ctx, alone, nil)
 	case strings.HasPrefix(gate, "L4-"):
-		gs, ds, _ = runLayer4(ctx, sliceDir, m, nil, onlyGate(gate))
+		lane = layer4Invocation(ctx, alone, nil, onlyGate(gate))
 	case strings.HasPrefix(gate, "L5-"):
 		gs, ds = RunLayer5(ctx, sliceDir, m)
 	}
-	return onlyReport(ctx, sliceDir, m, gate, gs, ds, lo, sr)
+	return onlyReport(ctx, sliceDir, m, gate, append(gs, lane.Gates...), append(ds, lane.Diags...), lo, sr)
 }
 
 // onlyReport is the report of RunVerifyOnly: the named gate and its layer's

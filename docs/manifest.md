@@ -24,6 +24,7 @@ See [C identifier conventions](identifier-naming.md) for source and generator na
 | `sources`, `tests` | Relative `.c` files (`.cc`/`.cpp` only when quarantining). Each test defines `main`. In a v2 greenfield slice each test is its own program (see "Test programs" below); otherwise every test links into one program. |
 | `deps`, `formal_harnesses`, `cbmc_unwind` | Optional dependency paths, CBMC harnesses and unwind bound. A proof that fails only because a loop needs more steps than `cbmc_unwind` is asked once more with 70, and the report says so, also when 70 do not help (CP 9.13m). Dependencies obey the tier firewall (below). |
 | `proof_gaps` | Exported functions that no proof can reach, and what checks each one instead (CP 9.13m). See "Functions outside every proof" below. |
+| `asm_writes` | What each assembly function of the slice may write, which is what a proof takes for true (CP 9.14a): `{"<function>": {"<pointer>": "<size>"}}`. See "What assembly may write" below. |
 | `unverified_boundary` | What the slice assumes the caller guarantees. |
 | `max_retries`, `max_amendments` | Loop limits; default 10 and 3. |
 | `foreign_dialect` | Quarantine only. One of `c89 c99 c11 c17 c23 gnu99 gnu11 gnu17 c++17`. |
@@ -108,6 +109,49 @@ An entry is only for what the prover cannot see:
   repository a new or changed entry of a core or an example also needs a signature in
   `docs/loosening-ledger.json` (`scripts/strictness-check.sh`, kind `e`).
   `tartarus export` leaves them out.
+
+### What assembly may write (`asm_writes`)
+
+The prover reads no assembly. For each assembly function that a proof meets, the
+slice says here how much it may write behind each of its pointers, or gives the
+prover a C model (`formal_models`). Without either the proof fails with
+`T-L5-ASM-FRAME`, and the hint is the line to add:
+
+```json
+"asm_writes": {
+  "t_x_fill": { "dst": "n" },
+  "t_x_read": { "record": "2", "text": "*len bytes" }
+}
+```
+
+- The names are those of the function and of its parameters in the slice header. A
+  pointer to `const` needs none: nothing is written behind it. A function without a
+  pointer that it can write through needs no entry.
+- A size counts elements of what the pointer points to. Behind a `void *`, or with
+  `bytes` at its end, it counts bytes. It is a number, an integer parameter (`n`), the
+  value behind another pointer before the call (`*len`) or the size of an address
+  (`word`), joined with `*` and `+`: `"2 * n + 1"`.
+- In a proof the call then leaves any value in the whole frame and any result, and what
+  stands outside the frame stays as it was. The proof also shows that the caller's object
+  holds the frame. A frame that is larger than what the function writes is safe but makes
+  the proof weaker; one that is smaller makes it wrong.
+- So the machine is asked too, once for each lane: on `L2-dos`, the `L3` gates, `L4-gcc-O2`,
+  `L4-clang-O2` and `L4-musl` the tests run once more, and the function gets memory that
+  holds its frame and nothing else, with a pattern on both sides. A write outside is
+  `T-ASM-FRAME`. The report names the frames that the tests kept to, and each frame that no
+  test has asked about with its reason: no test calls the function, no lane of the slice
+  runs that file, the pointer is `volatile`, or one call may write more than 512 bytes. The
+  frames of a dependency are asked about in the dependency's own check.
+- What this cannot see: a write to an object that the function reaches by name, or through
+  an address that stands in memory or in an integer. Such a function needs a C model. The
+  second run does not notice a write more than 64 bytes outside a frame of 512, nor a byte
+  that is by chance the one that stood there (one in 128, and another one in the next call).
+- Every size is part of the lock and of each proof's key, so a changed frame proves again
+  what meets the function. In this repository a new or changed entry of a core or an
+  example also needs a signature in `docs/loosening-ledger.json`
+  (`scripts/strictness-check.sh`, kind `e`). `tartarus export` leaves the key out.
+- System calls need no entry: their frames stand beside their prototypes in
+  `internal/osgen/seam.go`, and a generated program asks each lane about them.
 
 ### Selecting an implementation per lane (`source_when`)
 

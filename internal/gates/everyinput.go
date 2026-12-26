@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -210,7 +211,9 @@ type everyInput struct {
 	facts    exportFacts
 	variants []backendVariant
 	stage    *l5Stage
-	asm      []string
+	asm      assembly
+	// shared are the report's words for each call that took another one's answer.
+	shared []string
 	// elsewhere is said of a function that is assembly on some backends only:
 	// whether its C is proved, or reached by a proof, on every other one.
 	elsewhere map[string]bool
@@ -288,7 +291,7 @@ func functionProofs(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		written.Gate.Status, written.Gate.Summary = diag.StatusFail, err.Error()
 		return written
 	}
-	e := &everyInput{gate: proofGate, sliceDir: sliceDir, m: m, facts: facts, variants: backendVariants(m), asm: asmSymbols(sliceDir, m)}
+	e := &everyInput{gate: proofGate, sliceDir: sliceDir, m: m, facts: facts, variants: backendVariants(m), asm: assemblyOf(sliceDir, m)}
 	var calls []*calledFunc
 	for _, d := range facts.Declared {
 		for v := range e.variants {
@@ -320,6 +323,13 @@ func functionProofs(ctx context.Context, sliceDir string, m *contract.Manifest, 
 		}
 	}
 	written.Gate.Functions = proofs
+	written.Gate.Notes = append(written.Gate.Notes, e.shared...)
+	if wrong := e.asm.falseEntries(e.gate, m); len(wrong) > 0 {
+		written.Diags = append(written.Diags, wrong...)
+		if written.Gate.Status != diag.StatusFail {
+			written.Gate.Status, written.Gate.Summary = diag.StatusFail, "an entry of asm_writes is not true"
+		}
+	}
 	// What a proof that failed would reach is not known: its own finding comes first.
 	if nothing == "" && written.asked {
 		found, summary := e.coverGaps(proofs, calls), "an entry of proof_gaps is not true"
@@ -398,7 +408,7 @@ func (e *everyInput) call(d declaredFunc, variant int) *calledFunc {
 		switch {
 		case unread >= 0:
 			c.why = "tartarus-lint cannot read " + filepath.Base(e.facts.Unread[unread])
-		case slices.Contains(e.asm, d.Name):
+		case slices.Contains(e.asm.syms, d.Name):
 			c.why = asmBody
 		case len(e.facts.Unread) > 0:
 			c.why = "tartarus-lint cannot read " + filepath.Base(e.facts.Unread[0])
@@ -458,7 +468,7 @@ func (e *everyInput) look(c *calledFunc, sources []string) {
 			}
 		}
 		for _, name := range def.Names {
-			if c.under == "" && slices.Contains(e.asm, name) {
+			if c.under == "" && slices.Contains(e.asm.syms, name) {
 				c.under = "it calls " + name + ", whose body is assembly, and the proof does not see what that does to the slice's objects"
 			}
 			to := e.definition(name, sources, def.File)
@@ -680,10 +690,6 @@ func (e *everyInput) prove(ctx context.Context, stages *l5StageCache, calls []*c
 			first = append(first, i)
 		}
 	}
-	programs := make([]l5Program, len(first))
-	for n, i := range first {
-		programs[n] = l5Program{harness: "every input of " + calls[i].decl.Name, backend: l5Backend(e.variants[calls[i].variant]), form: string(st.form)}
-	}
 	// A function without an answer within the formal timeout is not proved, and
 	// that is a result to keep. One that the check had no time for is not, nor one
 	// whose prover the kernel ended.
@@ -698,16 +704,20 @@ func (e *everyInput) prove(ctx context.Context, stages *l5StageCache, calls []*c
 	sandbox := envcfg.SandboxResources()
 	jobs := envcfg.L5Jobs(len(first), sandbox)
 	runCtx = withMemoryLimit(runCtx, max(sandbox.MemoryBytes-everyInputSpare, everyInputSpare)/int64(jobs))
-	runL5Programs(len(first), jobs, func(n int) gateOutput {
-		out, _ := timeL5Program(e.m.Name, programs[n], func() (gateOutput, string) {
-			answers[first[n]] = e.ask(runCtx, calls[first[n]])
+	ask := func(i int) {
+		c := calls[i]
+		program := l5Program{harness: "every input of " + c.decl.Name, backend: l5Backend(e.variants[c.variant]), form: string(st.form)}
+		timeL5Program(e.m.Name, program, func() (gateOutput, string) {
+			answers[i] = e.ask(runCtx, c)
 			word := "open" // for the timing file alone
-			if answers[first[n]].holds {
+			if answers[i].holds {
 				word = statusRan
 			}
 			return gateOutput{Gate: diag.GateResult{Status: word}}, ""
 		})
-		return out
+	}
+	e.askAll(runCtx, calls, first, answers, jobs, ask, func(i int) (programShape, error) {
+		return shapeOf(runCtx, e.stage.sliceDir, filepath.Dir(calls[i].path), e.programArgs(calls[i]), e.m)
 	})
 	for i, c := range calls {
 		if c.why == "" && !answers[i].ran {
@@ -715,6 +725,110 @@ func (e *everyInput) prove(ctx context.Context, stages *l5StageCache, calls []*c
 		}
 	}
 	return nil
+}
+
+// askAll asks the calls of run, or gives them the answer of an equal one (CP 9.14a). The
+// first call of each function is asked in any case, so it only waits for its own program:
+// the comparison runs beside it, on the processors that the proofs leave free. All other
+// calls wait for the comparison.
+func (e *everyInput) askAll(ctx context.Context, calls []*calledFunc, run []int, answers []inputAnswer, jobs int, ask func(i int), shape func(i int) (programShape, error)) {
+	var heads, rest []int
+	backends := map[string]int{}
+	for _, i := range run {
+		if backends[calls[i].decl.Name]++; backends[calls[i].decl.Name] == 1 {
+			heads = append(heads, i)
+		} else {
+			rest = append(rest, i)
+		}
+	}
+	if len(rest) == 0 || !envcfg.L5SkipUnreached() {
+		each(slices.Concat(heads, rest), jobs, ask)
+		return
+	}
+	built, release := make([]chan struct{}, len(calls)), make([]func(), len(calls))
+	for _, i := range run {
+		built[i] = make(chan struct{})
+		release[i] = sync.OnceFunc(func() { close(built[i]) })
+		if backends[calls[i].decl.Name] < 2 {
+			release[i]()
+		}
+	}
+	cpus := make(chan struct{}, compareJobs(jobs))
+	var from []int
+	compared := make(chan struct{})
+	go func() {
+		defer close(compared)
+		compare := slices.DeleteFunc(slices.Concat(heads, rest), func(i int) bool { return backends[calls[i].decl.Name] < 2 })
+		from = e.shareCalls(calls, sameDigests(ctx, len(calls), compare, cpus, func(i int) string { return calls[i].decl.Name }, func(i int) (programShape, error) {
+			defer release[i]() // the proof goes on with what is built here
+			return shape(i)
+		}))
+	}()
+	each(slices.Concat(heads, rest), jobs, func(i int) {
+		<-built[i]
+		if !slices.Contains(heads, i) {
+			if <-compared; from[i] != i {
+				return
+			}
+		}
+		cpus <- struct{}{}
+		defer func() { <-cpus }()
+		ask(i)
+	})
+	e.askShared(calls, rest, from, answers, jobs, ask)
+}
+
+// shareCalls says for each call which one is asked for it: the first of the same function
+// whose program has the same digest, or itself; "" is a program that nothing is known of.
+// The answer also holds what the gate read in the backend's sources, so that has to be
+// the same too.
+func (e *everyInput) shareCalls(calls []*calledFunc, digests []string) []int {
+	from := make([]int, len(calls))
+	first := map[string]int{}
+	for i, c := range calls {
+		from[i] = i
+		if digests[i] == "" {
+			continue
+		}
+		same := digestOf(c.decl.Name, digests[i], c.under, c.blind, fmt.Sprint(c.mixed, c.converts), fmt.Sprintf("%q", c.def.Duties),
+			fmt.Sprintf("%q", includeDirsOf(e.stage.variantArgs[c.variant])))
+		if at, ok := first[same]; ok {
+			from[i] = at
+		} else {
+			first[same] = i
+		}
+	}
+	return from
+}
+
+// askShared gives each call of run that is not asked for itself the answer of call
+// from[i], which has one: a proof, or that the prover needs more than its share of the
+// memory, which it does for the same program again. After any other answer the call is
+// asked too: a failure is found on each backend, and a run that ended at its time limit
+// may end otherwise.
+func (e *everyInput) askShared(calls []*calledFunc, run, from []int, answers []inputAnswer, jobs int, ask func(i int)) {
+	var open []int
+	for _, i := range run {
+		switch a := answers[from[i]]; {
+		case from[i] == i:
+		case a.holds || a.partly || a.cut && !a.byChance():
+			answers[i] = a
+			e.shared = append(e.shared, fmt.Sprintf("every input of %s: the answer with backend %s stands for %s too, where the prover sees the same program",
+				calls[i].decl.Name, l5Backend(e.variants[calls[from[i]].variant]), l5Backend(e.variants[calls[i].variant])))
+		default:
+			open = append(open, i)
+		}
+	}
+	each(open, jobs, ask)
+}
+
+// programArgs is the prover's command line for the program of one call.
+func (e *everyInput) programArgs(c *calledFunc) []string {
+	args := append(slices.Clone(e.stage.variantArgs[c.variant]), c.path, "--no-self-loops-to-assumptions")
+	if c.converts {
+		args = append(args, conversionCheck)
+	}
+	return args
 }
 
 // overItsShare is the reason of a run that its share of the memory stopped. The
@@ -752,10 +866,8 @@ func (e *everyInput) ask(ctx context.Context, c *calledFunc) inputAnswer {
 		return inputAnswer{ran: true, why: noTimeLeft}
 	}
 	work := filepath.Dir(c.path)
-	args := append(slices.Clone(e.stage.variantArgs[c.variant]), c.path, "--no-self-loops-to-assumptions")
-	if c.converts {
-		args = append(args, conversionCheck)
-	}
+	defer dropGoto(work)
+	args := e.programArgs(c)
 	if len(c.def.Duties) > 0 {
 		if why, cut := e.empty(ctx, c, work); why != "" {
 			return inputAnswer{ran: true, why: why, cut: cut}
@@ -797,7 +909,7 @@ func (e *everyInput) ask(ctx context.Context, c *calledFunc) inputAnswer {
 		return inputAnswer{ran: true, holds: true}
 	}
 	if a.failed == nil {
-		return inputAnswer{ran: true, cut: a.cut, why: a.why}
+		return inputAnswer{ran: true, cut: a.cut, why: a.why, finding: a.finding}
 	}
 	b := try(args)
 	switch {
@@ -852,12 +964,14 @@ func (e *everyInput) empty(ctx context.Context, c *calledFunc, work string) (why
 // why says what stood in the way; steps means that only loops did, and cut that
 // the check's own end or its share of the memory stopped the run.
 type proverAnswer struct {
-	holds  bool
-	steps  bool
-	cut    bool
-	why    string
-	failed []failedProperty
-	args   []string
+	// finding is what stood in the way when it is the author's to repair.
+	finding *diag.Diagnostic
+	holds   bool
+	steps   bool
+	cut     bool
+	why     string
+	failed  []failedProperty
+	args    []string
 }
 
 // failedProperty is one line of CBMC's results, with the file above it.
@@ -871,23 +985,27 @@ func (e *everyInput) run(ctx context.Context, work string, args []string) prover
 	scope := proofScopeFrom(ctx).withWork(work)
 	asm := e.asm
 	bins := []string{"cbmc"}
-	if len(asm) > 0 {
+	if len(asm.syms) > 0 {
 		bins = []string{"goto-cc", "goto-instrument", "cbmc"}
 	}
-	res, hit, pending := scope.lookup(ctx, step, "cbmc", bins, work, args, asm)
+	res, hit, pending := scope.lookup(ctx, step, "cbmc", bins, work, args, asm.key())
 	var open *proofRun
 	if !hit && (pending == nil || !pending.audited) {
-		res, hit, open = scope.openRecord(ctx, step, "cbmc", bins, work, args, asm)
+		res, hit, open = scope.openRecord(ctx, step, "cbmc", bins, work, args, asm.key())
 	}
 	if !hit {
-		if len(asm) > 0 {
+		if len(asm.syms) > 0 {
 			var fail *gateOutput
 			if res, fail = runCBMCWithAsm(ctx, e.gate, e.stage.sliceDir, work, e.stage.stdLabel, args, asm, false); fail != nil {
 				auditAnswer(pending, res)
 				if a := readAnswer(res); a.cut { // the check's end, while the program was built
 					return a
 				}
-				return proverAnswer{why: "the prover cannot read its program: " + fail.Gate.Summary}
+				a := proverAnswer{why: "the prover cannot read its program: " + fail.Gate.Summary}
+				if len(fail.Diags) > 0 && fail.Diags[0].RuleID == asmFrameRule {
+					a.finding = &fail.Diags[0]
+				}
+				return a
 			}
 		} else {
 			res = runCmd(ctx, FormalTimeout, nil, work, "cbmc", args...)
@@ -896,7 +1014,7 @@ func (e *everyInput) run(ctx context.Context, work string, args []string) prover
 		if a := readAnswer(res); !a.cut {
 			open.auditOpen(len(a.failed) > 0)
 		}
-		scope.keepOpen(ctx, step, "cbmc", bins, work, args, asm, res)
+		scope.keepOpen(ctx, step, "cbmc", bins, work, args, asm.key(), res)
 	}
 	a := readAnswer(res)
 	if a.holds && res.ExitCode == 0 {
@@ -1033,7 +1151,7 @@ func (e *everyInput) finding(ctx context.Context, c *calledFunc, work string, a 
 		Hint: "Handle the value (NULL always), or state the duty of the caller: a t_assert at the start of the function that speaks only of its parameters. A function that needs another call first asks its own state and answers with a status.",
 	}
 	args := append(slices.Clone(a.args), "--trace")
-	if len(e.asm) > 0 {
+	if len(e.asm.syms) > 0 {
 		args = asmCheckArgs(work, args)
 	}
 	res := runCmd(ctx, FormalTimeout, nil, work, "cbmc", args...)
@@ -1068,6 +1186,8 @@ func (e *everyInput) finding(ctx context.Context, c *calledFunc, work string, a 
 			d.File, d.Line, d.Column = site.File, site.Line, site.Column
 			text = "the assertion (" + site.CondText + ") is false"
 		}
+	} else if words, ok := framePropertyWords(text); ok {
+		text = words
 	} else if strings.HasPrefix(worst.name, "t_assert_fail.assertion.") {
 		text = "an assertion is false"
 		if file, line, ok := trace.caller(); ok {
@@ -1077,7 +1197,9 @@ func (e *everyInput) finding(ctx context.Context, c *calledFunc, work string, a 
 	d.File = e.place(d.File)
 	if !e.owns(d.File) { // in the runtime or a dependency: the slice's call is what its author can change
 		if file, line, ok := trace.last(func(path string) bool { return e.owns(e.place(path)) }); ok {
-			text += fmt.Sprintf(" at %s:%d", d.File, d.Line)
+			if filepath.Base(d.File) != filepath.Base(asmFramesFile("", false)) { // nobody's file
+				text += fmt.Sprintf(" at %s:%d", d.File, d.Line)
+			}
 			d.File, d.Line, d.Column = e.place(file), line, 0
 		}
 	}

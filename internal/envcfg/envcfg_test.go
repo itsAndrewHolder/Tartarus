@@ -36,6 +36,17 @@ func TestFormalTimeout(t *testing.T) {
 	}
 }
 
+// TestSandboxTimeout (CP 9.14a): a whole check has five minutes, and eight with the
+// 210 s for one proof that this repo's own checks set (Andrew, 2026-12-25).
+func TestSandboxTimeout(t *testing.T) {
+	for env, want := range map[string]time.Duration{"": 300 * time.Second, "210": 480 * time.Second} {
+		t.Setenv(FormalTimeoutEnv, env)
+		if got := SandboxTimeout(); got != want {
+			t.Errorf("SandboxTimeout with %q = %v, want %v", env, got, want)
+		}
+	}
+}
+
 // TestRepoFormalTimeout (CP 8.28b) holds every place that sets this repo's own
 // CBMC limit, or the share of it after which a slow proof gets a note, to the
 // Makefile's numbers. nightly.yml is changed on its own (a workflow push).

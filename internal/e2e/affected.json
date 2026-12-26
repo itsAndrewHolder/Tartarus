@@ -229,6 +229,17 @@
     },
     {
       "paths": [
+        "testdata/asm_frame/**"
+      ],
+      "tests": [
+        "TestAsmFrameProofs",
+        "TestAsmFrameShapes",
+        "TestAsmFramesOnTheMachine"
+      ],
+      "why": "CP 9.14a: an assembly function with a stated frame"
+    },
+    {
+      "paths": [
         "testdata/misra25/**"
       ],
       "tests": [

@@ -598,6 +598,22 @@ subst "$T/core/t_a/tartarus.json" "$gap" ''
 expect_pass "kind e proof gap removed" "TIGHTENED e core/t_a/tartarus.json:.* proof_gaps t_f removed"
 fresh; mkdir -p "$T/core/t_x"; printf '{"name": "t_x", "proof_gaps": {"function": "t_f"}}\n' >"$T/core/t_x/tartarus.json"
 expect_fail "kind e proof gap of another shape" "LOOSENING e core/t_x/tartarus.json:.* proof_gaps t_f added"
+# What a proof takes as true about an assembly function (CP 9.14a).
+frame='"asm_writes": {"t_f": {"dst": "n"}},'
+fresh; subst "$T/core/t_a/tartarus.json" '"triage"' "$frame
+  \"triage\""
+expect_fail "kind e frame" "LOOSENING e core/t_a/tartarus.json:3 asm_writes t_f added: .*\"dst\": \"n\""
+stage L-100 e; sign_all; expect_pass "kind e frame signed"
+gitc "$T" add -A || fail "git add frame"
+gitc "$T" commit -qm frame || fail "git commit frame"
+release
+subst "$T/core/t_a/tartarus.json" '{"dst": "n"}' '{"dst": "1"}'
+expect_fail "kind e changed frame" "LOOSENING e core/t_a/tartarus.json:3 asm_writes t_f changed: .*\"dst\": \"1\""
+subst "$T/core/t_a/tartarus.json" '{"dst": "1"}' '{"dst": "n"}'
+subst "$T/core/t_a/tartarus.json" "$frame" ''
+expect_pass "kind e frame removed" "TIGHTENED e core/t_a/tartarus.json:.* asm_writes t_f removed"
+fresh; mkdir -p "$T/core/t_x"; printf '{"name": "t_x", "asm_writes": ["t_f"]}\n' >"$T/core/t_x/tartarus.json"
+expect_fail "kind e frame of another shape" "LOOSENING e core/t_x/tartarus.json:.* asm_writes entry 0 added"
 fresh; mkdir -p "$T/examples/e_a"; printf '{"name": "e_a", "max_amendments": 5}\n' >"$T/examples/e_a/tartarus.json"
 expect_fail "kind e examples manifest" "LOOSENING e examples/e_a/tartarus.json:.* max_amendments 3 -> 5"
 

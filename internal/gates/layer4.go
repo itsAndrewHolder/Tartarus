@@ -109,6 +109,7 @@ func runLayer4(ctx context.Context, sliceDir string, m *contract.Manifest, sizes
 	for i := range profiles {
 		profiles[i].AsmInputs = asmX86
 		profiles[i].Sizes = sizes
+		profiles[i].RecordTrace = profiles[i].RecordTrace || framedSlice(m)
 		profiles[i].OwnSources = ownSourcePaths(sliceDir, m, lanes.LaneX8664GCC)
 	}
 

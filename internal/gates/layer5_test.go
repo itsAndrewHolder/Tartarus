@@ -279,7 +279,7 @@ func TestL5FrontendFailureByTier(t *testing.T) {
 			if c.wantRule != "" && (len(out.Diags) != 1 || out.Diags[0].RuleID != c.wantRule) {
 				t.Fatalf("verifyProgram (assembly) diags = %+v, want one %s", out.Diags, c.wantRule)
 			}
-			_, fail := runCBMCWithAsm(context.Background(), "L5-cbmc", slice, work, "--c89", []string{"--c89", "t_x.c"}, []string{"t_x_asm"}, isTier0Manifest(c.m))
+			_, fail := runCBMCWithAsm(context.Background(), "L5-cbmc", slice, work, "--c89", []string{"--c89", "t_x.c"}, assembly{syms: []string{"t_x_asm"}}, isTier0Manifest(c.m))
 			if fail == nil || fail.Gate.Status != c.wantStatus {
 				t.Fatalf("runCBMCWithAsm = %+v, want status %s", fail, c.wantStatus)
 			}

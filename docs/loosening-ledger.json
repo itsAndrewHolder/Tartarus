@@ -1517,6 +1517,47 @@
       ],
       "reason": "Andrew's ruling of 2026-12-25 during CP 9.14 (\"Do both\"). The test compared a core that does more with one that does less: 1.000 until CP 9.13i, 0.988 to 0.995 at every close since CP 9.13j, and two failures in three runs in CP 9.14, whose own changes do not touch t_json",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJh5O5C4hFQJK2bvB9QX0URvG27eAYH2nVgYqovrpm7oJM\nzJ2M+0pjbDOt9FlQDKTFq7DA7jSbaGbv7JjIzyDQM=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-111",
+      "date": "2026-12-25",
+      "checkpoint": "9.14a",
+      "kind": "j",
+      "what": "A whole check may take 480 s with the 210 s for one proof that this project sets (300 s without it); it was 360 s (180 s). The limit of one proof stays at 210 s. And a proof that passed is stored as soon as it ends, not at the end of the check, so a check that was cut off goes on where it stopped when it is started again. Such a check still fails, only proofs that passed are stored before the end, and each line that brings one to the host carries a seal that only this check's runner can make",
+      "paths": [
+        "internal/envcfg/envcfg.go:0 DefaultSandboxTimeout 180 s -> 300 s",
+        "internal/gates/proofstream.go:0 a proof that passed is stored when it ends, also when the check is cut off later"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25 (\"Raise and keep proofs\"). Alone on the computer in power-saver with nothing stored, core/t_list was cut off at 361 s and core/t_os needed 330 s; t_list passes in 416 s now. TestSandboxTimeout holds the numbers; TestProofCacheCutOff stops a check after its first proof and fails when the next check does not use it, when the stopped one passes, or when anything but a passed proof was stored",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIOcijwymjLAp6tPJinu/+IRtKinQUhxey+LajD7MOwp8v\nlrJbBrpB4F8iDha4ZYh/iFpV5ORD7tfk5YqQQ96g8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-112",
+      "date": "2026-12-25",
+      "checkpoint": "9.14a",
+      "kind": "j",
+      "what": "A harness is no longer proved on every backend as soon as it reaches one function that differs between any two, and neither is the program that the gate generates to ask about every input of an exported function. When the prover would be shown the same program on two backends, it is asked once and the answer stands for both. The same program means: the same functions, data, first values, types and options, after the prover's own tools have resolved the calls through pointers and dropped what the harness never calls. Names and kinds of backends decide nothing. Any doubt, and any tool that fails, proves both. Only a proof that passed stands for another, and of a generated program also the answer that the prover needs more memory than its share, which claims nothing; each backend keeps at least one harness that runs; the report names both backends. TARTARUS_L5_SKIP_UNREACHED=0 turns it off",
+      "paths": [
+        "internal/gates/sameprogram.go:0 sharedProofs: one proof for two backends that give the prover the same program",
+        "internal/gates/layer5.go:0 runShared: the answer of the equal program stands for the other",
+        "internal/gates/everyinput.go:0 askShared: the same for the generated programs",
+        "internal/gates/proofcache.go:0 buildGoto: a program is not built once more before its proof is stored, because its key is now made from the very file that is proved"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25 after CP 9.13m, card CP 9.14a, step 6. With nothing stored, alone in power-saver, one check of core/t_os now asks about all 52 functions in 393 s; the build before this step left 11 of them without an answer after 454 s. 10 of its 35 written and 31 of its 85 generated programs take the answer of an equal one. All 33 cores keep their verdicts, their proven assertions and what the report says of each function. TestSameProgramOnce fails when two backends that differ in a function that the harness reaches, or in data alone, are proved once, when a function that fails for one input on one backend is not found, and when a proof that fails stands for another. TestKeyedProgramIsProved holds the single build",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQG+Glb5CBZwEgsuNGYPhb44WJE1H+h3IHZnuXKAdDZM4Wl\nKXTbRRv13Mde8AoTtxrJ7JLmE2+GbHitz1ck+NIwI=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-113",
+      "date": "2026-12-25",
+      "checkpoint": "9.14a",
+      "kind": "k",
+      "what": "The strictness check asks for a signature for a new or changed entry of asm_writes in a core or an example, as it does for proof_gaps. Such an entry says what an assembly function may write, and a proof takes it for true. Nothing that the check found before is lost; its own test has five cases more",
+      "paths": [
+        "scripts/strictness-check.sh:0 sha256=143fce672852a5562c060bea0eac042d188ea52d8e9d7b941d255b4f8e40fe2e",
+        "scripts/test-strictness-check.sh:0 sha256=f285a4df2877190b72476529a71877a41a53b6b0f7443a590b9e9b4c39b38e9e"
+      ],
+      "reason": "Card CP 9.14a, step 3. No core has such an entry today, so the first one will ask Andrew",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQG24JSTKEtboZRa8c9MEUFsTrLT9PUSu5GcFzrHK1OT40P\ncWWfkoEwAnjbwiJKEpZZuI/LdlFbECbaYIGFrktww=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

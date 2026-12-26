@@ -424,11 +424,38 @@ func buildSandboxArgs(containerName, image, hostPath string, deps []DepMount, ru
 // RunInSandboxRawWithDeps executes tartarus-runner inside a locked-down ephemeral Docker container
 // with optional read-only dependency slice mounts under /deps/<name>.
 func RunInSandboxRawWithDeps(ctx context.Context, image, hostPath string, deps []DepMount, runnerArgs ...string) ([]byte, error) {
-	return RunInSandboxWithInput(ctx, image, hostPath, deps, nil, runnerArgs...)
+	return RunInSandboxWithInput(ctx, image, hostPath, deps, nil, nil, runnerArgs...)
 }
 
-// RunInSandboxWithInput passes an optional runner protocol payload on stdin.
-func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []DepMount, input []byte, runnerArgs ...string) ([]byte, error) {
+// lineTap gives each whole line of a running sandbox's stderr to take as it comes.
+// What take leaves, and a line that never ended, stays in rest.
+type lineTap struct {
+	take func(line []byte) bool
+	rest *bytes.Buffer
+	part []byte
+}
+
+func (t *lineTap) Write(p []byte) (int, error) {
+	n := len(p)
+	for {
+		i := bytes.IndexByte(p, '\n')
+		if i < 0 {
+			t.part = append(t.part, p...)
+			return n, nil
+		}
+		line := append(t.part, p[:i+1]...)
+		if t.part, p = nil, p[i+1:]; !t.take(line[:len(line)-1]) {
+			t.rest.Write(line)
+		}
+	}
+}
+
+func (t *lineTap) end() { t.rest.Write(t.part) }
+
+// RunInSandboxWithInput passes an optional runner protocol payload on stdin. take,
+// if set, sees each line of the runner's stderr while the sandbox runs and says
+// whether it was meant for it (CP 9.14a).
+func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []DepMount, input []byte, take func(line []byte) bool, runnerArgs ...string) ([]byte, error) {
 	if image == "" {
 		image = DefaultImage()
 	}
@@ -477,6 +504,10 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
+	tap := lineTap{take: take, rest: &stderr}
+	if take != nil {
+		cmd.Stderr = &tap
+	}
 
 	done := make(chan struct{})
 	watcherDone := make(chan struct{})
@@ -502,6 +533,7 @@ func RunInSandboxWithInput(ctx context.Context, image, hostPath string, deps []D
 	recordDeadlineUse(time.Since(started))
 	close(done)
 	<-watcherDone
+	tap.end()
 	if hostTiming := l5timing.Path(); hostTiming != "" && stderr.Len() > 0 {
 		l5timing.ForwardFromStderr(hostTiming, stderr.Bytes())
 	}

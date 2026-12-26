@@ -1,6 +1,10 @@
 package osgen
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/asmframe"
+)
 
 // Param kinds of a seam function. The seam names no libc type (watch item
 // (b) of Andrew's ruling on CP 7.13): Tartarus types in, one signed result
@@ -50,6 +54,11 @@ type Func struct {
 	// rt_sigaction has five): the thunk shifts the seam arguments from that
 	// position up one register and loads the generated restorer there.
 	RestorerArg int
+	// Writes (CP 9.14a) is the frame: how much the kernel may write behind each
+	// pointer that is not const. The prover's stand-in for the typed label writes
+	// that and nothing else, and the test on every lane that has the assembly
+	// (internal/gates/asmframe.go) puts a pattern around it.
+	Writes asmframe.Frame
 }
 
 // Symbol is the seam function's name.
@@ -104,6 +113,7 @@ var Funcs = []Func{
 		Headers: []string{"unistd.h"},
 		Call:    "(t_isys)read((int)fd, buf, (size_t)n)",
 		Result:  "the count read, at most n",
+		Writes:  asmframe.Frame{"buf": "n"},
 	},
 	{
 		Decl: "write", Stem: "write",
@@ -155,13 +165,18 @@ var Funcs = []Func{
 		Decl: "clock_gettime", Stem: "clock_gettime",
 		Params: []Param{{"id", "t_i32", ParamI32, false}, {"tp", "t_isys *", ParamPtr, false}},
 		Result: "0 with seconds and nanoseconds in tp[0] and tp[1]",
+		Writes: asmframe.Frame{"tp": "2"},
 	},
 	{
 		Decl: "nanosleep", Stem: "nanosleep",
 		Params: []Param{{"req", "const t_isys *", ParamPtr, false}, {"rem", "t_isys *", ParamPtr, false}},
 		Result: "0 after a relative delay; req and optional rem are seconds/nanoseconds pairs",
+		Writes: asmframe.Frame{"rem": "2"},
 	},
 	{
+		// WAIT and WAKE, all that core/t_os asks for, only read the words, and so the
+		// pointers are const. The operations with priority inheritance and WAKE_OP
+		// write there: one that is ever used needs a prototype and a frame of its own.
 		Decl: "futex", Stem: "futex",
 		Params: []Param{
 			{"word", "const volatile t_u32 *", ParamPtr, false}, {"op", "t_i32", ParamI32, false},
@@ -182,6 +197,7 @@ var Funcs = []Func{
 		},
 		Result:      "0 after the action of sig is replaced by *act (when act is not NULL) and the previous one stored in *old (when old is not NULL)",
 		RestorerArg: 3,
+		Writes:      asmframe.Frame{"old": "3*word + 8"},
 	},
 	{
 		Decl: "kill", Stem: "kill",
@@ -192,6 +208,7 @@ var Funcs = []Func{
 		Decl: "pipe2", Stem: "pipe2",
 		Params: []Param{{"fds", "t_i32 *", ParamPtr, false}, {"flags", "t_i32", ParamI32, false}},
 		Result: "0 with the read end in fds[0] and the write end in fds[1]",
+		Writes: asmframe.Frame{"fds": "2"},
 	},
 	// CP 7.17: sockets and readiness. addr and its length are the kernel's
 	// sockaddr bytes (the Linux sockaddr_in or sockaddr_in6 layout, packed
@@ -221,6 +238,7 @@ var Funcs = []Func{
 			{"len", "t_u32 *", ParamPtr, false}, {"flags", "t_i32", ParamI32, false},
 		},
 		Result: "the connection's new descriptor, with the peer's address in addr and its length in *len (at most the *len given)",
+		Writes: asmframe.Frame{"addr": "*len", "len": "1"},
 	},
 	{
 		Decl: "connect", Stem: "connect",
@@ -244,6 +262,7 @@ var Funcs = []Func{
 			{"addr", "void *", ParamPtr, false}, {"len", "t_u32 *", ParamPtr, false},
 		},
 		Result: "the count received, at most n, with the sender's address in addr and its length in *len when addr is not NULL",
+		Writes: asmframe.Frame{"buf": "n", "addr": "*len", "len": "1"},
 	},
 	{
 		Decl: "shutdown", Stem: "shutdown",
@@ -260,8 +279,14 @@ var Funcs = []Func{
 			{"len", "t_u32 *", ParamPtr, false},
 		},
 		Result: "0 with the option's value in val and its length in *len",
+		// A few options, such as TCP_ZEROCOPY_RECEIVE, take an address inside val and
+		// write there too. The frame does not hold for those; core/t_os asks for
+		// SO_ERROR alone, which writes the one int.
+		Writes: asmframe.Frame{"val": "*len", "len": "1"},
 	},
 	{
+		// arg is a number for F_GETFL and F_SETFL, all that core/t_os asks for. The
+		// commands that take an address there cannot go through this prototype.
 		Decl: "fcntl", Stem: "fcntl",
 		Params:  []Param{{"fd", "t_i32", ParamI32, false}, {"cmd", "t_i32", ParamI32, false}, {"arg", "t_u32", ParamU32, true}},
 		Headers: []string{"fcntl.h"},
@@ -278,17 +303,42 @@ var Funcs = []Func{
 		Decl: "poll", Stem: "poll",
 		Params: []Param{{"fds", "void *", ParamPtr, false}, {"n", "t_u32", ParamU32, false}, {"timeout", "t_i32", ParamI32, false}},
 		Result: "the number of records with events in revents, 0 on timeout (timeout in milliseconds, -1: none)",
+		// The whole records: the kernel writes revents alone, and a size has no
+		// way to say "these two bytes of every eight".
+		Writes: asmframe.Frame{"fds": "n*8"},
 	},
 	{
 		Decl: "sched_getaffinity", Stem: "sched_getaffinity",
 		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"size", "t_u32", ParamU32, true}, {"mask", "t_usys *", ParamPtr, false}},
 		Result: "number of mask bytes written",
+		Writes: asmframe.Frame{"mask": "size bytes"},
 	},
 	{
 		Decl: "sched_setaffinity", Stem: "sched_setaffinity",
 		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"size", "t_u32", ParamU32, true}, {"mask", "const t_usys *", ParamPtr, false}},
 		Result: "zero on success",
 	},
+}
+
+// Frames are the frames of the typed labels, by the label's name.
+func Frames() asmframe.Frames {
+	out := asmframe.Frames{}
+	for _, f := range Funcs {
+		if len(f.Writes) > 0 {
+			out[f.LabelSymbol()] = f.Writes
+		}
+	}
+	return out
+}
+
+// Unframed are the functions of the CPU files that write where no frame can say,
+// each with the place. A proof may not call one (internal/gates/asmframe.go).
+func Unframed() map[string]string {
+	out := map[string]string{"t_os_sys_call": "behind an address that it gets as an integer"}
+	for _, s := range FlagSignals() {
+		out[s.Symbol()] = "through t_os_sys_sigslot"
+	}
+	return out
 }
 
 // FuncByDecl returns the seam function of an os_decl name.

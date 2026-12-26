@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/itsAndrewHolder/Tartarus/internal/asmframe"
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
@@ -400,9 +401,11 @@ type Manifest struct {
 	CBMCUnwind         int         `json:"cbmc_unwind,omitempty"`
 	UnverifiedBoundary string      `json:"unverified_boundary"`
 	// CP 9.13m: the exported functions that no proof can reach.
-	ProofGaps     []ProofGap `json:"proof_gaps,omitempty"`
-	MaxRetries    int        `json:"max_retries"`
-	MaxAmendments int        `json:"max_amendments"`
+	ProofGaps []ProofGap `json:"proof_gaps,omitempty"`
+	// CP 9.14a: what the slice's own assembly functions may write.
+	AsmWrites     asmframe.Frames `json:"asm_writes,omitempty"`
+	MaxRetries    int             `json:"max_retries"`
+	MaxAmendments int             `json:"max_amendments"`
 	// CP 7.19: the L4-spill workload or fault backend (schema v2 only).
 	Spill        *SpillConfig  `json:"spill,omitempty"`
 	ResolvedDeps []ResolvedDep `json:"-"`
@@ -922,6 +925,9 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 	if err := m.validateProofGaps(); err != nil {
 		return err
 	}
+	if err := m.validateAsmWrites(); err != nil {
+		return err
+	}
 	if err := m.validateLimits(); err != nil {
 		return err
 	}
@@ -1225,6 +1231,9 @@ func (m *Manifest) validateAdopted(sliceDir string, resolveHostPaths bool) error
 		return fmt.Errorf("manifest 'unverified_boundary' is required")
 	}
 	if err := m.validateProofGaps(); err != nil {
+		return err
+	}
+	if err := m.validateAsmWrites(); err != nil {
 		return err
 	}
 	if err := m.validateLimits(); err != nil {

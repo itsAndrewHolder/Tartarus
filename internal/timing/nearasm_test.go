@@ -410,8 +410,8 @@ func TestNearAsmSmoke(t *testing.T) {
 	}
 }
 
-// nearAsmSlowCases are the cases whose 21 rounds do not fit in one sandbox
-// run (docker's 180 s deadline), with the rounds each run takes. Every
+// nearAsmSlowCases are the cases whose 21 rounds did not fit in one sandbox
+// run (180 s then, 300 s since CP 9.14a), with the rounds each run takes. Every
 // process of the 1 MiB copy replays its whole input stream, warm-up round
 // and redone rounds included, beside the twin's byte loop: 12-28 s a round,
 // measured in the image (CP 8.21k).

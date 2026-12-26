@@ -1,9 +1,11 @@
 package docker
 
 import (
+	"bytes"
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -362,5 +364,68 @@ exec sleep 10
 	}
 	if _, serr := os.Stat(execLog); serr == nil {
 		t.Fatal("a cancelled run read the timing file")
+	}
+}
+
+// TestSandboxLinesOfACutOffRun (CP 9.14a): what the runner said on whole lines of its
+// stderr arrives while the sandbox runs, also when the run is cut off, which still
+// fails. A line that the end cut stays among the rest.
+func TestSandboxLinesOfACutOffRun(t *testing.T) {
+	fakeRunner(t)
+	tmp := t.TempDir()
+	fakeDocker := filepath.Join(tmp, "docker")
+	script := `#!/bin/sh
+[ "$1" = "exec" ] && exit 1
+printf 'keep:one\nother\nkeep:tw' >&2
+sleep 0.05
+printf 'o\nkeep:half' >&2
+[ -e "` + tmp + `/ends" ] && { echo report; exit 0; }
+exec sleep 10
+`
+	if err := os.WriteFile(fakeDocker, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	origBin, origTimeout, origRm := dockerBin, sandboxTimeout, removeContainerFn
+	t.Cleanup(func() { dockerBin, sandboxTimeout, removeContainerFn = origBin, origTimeout, origRm })
+	dockerBin, sandboxTimeout = fakeDocker, 700*time.Millisecond
+	removeContainerFn = func(string) error { return nil }
+	var got []string
+	take := func(line []byte) bool {
+		if !strings.HasPrefix(string(line), "keep:") {
+			return false
+		}
+		got = append(got, string(line))
+		return true
+	}
+	run := func() (string, error) {
+		got = nil
+		out, err := RunInSandboxWithInput(context.Background(), "tartarus:dev", "", nil, []byte("x"), take, "verify")
+		return string(out), err
+	}
+	want := []string{"keep:one", "keep:two"}
+	if out, err := run(); err == nil || !strings.Contains(err.Error(), "timed out after 700ms") || out != "" {
+		t.Errorf("a run that is cut off: %q, %v", out, err)
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("a run that is cut off gave %q, want %q", got, want)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "ends"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := run(); err != nil || out != "report" || !slices.Equal(got, want) {
+		t.Errorf("a run that ends: %q, %v, lines %q", out, err, got)
+	}
+
+	var rest bytes.Buffer
+	tap := lineTap{take: take, rest: &rest}
+	got = nil
+	for _, part := range []string{"a\nkee", "p:x\n", "", "b", "\nkeep:"} {
+		if n, err := tap.Write([]byte(part)); n != len(part) || err != nil {
+			t.Fatalf("write %q: %d, %v", part, n, err)
+		}
+	}
+	tap.end()
+	if rest.String() != "a\nb\nkeep:" || !slices.Equal(got, []string{"keep:x"}) {
+		t.Errorf("rest %q, taken %q", rest.String(), got)
 	}
 }

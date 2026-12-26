@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/timing"
@@ -31,11 +32,12 @@ import (
 //
 // checks is how many checks a slice with nothing stored may need until every
 // question is asked: what a check has no time for, the next one asks (CP 9.13l).
-// core/t_os needs the second one since CP 9.13m wrote its missing harnesses.
+// core/t_os needed a second one from CP 9.13m, which wrote its missing harnesses, to CP
+// 9.14a, which proves a program once: 393 s of the 480 s, alone on power-saver.
 var proofFixtures = []struct {
 	dir    string
 	checks int
-}{{"core/t_os", 2}, {"core/t_sb", 1}, {"testdata/hot_assert", 1}}
+}{{"core/t_os", 1}, {"core/t_sb", 1}, {"testdata/hot_assert", 1}}
 
 type proofHarness struct {
 	t      *testing.T
@@ -165,19 +167,25 @@ type proofCheck struct {
 	stored       int
 }
 
-// check verifies one slice with a fresh gate cache (L1-L5 always run) and
+// command is a check of one slice with a fresh gate cache (L1-L5 always run) and
 // the shared proof store.
-func (h *proofHarness) check(dir string) proofCheck {
-	h.t.Helper()
-	// A fresh copy, as make dogfood checks: a slice with a recorded attempt
-	// bypasses both caches (the existing --no-cache rule for retries).
-	_ = os.Remove(filepath.Join(dir, ".tartarus-state.json"))
+func (h *proofHarness) command(dir string) *exec.Cmd {
 	cmd := exec.Command(h.bin, "check", dir, "--phase", "verify", "--json", "--image", h.image)
 	cmd.Env = append(os.Environ(), "TARTARUS_CACHE_DIR="+h.t.TempDir(), "TARTARUS_PROOF_DIR="+h.proofs,
 		"TARTARUS_PROOF_LOG=1", "TARTARUS_PROOF_CACHE=",
 		// make verify-run audits 5% of the reused proofs: an audited proof runs
 		// again and is not counted as reused. These tests count the reuse.
 		"TARTARUS_CACHE_AUDIT=0")
+	return cmd
+}
+
+// check runs that command to its end.
+func (h *proofHarness) check(dir string) proofCheck {
+	h.t.Helper()
+	// A fresh copy, as make dogfood checks: a slice with a recorded attempt
+	// bypasses both caches (the existing --no-cache rule for retries).
+	_ = os.Remove(filepath.Join(dir, ".tartarus-state.json"))
+	cmd := h.command(dir)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &stdout, &stderr
 	_ = cmd.Run() // a failing slice exits non-zero; the report says why
@@ -387,6 +395,60 @@ func TestProofCacheEquivalence(t *testing.T) {
 			}
 			t.Logf("%s: %d proofs stored cold in %d check(s), %d reused warm; L5 %s, %q", fx.dir, stored, len(runs), warm.reused, l5Gate(warm.report).Status, l5Gate(warm.report).Summary)
 		}
+	})
+}
+
+// TestProofCacheCutOff: a check that is cut off fails, and the proofs that it had
+// finished are in the store, so the next check takes them from there (CP 9.14a).
+func TestProofCacheCutOff(t *testing.T) {
+	t.Run("the_next_check_goes_on", func(t *testing.T) {
+		h := newProofHarness(t, "TestProofCacheCutOff")
+		dir := filepath.Join(h.workspace(), "core", "t_sb")
+		stored := func() []string {
+			files, err := filepath.Glob(filepath.Join(h.proofs, "*", "t_sb", "*.json"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			return files
+		}
+		cmd := h.command(dir)
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		ended := make(chan error, 1)
+		go func() { ended <- cmd.Wait() }()
+		var err error
+		for running := true; running && len(stored()) == 0; {
+			select {
+			case err = <-ended:
+				running = false
+			case <-time.After(20 * time.Millisecond):
+			}
+		}
+		if cmd.ProcessState != nil {
+			t.Fatalf("the check ended (%v) before one of its proofs was in the store", err)
+		}
+		if err := cmd.Process.Signal(os.Interrupt); err != nil {
+			t.Fatal(err)
+		}
+		if err := <-ended; err == nil {
+			t.Fatal("the check was cut off and still passes")
+		}
+		var cut diag.Report
+		if json.Unmarshal(stdout.Bytes(), &cut) == nil && cut.Status == diag.StatusPass {
+			t.Fatalf("the check was cut off, and its report passes: %s", stdout.String())
+		}
+		kept := len(stored())
+		next := h.check(dir)
+		if next.sent != kept || next.reused != kept || next.stored == 0 {
+			t.Errorf("%d proofs were finished; the next check got %d, reused %d and stored %d more", kept, next.sent, next.reused, next.stored)
+		}
+		if l5Gate(next.report).Status != diag.StatusPass {
+			t.Errorf("the next check: L5-cbmc %s: %+v", l5Gate(next.report).Status, next.report.Diagnostics)
+		}
+		t.Logf("cut off after %d proof(s); the next check proved the other %d", kept, next.stored)
 	})
 }
 

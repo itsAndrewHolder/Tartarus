@@ -34,8 +34,8 @@ import (
 //
 // The store lives on the host (the sandbox never gets a writable mount to
 // verification evidence, as for the gate cache): the host sends the slice's
-// records for the image on the runner's stdin and writes the new records the
-// runner returns. It is never under /tmp or the per-verification
+// records for the image on the runner's stdin and writes each new record when the
+// runner has finished it (proofstream.go). It is never under /tmp or the per-verification
 // TARTARUS_CACHE_DIR.
 
 const (
@@ -87,6 +87,8 @@ type VerifyCacheInput struct {
 	Audit int             `json:"audit,omitempty"`
 	// CP 9.13e: the content of the image's tartarus-lint (VerifyOptions.LintTool).
 	LintTool string `json:"lint_tool,omitempty"`
+	// CP 9.14a: the key for the proofs that the runner sends while it works.
+	Seal string `json:"seal,omitempty"`
 }
 
 // DecodeVerifyCacheInput reads either protocol's stdin.
@@ -135,6 +137,8 @@ type ProofSession struct {
 	mu      sync.Mutex
 	stored  []ProofRecord
 	hits    []string
+	// send, if set, gives the host a proof when it ends (StreamTo, CP 9.14a).
+	send func(ProofRecord)
 	// CP 8.21e: the share of reused proofs run again (TARTARUS_CACHE_AUDIT)
 	// and what those runs found.
 	audit  int
@@ -499,7 +503,37 @@ func proverMacros(front []string) []string {
 	return macros
 }
 
-// gotoKey compiles the run's C with goto-cc into a scratch file and keys on
+// buildGoto compiles a run's C with goto-cc. The run that is proved from the result
+// takes the file that its key was made from (CP 9.14a), so the key always names the
+// program that was proved, and no edit can come between them. again: the prover reads
+// the C itself, so its key needs the files as they are now. res is the compiler's
+// answer; after a failure each caller compiles again.
+func buildGoto(ctx context.Context, work string, front, inputs []string, again bool) (gb string, res cmdResult) {
+	gb = filepath.Join(work, "c-"+digestOf(slices.Concat(front, []string{"--"}, inputs)...)[:16]+".gb")
+	if !again {
+		if _, err := os.Stat(gb); err == nil {
+			return gb, cmdResult{}
+		}
+	}
+	res = runCmd(ctx, FormalTimeout, nil, work, "goto-cc", slices.Concat(front, inputs, []string{"-o", gb + ".part"})...)
+	if res.ExitCode == 0 {
+		_ = os.Rename(gb+".part", gb) // where there is none, the next tool fails
+	}
+	return gb, res
+}
+
+// dropGoto removes the goto programs of a run that has its answer: a slice has over a
+// hundred, and the sandbox's /tmp is small.
+func dropGoto(work string) {
+	for _, dir := range []string{work, filepath.Join(work, "reach")} {
+		made, _ := filepath.Glob(filepath.Join(dir, "*.gb"))
+		for _, gb := range made {
+			_ = os.Remove(gb)
+		}
+	}
+}
+
+// gotoKey compiles the run's C with goto-cc and keys on
 // the result, with every root path named by token. Any failure (a front-end
 // error, an arch flag, a tool missing) returns false: the caller falls back
 // to the input key, never a wrong reuse.
@@ -514,25 +548,18 @@ func (p *proofScope) gotoKey(ctx context.Context, step, engine string, versionBi
 	if len(inputs) == 0 {
 		return "", false
 	}
-	scratch, err := os.MkdirTemp(work, ".gotokey-")
-	if err != nil {
-		return "", false
-	}
-	defer os.RemoveAll(scratch)
 	if !slices.Contains(versionBins, "goto-instrument") { // with it goto-cc builds the program itself
 		front = append(front, proverMacros(front)...)
 	}
-	gb := filepath.Join(scratch, "key.gb")
-	ccArgs := append(append(append([]string{}, front...), inputs...), "-o", gb)
-	if r := runCmd(ctx, FormalTimeout, nil, work, "goto-cc", ccArgs...); r.ExitCode != 0 {
+	gb, r := buildGoto(ctx, work, front, inputs, !slices.Contains(versionBins, "goto-cc"))
+	if r.ExitCode != 0 {
 		return "", false
 	}
 	raw, err := os.ReadFile(gb)
 	if err != nil {
 		return "", false
 	}
-	norm := strings.ReplaceAll(p.normalize(string(raw)), scratch, "<<scratch>>")
-	gsum := sha256.Sum256([]byte(norm))
+	gsum := sha256.Sum256([]byte(p.normalize(string(raw))))
 	in := gotoKeyInput{
 		Schema: proofSchema, Kind: "goto", Engine: engine, FormalTimeout: p.limit(), Step: step,
 		AssertForm: p.form(), Sites: p.sites, Goto: hex.EncodeToString(gsum[:]), Extra: extra, Files: map[string]string{},
@@ -754,6 +781,9 @@ func (r *proofRun) commit(res cmdResult) {
 	}
 	r.scope.s.mu.Lock()
 	r.scope.s.stored = append(r.scope.s.stored, rec)
+	if r.scope.s.send != nil {
+		r.scope.s.send(rec)
+	}
 	r.scope.s.mu.Unlock()
 }
 

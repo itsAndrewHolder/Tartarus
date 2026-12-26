@@ -89,6 +89,7 @@ var otherFixtures = map[string]string{
 	"adopted_kv":         "TestAdoptedFixturesE2E",
 	"adopted_mixed":      "TestAdoptedFixturesE2E",
 	"adopted_newleak":    "TestAdoptedFixturesE2E",
+	"asm_frame":          "TestAsmFramesOnTheMachine",
 	"asm_ok":             "TestAsmFixtures",
 	"dos16_float":        "TestDOS16FloatFixture",
 	"dos_32bit_fallback": "TestDOS32BitFallbackAndSetupMSVCGuardE2E",

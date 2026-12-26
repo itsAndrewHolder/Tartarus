@@ -62,7 +62,7 @@ func (e *everyInput) wrongGap(proofs *diag.FunctionProofs, calls []*calledFunc, 
 	case contract.UnseenAssembly:
 		// A body in assembly may belong to a machine that no build here has.
 		inC := !slices.ContainsFunc(calls, func(c *calledFunc) bool { return c.decl.Name == entry.Function && c.def == nil })
-		if inC || !slices.Contains(e.asm, entry.Function) {
+		if inC || !slices.Contains(e.asm.syms, entry.Function) {
 			return "it is not assembly in the prover's build of the slice"
 		}
 	case contract.UnseenOS:
@@ -155,7 +155,7 @@ func (e *everyInput) goesTo(function string, found func(name string, body *defin
 // operating system: an entry of core/t_os, or a function of the C library that is
 // not one of those that only compute. The slice's own missing body is none.
 func (e *everyInput) isSystemCall(name string) bool {
-	return strings.HasPrefix(name, "t_os_sys_") || !slices.Contains(e.asm, name) && !computesRe.MatchString(name) &&
+	return strings.HasPrefix(name, "t_os_sys_") || !slices.Contains(e.asm.syms, name) && !computesRe.MatchString(name) &&
 		!slices.ContainsFunc(e.facts.Declared, func(d declaredFunc) bool { return d.Name == name })
 }
 

@@ -1,0 +1,43 @@
+{
+  "schema_version": 2,
+  "name": "t_frame",
+  "compliance": "portable",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Fixture: an assembly function that writes more than one element, with its frame (CP 9.14a)",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "asm_frame.h",
+  "sources": [
+    "asm_frame.c",
+    "asm_fill.x86_64.S",
+    "asm_fill.i386.S",
+    "asm_fill.sparc.S",
+    "asm_fill.sparc64.S",
+    "asm_fill.dos16.asm",
+    "asm_fill.dos32.asm"
+  ],
+  "tests": [
+    "test_asm_frame.c"
+  ],
+  "formal_harnesses": [
+    "formal_asm_frame.c"
+  ],
+  "unverified_boundary": "The body of t_frame_fill is assembly: test_asm_frame.c shows what it stores, no proof does",
+  "asm_writes": {
+    "t_frame_fill": {
+      "dst": "n"
+    }
+  },
+  "proof_gaps": [
+    {
+      "function": "t_frame_fill",
+      "unseen": "assembly",
+      "covered_by": "test_asm_frame.c",
+      "why": "its body is assembly, which the prover replaces by any result"
+    }
+  ],
+  "max_retries": 10,
+  "max_amendments": 3
+}

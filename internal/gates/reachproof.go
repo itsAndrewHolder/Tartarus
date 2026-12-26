@@ -156,11 +156,11 @@ func reachArgv(args []string, wrapper string) []string {
 }
 
 // askReach asks which of names, and whether the end of main, some input of the
-// program of args reaches. syms are the functions whose bodies are assembly.
+// program of args reaches. asm has the functions whose bodies are assembly.
 // remember: a run without an answer may stand in for the next one. Not for a
 // written proof, where no answer is a failure, and a failure is always asked again.
 // result is what a good main returns.
-func askReach(ctx context.Context, tmpDir string, args, syms, names []string, result int, remember bool) reachAnswer {
+func askReach(ctx context.Context, tmpDir string, args []string, asm assembly, names []string, result int, remember bool) reachAnswer {
 	work := filepath.Join(tmpDir, "reach")
 	if err := os.MkdirAll(work, 0o700); err != nil {
 		return reachAnswer{why: err.Error()}
@@ -175,11 +175,11 @@ func askReach(ctx context.Context, tmpDir string, args, syms, names []string, re
 	argv := reachArgv(args, wrapper)
 	wanted := slices.Sorted(slices.Values(names))
 	bins := []string{"goto-cc", "cbmc"}
-	if len(syms) > 0 {
+	if len(asm.syms) > 0 {
 		bins = append(bins, "goto-instrument")
 	}
-	extra := slices.Concat(syms, []string{"--"}, wanted)
-	if len(syms) > 0 {
+	extra := slices.Concat(asm.key(), []string{"--"}, wanted)
+	if len(asm.syms) > 0 {
 		extra = append(extra, reachedAsm) // before, the stand-in counted as the function
 	}
 	scope := proofScopeFrom(ctx).withWork(work)
@@ -193,7 +193,7 @@ func askReach(ctx context.Context, tmpDir string, args, syms, names []string, re
 			return reachAnswer{why: noReachAnswer()}
 		}
 	}
-	res, why := runReach(ctx, work, argv, syms, wanted)
+	res, why := runReach(ctx, work, argv, asm, wanted)
 	if why == "" || !readAnswer(res).cut {
 		pending.auditWords(res)
 		open.auditOpen(false) // either answer agrees with one that did not come
@@ -211,17 +211,17 @@ func askReach(ctx context.Context, tmpDir string, args, syms, names []string, re
 func noReachAnswer() string { return "no answer within " + FormalTimeout.String() }
 
 // runReach builds the program and asks. The result holds the lines of the answer.
-func runReach(ctx context.Context, work string, argv, syms, names []string) (cmdResult, string) {
+func runReach(ctx context.Context, work string, argv []string, asm assembly, names []string) (cmdResult, string) {
 	front, checks, inputs := splitAsmCBMCArgs(argv)
-	if len(syms) == 0 {
+	if len(asm.syms) == 0 {
 		front = append(front, proverMacros(front)...) // cbmc made the proof
 	}
-	program, assembled := filepath.Join(work, "reach.gb"), []string(nil)
-	res := runCmd(ctx, FormalTimeout, nil, work, "goto-cc", slices.Concat(front, inputs, []string{"-o", program})...)
+	program, res := buildGoto(ctx, work, front, inputs, false)
+	var assembled []string
 	if res.ExitCode != 0 {
 		return res, stepWithoutAnswer(res, "goto-cc cannot build it")
 	}
-	if len(syms) > 0 {
+	if len(asm.syms) > 0 {
 		// The bodies that the next step makes are no code of the slice.
 		own := runCmd(ctx, FormalTimeout, nil, work, "cbmc", append(slices.Clone(checks), program, "--show-properties")...)
 		if own.ExitCode != 0 {
@@ -229,15 +229,19 @@ func runReach(ctx context.Context, work string, argv, syms, names []string) (cmd
 		}
 		has, _, _ := reachGoals(own.Stdout, names)
 		for _, name := range plainNames(names) {
-			if slices.Contains(syms, name) && !slices.ContainsFunc(has, func(goal string) bool { return goalFunction(goal) == name }) {
+			if slices.Contains(asm.syms, name) && !slices.ContainsFunc(has, func(goal string) bool { return goalFunction(goal) == name }) {
 				assembled = append(assembled, name)
 			}
 		}
-		havoc := filepath.Join(work, "reach-asm.gb")
-		if res = runCmd(ctx, FormalTimeout, nil, work, "goto-instrument", asmBodyArgs(syms, program, havoc)...); res.ExitCode != 0 {
-			return res, stepWithoutAnswer(res, "goto-instrument cannot build it")
+		stood := filepath.Join(work, "reach-asm.gb")
+		built, problem, err := asm.build(ctx, work, program, stood, front, slices.ContainsFunc(inputs, isCppPath))
+		switch {
+		case problem != nil:
+			return built, problem.at.name + " is assembly: " + problem.why
+		case err != nil:
+			return built, stepWithoutAnswer(built, err.Error())
 		}
-		program = havoc
+		program = stood
 	}
 	checks = append(checks, program)
 	list := runCmd(ctx, FormalTimeout, nil, work, "cbmc", append(slices.Clone(checks), "--show-properties")...)
@@ -458,7 +462,7 @@ func (r reachAnswer) nothing(names []string, result int) string {
 func emptyProof(gate, file string, line int, message string) diag.Diagnostic {
 	return diag.Diagnostic{
 		Gate: gate, Tool: "cbmc", RuleID: emptyProofRule, Severity: "error", File: file, Line: line, Message: message,
-		Hint: "Call the slice's functions, assert what they have to answer, return 0, and take back the assumption that no value meets, or the loop or exit before the end. Clamp a value (v & 7U) where an assumption is not needed. The prover does not see what assembly writes: a harness that needs it defines that function itself.",
+		Hint: "Call the slice's functions, assert what they have to answer, return 0, and take back the assumption that no value meets, or the loop or exit before the end. Clamp a value (v & 7U) where an assumption is not needed. Of an assembly function the prover knows only how much it may write: a harness that needs more defines that function itself.",
 	}
 }
 

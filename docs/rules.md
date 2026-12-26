@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: b201a87313afd65feffbe0828f9f794c66be1590db761e2a4879389cfd5b05b3 -->
+<!-- source-sha256: b14f3a32ad0fee636a89b62fae013240ba99a62233ed3a9af7cfed50516850a0 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **318 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **320 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -250,10 +250,11 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **318 static rules** a
 | `T-L3-SPARC-TIMEOUT` | `L3` | SPARC QEMU execution timed out. | Check loop bounds and test termination. _(fix: `none`)_ | - |
 | `T-L3-SPARC-TRAP` | `L3` | Bare-metal LEON3 hardware trap fired (e.g., UNALIGNED_ACCESS). | Never cast unaligned t_u8* buffers to t_u32*; assemble words byte-by-byte. _(fix: `none`)_ | - |
 
-## Layer L4 (39 rules)
+## Layer L4 (40 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
+| `T-ASM-FRAME` | `L4` | An assembly function does not keep to the frame that asm_writes states for it. | State a size that holds all that the function uses behind the pointer, or repair the function. Where no size can say it, give the prover a C model (formal_models) in place of the frame. _(fix: `none`)_ | - |
 | `T-L4-ASAN-UBSAN` | `L4` | AddressSanitizer, LeakSanitizer, UBSan, or unsigned-integer-overflow tripped. | For intentional mod-2^32 wraparound or bit rotation, use t_wrap_add_u32 / t_wrap_sub_u32 / t_wrap_mul_u32 / t_rotl_u32 / t_rotr_u32 from tartarus.h. _(fix: `none`)_ | CWE-121 (T), CWE-125 (T), CWE-126 (T), CWE-190 (T), CWE-787 (T) |
 | `T-L4-ASM-CALL-CLIFF` | `L4` | A marked hot function branches to an out-of-line runtime helper. | Use operations that compile to inline instructions on the named lane. _(fix: `none`)_ | - |
 | `T-L4-ASM-FUSED-OP` | `L4` | A disassembled function contains a fused multiply-add instruction. | Build with -ffp-contract=off and never call fma(); keep the multiply and the add as separate rounded operations. _(fix: `none`)_ | - |
@@ -294,10 +295,11 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **318 static rules** a
 | `T-L4-WIN-LLP64` | `L4` | Windows LLP64 (mingw-w64 / clang-msvc / clang-cl UCRT) check failed. | Never cast pointers to long, and fix any MSVC/mingw-w64 conversion warnings. _(fix: `none`)_ | - |
 | `T-TEST-EXIT` | `L4` | A test program ended cleanly with a status other than the one its test_exit entry names. | Make the program end with the status test_exit names, or correct test_exit if the expectation is wrong. _(fix: `none`)_ | - |
 
-## Layer L5 (10 rules)
+## Layer L5 (11 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
+| `T-L5-ASM-FRAME` | `L5` | Nothing says what an assembly function may write, or what is said does not fit its declaration. | Add the function to asm_writes with a size for each pointer that it writes through, make a pointer const that it only reads, or give the prover a C model (formal_models) where no size can say it. _(fix: `none`)_ | - |
 | `T-L5-CBMC` | `L5` | CBMC formal verification found an assertion, bounds, pointer, or overflow counterexample. | Inspect the failing CBMC property/line; tighten defensive checks or adjust cbmc_unwind if unwinding assertions failed. Note: a GNU range designator ([a ... b] = v) in a harness is a known false-failure source in CBMC 6.6.0 (deferred to v0.5.0 Horkos work). _(fix: `none`)_ | CWE-617 (T) |
 | `T-L5-CBMC-FRONTEND` | `L5` | CBMC's front end could not parse or convert a Tier 0 slice, so nothing was proved (a skip in other tiers). | Read the raw CBMC line in the message: rewrite the construct CBMC cannot read, or report a CBMC front-end bug with the line. _(fix: `none`)_ | - |
 | `T-L5-CBMC-TIMEOUT` | `L5` | CBMC symbolic execution timed out after FormalTimeout (30s). | Keep loop-driving lengths concrete in formal_*.c (e.g. buf[8]), avoid 3-level nested loops, and use compositional harnesses for multi-dep slices. _(fix: `none`)_ | - |

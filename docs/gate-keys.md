@@ -95,6 +95,48 @@ with `T-CACHE-AUDIT` and the record is deleted.
   runner (`make build` is the step); and the hash is checked on the path just before
   `docker run`, so a process rewriting the user's own read-only cache file in that instant
   would not be seen (the cache is the user's, mode 0555).
+**What assembly may write** (CP 9.14a). The prover gets a body for each assembly function that a
+program calls, made from the function's frame (`internal/gates/asmframe.go`). The goto program of
+the key has no such body, so the key of every proof of a slice that links assembly names the
+functions that get one, the frame of each, and `standInVersion`, which says what the bodies do with a
+frame. A changed size therefore proves again; whoever changes what `asmframe.go` writes from the same
+frame has to raise `standInVersion`. A frame outside the program (a function that no harness calls)
+is in the key too: that proves more than it must, never less.
+
+**Each proof at once** (CP 9.14a, Andrew 2026-12-25). Until then every new proof came to the host at
+the end of the check, so a check that was cut off lost them all. Now the runner writes each written
+or generated proof that passed as one line on its stderr when it ends
+(`internal/gates/proofstream.go`), and the host stores it before it reads the next line. The line
+carries a seal, an HMAC with a key that the host makes for this one check and gives the runner on
+stdin: programs of the slice run beside the runner, and none of them can write a proof. A line
+without the right seal is ordinary output. Only what the store would have taken at the end goes out
+early; a run without an answer, and an answer of the audit, still wait for the end. A check that is
+cut off fails as before; the next one goes on where it stopped (`TestProofCacheCutOff`).
+
+**One proof for two backends** (CP 9.14a, Andrew 2026-12-25). A harness that reaches a function which
+differs between backends has one program for each. Before they run, the gate reduces each to what the
+prover sees: `goto-instrument` adds the library, replaces calls through pointers, and only then drops
+the functions that nothing calls. Two programs with the same functions, objects, first values, types
+and check options are one question, so the first is asked and its answer stands for the others
+(`internal/gates/sameprogram.go`). Generated programs are compared while the first one of each
+function is already asked, since that one is asked in any case. The report names both backends. The rules:
+
+- Only programs of one harness are compared, in the same assert form. The names or the kinds of the
+  backends decide nothing.
+- Any doubt proves both: a tool that fails, output that cannot be read, or a difference that means
+  nothing, such as another order of two objects.
+- An answer that stands for another program is not stored for it. The key is still the program's own,
+  so the next check finds the one stored proof and compares again.
+- Each backend keeps at least one written program that runs, so a build that is wrong on one backend
+  is seen.
+- Generated programs (step `every-input`) are compared between the backends of one function. Their
+  answer also says what the gate read in the backend's sources (a call of assembly, a duty of the
+  caller, a floating value), so that has to be the same too.
+- Only a proof is taken, and of a generated program also that the prover needs more memory than its
+  share: it does so for the same program again, and it claims nothing. After a failure, a run that
+  ended at its time limit or one that this check cut short, each backend is asked itself.
+- `TARTARUS_L5_SKIP_UNREACHED=0` turns it off with the older skip.
+
 - **Keys.** The image ID no longer covers the runner, so the gate key gained `Runner`
   (cache version 5), replaced at CP 7.19e by each gate's code digest (§3). The proof
   key gains nothing: a proof is about the generated harness files, the argv and the prover,
@@ -432,6 +474,15 @@ leaves the tools alone, reuses the proof. Front-end flags that change the progra
 (`--16`/`--32`/`--64`, `--arch`, `--os`, endianness, `--include`, preprocessing modes)
 or any failure of the keying compile fall back to the input key of §1. The store is
 `<proofs>/v2/<slice>/<key>.json`, no longer split by image.
+
+**One build for the key and the proof** (CP 9.14a). Until then `goto-cc` built each program three
+times: for the key, for the proof, and once more before the proof was stored, in case a file had
+changed meanwhile. Now the proof goes on with the file that its key was made from (`buildGoto` in
+`internal/gates/proofcache.go`), so the key names the program that was proved and nothing can change
+in between; the keys are the same as before. The digests of the slice's directories are still taken
+again before a proof is stored. Where `cbmc` reads the C itself (a slice without assembly), the key's
+build is not what is proved, and it is still made again. A build of `core/t_os` takes 1.1 s, more than
+all other steps of most of its generated programs together.
 
 **Sampled audit.** `TARTARUS_CACHE_AUDIT=<percent>` (0-100; default 5 in `make
 verify-run`, 0 elsewhere) re-runs that share of reuse decisions: gate-cache report and

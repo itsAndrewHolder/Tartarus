@@ -478,7 +478,7 @@ func TestReachAudit(t *testing.T) {
 		}
 		s := NewProofSessionAudit(&ProofCacheInput{ImageID: testImageA, Records: records}, audit)
 		scope := newProofScope(withProofSession(ctx, s), "t_demo", []proofRoot{{"l5tmp", work}}, map[string]string{})
-		return askReach(withProofScope(ctx, scope), work, []string{"--c89", "--unwind", "4", file}, nil, []string{"f"}, 0, true), s
+		return askReach(withProofScope(ctx, scope), work, []string{"--c89", "--unwind", "4", file}, assembly{}, []string{"f"}, 0, true), s
 	}
 	a, s := ask(t, "reached", nil, 0)
 	records, _ := s.Results()
@@ -550,7 +550,7 @@ echo '[tartarus_l5_last_line.coverage.1] file r.c line 5 function tartarus_l5_la
 		}
 		s := NewProofSessionAudit(&ProofCacheInput{ImageID: testImageA, Records: records}, 0)
 		scope := newProofScope(withProofSession(context.Background(), s), "t_demo", []proofRoot{{"l5tmp", work}}, map[string]string{})
-		a := askReach(withProofScope(context.Background(), scope), work, []string{"--c89", "--unwind", "4", file}, nil, []string{"f"}, 0, remember)
+		a := askReach(withProofScope(context.Background(), scope), work, []string{"--c89", "--unwind", "4", file}, assembly{}, []string{"f"}, 0, remember)
 		stored, _ := s.Results()
 		return a, stored
 	}
@@ -599,7 +599,7 @@ func TestProofGapsOnEachBackend(t *testing.T) {
 			for i, call := range c.calls {
 				call.decl, call.variant = decl, i
 			}
-			e := &everyInput{gate: proofGate, sliceDir: dir, m: &contract.Manifest{}, facts: exportFacts{Declared: []declaredFunc{decl}}, asm: []string{"s_add"}, variants: make([]backendVariant, len(c.calls))}
+			e := &everyInput{gate: proofGate, sliceDir: dir, m: &contract.Manifest{}, facts: exportFacts{Declared: []declaredFunc{decl}}, asm: assembly{syms: []string{"s_add"}}, variants: make([]backendVariant, len(c.calls))}
 			e.settleFunction(c.calls, make([]inputAnswer, len(c.calls)), c.reached)
 			proofs := &diag.FunctionProofs{Gaps: []diag.FunctionGap{{Function: "s_add", Proved: diag.ProvedNothing}}}
 			wrong := e.wrongGap(proofs, c.calls, contract.ProofGap{Function: "s_add", Unseen: c.unseen, CoveredBy: "test_s.c", Why: "the prover sees no assembly"})
@@ -729,7 +729,7 @@ func TestCutBuildIsNoTime(t *testing.T) {
 		t.Fatal(err)
 	}
 	args := []string{"--c89", "--unwind", "4", file}
-	e := &everyInput{gate: "L5-cbmc", asm: []string{"f"}, stage: &l5Stage{sliceDir: work}}
+	e := &everyInput{gate: "L5-cbmc", asm: assembly{syms: []string{"f"}}, stage: &l5Stage{sliceDir: work}}
 	for _, c := range []struct {
 		body, why string
 		cut       bool
@@ -744,7 +744,7 @@ func TestCutBuildIsNoTime(t *testing.T) {
 			f(ctx)
 		}
 		ask(func(ctx context.Context) {
-			if a := askReach(ctx, work, args, nil, []string{"f"}, 0, true); a.known || a.cut != c.cut || !strings.Contains(a.why, c.why) {
+			if a := askReach(ctx, work, args, assembly{}, []string{"f"}, 0, true); a.known || a.cut != c.cut || !strings.Contains(a.why, c.why) {
 				t.Errorf("%s: the reach question: %+v", c.body, a)
 			}
 		})

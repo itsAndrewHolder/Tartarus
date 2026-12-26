@@ -312,7 +312,7 @@ func TestContainerStartsRegister(t *testing.T) {
 	}{
 		{"RunInSandboxRaw", func() error { _, err := RunInSandboxRaw(ctx, "img", dir, "doctor"); return err }},
 		{"RunInSandboxWithInput", func() error {
-			_, err := RunInSandboxWithInput(ctx, "img", dir, nil, []byte("x"), "doctor")
+			_, err := RunInSandboxWithInput(ctx, "img", dir, nil, []byte("x"), nil, "doctor")
 			return err
 		}},
 		{"RunToolInSandbox", func() error { _, _, err := RunToolInSandbox(ctx, "img", dir, "true"); return err }},

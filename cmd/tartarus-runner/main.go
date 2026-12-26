@@ -459,6 +459,7 @@ func main() {
 			// CP 7.17a: --no-formal never stores or reuses a proof (L5 is deferred).
 			if !noFormal {
 				verifyOpts.Proofs = gates.NewProofSessionAudit(input.Proofs, input.Audit)
+				verifyOpts.Proofs.StreamTo(os.Stderr, input.Seal)
 			}
 			// CP 8.21e: program runs keyed by what runs (a lane-profile run
 			// is a test build: it is never cached, so it reuses nothing).

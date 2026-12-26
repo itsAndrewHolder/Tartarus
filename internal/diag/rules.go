@@ -1997,6 +1997,16 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		NoMechanicalFix: "Whether the code or the expectation is wrong is a judgement about the contract",
 	},
 
+	"T-ASM-FRAME": {
+		ID:         "T-ASM-FRAME",
+		FaultClass: FaultContract, Layer: "L4",
+		Summary:           "An assembly function does not keep to the frame that asm_writes states for it.",
+		Rationale:         "The prover believes the frame, so the machine is asked whether it is true (CP 9.14a): on each lane that links the assembly, the tests run once more and the function gets memory that holds its frame alone, with a pattern on both sides. A change in the pattern is a write that no proof knows of.",
+		Hint:              "State a size that holds all that the function uses behind the pointer, or repair the function. Where no size can say it, give the prover a C model (formal_models) in place of the frame.",
+		Example:           `"asm_writes": {"t_x_fill": {"dst": "1"}} for a function that stores n elements`,
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "whether the frame or the assembly is wrong is the author's to say",
+	},
 	"T-L4-HANDLE-LEAK": {
 		ID:         "T-L4-HANDLE-LEAK",
 		FaultClass: FaultTestFailure, Layer: "L4",
@@ -2455,6 +2465,16 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		Example:           "t_assume(v < 5U); t_assume(v > 9U); t_assert(f(v) == 0U);",
 		FingerprintInputs: fpStd, FixKind: FixKindNone,
 		NoMechanicalFix: "which assumption is wrong is the author's to say",
+	},
+	"T-L5-ASM-FRAME": {
+		ID:         "T-L5-ASM-FRAME",
+		FaultClass: FaultContract, Layer: "L5",
+		Summary:           "Nothing says what an assembly function may write, or what is said does not fit its declaration.",
+		Rationale:         "The prover reads no assembly, so it knows only what the manifest's asm_writes says of a function: how much it may write behind each pointer that is not const (CP 9.14a). A proof then takes any value there and none elsewhere. Without it a proof can rely on memory that the machine changes, and pass.",
+		Hint:              "Add the function to asm_writes with a size for each pointer that it writes through, make a pointer const that it only reads, or give the prover a C model (formal_models) where no size can say it.",
+		Example:           `t_u32 t_x_fill(t_u32 *dst, t_u32 n); /* assembly */ "asm_writes": {"t_x_fill": {"dst": "n"}}`,
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "how much the assembly writes is the author's to say",
 	},
 	"T-L5-PROOF-GAP": {
 		ID:         "T-L5-PROOF-GAP",

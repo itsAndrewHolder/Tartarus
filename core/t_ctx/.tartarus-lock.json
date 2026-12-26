@@ -3,7 +3,7 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_ctx",
-  "locked_at": "2026-12-25T20:43:34Z",
+  "locked_at": "2026-12-26T06:30:50Z",
   "manifest_hash": "483548d2cf1217b71a10140f2f78c6f91affa13b93cb17149860c5a9095ba5cb",
   "header_file": "t_ctx.h",
   "header_hash": "85512ee64ee372094c61f1779629863e194ea175c2abcfc5adfe90545c170d67",
@@ -15,7 +15,7 @@
     "formal_t_ctx.c": "6f56d6dd64025259e4f0c4cb7d71993ef123415fc076f081ffa08b532fe31c84"
   },
   "formal_model_hashes": {
-    "t_ctx_cbmc.c": "213715b093e200972f14939b7b42c6c6108256217770b0f99399939c3fc8584f"
+    "t_ctx_cbmc.c": "486439e21018f95a3ed3756d5179703d57522d7ff562ab27ae817dc09319e39e"
   },
   "bench_hashes": {
     "bench_t_ctx.c": "61d86013492522561e4de5d99a6e78013b8608f4129661bd49a7091c752fcee3"
@@ -23,6 +23,6 @@
   "attestation_hash": "e11eed59368c55738e654bd519b96cdfb30234e14489bd7d37b5d0fe92e66e62",
   "compliance": "portable",
   "memory": "no_alloc",
-  "amendments_spent": 0,
+  "amendments_spent": 1,
   "lock_digest": "e79ff711097ef3689cc5aaf729679f7d5cd854a80547716bc2c74e61d61bc3b4"
 }

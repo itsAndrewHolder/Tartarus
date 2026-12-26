@@ -317,32 +317,36 @@ func definesLabel(src, symbol string) bool {
 	return regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(symbol) + `:`).MatchString(src)
 }
 
-// asmSymbols returns the global symbols defined by the slice's and its
-// dependencies' assembly files, normalised to their C names and sorted.
-func asmSymbols(sliceDir string, m *contract.Manifest) []string {
-	set := map[string]bool{}
-	scan := func(dir string, srcs []string) {
-		for _, s := range srcs {
-			if !contract.IsAsmSource(s) {
-				continue
-			}
-			raw, err := os.ReadFile(filepath.Join(dir, filepath.Clean(s)))
-			if err != nil {
-				continue
-			}
-			dos := contract.IsDOSArch(contract.AsmArch(s))
-			for _, l := range strings.Split(string(raw), "\n") {
-				if g := asmGlobalRe.FindStringSubmatch(l); g != nil {
-					for _, name := range globalNames(g[1]) {
-						if dos {
-							name = strings.TrimSuffix(strings.TrimPrefix(name, "_"), "_")
-						}
-						set[name] = true
+// scanAsmGlobals adds to set the global symbols that the assembly files among srcs
+// define, by their C names.
+func scanAsmGlobals(set map[string]bool, dir string, srcs []string) {
+	for _, s := range srcs {
+		if !contract.IsAsmSource(s) {
+			continue
+		}
+		raw, err := os.ReadFile(filepath.Join(dir, filepath.Clean(s)))
+		if err != nil {
+			continue
+		}
+		dos := contract.IsDOSArch(contract.AsmArch(s))
+		for _, l := range strings.Split(string(raw), "\n") {
+			if g := asmGlobalRe.FindStringSubmatch(l); g != nil {
+				for _, name := range globalNames(g[1]) {
+					if dos {
+						name = strings.TrimSuffix(strings.TrimPrefix(name, "_"), "_")
 					}
+					set[name] = true
 				}
 			}
 		}
 	}
+}
+
+// asmSymbols returns the global symbols defined by the slice's and its
+// dependencies' assembly files, normalised to their C names and sorted.
+func asmSymbols(sliceDir string, m *contract.Manifest) []string {
+	set := map[string]bool{}
+	scan := func(dir string, srcs []string) { scanAsmGlobals(set, dir, srcs) }
 	scan(sliceDir, m.AllSources())
 	for _, d := range m.ResolvedDeps {
 		if d.Manifest != nil {
@@ -350,7 +354,7 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 		}
 	}
 	// CP 7.13: tree sources count only when some lane links them (a lane
-	// profile); a havoc body is generated only for a function without a C
+	// profile); a stand-in is made only for a function without a C
 	// body, and the hot-proof's API boundary keeps running without them.
 	var trees []string
 	for _, t := range selectedTreeSources(m) {
@@ -358,7 +362,7 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 	}
 	// CP 8.21b (Path A): the Linux CPU files are lane runtime, no longer t_os
 	// tree sources. A slice whose own or dependency code calls the OS on some
-	// executing lane calls their entries, so their globals get havoc bodies
+	// executing lane calls their entries, so their globals get stand-ins
 	// exactly as when t_os selected them as tree sources on those lanes.
 	if linksLinuxRuntimeOS(m) {
 		for _, cpu := range osgen.CPUs {
