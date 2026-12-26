@@ -27,6 +27,12 @@ var Devices []byte
 //go:embed ops/atomics.json
 var AtomicsOps []byte
 
+// ConventionsJSON is arch/abi/conventions.json (CP 9.14, assembly ruling A2):
+// the calling conventions from which internal/ctxgen writes the context switch.
+//
+//go:embed abi/conventions.json
+var ConventionsJSON []byte
+
 // OSDecls contains every committed <lane>/os_decls.json (CP 7.12), read by
 // internal/lanes as the lanes' os_decl.<fn> facts (CP 7.13a).
 //

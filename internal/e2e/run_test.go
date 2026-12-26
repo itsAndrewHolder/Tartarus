@@ -2,6 +2,7 @@ package e2e
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -9,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/docker"
@@ -305,6 +307,51 @@ func acquireProcessSlot(t *testing.T) func() {
 	return acquireSlot(t)
 }
 
+// slotWait is what one tool may wait for its sandbox slot on top of its own limit:
+// the tests of this package start together and share three slots.
+const slotWait = 20 * time.Minute
+
+// runTool runs one image tool for at most limit, counted from its start in the
+// container (internal/docker has a limit of its own, envcfg.SandboxTimeout, which
+// starts there too). A clock around docker.RunToolInSandbox measures the queue
+// instead, because the slot is taken inside it. A tool that was cut off, or that
+// failed and said nothing, fails the test here: a probe would read its empty output
+// as "no finding".
+func runTool(t *testing.T, limit time.Duration, image, dir string, argv ...string) (string, string, error) {
+	t.Helper()
+	out, stderr, err := timedTool(limit, image, dir, argv...)
+	if cutOff(err) {
+		t.Fatalf("not finished %s after its start, or no slot after %s: %v\n%s", limit, slotWait, err, stderr)
+	}
+	if err != nil && strings.TrimSpace(out) == "" {
+		t.Fatalf("no output: %v\n%s", err, stderr)
+	}
+	return out, stderr, err
+}
+
+func timedTool(limit time.Duration, image, dir string, argv ...string) (string, string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), slotWait+limit)
+	defer cancel()
+	timed := append([]string{"timeout", "-k", "5", strconv.Itoa(int(limit / time.Second))}, argv...)
+	out, stderr, err := docker.RunToolInSandbox(ctx, image, dir, timed...)
+	if err != nil {
+		err = fmt.Errorf("%s: %w", argv[0], err)
+	}
+	return out, stderr, err
+}
+
+// cutOff says whether a tool was stopped, by timeout(1) (124, or 137 when it had to
+// be killed) or by a deadline on the host. A tool that something else killed, such as
+// a lack of memory, ends with 137 too and counts as cut off. The tools the tests run
+// have neither number as an exit code of their own.
+func cutOff(err error) bool {
+	var exit *exec.ExitError
+	if errors.As(err, &exit) && (exit.ExitCode() == 124 || exit.ExitCode() == 137) {
+		return true
+	}
+	return errors.Is(err, context.DeadlineExceeded)
+}
+
 // snapshotFixture copies src (lock and ratchet kept, state dropped) to dst
 // with read-only files.
 func snapshotFixture(src, dst string) error {
@@ -401,6 +448,44 @@ func TestSlotCap(t *testing.T) {
 				t.Fatalf("cap %d: peak %d running together (samples %q)", n, peak, strings.Fields(string(raw)))
 			}
 		})
+	}
+}
+
+// TestToolLimit: a tool gets its limit from its own start. One that runs longer
+// counts as cut off, one that ends with an error of its own does not, and a wait
+// for a slot that is longer than the limit costs the tool nothing.
+func TestToolLimit(t *testing.T) {
+	_, image, _ := requireE2E(t)
+	dir := t.TempDir()
+	if _, _, err := timedTool(time.Second, image, dir, "sleep", "20"); !cutOff(err) {
+		t.Errorf("a tool past its limit is not reported: %v", err)
+	}
+	if _, _, err := timedTool(time.Second, image, dir, "sh", "-c", "trap '' TERM; while :; do :; done"); !cutOff(err) {
+		t.Errorf("a tool that had to be killed is not reported: %v", err)
+	}
+	if _, _, err := timedTool(time.Minute, image, dir, "sh", "-c", "exit 1"); err == nil || cutOff(err) {
+		t.Errorf("a tool that failed by itself: %v", err)
+	}
+	if out, _, err := runTool(t, 20*time.Second, image, dir, "sh", "-c", "sleep 3; echo late"); err != nil || strings.TrimSpace(out) != "late" {
+		t.Errorf("a tool within its limit: %q %v", out, err)
+	}
+	slots := t.TempDir()
+	t.Setenv(docker.SandboxSlotDirEnv, slots)
+	t.Setenv(docker.SandboxSlotsEnv, "1")
+	release, err := docker.AcquireSlot(context.Background(), slots, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const limit = 2 * time.Second
+	freed := time.AfterFunc(2*limit, release)
+	defer freed.Stop()
+	start := time.Now()
+	out, stderr, err := timedTool(limit, image, dir, "echo", "ran")
+	if err != nil || strings.TrimSpace(out) != "ran" {
+		t.Errorf("the wait counted against the tool: %q %v %s", out, err, stderr)
+	}
+	if waited := time.Since(start); waited < 2*limit {
+		t.Errorf("the tool ran after %s, before its slot was free", waited)
 	}
 }
 

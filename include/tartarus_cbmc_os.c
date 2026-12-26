@@ -5,8 +5,8 @@
  * library models on every proof variant whose lane has os_backend=posix
  * (osModelInputs). CBMC's models are not usable there: its read indexes
  * a pipe table by the descriptor, so any descriptor its own pipe() did
- * not make is out of bounds, and _exit has no body. Here every call may
- * fail; a success returns a descriptor >= 0, a count no larger than the
+ * not make is out of bounds, and _exit has no body. Here every call but
+ * getpid may fail; a success returns a descriptor >= 0, a count no larger than the
  * request or a position >= 0 (from SEEK_SET the one asked for); read writes
  * and write reads the first and last byte of the buffer, so the bounds
  * checks see all of it; paths are read at their first byte; _exit ends the
@@ -36,8 +36,9 @@
  *
  * Threads (CP 9.13m). The model is one thread. With t_model_run_threads a
  * created thread runs to its end at one of two places; with t_model_threads
- * the harness itself stands for it. No proof here says anything of two
- * threads that run at once.
+ * the harness itself stands for it. The one thing that runs beside a program
+ * is the store of a signal handler (t_model_signal, CP 9.14); no proof here
+ * says anything of two threads of a program that run at once.
  *
  * What the model cannot know without the harness ends in a call of a function
  * without a body, tartarus_l5_other_thread or tartarus_l5_environment: a
@@ -371,6 +372,28 @@ int unlink(const char *path)
     return (nondet_uchar() != 0U) ? 0 : -1;
 }
 
+/* The handler body of one signal, in a thread of the prover's own: a store of 1,
+ * as internal/osgen writes it for every signal. */
+static int __CPROVER_tartarus_signal_came = 0;
+
+static void tartarus_l5_handler(volatile unsigned int *flag)
+{
+    *flag = 1U;
+    __CPROVER_tartarus_signal_came = 1;
+}
+
+void t_model_signal(volatile unsigned int *flag)
+{
+__CPROVER_ASYNC_1:
+    tartarus_l5_handler(flag);
+}
+
+void t_model_signal_came(void)
+{
+    __CPROVER_assume(__CPROVER_tartarus_signal_came != 0);
+}
+
+/* The one call here that cannot fail, as on Linux: any number from 1 up. */
 pid_t getpid(void)
 {
     pid_t r = (pid_t)(int)nondet_uint();

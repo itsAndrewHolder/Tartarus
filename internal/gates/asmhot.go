@@ -176,6 +176,8 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 			}
 		}
 	}
+	landing := &asmChecker{ctx: ctx, sliceDir: sliceDir, tmpDir: tmpDir, m: m, out: &out, attempted: attempted, add: add}
+	landing.checkLanding()
 	out.Gate.Summary = "no hot functions"
 	var evidence []string
 	for _, name := range selected {
@@ -189,6 +191,9 @@ func runAsmCheck(ctx context.Context, sliceDir, tmpDir string, m *contract.Manif
 	if len(fallback) > 0 {
 		out.Gate.Summary += "; dos16 skipped for " + strings.Join(fallback, ", ") +
 			" (needs the 32-bit DOS fallback; inspected on dos32)"
+	}
+	if landing.landed > 0 {
+		out.Gate.Summary += fmt.Sprintf("; %d entries of x86_64 assembly looked at for their landing mark", landing.landed)
 	}
 	if len(out.Diags) != 0 {
 		out.Gate.Status = diag.StatusFail

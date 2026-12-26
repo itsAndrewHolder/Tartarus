@@ -1022,7 +1022,7 @@
       "id": "card:9.14",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "asm-A2",
       "note": "t_ctx stack switch generated per ABI from the arch/ ABI table; register-clobber test; L5 switch model"

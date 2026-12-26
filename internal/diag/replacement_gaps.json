@@ -9,22 +9,10 @@
       "planned_slice": ""
     },
     {
-      "banned": "longjmp",
-      "reason": "replacement is core/t_ctx (CP 9.14, which removes this row)",
-      "owner": "9.14",
-      "planned_slice": "core/t_ctx"
-    },
-    {
       "banned": "popen",
       "reason": "process spawning is adopted/quarantine only",
       "owner": "adopted-only",
       "planned_slice": ""
-    },
-    {
-      "banned": "setjmp",
-      "reason": "replacement is core/t_ctx (CP 9.14, which removes this row)",
-      "owner": "9.14",
-      "planned_slice": "core/t_ctx"
     },
     {
       "banned": "system",

@@ -219,10 +219,13 @@ func dosItems(program string) (bits16, bits32 string) {
 }
 
 func dosPlan(sliceDir string, m *contract.Manifest) gatePlan {
-	if noAsmFor(sliceDir, m, lanes.LaneDOS16) && !hasLaneCBackend(m, lanes.LaneDOS16) {
-		// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm`
-		// variant or a C backend selected on asm_arch=dos (CP 9.5, A1).
-		return openPlan(noVariantSkip("dos"))
+	for _, lane := range []string{lanes.LaneDOS16, lanes.LaneDOS32} {
+		if noAsmFor(sliceDir, m, lane) && !hasLaneCBackend(m, lane) {
+			// CP 3.4: Open Watcom cannot assemble GNU `.S`; DOS needs a `.asm`
+			// variant or a C backend selected on its asm_arch (CP 9.5, A1), in
+			// both conventions, because the gate runs both (CP 9.14).
+			return openPlan(noVariantSkip("dos"))
+		}
 	}
 	if dosSkippedForConcurrentHosted(m) {
 		return idlePlan("skipped (concurrent hosted slice requires POSIX threads)")
@@ -301,7 +304,10 @@ func asmCheckPlan(sliceDir string, m *contract.Manifest) gatePlan {
 			}
 		}
 	}
-	return planOf(items, "no @tartarus-hot function, and only Tier 0 has its other code read")
+	for _, src := range landingSources(sliceDir, m) {
+		items = append(items, landingItem(treeItem(sliceDir, m, src)))
+	}
+	return planOf(items, "no @tartarus-hot function, no x86_64 assembly, and only Tier 0 has its other code read")
 }
 
 // sizeItem is the row of a lane; DOS has one for either mode.

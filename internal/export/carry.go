@@ -209,9 +209,12 @@ func (opts Options) carry(name, dir string, m *contract.Manifest, lock string) (
 }
 
 // laneAssembles reports whether a build for lane l can use assembly file s:
-// a DOS lane reads .asm files, every other lane .S files.
+// a DOS lane reads the .asm file of its convention, every other lane .S files.
 func laneAssembles(l lanes.Lane, s string) bool {
-	return strings.HasSuffix(s, ".asm") == (l.AsmArch == "dos")
+	if contract.IsDOSArch(l.AsmArch) {
+		return contract.AsmArch(s) == l.AsmArch
+	}
+	return !strings.HasSuffix(s, ".asm")
 }
 
 // runtimeAsm returns the runtime's own assembly for the lane: one file for
@@ -278,7 +281,8 @@ func asmStem(name string) string {
 // asmComment is the character that starts a comment in a machine's assembly,
 // beside the ones C has.
 var asmComment = map[string]string{
-	"x86_64": "#", "i386": "#", "riscv64": "#", "sparc": "!", "sparc64": "!", "thumb": "@", "dos": ";",
+	"x86_64": "#", "i386": "#", "riscv64": "#", "sparc": "!", "sparc64": "!", "thumb": "@",
+	lanes.AsmArchDOS16: ";", lanes.AsmArchDOS32: ";",
 }
 
 // asmNaming are the directives that name a symbol without reaching it. Any
@@ -477,7 +481,7 @@ func (opts Options) pickAsm(ver string, carried []*carriedSlice, texts []string)
 	}
 	provided := map[string]bool{}
 	for _, g := range pick.groups {
-		if facts.AsmArch != "dos" && !slices.ContainsFunc(g.files, func(f carriedFile) bool { return contract.AsmArch(f.name) == facts.AsmArch }) {
+		if !slices.ContainsFunc(g.files, func(f carriedFile) bool { return contract.AsmArch(f.name) == facts.AsmArch }) {
 			name := needs(g.symbols)
 			return pick, asmError("lane %s has no version of %s: it is assembly, and %s has no file for this lane", opts.Lane, name, g.stem)
 		}
@@ -515,7 +519,7 @@ func (g *asmGroup) has(o *asmGroup) bool {
 func (opts Options) writeAsm(pick asmPick, write func(string, string) error) ([]string, error) {
 	var build []string
 	for _, g := range pick.groups {
-		if lanes.Facts(opts.Lane).AsmArch == "dos" {
+		if contract.IsDOSArch(lanes.Facts(opts.Lane).AsmArch) {
 			for _, f := range g.files {
 				if err := write(f.name, "; "+g.stamp+"\n"+f.text); err != nil {
 					return nil, err

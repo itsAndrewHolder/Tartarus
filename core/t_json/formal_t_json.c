@@ -93,6 +93,8 @@ static void formal_parse_doc(void)
     }
     t_assert(t_json_init(&p) == T_JSON_OK);
     t_assert(t_json_parse(&p, doc, cuts[1], toks, FORMAL_DOC_TOKS, &count) == T_JSON_ERR_PART);
+    /* The other way round: counting on after tokens were stored is refused, and changes nothing. */
+    t_assert(t_json_parse(&p, doc, FORMAL_DOC_LEN, NULL, 0U, &count) == T_JSON_ERR_ARG);
     t_assert(t_json_parse(&p, doc, FORMAL_DOC_LEN, toks, FORMAL_DOC_TOKS, &count) == T_JSON_OK);
     t_assert(count == FORMAL_DOC_TOKS);
 }

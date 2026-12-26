@@ -7,7 +7,7 @@
  * CBMC proof of the affinity calls and the CPU count, once per backend variant
  * (CP 9.13m): any two mask words against a stand-in for the kernel, whose two
  * calls are assembly. It keeps the set it was given, and its own set is any CPUs
- * 0 to 63 with any 32 more, or, in a kernel that knows only 64 CPUs, those
+ * 0 to 63 with any of one 32-CPU word past them, or, in a kernel that knows only 64 CPUs, those
  * alone: then it writes no word past them. For the CPU count only the first and
  * last 4 CPUs of each of those three words vary: 24 free bits are quick to add
  * up, 96 are not.

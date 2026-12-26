@@ -1,0 +1,23 @@
+{
+  "schema": 1,
+  "directives": {
+    "4.2": {
+      "reviewer": "Claude Code (CP 9.14)",
+      "date": "2026-12-25",
+      "evidence": "CP 9.14: read the six generated files line by line against the convention that each one names (internal/ctxgen, arch/abi/conventions.json). t_ctx_swap stores every register and control word that the convention gives to the caller on the stack that it leaves, writes that stack pointer into from, loads the one of to, and takes the same words back in the opposite order; it writes nothing below its stack pointer and no register of the system. SPARC V8 pushes the other windows out with six pairs of save and restore (eight windows), V9 with flushw. DOS and SPARC V8 also change the runtime's stack limit, which is 0 while the stack pointer changes. t_ctx_frame builds the frame that t_ctx_swap takes back, with the stack pointer where the convention wants it at the first call; the 16-bit one refuses a stack outside DGROUP. An independent review read the files too. testdata/ctx_clobber loses each register and control word on every lane, and TestCtxLostRow plants the losses that wreck a stack.",
+      "covers": {
+        "manifest_hash": "483548d2cf1217b71a10140f2f78c6f91affa13b93cb17149860c5a9095ba5cb",
+        "source_hashes": {
+          "t_ctx.c": "059778fcc8544817c3f74f7f21f24f91f6a3fa818fa476e2a12f0295da48246c",
+          "t_ctx.dos16.asm": "30de36499eda497d962f4928682247f1cda8ae84c6e11cd27706e9749bd45663",
+          "t_ctx.dos32.asm": "8c1d7ad88c0857877ee0cd0399efa75cbac9b20a1c62911015fc53265c6363aa",
+          "t_ctx.h": "85512ee64ee372094c61f1779629863e194ea175c2abcfc5adfe90545c170d67",
+          "t_ctx.i386.S": "859563604bb1b6edb4915f06c3378f4dc039fc578578b6ced371ce17718cf31c",
+          "t_ctx.sparc.S": "d878f432b215c96952f7075c4dd00622d1c40a8e57d9d6c47e9b2bb41209cba3",
+          "t_ctx.sparc64.S": "511a167bf8a9e69730cb7a19d3d282b550a6e234bc125c2c54c1aaab35819408",
+          "t_ctx.x86_64.S": "64feeeed004af0faec949a3ae164f0456b84ace3ac3f008116c54ba72af8ff3d"
+        }
+      }
+    }
+  }
+}

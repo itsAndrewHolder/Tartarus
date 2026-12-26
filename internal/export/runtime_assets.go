@@ -35,7 +35,7 @@ const TartarusU64OptH = `/*
 // exports. Compile the files selected for the target alongside the lane
 // runtime. A lane that places device objects (arch/devices.json, CP 8.21c:
 // the DOS BIOS tick word) also gets its generated device object,
-// arch/<asm_arch>/t_devices_<lane>.obj, to link with them.
+// t_devices_<lane>.obj, beside its cycle source, to link with them.
 func cycleRuntimeAssets(write func(string, string) error) error {
 	if err := deviceObjectAssets(write); err != nil {
 		return err
@@ -99,13 +99,13 @@ func deviceObjectAssets(write func(string, string) error) error {
 }
 
 // DeviceObjectAsset is the export path of lane's device object, beside the
-// lane's other arch sources.
+// lane's cycle source, which reads what it places.
 func DeviceObjectAsset(lane string) (string, error) {
 	profile, ok := lanes.Get(lane)
-	if !ok || profile.AsmArch == "" {
-		return "", fmt.Errorf("devices: lane %q has no arch directory", lane)
+	if !ok || len(profile.CycleSources) == 0 {
+		return "", fmt.Errorf("devices: lane %q has no cycle source", lane)
 	}
-	return path.Join("arch", profile.AsmArch, devmap.ObjectName(lane)), nil
+	return path.Join("arch", path.Dir(profile.CycleSources[0]), devmap.ObjectName(lane)), nil
 }
 
 // localIncludes returns the quoted #include names in src.

@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "name": "deep",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "purpose": "Negative fixture (CP 9.14): a coroutine that needs more stack than it was given; the bare lane's stack check has to look at the coroutine's stack.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "header": "deep.h",
+  "sources": [
+    "deep.c"
+  ],
+  "tests": [
+    "test_deep.c"
+  ],
+  "stack_budget": 4096,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../../core/t_ctx"
+  ]
+}

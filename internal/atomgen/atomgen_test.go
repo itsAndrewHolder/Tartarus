@@ -37,7 +37,7 @@ func TestISAsCoverActiveAsmLanes(t *testing.T) {
 	}
 	want := map[string]bool{}
 	for _, l := range lanes.All() {
-		if l.AsmArch == "" || l.AsmArch == "dos" {
+		if l.AsmArch == "" || l.AsmArch == lanes.AsmArchDOS16 || l.AsmArch == lanes.AsmArchDOS32 {
 			continue
 		}
 		want[l.AsmArch] = true

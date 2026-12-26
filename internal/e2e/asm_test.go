@@ -131,31 +131,40 @@ t_u32 t_asm_add32(t_u32 a, t_u32 b)
 	}
 }
 
-// TestAsmRejectedForNativeTargets (CP 3.4): a .asm source is accepted only
-// when every target is a DOS lane.
+// TestAsmRejectedForNativeTargets (CP 3.4, CP 9.14): DOS assembly is accepted
+// where it is one implementation of several (a .S of the same name beside it)
+// or where every target is a DOS lane, and always in both DOS conventions.
 func TestAsmRejectedForNativeTargets(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, _, root := requireE2E(t)
-	for _, tc := range []struct {
+	for name, tc := range map[string]struct {
+		files   []string
 		targets string
-		ok      bool
+		want    string
 	}{
-		{`["x86_64-gcc"]`, false},
-		{`["dos16", "x86_64-gcc"]`, false},
-		{``, false},
-		{`["dos16", "dos32"]`, true},
+		"native target":       {[]string{"other.dos16.asm", "other.dos32.asm"}, `["x86_64-gcc"]`, "no other.<arch>.S beside it"},
+		"one native target":   {[]string{"other.dos16.asm", "other.dos32.asm"}, `["dos16", "x86_64-gcc"]`, "no other.<arch>.S beside it"},
+		"every lane":          {[]string{"other.dos16.asm", "other.dos32.asm"}, ``, "no other.<arch>.S beside it"},
+		"the old name":        {[]string{"asm_add.asm"}, ``, "two calling conventions"},
+		"one convention":      {[]string{"asm_add.dos16.asm"}, ``, "needs asm_add.dos32.asm beside it"},
+		"DOS targets":         {[]string{"other.dos16.asm", "other.dos32.asm"}, `["dos16", "dos32"]`, ""},
+		"beside the .S files": {[]string{"asm_add.dos16.asm", "asm_add.dos32.asm"}, ``, ""},
 	} {
 		dir := t.TempDir()
 		copyDir(t, filepath.Join(root, "testdata", "asm_ok"), dir)
-		if err := os.WriteFile(filepath.Join(dir, "asm_add.asm"), []byte("; @tartarus-asm arch=dos reason=fixture symbols=t_asm_add32\n"), 0o644); err != nil {
-			t.Fatal(err)
+		list := `"asm_add.x86_64.S"`
+		for _, f := range tc.files {
+			if err := os.WriteFile(filepath.Join(dir, f), []byte("; @tartarus-asm arch="+contract.AsmArch(f)+" reason=fixture symbols=t_asm_add32\n"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			list += `, "` + f + `"`
 		}
 		mp := filepath.Join(dir, contract.ManifestFilename)
 		raw, err := os.ReadFile(mp)
 		if err != nil {
 			t.Fatal(err)
 		}
-		s := strings.Replace(string(raw), `"asm_add.x86_64.S"`, `"asm_add.x86_64.S", "asm_add.asm"`, 1)
+		s := strings.Replace(string(raw), `"asm_add.x86_64.S"`, list, 1)
 		if tc.targets != "" {
 			s = strings.Replace(s, `"compliance": "portable",`, `"compliance": "portable",`+"\n  \"targets\": "+tc.targets+",", 1)
 		}
@@ -163,17 +172,17 @@ func TestAsmRejectedForNativeTargets(t *testing.T) {
 			t.Fatal(err)
 		}
 		_, err = contract.LoadManifest(dir)
-		if tc.ok {
+		if tc.want == "" {
 			if err != nil {
-				t.Errorf("targets %s: .asm rejected: %v", tc.targets, err)
+				t.Errorf("%s: refused: %v", name, err)
 			}
 			continue
 		}
-		if err == nil || !strings.Contains(err.Error(), ".asm file is allowed only") {
-			t.Errorf("targets %q: want the .asm rejection, got %v", tc.targets, err)
+		if err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: %v, want %q", name, err, tc.want)
 		}
 		if code, out := runTartarus(t, bin, "check", dir, "--phase", "contract", "--json"); code == 0 || !strings.Contains(out, "T-L0-MANIFEST") {
-			t.Errorf("targets %q: check exit %d, want T-L0-MANIFEST:\n%s", tc.targets, code, out)
+			t.Errorf("%s: check exit %d, want T-L0-MANIFEST:\n%s", name, code, out)
 		}
 	}
 }

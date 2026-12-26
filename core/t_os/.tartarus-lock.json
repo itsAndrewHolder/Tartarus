@@ -3,8 +3,8 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_os",
-  "locked_at": "2026-12-25T09:17:53Z",
-  "manifest_hash": "7f442b1dc32bf73cb232ec7a1ae6db9cf1d1b722462ab9863c0343be0e89854c",
+  "locked_at": "2026-12-25T20:43:12Z",
+  "manifest_hash": "419d3507dd1364cfdfa187672478491f5b19a7bea27b4907a963da69ce604529",
   "header_file": "t_os.h",
   "header_hash": "6d58fcf56e35fd5344a82ff621ed0ed266aa50d22f486bf5a6f2bcac6a1ab759",
   "test_hashes": {
@@ -13,20 +13,21 @@
     "test_t_os_trace.c": "baececa2100991c565c479848a212db7a0d2949670c4d546eb5341b28b683756"
   },
   "formal_hashes": {
-    "formal_t_os.c": "23433b0d5a22b0de03cec15745a709c60243118f6f80d0924cbb1a8217b64bcb",
-    "formal_t_os_affinity.c": "de8eddcbe6013ce4cff509b0a8c9629d4668eb6cf1d997b66de50f1fa2fda56b",
-    "formal_t_os_calls.c": "319696cd339b5240dd367297eeb3c30b15404c5bb66f9dfef1aa3d368c036bb6",
+    "formal_t_os.c": "d8d6c5979dba5f9d6adb243a41bd0d104cf1eb13674a8ad0cd0a0ae2e33234a1",
+    "formal_t_os_affinity.c": "d147a90d863ac90fbef4142068cf025b434b00826026ab811b6744e99af42b51",
+    "formal_t_os_calls.c": "fab85e6f55efff683c816dc54696e5fbe100a6ee846b7a03a6906c137ab7250b",
+    "formal_t_os_flag.c": "869d43dc00feed2b1b9810238c964b2dbc51ce126dee9c59e9ae81f05effd5e1",
     "formal_t_os_nodes.c": "3a3f3af3fd0c50f814bac1a7bec728da8c1a48c75843131d03609ed2049814b1",
     "formal_t_os_poll.c": "0664650594340ad10c63f8b27e960ef0b2f9b00582d34dcd2dc35eadcc213aff",
-    "formal_t_os_threads.c": "46f4e47eefbcc833b4155ec1daeaa3c262c3baefe0dedbc3299c077a179efdc4"
+    "formal_t_os_threads.c": "86f291c93284d76aae6fc85411573e1c70bb62b6715a1fa59c58252ac5062b2e"
   },
   "dep_locks": {
     "t_f64": "bad5778b5035d83d6141bf1f5efe44ddb4be61b9078fac56c02a692e3d8e2815",
     "t_u64": "9f70c6af202fc1fe52e59e3890592b1fafd6c3805511a46ae78c0dd7a85707fe"
   },
-  "attestation_hash": "7e153ae738e25dad34a68cff9f4b51f14a5c9e6ba2c4a4c56013ce7884fc4705",
+  "attestation_hash": "894cbbb6a7517a66779e7f9deb8f5286fa0cf522d00a61e4e4b8f452f84debd0",
   "compliance": "portable",
   "memory": "static",
-  "amendments_spent": 32,
-  "lock_digest": "2acb8f75388705f5c9d6491800cf03df9748d0483d7c09b543abfcec635e5a65"
+  "amendments_spent": 33,
+  "lock_digest": "d8f538187f8f5a8d4315c63fe99a033c3c43054ba7b7f4a1b694cd0081d09ca6"
 }

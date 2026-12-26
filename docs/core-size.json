@@ -26,16 +26,16 @@
    }
   },
   "t_atomic": {
-   "code": "55140996c12c4caced97083428a39f50e9da7815d6712b51bc5e4e33a4549333",
-   "reason": "CP 9.13l: a duty that only the header or a later line stated is asserted at the start of the function: a generation below 4096, a word or a lock that is not NULL, a shift below 64, a divisor other than 0, a field that lies in its word",
+   "code": "5eae7770b32bec6e0cec681a19fe581e9a02673b8bfd8d0c67c1cb6ea07d02b2",
+   "reason": "CP 9.14: t_ctx is new; t_atomic has a landing mark (endbr64, 4 bytes) at each of its 11 functions on x86_64",
    "lanes": {
     "dos16": {"text": 1031, "rodata": 0, "data": 0, "bss": 0},
     "leon3-bare": {"text": 808, "rodata": 0, "data": 0, "bss": 8},
     "win-llp64-clang-cl": {"text": 664, "rodata": 0, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 544, "rodata": 64, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 341, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 349, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 349, "rodata": 0, "data": 0, "bss": 0}
+    "x86_64-clang": {"text": 385, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 393, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 393, "rodata": 0, "data": 0, "bss": 0}
    }
   },
   "t_cscan": {
@@ -49,6 +49,19 @@
     "x86_64-clang": {"text": 13165, "rodata": 1191, "data": 0, "bss": 0},
     "x86_64-gcc": {"text": 8952, "rodata": 1179, "data": 104, "bss": 0},
     "x86_64-musl": {"text": 8952, "rodata": 1179, "data": 104, "bss": 0}
+   }
+  },
+  "t_ctx": {
+   "code": "9be65e3c71b0a672443a0adf6a59a289aad0f42b04ba7e344d4a3ba97fb589bc",
+   "reason": "CP 9.14: t_ctx is new; t_atomic has a landing mark (endbr64, 4 bytes) at each of its 11 functions on x86_64",
+   "lanes": {
+    "dos16": {"text": 1134, "rodata": 0, "data": 24, "bss": 0},
+    "leon3-bare": {"text": 1160, "rodata": 0, "data": 0, "bss": 4},
+    "win-llp64-clang-cl": {"text": 1397, "rodata": 0, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 1136, "rodata": 32, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 923, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 1013, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 1013, "rodata": 0, "data": 0, "bss": 0}
    }
   },
   "t_diff": {
@@ -117,16 +130,16 @@
    }
   },
   "t_json": {
-   "code": "d610e06479caaba3b6943cfdb9838a7989928713549b96baa0d98c9ffa9c13fd",
-   "reason": "CP 9.13j: escape_str checks every write against dst_cap, and the parser keeps its mode",
+   "code": "885df313014ac36ceb778a9ecd213550bb62f3ad2bd00bf3f11980a7920d1da5",
+   "reason": "CP 9.14: one function decides the parent link and the mode of a resumed parse, with fewer comparisons",
    "lanes": {
-    "dos16": {"text": 7457, "rodata": 2132, "data": 0, "bss": 0},
-    "leon3-bare": {"text": 5060, "rodata": 2156, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 9211, "rodata": 2224, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 7840, "rodata": 2336, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 4563, "rodata": 2236, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 5664, "rodata": 2280, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 5664, "rodata": 2280, "data": 0, "bss": 0}
+    "dos16": {"text": 7445, "rodata": 2132, "data": 0, "bss": 0},
+    "leon3-bare": {"text": 4992, "rodata": 2156, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 9163, "rodata": 2224, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 7808, "rodata": 2336, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 4723, "rodata": 2236, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 5632, "rodata": 2280, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 5632, "rodata": 2280, "data": 0, "bss": 0}
    }
   },
   "t_list": {

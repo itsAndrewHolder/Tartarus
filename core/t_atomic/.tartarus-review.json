@@ -2,18 +2,18 @@
   "schema": 1,
   "directives": {
     "4.2": {
-      "reviewer": "Claude Code (CP 9.13l)",
-      "date": "2026-12-24",
-      "evidence": "CP 9.13l: the four generated .S files (internal/atomgen from arch/ops/atomics.json, a @tartarus-asm header for every exported symbol) are byte for byte those of the CP 9.5 review; its description of each ISA's memory model stands. Read again for this change: t_atomic.c, t_atomic_dos.c and t_atomic_model.c now assert that the word is not NULL in init and in the stores, before the interrupt window on DOS, and touch nothing else; an order, a width or a lock-free claim did not change. All 11 operations are still compared with the C89 model on every lane, the model and the DOS backend are proved (formal_t_atomic.c), and the assembly runs under L4-tsan in test_t_atomic_tsan.c.",
+      "reviewer": "Claude Code (CP 9.14)",
+      "date": "2026-12-25",
+      "evidence": "CP 9.14: the x86_64 file has endbr64 as the first instruction of each of its 11 functions and the property note for indirect-branch tracking at its end (internal/atomgen, internal/asmmark); without these lines it is the file of the CP 9.5 review, and the i386, SPARC and sparc64 files are unchanged. The manifest names dos16 and dos32 where it named dos, for the same C backend. No memory order, width or lock-free claim changed. All 11 operations are still compared with the C89 model on every lane, and L4-asm-check reads the first instruction of each function in the object.",
       "covers": {
-        "manifest_hash": "e0f69d9b354cc8ede01a2fbf0d944c5e11e21dac921e7cd02692bcf8265d2ef8",
+        "manifest_hash": "49d69fbc09103b2da54eaced11c69d3abe6a44c5c53422a336aeb40415fc99d1",
         "source_hashes": {
           "t_atomic.c": "9513fc8818de750f6f525120f9cbf64de9b1002389aa011977381efe4ff5dcb4",
           "t_atomic.h": "bc25328a1bc5b7bc0acbcc6bdd9c2d1bab3df99fa36d5100d5477a8465b0967c",
           "t_atomic.i386.S": "955186f6fab652a51a3b39d4b2f1801cdf477310897222af788306d54ab3017d",
           "t_atomic.sparc.S": "23e9e78d9079b01eb490914c1a4a226c130003c6408fb0db33dc941afe39d2db",
           "t_atomic.sparc64.S": "4fd74d9c51bdc6a1cc03ebf550863776af8355037e50f156d56a9c706c92c948",
-          "t_atomic.x86_64.S": "7f18d26525f4addb2170f559f60b50f647095091880621d72d39533442e4b349",
+          "t_atomic.x86_64.S": "0362b33af0315ab5b7a1d2de2dfec7926c63a40d2d6d2aca2e9ed4947c55c37c",
           "t_atomic_dos.c": "451268dfdc6e91f33c31c9451d5f7890e8a946fa18bc8478ef2558482cf78f2a",
           "t_atomic_model.c": "1333e5d55738e3f61496c248a1bb557ae9cb16376be8307f7cf145a5bc84d234"
         }

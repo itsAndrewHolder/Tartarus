@@ -47,6 +47,14 @@ SECTIONS
     .data : ALIGN(8)
     {
         *(.data*)
+        /* The lowest address of the stack that runs: the window-overflow trap
+         * of crt0.S stops a program whose newest frame is below it. It begins as
+         * the main stack's; core/t_ctx changes it together with the stack (CP
+         * 9.14). Its SPARC file has a weak word of this name, for a program that
+         * is linked without this script. */
+        . = ALIGN(4);
+        t_leon3_stack_limit = .;
+        LONG(_stack_limit)
     } > RAM
 
     .bss : ALIGN(8)

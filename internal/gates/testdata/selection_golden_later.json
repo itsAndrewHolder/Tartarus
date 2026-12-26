@@ -977,7 +977,8 @@
      "m.aarch64.S",
      "m.riscv64.S",
      "m.thumb.S",
-     "m.asm"
+     "m.dos16.asm",
+     "m.dos32.asm"
     ],
     "on_lane_off": [
      "m_pair.c",
@@ -1003,7 +1004,8 @@
      "m.x86_64.S",
      "m.sparc.S",
      "m.sparc64.S",
-     "m.asm"
+     "m.dos16.asm",
+     "m.dos32.asm"
     ],
     "on_lane_off": [
      "m_pair.c"

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"os/exec"
@@ -47,6 +48,31 @@ type objConstBaseline struct {
 // constants (step 0 only retired findings); the paired bench times it. The
 // full id lets a shallow clone (the nightly checkout) fetch exactly it.
 const objConstPreConversion = "4d27dde860fb2b6fca1313d589f4d6d22d309091"
+
+// objConstSafetyCheck is a condition that t_json got after the pre-conversion
+// commit (CP 9.13j): a resumed parse has to stay in the mode it began in. The
+// bench asks what typed constants cost, so the old side gets the same condition
+// before it is timed (CP 9.14, Andrew 2026-12-25); without it the test timed the
+// safety check, about 0.7 % of a parse of 67 bytes. The old side of t_lock links
+// t_json and gets it too, but its bench parses nothing. The limit is as it was.
+var objConstSafetyCheck = struct{ file, without, with string }{
+	file:    "core/t_json/t_json.c",
+	without: "        ok = (p->next <= max) ? T_TRUE : T_FALSE;\n",
+	with:    "        ok = ((p->next <= max) && ((p->next == 0U) || (p->sup != T_JSON_NONE))) ? T_TRUE : T_FALSE;\n",
+}
+
+// addObjConstSafetyCheck puts that condition into the old tree.
+func addObjConstSafetyCheck(old string) error {
+	file := filepath.Join(old, filepath.FromSlash(objConstSafetyCheck.file))
+	src, err := os.ReadFile(file)
+	if err != nil {
+		return err
+	}
+	if n := bytes.Count(src, []byte(objConstSafetyCheck.without)); n != 1 {
+		return fmt.Errorf("%s of %s: the line to replace occurs %d times, want 1", objConstSafetyCheck.file, objConstPreConversion, n)
+	}
+	return os.WriteFile(file, bytes.Replace(src, []byte(objConstSafetyCheck.without), []byte(objConstSafetyCheck.with), 1), 0o666)
+}
 
 // objConstRuntimeProbe is the runtime-only probe (CP 8.21c): its L4-size text
 // is the lane runtime, subtracted from each core's before the baseline
@@ -309,6 +335,9 @@ func TestObjConstZeroCostE2E(t *testing.T) {
 		}
 		if err := untar.Wait(); err != nil {
 			t.Fatalf("untar %s: %v", objConstPreConversion, err)
+		}
+		if err := addObjConstSafetyCheck(old); err != nil {
+			t.Fatal(err)
 		}
 		median := func(dir string) float64 {
 			var rep struct {

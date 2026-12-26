@@ -44,6 +44,7 @@ t_os_sys_call: t_os_sys_k_open: t_os_sys_k_read: t_os_sys_k_write: t_os_sys_k_cl
 t_os_sys_k_exit: t_os_sys_k_clock_gettime: t_os_sys_k_nanosleep: t_os_sys_k_futex: t_os_sys_k_rt_sigaction: t_os_sys_k_kill: t_os_sys_k_pipe2: t_os_sys_k_socket:
 t_os_sys_k_bind: t_os_sys_k_listen: t_os_sys_k_accept4: t_os_sys_k_connect: t_os_sys_k_sendto: t_os_sys_k_recvfrom: t_os_sys_k_shutdown: t_os_sys_k_getsockopt:
 t_os_sys_k_fcntl: t_os_sys_k_poll: t_os_sys_k_sched_getaffinity: t_os_sys_k_sched_setaffinity:
+    endbr64
     movq %rdi, %rax
     movq %rsi, %rdi
     movq %rdx, %rsi
@@ -54,23 +55,31 @@ t_os_sys_k_fcntl: t_os_sys_k_poll: t_os_sys_k_sched_getaffinity: t_os_sys_k_sche
     jmp 6f
     .section .text.t_rt,"ax",@progbits
 t_rt_write:
+    endbr64
     movl $1, %eax
 6: syscall
     ret
 t_rt_trap:
+    endbr64
     ud2
     .section .text.t_os_sys_sig,"ax",@progbits
-t_os_sys_sig_int: movl $0, %eax
+t_os_sys_sig_int: endbr64
+    movl $0, %eax
     jmp 3f
-t_os_sys_sig_term: movl $8, %eax
+t_os_sys_sig_term: endbr64
+    movl $8, %eax
     jmp 3f
-t_os_sys_sig_hup: movl $16, %eax
+t_os_sys_sig_hup: endbr64
+    movl $16, %eax
     jmp 3f
-t_os_sys_sig_usr1: movl $24, %eax
+t_os_sys_sig_usr1: endbr64
+    movl $24, %eax
     jmp 3f
-t_os_sys_sig_usr2: movl $32, %eax
+t_os_sys_sig_usr2: endbr64
+    movl $32, %eax
     jmp 3f
-t_os_sys_sig_alrm: movl $40, %eax
+t_os_sys_sig_alrm: endbr64
+    movl $40, %eax
 3: leaq t_os_sys_sigslot(%rip), %rcx
     movq (%rcx,%rax), %rax
     testq %rax, %rax
@@ -78,20 +87,24 @@ t_os_sys_sig_alrm: movl $40, %eax
     movl $1, (%rax)
 4: ret
 t_os_sys_sigreturn:
+    endbr64
     movl $15, %eax
     syscall
     ud2
     .section .text.t_os_sys_fp,"ax",@progbits
 t_os_sys_fp_get:
+    endbr64
     stmxcsr -4(%rsp)
     movl -4(%rsp), %eax
     ret
 t_os_sys_fp_set:
+    endbr64
     movl %edi, -4(%rsp)
     ldmxcsr -4(%rsp)
     ret
     .section .text.t_host_env,"ax",@progbits
 t_host_env_entry:
+    endbr64
     movq environ@GOTPCREL(%rip), %rax
     testq %rax, %rax
     je 1f
@@ -103,11 +116,13 @@ t_host_env_entry:
 1: ret
     .section .text.t_cycles,"ax",@progbits
 t_cycles_lo:
+    endbr64
     lfence
     rdtsc
     lfence
     ret
 t_cycles_hi:
+    endbr64
     lfence
     rdtsc
     lfence
@@ -138,3 +153,8 @@ t_os_sys_sigslot:
 t_os_sys_sa_restorer:
     .quad 0
     .section .note.GNU-stack,"",@progbits
+    .section .note.gnu.property,"a"
+    .balign 8
+    .long 4, 16, 5
+    .asciz "GNU"
+    .long 0xc0000002, 4, 1, 0

@@ -9,6 +9,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/lanes"
 	"github.com/itsAndrewHolder/Tartarus/internal/osgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/sites"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
@@ -674,6 +675,9 @@ func (m *Manifest) validate(sliceDir string, resolveHostPaths bool) error {
 				return fmt.Errorf("static_checks[%d].when: unknown lane field %q", i, key)
 			}
 		}
+		if err := validateAlternatives(fmt.Sprintf("static_checks[%d].when", i), check.When); err != nil {
+			return err
+		}
 	}
 	if m.SchemaVersion != ManifestSchemaV1 && m.SchemaVersion != ManifestSchemaV2 {
 		return fmt.Errorf("unsupported schema_version %d (expected 1 or 2)", m.SchemaVersion)
@@ -1312,10 +1316,14 @@ func validateDefine(def string, portable bool) error {
 
 // AsmArches are the architectures a `<name>.<arch>.S` source may name (CP 3.4;
 // i386 from CP 7.13a, the i386-gcc lane's asm_arch; sparc64 from CP 7.13e,
-// the 64-bit SPARC lanes'). The DOS lanes cannot
-// assemble GNU `.S`, so they use `<name>.asm` for wasm. A lane links the
-// assembly whose token equals its asm_arch fact (SourceOnLaneFacts).
+// the 64-bit SPARC lanes'). A lane links the assembly whose token equals its
+// asm_arch fact (SourceOnLaneFacts).
 var AsmArches = []string{"x86_64", "i386", "sparc", "sparc64", "aarch64", "riscv64", "thumb"}
+
+// DOSAsmArches are the conventions a `<name>.<arch>.asm` source may name: the
+// DOS lanes assemble with wasm, not GNU as, and the 16-bit large model and the
+// 32-bit flat model pass arguments and return in different ways (CP 9.14).
+var DOSAsmArches = []string{lanes.AsmArchDOS16, lanes.AsmArchDOS32}
 
 // IsAsmSource reports whether a slice source is isolated assembly (`.S` or `.asm`).
 func IsAsmSource(rel string) bool {
@@ -1323,26 +1331,30 @@ func IsAsmSource(rel string) bool {
 }
 
 // AsmArch returns the arch a source is written for: the `<arch>` token of
-// `<name>.<arch>.S`, "dos" for `.asm`, or "" for a C source or a bad name.
+// `<name>.<arch>.S` or `<name>.<arch>.asm`, or "" for a C source or a bad name.
 func AsmArch(rel string) string {
-	base := filepath.Base(rel)
+	base, arches := path.Base(filepath.ToSlash(rel)), AsmArches
 	if strings.HasSuffix(base, ".asm") {
-		return "dos"
-	}
-	if !strings.HasSuffix(base, ".S") {
+		arches = DOSAsmArches
+	} else if !strings.HasSuffix(base, ".S") {
 		return ""
 	}
-	parts := strings.Split(strings.TrimSuffix(base, ".S"), ".")
-	if len(parts) < 2 || parts[0] == "" {
+	parts := strings.Split(strings.TrimSuffix(base, path.Ext(base)), ".")
+	if len(parts) < 2 || parts[0] == "" || !slices.Contains(arches, parts[len(parts)-1]) {
 		return ""
 	}
-	arch := parts[len(parts)-1]
-	for _, a := range AsmArches {
-		if a == arch {
-			return arch
-		}
-	}
-	return ""
+	return parts[len(parts)-1]
+}
+
+// IsDOSArch reports whether an arch token is a convention of DOS.
+func IsDOSArch(arch string) bool { return slices.Contains(DOSAsmArches, arch) }
+
+// AsmStem is an assembly source without its arch and suffix: "k/t" of
+// k/t.x86_64.S. The files of one stem are one implementation, a file for each
+// machine or convention.
+func AsmStem(rel string) string {
+	rel = filepath.ToSlash(rel)
+	return strings.TrimSuffix(strings.TrimSuffix(rel, path.Ext(rel)), "."+AsmArch(rel))
 }
 
 // HasAsmSources reports whether any slice source is isolated assembly.
@@ -1368,15 +1380,37 @@ func (m *Manifest) DOSOnlyTargets() bool {
 	return true
 }
 
+// validateAsmSource checks the name of assembly source s and, for DOS, the
+// files beside it (CP 9.14): L2-dos runs every slice in both conventions, so
+// neither may be missing, and a slice that other machines build too has to
+// bring their file, or DOS would be the only place where the code exists.
 func (m *Manifest) validateAsmSource(s string) error {
-	if strings.HasSuffix(s, ".asm") {
-		if !m.DOSOnlyTargets() {
-			return fmt.Errorf("source %q: a .asm file is allowed only when targets is non-empty and every target is %s or %s", s, lanes.LaneDOS16, lanes.LaneDOS32)
+	dos := strings.HasSuffix(s, ".asm")
+	if AsmArch(s) == "" {
+		if dos {
+			return fmt.Errorf("source %q: a DOS assembly file must be named <name>.%s.asm (large model) or <name>.%s.asm (flat model): they are two calling conventions", s, lanes.AsmArchDOS16, lanes.AsmArchDOS32)
 		}
+		return fmt.Errorf("source %q: an assembly file must be named <name>.<arch>.S with arch one of %s", s, strings.Join(AsmArches, ", "))
+	}
+	if !dos {
 		return nil
 	}
-	if AsmArch(s) == "" {
-		return fmt.Errorf("source %q: an assembly file must be named <name>.<arch>.S with arch one of %s", s, strings.Join(AsmArches, ", "))
+	stem, unix := AsmStem(s), m.DOSOnlyTargets()
+	missing := slices.Clone(DOSAsmArches)
+	for _, o := range m.AllSources() {
+		if !IsAsmSource(o) || AsmStem(o) != stem {
+			continue
+		}
+		unix = unix || strings.HasSuffix(o, ".S")
+		if strings.HasSuffix(o, ".asm") {
+			missing = slices.DeleteFunc(missing, func(a string) bool { return a == AsmArch(o) })
+		}
+	}
+	if len(missing) > 0 {
+		return fmt.Errorf("source %q needs %s.%s.asm beside it: L2-dos runs both DOS conventions", s, path.Base(stem), missing[0])
+	}
+	if !unix {
+		return fmt.Errorf("source %q: there is no %s.<arch>.S beside it, and targets does not say that every target is %s or %s", s, path.Base(stem), lanes.LaneDOS16, lanes.LaneDOS32)
 	}
 	return nil
 }
@@ -1855,6 +1889,9 @@ func (m *Manifest) validateSourceWhenAt(sliceDir string) error {
 				return fmt.Errorf("source_when[%q]: asm_arch %q contradicts the file name, which selects asm_arch %q", src, a, AsmArch(src))
 			}
 		}
+		if err := validateAlternatives(fmt.Sprintf("source_when[%q]", src), when); err != nil {
+			return err
+		}
 		// CP 7.13: for a tree source (a generated OS-call thunk) the
 		// os_decl.<fn> terms are left out of this check: a lane profile
 		// (check --lane-profile) may give any posix lane either value, and
@@ -1884,6 +1921,34 @@ func (m *Manifest) validateSourceWhenAt(sliceDir string) error {
 		}
 		if !selected {
 			return fmt.Errorf("source_when[%q]: no lane matches %v", src, when)
+		}
+	}
+	return nil
+}
+
+// validateAlternatives checks the values of a predicate that name more than
+// one lane value (CP 9.14, "dos16|dos32"): each alternative has to select an
+// executing lane on its own, or it is a name nobody notices is wrong.
+func validateAlternatives(where string, when map[string]string) error {
+	for _, key := range slices.Sorted(maps.Keys(when)) {
+		alts := lanes.Alternatives(when[key])
+		if len(alts) < 2 {
+			continue
+		}
+		seen := map[string]bool{}
+		for _, alt := range alts {
+			switch {
+			case alt == "":
+				return fmt.Errorf("%s: %s %q has an empty alternative", where, key, when[key])
+			case seen[alt]:
+				return fmt.Errorf("%s: %s %q: %s is listed twice", where, key, when[key], alt)
+			}
+			seen[alt] = true
+			one := maps.Clone(when)
+			one[key] = alt
+			if !slices.ContainsFunc(lanes.All(), func(l lanes.Lane) bool { return l.Name != lanes.LaneAnalysis && l.Matches(one) }) {
+				return fmt.Errorf("%s: no lane matches %s %q", where, key, alt)
+			}
 		}
 	}
 	return nil
@@ -1943,6 +2008,13 @@ func (m *Manifest) SourceOnLaneFacts(s string, l lanes.Lane) bool {
 	}
 	when, conditional := m.SourceCondition(s)
 	return !conditional || l.Matches(when)
+}
+
+// LaneCBackend reports whether C source s is the slice's own backend for the
+// machine of lane l: its predicate names asm_arch, and the lane builds it.
+func (m *Manifest) LaneCBackend(s string, l lanes.Lane) bool {
+	when, _ := m.SourceCondition(s)
+	return !IsAsmSource(s) && l.AsmArch != "" && when["asm_arch"] != "" && m.SourceOnLaneFacts(s, l)
 }
 
 // SourceInLaneSet reports whether s belongs to the file set of the lane with

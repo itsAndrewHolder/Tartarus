@@ -1,0 +1,125 @@
+{
+  "schema": 1,
+  "doc": "Calling conventions for the context switch (CP 9.14, assembly ruling A2, Andrew 2026-12-20). A row is a convention, not a CPU: what a called function must keep, where its arguments are, and what its stack must look like. The object format is a table of its own. internal/ctxgen writes core/t_ctx/t_ctx.<arch>.{S,asm} and the probes of testdata/ctx_clobber from this table; do not edit those by hand. Each rule was read in the document its row names. In every convention here the data registers of the floating-point and vector unit are the called function's, and the direction flag of x86 is clear at each call, so a switch neither saves nor changes them.",
+  "slice": "core/t_ctx",
+  "fixture": "testdata/ctx_clobber",
+  "reason": "C89 can neither store the stack pointer nor load another one",
+  "formats": [
+    {
+      "name": "elf",
+      "suffix": ".S",
+      "symbol": "%s",
+      "label": ".L%s",
+      "global": ".globl %s",
+      "function": [".section .text.%s,\"ax\",@progbits"],
+      "end": [".section .note.GNU-stack,\"\",@progbits"]
+    },
+    {
+      "name": "omf",
+      "suffix": ".asm",
+      "symbol": "%s_",
+      "label": "L%s",
+      "global": "public %s"
+    }
+  ],
+  "conventions": [
+    {
+      "name": "System V x86-64",
+      "arch": "x86_64",
+      "format": "elf",
+      "source": "System V ABI, AMD64 supplement 1.0: 3.2.1 registers, 3.2.2 stack frame, 3.2.3 parameters",
+      "pointer_bytes": 8,
+      "args": ["%rdi", "%rsi"],
+      "result": "%eax",
+      "scratch": ["%rax", "%rcx", "%rdx", "%r8"],
+      "saved": ["%rbx", "%rbp", "%r12", "%r13", "%r14", "%r15"],
+      "control": [
+        { "name": "mxcsr", "bytes": 4, "store": "stmxcsr", "load": "ldmxcsr", "keep": 65472, "patterns": [43648, 21824], "why": "the control bits are the caller's, the status bits are not" },
+        { "name": "x87cw", "bytes": 2, "store": "fnstcw", "load": "fldcw", "keep": 3903, "patterns": [1045, 2858], "why": "the control word is the caller's, the status word is not" }
+      ],
+      "untouched": ["%fs", "%gs", "%cs", "%ds", "%es", "%ss"],
+      "stack": { "align": 16, "at_entry": 8, "red_zone": 128 }
+    },
+    {
+      "name": "System V i386",
+      "arch": "i386",
+      "format": "elf",
+      "source": "System V ABI, Intel386 supplement 1.1: 2.2.1 registers, 2.2.2 stack frame, 2.2.3 parameters",
+      "pointer_bytes": 4,
+      "args": ["4(%esp)", "8(%esp)"],
+      "result": "%eax",
+      "scratch": ["%eax", "%ecx", "%edx"],
+      "saved": ["%ebx", "%ebp", "%esi", "%edi"],
+      "control": [
+        { "name": "mxcsr", "bytes": 4, "store": "stmxcsr", "load": "ldmxcsr", "keep": 65472, "patterns": [43648, 21824], "why": "the control bits are the caller's, the status bits are not" },
+        { "name": "x87cw", "bytes": 2, "store": "fnstcw", "load": "fldcw", "keep": 3903, "patterns": [1045, 2858], "why": "the control word is the caller's, the status word is not" }
+      ],
+      "untouched": ["%gs", "%fs", "%cs", "%ds", "%es", "%ss"],
+      "stack": { "align": 16, "at_entry": 12 }
+    },
+    {
+      "name": "Open Watcom, 16-bit large model",
+      "arch": "dos16",
+      "format": "omf",
+      "source": "Open Watcom C/C++ User's Guide, 16-bit: assembly language considerations (register calling convention, large data models); runs of 2026-12-25 for the stack check, SS, ES and DS (a function may change ES, and DS unless a program pegs it with -zdp; the switch keeps DS for both)",
+      "pointer_bytes": 4,
+      "args": ["dx:ax", "cx:bx"],
+      "result": "ax",
+      "scratch": ["ax", "bx", "cx", "dx", "es"],
+      "saved": ["si", "di", "bp", "ds"],
+      "control": [
+        { "name": "x87cw", "bytes": 2, "store": "fnstcw", "load": "db 0d9h, 06eh, 000h ; fldcw word ptr [bp], without the emulator's fixup", "keep": 3903, "patterns": [1045, 2858], "why": "the guide names no rule; kept so that rounding is each context's own, as on every other lane" }
+      ],
+      "untouched": ["ss", "cs"],
+      "stack": { "align": 2, "limit_word": "__STACKLOW", "data_group": "DGROUP" }
+    },
+    {
+      "name": "Open Watcom, 32-bit flat model",
+      "arch": "dos32",
+      "format": "omf",
+      "source": "Open Watcom C/C++ User's Guide, 32-bit: assembly language considerations (register calling convention, -3r); runs of 2026-12-25 for the stack check",
+      "pointer_bytes": 4,
+      "args": ["eax", "edx"],
+      "result": "eax",
+      "scratch": ["eax", "edx"],
+      "saved": ["ebx", "ecx", "esi", "edi", "ebp"],
+      "control": [
+        { "name": "x87cw", "bytes": 2, "store": "fnstcw", "load": "fldcw", "keep": 3903, "patterns": [1045, 2858], "why": "the guide names no rule; kept so that rounding is each context's own, as on every other lane" }
+      ],
+      "untouched": ["cs", "ds", "es", "fs", "gs", "ss"],
+      "stack": { "align": 4, "limit_word": "__STACKLOW" }
+    },
+    {
+      "name": "System V SPARC V8",
+      "arch": "sparc",
+      "format": "elf",
+      "source": "System V ABI, SPARC supplement, 3rd edition: 3-9 to 3-12 registers and stack frame, 3-21 to 3-23 window overflow; SPARC Architecture Manual V8, B.1 (LDFSR)",
+      "pointer_bytes": 4,
+      "args": ["%o0", "%o1"],
+      "result": "%o0",
+      "scratch": ["%g1", "%o0", "%o1", "%o2", "%o3", "%o4", "%o5", "%y"],
+      "saved": ["%i6", "%i7"],
+      "control": [
+        { "name": "fsr", "bytes": 4, "store": "st", "load": "ld", "keep": 3481272320, "patterns": [1249902592, 2231369728], "why": "the ABI gives it to the called function; kept so that rounding is each context's own, as on every other lane; NS is saved with the word, but a machine may not have it, so no probe looks at it" }
+      ],
+      "untouched": ["%g2", "%g3", "%g4", "%g5", "%g6", "%g7", "%psr", "%wim", "%tbr"],
+      "stack": { "align": 8, "frame_min": 96, "window_bytes": 64, "windows": 8, "limit_word": "t_leon3_stack_limit" }
+    },
+    {
+      "name": "System V SPARC V9, 64-bit",
+      "arch": "sparc64",
+      "format": "elf",
+      "source": "SPARC Compliance Definition 2.4.1: 3P-6 to 3P-11 registers and stack frame, FLUSHW",
+      "pointer_bytes": 8,
+      "args": ["%o0", "%o1"],
+      "result": "%o0",
+      "scratch": ["%g1", "%g4", "%g5", "%o0", "%o1", "%o2", "%o3", "%o4", "%o5", "%y", "%ccr"],
+      "saved": ["%i6", "%i7"],
+      "control": [
+        { "name": "fsr", "bytes": 8, "store": "stx", "load": "ldx", "keep": 3481272320, "patterns": [1249902592, 2231369728], "why": "RD, TEM and NS are the caller's, and no exception bit may be cleared; a machine may not have NS, so no probe looks at it" }
+      ],
+      "untouched": ["%g2", "%g3", "%g6", "%g7", "%asi", "%fprs"],
+      "stack": { "align": 16, "bias": 2047, "frame_min": 176, "window_bytes": 128 }
+    }
+  ]
+}

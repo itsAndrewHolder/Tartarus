@@ -152,6 +152,8 @@ Estimate: about 2 checkpoints for the backend, which the macOS row needs in any 
 
 **Legacy BIOS (`lane:bios-x86`).** The DOS lanes start through a BIOS today, but FreeDOS does it, not our code, and `lane:L2-x86-bare32` is loaded by QEMU itself. Tried in QEMU: a 512-byte boot sector of ours loads 6,116 bytes, enters 32-bit mode and calls C; on an emulated 486 with 16 MB, one million random atomic operations equal the C model and the SHA-256 is right. The boot sector is startup code, so the startup generator writes it. Estimate: less than 1 checkpoint after `lane:L2-x86-bare32`. The 64-bit start from a BIOS belongs to OlympOS.
 
+**What `t_ctx` needs on each new machine** is in "The rows of `t_ctx` that come with new machines" below.
+
 **macOS (`asm:macho-variants`).** The x86_64 instructions are the Linux ones; section lines and the leading underscore differ. The arm64 rows of `t_atomic` and `t_ctx` come from the ARM64 lane in m9 ("The ARM64, RISC-V 64 and Thumb-2 lanes" below), where they are tested as Linux files under `qemu-aarch64 -cpu max` in the image. They begin with `bti c` and avoid `x18`. From memory, not checked here: macOS has no `pipe2`, `accept4` or `futex` by those names, and only a hint for binding a thread to a processor. The macOS card checks this against the SDK, and the C-library backend gets a second form for each.
 
 **Does this ever end?** (Andrew's question, 2026-12-23: Plan 9, Haiku and others.) A system differs from the others in four things: how arguments are passed, the file format of assembly, the numbers and calls of the system, and the sizes of the C types. The first three are tables and one backend; the fourth is a generated header. Two systems nobody aimed at were tried the same day:
@@ -195,6 +197,33 @@ The compilers and emulators are in the image. All three are full tier: they neve
 What they do not show: the emulator runs on an x86 processor, which orders memory more strictly than these three do, so a missing barrier can pass here; `lane:litmus` is the check for that.
 
 **Open, for the follow-up grill-me: real Linux kernels for them.** By Andrew's rule (CP 7.13 risk review, Q2) a processor family that ships our own system-call code also gets a row in `L3-kernel`. The cards' lanes are freestanding: they write and exit, and run no `t_os`. Two ways: these lanes alone now, and `t_os` with a kernel row for a processor later, at the latest before `tglibc` uses either; or both here. `t_os` with its kernel row is about 1 checkpoint more for each processor, and ARM64 matters most.
+
+## The rows of `t_ctx` that come with new machines (CP 9.14, 2026-12-25)
+
+The switch is written by `internal/ctxgen` from `arch/abi/conventions.json`. A row is a convention, not a processor, and the object format has a table of its own. A lane that runs freestanding slices brings its row, or `testdata/ctx_hosted` and `core/t_ctx` report `skipped (no <arch> variant)` there. What each row needs beyond a list of registers:
+
+| Machine | What is new in the row | Card |
+| :- | :- | :- |
+| ARM64 | `x19` to `x30`, the low halves of `v8` to `v15`, `FPCR`; every entry begins with `bti c`; `x18` stays free. The return address lies in a register, so the first frame sets `x30`, and the emitter needs that form (SPARC has it) | `lane:L3-aarch64-user` |
+| RISC-V 64 | `s0` to `s11`, `ra`, `fs0` to `fs11`, the rounding mode in `fcsr` | `lane:L3-riscv64-user` |
+| RISC-V 32 without a system | the same with 4 bytes and no floating-point row | `lane:L3-riscv32-bare` |
+| Thumb-2, ARMv6-M, ARMv5 | `r4` to `r11`, `lr`; `d8` to `d15` and `FPSCR` only where the lane has the unit. On ARMv8-M also the stack limit register, which plays the part of the LEON3 limit word | `lane:L3-thumb2-user`, `lane:armv5`, `lane:L3-armv8m` |
+| AVR | 16-bit pointers, a stack pointer in two parts that an interrupt must not see half written | `lane:L3-avr` |
+| ppc64 big-endian | `r2` and a function descriptor for the entry; the ABI wants a back chain | `lane:ppc64be` |
+| C3x, C28x | a stack that grows upwards: the emitter has one direction today | `lane:c3x`, `lane:c28x` |
+| x86 without SSE | the `i386` row reads and writes `MXCSR`, which a 486 does not have: the switch would stop there with an illegal instruction. A second i386 convention without that control word, chosen by the lane | `lane:L2-x86-bare32`, needed by `lane:bios-x86` (its tests run on an emulated 486) |
+| UEFI | the Windows x64 row of CP 12.8 | `lane:uefi-x64` |
+
+**What the switch does not carry, and the way out** (all [new], none has a user today):
+
+| Limit | Way out | Cost |
+| :- | :- | :- |
+| A debugger's backtrace ends where a context began, because the assembly has no unwind tables | the emitter writes the `.cfi` lines from the same saved-register rows, and a test compares a backtrace through a switch with the calls that were made | less than 1 checkpoint |
+| Position-independent SPARC programs: the limit word of the runtime is read by its address, so our SPARC lanes link at a fixed one | the address through the program's table (GOT), a second form of the same line in the emitter | less than 1, with the first lane that needs it |
+| More than eight register windows on SPARC V8 | the count comes from the lane's facts instead of the row (`card:arch-facts`); LEON3 has eight | a line, with `card:arch-facts` |
+| The nonstandard-arithmetic bit of the SPARC FSR is carried, and no test looks at it, because a machine need not have it | one test that asks the machine first (write the bit, read it back) and compares when it is there | a line in `testdata/ctx_clobber` |
+| A shadow stack (x86-64 `SHSTK`, ARM64 `GCS`). Our files do not claim to support it, so the system leaves it off for the whole program | a pair of instructions in the row and a second stack from the caller | about 1, when a target asks for it |
+| The proof does not run two contexts against each other: what another context writes meanwhile is not seen | the user's own proof enters the other side (`t_ctx_enter`), as `testdata/ctx_hosted` does; with Horkos (v0.5.0) a contract on shared memory | none now |
 
 ## RISC-V 32, ARMv8-M and the bug classes that were missing (Andrew, 2026-12-23)
 
@@ -329,14 +358,15 @@ round of reading on 2026-12-25.
 | 9 | No test compares the bytes of `t_host_err`, and none shows that `t_spill_close` overwrites its file | read | one test each |
 | 10 | No test asks whether the OS gives a new thread the stack and the class that it was asked for; the proof ends at the call of the C library | read (`test_t_os.c`) | a task that uses nearly all of the stack it asked for, and one that reads its own policy and priority back |
 | 11 | The `T_TOPO_ERR_ARG` of `t_topo_sort_vec` for a page of the vector that cannot be pinned has no proof and no test, and `t_diff_next_event` is not asked for the end of a list by itself | read | one test with a space whose frames are all pinned, and one assertion |
-| 12 | Four texts of `t_os` say more than its proof shows. A take "clears only a flag it read as set": the proof sets the flag only between two takes, never inside one. "Affinity is proven for the CPUs 0 to 63 and any 32 more": the 32 more are refused or counted, never set or read. Wrong values of an enum or a `t_bool` are tried up to 3, 7 or 15, not every one (`t_os_seek`, `t_os_shutdown`, `t_os_sock_open`, `t_os_sock_nonblock`, the FP mode, the signal, the thread class). "Refuses opens until t_os_init" is asked for one of the opens only | read (`tartarus.json`, `formal_t_os*.c`) | **CP 9.14,** which opens the lock of `t_os` anyway: any 32-bit value, a set inside the take, and the sentences |
-| 13 | The model of the OS says that every call may fail, but `getpid` always gives a number from 1 up | read (`include/tartarus_cbmc_os.c`) | one sentence there, with the next change of the image |
+| 12 | Four texts of `t_os` said more than its proof shows: a take of a signal's flag, the CPUs past 63, wrong values of an enum or a `t_bool`, and the opens of a finished `t_os_t` | closed | **Closed in CP 9.14:** `formal_t_os_flag.c` lets the signal land inside a take (`t_model_signal`), wrong values are any 32-bit value, open, temporary open, socket and pipe are asked after `t_os_fini` (accept has no socket left then), and the sentence about the CPUs says what is shown |
+| 13 | The model of the OS said that every call may fail, but `getpid` always gives a number from 1 up | closed | **Closed in CP 9.14:** the sentence in `include/tartarus_cbmc_os.c` |
 | 14 | Three headers do not say what the code does, and the code is right. `t_map_u32_get` and `t_map_u32_del` name `RANGE`, which `t_map_u32.c` never returns. `t_list_iter_next` and `t_list_wide_iter_next` can answer `STALE` (an iterator kept over a second `init`), which neither header names, and only the wide one says to drop iterators before an `init`. The generated `t_list_min.h`, `t_list_all.h`, `t_pool_min.h` and `t_pool_all.h` say the same as their sources. A refused write in `t_pool` (`put`, `free`, `get_write` with a stale handle) marks the page as changed; only the wide header says so | read (2026-12-25) | the sentences, in `internal/gen` where a header is generated, with one amendment each for `t_map`, `t_list` and `t_pool`, which have none left. The lint rule of row 8 finds the second one; it should also ask the other way round, for a status that is named and never returned |
 | 15 | No test sees these faults: `t_lock` accepts a lock file whose `test_hashes` is empty (no test has an empty one); `t_page` no longer clears its reference marks when a page is evicted (`page_evict`; in the tests with real evictions the same page leaves either way) | read, no mutant was run | one test each; `t_lock` and `t_page` have no amendment left |
 | 16 | The same in `t_threads`: a second join while the first one still runs, a priority or a CPU mask outside its range, a task without a function | read, no mutant was run | three refusals in `test_t_threads.c`; one amendment is left |
 | 17 | `t_spinlock_lock_irq` that takes the lock before it turns interrupts off: no test, proof or fuzz program sees the order | read, no mutant was run | **CP 10.12**, by hand, because its mutator exchanges no statements |
 | 18 | Two calls of `t_threads_init` at the same time share one hand-over slot (`handoff_slot`). A comment in `t_threads.c` and `unverified_boundary` in the manifest say that such calls must not overlap; the header, which a caller reads, does not | read | say it in the header; or give the slot to the new thread as its argument, and the lock beside it (`handoff_lock`) to the pool |
 | 19 | `t_f64_sum` of two values whose sum is too large: the header promises NaN, as binary64 gives it. On the DOS lanes the x87 may keep the partial sum in a wider register, and the result would be infinity | open: needs a run on DOS | that vector in `test_t_rtmath.c` (`t_rtmath` has no amendment left); if it differs, store the partial sum before it is used |
+| 20 | `t_json` checks since CP 9.13j that a resumed parse stays in its mode; `TestObjConstZeroCostE2E` compared it with a version without that check and passed only while the noise was wider than its price (about 0.7 % of a parse of 67 bytes) | closed | **Closed in CP 9.14:** the test gives both sides the same check, and `jp_link_ok` decides link and mode together with fewer comparisons |
 
 **The prover's model**
 
@@ -446,7 +476,7 @@ Decisions: the log's "Later rulings" (B2b, B9 executor; B9 SHARC second change; 
 - [new] **Size:** the m3 milestone may split in two at the plan pack (the C3x first; then SHARC and the C28x). SHARC adds about one milestone of work.
 - *[Kept by Rev 8.3 Q11; the Horkos constant-time property moved after v0.6.0.]* **B15:** a constant-time gate for secret-dependent branches and array indices, on the abstract's secret marker.
 - **B7:** `memory` gains `heap`, for Tiers 1 to 3 and adopted code only.
-- **B8 (TySan):** a recorded skip rule with a fixture, re-tested at each compiler update.
+- **B8 (TySan):** a recorded skip rule with a fixture, re-tested at each compiler update. **Wider than arrays (CP 9.14, 2026-12-25):** a struct inside a static struct is hit too. `s.inner.x = 1` on a static object is reported, the same line on an automatic object and a static struct without an inner one pass (10 lines, clang 20). So a static `t_ctx_coro_t`, which is the usual place for a coroutine, fails `L4-tysan` in a user's slice although nothing is wrong. The fixture has both forms.
 - **B8 (`size_budget`):** the 32-bit DOS binary gets its own reported row. **CP 8.21c (Andrew, 2026-12-17) started the runtime half:** `docs/runtime-size-budget.json` holds each lane's runtime size, exact and shrink-only, measured on the probe `testdata/site_assert_bench/t_rtonly`; the site-assert gate measures slice code apart from it. `size_budget` builds on that file rather than measuring the runtime again.
 - **B8 (`asm_ops`):** a declared expected instruction count per operation and lane; exceeding it fails.
 - **B8 (`t_map`):** the held-pin fast path lands in the proof-cost milestone (m5 after the A3 reorder).
@@ -554,7 +584,7 @@ Collected on 2026-12-10 from `docs/v0.4.0/STATE.md` "Notes for later" (the "Foun
 - [new] **An infrastructure failure does not spend a retry** (CP 7.12a). An out-of-memory kill or a setup fault counts as an attempt today.  (acceptance: a fixture whose only failing diagnostic is `infrastructure` leaves the attempt and repeat counters unchanged)
 - [new] **A killed prover says so** (CP 6.11). An out-of-memory kill in the L5 sandbox reads "VERIFICATION FAILED" with no property.  (acceptance: the report names the signal and says "killed, likely out of memory"; it is `not_checked`, not `refuted`)
 - [new] **Timing gates run in their own step** (CP 6.11). Ratio tests inside `go test ./...` flake when Docker jobs share the machine.  (acceptance: the timing tests run alone in `make` and in CI, and the plain suite no longer contains them)
-- [question] **TySan reports a false alias on a global struct that holds an array** (CP 7.12). Report it to the tool's maintainers, then skip TySan for such objects or document it.
+- [question] **TySan reports a false alias on a global struct that holds an array** (CP 7.12) **or another struct** (CP 9.14). Report it to the tool's maintainers, then skip TySan for such objects or document it.
 - [new] **The lint emits no hint; the registry fills every hint** (CP 7.7), so a hint change is one edit in one place instead of a C++ edit plus an image rebuild.
 - [new] **A CBMC float-model self-test in `tartarus doctor`** (CP 6.10b): the tool's result against hardware on a fixed vector set, since a float proof is only as good as the tool's float model. Reporting the finding upstream needs Andrew's go-ahead.
 - [new] **Lint the export** (CP 6.8): the exported copy is not a slice, so L1 never runs on it.

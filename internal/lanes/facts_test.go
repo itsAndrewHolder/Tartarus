@@ -91,7 +91,7 @@ func TestLaneFacts(t *testing.T) {
 	wantAsm := map[string]string{
 		LaneAnalysis: "", LaneI386: "i386", LaneX8664GCC: "x86_64", LaneX8664Clang: "x86_64",
 		LaneX8664Musl: "x86_64", LaneWinLLP64MinGW: "", LaneWinLLP64ClangCL: "",
-		LaneDOS16: "dos", LaneDOS32: "dos", LaneLeon3Bare: "sparc", LaneSPARCUser: "sparc",
+		LaneDOS16: "dos16", LaneDOS32: "dos32", LaneLeon3Bare: "sparc", LaneSPARCUser: "sparc",
 		LaneSPARCKernel: "sparc", LaneI386Kernel: "i386",
 		LaneSPARC64User: "sparc64", LaneSPARC64Kernel: "sparc64",
 	}
@@ -173,7 +173,7 @@ func TestLaneFacts(t *testing.T) {
 	}
 
 	// Facts: registry lane, parse-only zero lane, and a bare unknown name.
-	if l := Facts(LaneDOS16); l.Name != LaneDOS16 || l.AsmArch != "dos" {
+	if l := Facts(LaneDOS16); l.Name != LaneDOS16 || l.AsmArch != "dos16" {
 		t.Errorf("Facts(dos16) = %+v", l)
 	}
 	if l := Facts(""); l.Name != "" {

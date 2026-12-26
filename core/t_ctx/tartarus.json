@@ -1,0 +1,46 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "t_ctx",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Execution contexts on caller-supplied stacks (t_ctx_make, t_ctx_switch) and stackful coroutines on top of them (t_ctx_coro_init, t_ctx_coro_resume, t_ctx_coro_yield, t_ctx_coro_status): the replacement for setjmp and longjmp.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "t_ctx.h",
+  "sources": [
+    "t_ctx.c",
+    "t_ctx.x86_64.S",
+    "t_ctx.i386.S",
+    "t_ctx.sparc.S",
+    "t_ctx.sparc64.S",
+    "t_ctx.dos16.asm",
+    "t_ctx.dos32.asm"
+  ],
+  "source_when": {
+    "test_t_ctx_threads.c": {
+      "os_backend": "posix"
+    }
+  },
+  "tests": [
+    "test_t_ctx.c",
+    "test_t_ctx_threads.c"
+  ],
+  "benches": [
+    "bench_t_ctx.c"
+  ],
+  "formal_harnesses": [
+    "formal_t_ctx.c"
+  ],
+  "formal_models": [
+    "t_ctx_cbmc.c"
+  ],
+  "cbmc_unwind": 8,
+  "stack_budget": 2048,
+  "unverified_boundary": "The switch and the first frame are assembly (t_ctx.<arch>.S and .asm), written by internal/ctxgen from arch/abi/conventions.json and reviewed under MISRA Dir 4.2. The proofs have a C model of them (t_ctx_cbmc.c): they show what each call answers and which state follows, for a context that stops and comes back. They do not show what another context writes into shared memory meanwhile, they run an entry or a body only when the proof enters it (t_ctx_enter), and they have one coroutine: several that are suspended together are shown by the test. That the assembly keeps every register, control word and stack rule of its convention is shown by runs on each lane, not proved: testdata/ctx_clobber loses each row on purpose, and TestCtxLostRow plants the losses that wreck a stack. The caller owes a stack that stays valid and serves nothing else until the context is abandoned, that holds the entry function's worst case and the signal or interrupt frames of the target, and that the system accepts as a stack (OpenBSD wants it mapped as one, the 16-bit DOS model wants it in DGROUP). A context stays on the thread that first ran it. A switch does not carry the signal mask, the status word of the x87 unit, or a shadow stack; the sticky bits that stand in a control word (MXCSR, FSR) go with it, so a flag that one context raised is not seen in another. It needs SSE on i386, a floating-point unit on SPARC and DOS, at most eight register windows on SPARC V8, and there a program linked at a fixed address, because the runtime's stack limit is read by its address. The bit of the SPARC FSR for nonstandard arithmetic is carried, but no test looks at it, because a machine need not have it. A backtrace ends where a context began: the assembly has no unwind tables. There is no Windows variant yet.",
+  "max_retries": 10,
+  "max_amendments": 3
+}

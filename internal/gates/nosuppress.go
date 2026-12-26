@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/ctxgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/export"
 )
@@ -333,6 +334,9 @@ func runL1NoSuppress(a *account, m *contract.Manifest) verdict {
 			}
 		}
 		for _, h := range privateRuntimeNames(text) {
+			if contract.IsAsmSource(rel) && h.Marker == ctxgen.LimitWord(contract.AsmArch(rel)) {
+				continue // a switch of stacks changes the limit of its own convention
+			}
 			v.diags = append(v.diags, diag.Diagnostic{
 				Gate: "L1-no-suppress", Tool: "tartarus", RuleID: "T-L1-RUNTIME-PRIVATE",
 				Severity: "error", File: filepath.ToSlash(rel), Line: h.Line,

@@ -29,14 +29,13 @@ type replacementGap struct {
 	PlannedSlice string `json:"planned_slice"`
 }
 
-// initialReplacementGaps is the immutable CP 7.27 ceiling for
-// replacement_gaps.json: rows may only be removed, never added.
+// initialReplacementGaps is the ceiling for replacement_gaps.json (CP 7.27):
+// rows may only be removed, never added. setjmp and longjmp left it with
+// core/t_ctx (CP 9.14).
 var initialReplacementGaps = map[string]bool{
-	"atof":    true,
-	"longjmp": true,
-	"popen":   true,
-	"setjmp":  true,
-	"system":  true,
+	"atof":   true,
+	"popen":  true,
+	"system": true,
 }
 
 type sliceManifestInfo struct {
@@ -166,14 +165,6 @@ var preCP820Banned = []string{
 	"atoi", "atol", "atof", "strtok", "rand", "srand",
 	"system", "popen", "tmpnam", "mktemp", "setjmp", "longjmp",
 	"signal", "raise", "<signal.h>",
-}
-
-// headerFacilities names, for a banned header with no replacement row, the
-// facilities whose recorded gaps stand for it. <setjmp.h> is covered by the
-// setjmp/longjmp gaps until CP 9.14 lands core/t_ctx; when those rows go,
-// the header needs its own replacement row.
-var headerFacilities = map[string][]string{
-	"<setjmp.h>": {"setjmp", "longjmp"},
 }
 
 // bannedRuleForKind is the only rule each kind of table row may report.
@@ -306,16 +297,7 @@ func validateLintTableAgainstReplacements(rows []lintBannedRow, repl []Replaceme
 			if gapSet[k] {
 				continue
 			}
-			members, ok := headerFacilities[k]
-			if !ok {
-				return fmt.Errorf("kBannedFacilities %s %s has no replacement and no gap", r.Kind, r.Name)
-			}
-			for _, f := range members {
-				if !gapSet[f] {
-					return fmt.Errorf("kBannedFacilities %s has no replacement row and its facility %s is no longer a gap: add a %s replacement row", k, f, k)
-				}
-			}
-			continue
+			return fmt.Errorf("kBannedFacilities %s %s has no replacement and no gap", r.Kind, r.Name)
 		}
 		g, ok := byName[k]
 		if !ok {
@@ -632,14 +614,6 @@ func validateReplacementTable(repoRoot string, bannedFromLint []string, rows []R
 		key := normalizeBannedName(name)
 		_, hasRepl := rowByBanned[key]
 		_, hasGap := gapByBanned[key]
-		if members, ok := headerFacilities[key]; ok && !hasRepl && !hasGap {
-			hasGap = true
-			for _, f := range members {
-				if _, g := gapByBanned[f]; !g {
-					hasGap = false
-				}
-			}
-		}
 		if !hasRepl && !hasGap {
 			return fmt.Errorf("banned lint name %q has neither a row in internal/diag/replacements.go nor an existing gap in replacement_gaps.json", name)
 		}
@@ -883,14 +857,16 @@ func TestReplacementInvariant(t *testing.T) {
 		if validateLintTableAgainstReplacements(drift, Replacements, gaps) == nil {
 			t.Fatal("a table row naming a different symbol than replacements.go passed")
 		}
-		noSetjmpGap := replacementGapsFile{SchemaVersion: gaps.SchemaVersion}
-		for _, g := range gaps.Gaps {
-			if g.Banned != "setjmp" {
-				noSetjmpGap.Gaps = append(noSetjmpGap.Gaps, g)
+		for _, name := range []string{"setjmp", "longjmp", "setjmp.h"} {
+			bare := append([]lintBannedRow(nil), lintRows...)
+			for i := range bare {
+				if bare[i].Name == name {
+					bare[i].Replacement, bare[i].Header = "", ""
+				}
 			}
-		}
-		if validateLintTableAgainstReplacements(lintRows, Replacements, noSetjmpGap) == nil {
-			t.Fatal("<setjmp.h> passed without a replacement row after the setjmp gap was removed")
+			if validateLintTableAgainstReplacements(bare, Replacements, gaps) == nil {
+				t.Errorf("%s passed with neither a replacement nor a gap", name)
+			}
 		}
 	})
 
@@ -1247,14 +1223,14 @@ func TestReplacementGapsShrinkOnly(t *testing.T) {
 	})
 
 	t.Run("rejects_gap_already_replaced", func(t *testing.T) {
-		withCtx := append(append([]Replacement(nil), Replacements...), Replacement{
-			Banned:            "setjmp",
+		withAtof := append(append([]Replacement(nil), Replacements...), Replacement{
+			Banned:            "atof",
 			RuleID:            "T-L1-BANNED-LIBC",
-			ReplacementSymbol: "t_ctx_make",
-			Slice:             "core/t_ctx",
-			Header:            "core/t_ctx/t_ctx.h",
+			ReplacementSymbol: "t_str_parse_i32",
+			Slice:             "core/t_str",
+			Header:            "core/t_str/t_str.h",
 		})
-		if err := validateReplacementGaps(repoRoot, cur, base, withCtx); err == nil {
+		if err := validateReplacementGaps(repoRoot, cur, base, withAtof); err == nil {
 			t.Fatal("validateReplacementGaps accepted a gap whose replacement already exists in Replacements")
 		}
 	})

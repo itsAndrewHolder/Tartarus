@@ -3,6 +3,8 @@ package gates
 import (
 	"context"
 	"encoding/json"
+	"errors"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -346,6 +348,18 @@ func siteAssertImageInclude(t *testing.T, tree string) string {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(out, f), raw, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// The runner reads a proof harness with the prover's header (CP 9.13m),
+	// which the macro tree is too old to have. No timed code includes it.
+	const prover = "tartarus_cprover.h"
+	if _, err := os.Stat(filepath.Join(out, prover)); errors.Is(err, fs.ErrNotExist) {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "include", prover))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(out, prover), raw, 0o644); err != nil {
 			t.Fatal(err)
 		}
 	}

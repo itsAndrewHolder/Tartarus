@@ -1,0 +1,31 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "ctx_hosted",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Hosted user of core/t_ctx: a generator that walks a table, on the two SPARC user-mode lanes too.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "ctx_hosted.h",
+  "sources": [
+    "ctx_hosted.c"
+  ],
+  "tests": [
+    "test_ctx_hosted.c"
+  ],
+  "formal_harnesses": [
+    "formal_ctx_hosted.c"
+  ],
+  "cbmc_unwind": 14,
+  "stack_budget": 2048,
+  "unverified_boundary": "What core/t_ctx leaves open holds here too. The proof enters the body of the walk itself; that a resume continues it where it yielded, that the cells come in the order of the table, and that ctx_hosted_next then answers T_FALSE is shown by the test, on every lane that runs programs.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../core/t_ctx"
+  ]
+}

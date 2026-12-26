@@ -132,7 +132,7 @@ var cppcheckLegacyInputs = map[string]ruleTranslation{
 	"20.14":   {"T-MISRA-20.14", "#else, #elif or #endif is not in the same file as its #if.", "Open and close each conditional block within one file."},
 	"20.15":   {"T-MISRA-20.15", "#define or #undef applied to a reserved identifier or standard macro name.", "Rename the macro so it cannot collide with reserved or standard library names."},
 	"21.3":    {"T-MISRA-21.3", "Dynamic heap allocation (<stdlib.h> malloc/free) used.", replacementHintForRule("T-L1-NO-MALLOC", "Pass caller-owned bounded buffers (no_alloc) or use static/paged core/ replacements: ", ".")},
-	"21.4":    {"T-MISRA-21.4", "<setjmp.h> / non-local jumps used.", "Use structured error return codes instead of setjmp/longjmp."},
+	"21.4":    {"T-MISRA-21.4", "<setjmp.h> / non-local jumps used.", "Use structured error return codes, or a coroutine of core/t_ctx, instead of setjmp/longjmp."},
 	"21.5":    {"T-MISRA-21.5", "<signal.h> signal handling used.", replacementHintForRule("T-L1-NO-SIGNAL", "Avoid asynchronous signal handlers; use ", " and poll with t_os_flag_take.")},
 	"21.6":    {"T-MISRA-21.6", "Standard I/O (<stdio.h>) stream call inside production slice.", replacementHintForBanned("Keep pure cores I/O-free; in kind: executable slices use ", " (also t_host_write_file, t_host_out, t_host_err).", "<stdio.h>")},
 	"21.7":    {"T-MISRA-21.7", "Unsafe string-to-number conversion (atoi/atol/atof) used.", replacementHintForBanned("Use checked core/t_str parsers: ", " (also t_str_parse_u32, t_str_parse_u64).", "atoi", "atol")},

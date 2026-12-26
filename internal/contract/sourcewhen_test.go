@@ -79,7 +79,7 @@ func TestSourceWhenAsm(t *testing.T) {
 	mk := func(when map[string]map[string]string) *Manifest {
 		return &Manifest{
 			Name:       "demo",
-			Sources:    []string{"demo.c", "fast.x86_64.S", "fast.i386.S", "fast.sparc.S", "fast.aarch64.S", "fast.asm"},
+			Sources:    []string{"demo.c", "fast.x86_64.S", "fast.i386.S", "fast.sparc.S", "fast.aarch64.S", "fast.dos16.asm", "fast.dos32.asm"},
 			SourceWhen: when,
 		}
 	}
@@ -98,7 +98,7 @@ func TestSourceWhenAsm(t *testing.T) {
 		}{
 			{gcc, []string{"demo.c", "fast.x86_64.S"}},
 			{leon, []string{"demo.c", "fast.sparc.S"}},
-			{dos, []string{"demo.c", "fast.asm"}},
+			{dos, []string{"demo.c", "fast.dos32.asm"}},
 			{i386, []string{"demo.c", "fast.i386.S"}},
 			{mingw, []string{"demo.c"}},
 			{lanes.Lane{}, m.Sources}, // parse-only view: every source

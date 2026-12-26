@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "ctx_hosted",
+  "locked_at": "2026-12-25T20:43:35Z",
+  "manifest_hash": "5939ee3d5eb3ce9a59a2f64a5dc160c8f0a8fff0104b81f34b2b53123b4971d6",
+  "header_file": "ctx_hosted.h",
+  "header_hash": "18cab47a74afdd94d2a1d9f7f81177cbcc2af6596e8b4fd80aeb135f9edb5a85",
+  "test_hashes": {
+    "test_ctx_hosted.c": "a1d606981203fd0101776b38fa9c23dc50a48d1a11752b8720f45d7717b9f548"
+  },
+  "formal_hashes": {
+    "formal_ctx_hosted.c": "c468109429a6854d7edb6bfaeb93d86197991c6f7e6b6b1017b9a5d5932d5a3a"
+  },
+  "dep_locks": {
+    "t_ctx": "e79ff711097ef3689cc5aaf729679f7d5cd854a80547716bc2c74e61d61bc3b4"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "2a65839000f170104b15e1e75dd425f152468436a680aed3ef4acc0fdd55a735"
+}

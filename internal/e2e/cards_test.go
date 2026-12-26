@@ -54,6 +54,8 @@ var passingFixtures = []passingFixture{
 	{dir: "c11_threads", cards: "9.13", proofs: &[4]int{4, 0, 2, 2}, duties: []string{"c11_threads_init: input <= 1000U"}},
 	{dir: "cbmc_cxx_ok", cards: "4.6c", claim: "none", says: map[string]string{"L5-cbmc": "VERIFICATION SUCCESSFUL (--cpp11"}},
 	{dir: "concurrency_ok", cards: "9.1"},
+	{dir: "ctx_clobber", cards: "9.14"},
+	{dir: "ctx_hosted", cards: "9.14"},
 	{dir: "dialect_c11", cards: "4.2 4.3", says: map[string]string{"L1-gcc": "std=c11", "L1-clang": "std=c11", "L5-cbmc": "--c11"}, skips: map[string]string{"L2-dos": noDOS}},
 	{dir: "dialect_c17", cards: "4.2 4.3", says: map[string]string{"L1-gcc": "std=c17", "L1-clang": "std=c17"}, skips: map[string]string{"L2-dos": noDOS}},
 	{dir: "dialect_c23", cards: "4.4", claim: "none", skips: map[string]string{"L1-cppcheck-misra": "makes no claim for C23", "L2-dos": noDOS}},

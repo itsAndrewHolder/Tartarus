@@ -12,7 +12,7 @@
     "leon3-bare": {
       "text": 12900,
       "rodata": 280,
-      "data": 0,
+      "data": 4,
       "bss": 64
     },
     "win-llp64-clang-cl": {
@@ -28,19 +28,19 @@
       "bss": 0
     },
     "x86_64-clang": {
-      "text": 1776,
+      "text": 1784,
       "rodata": 72,
       "data": 8,
       "bss": 80
     },
     "x86_64-gcc": {
-      "text": 1699,
+      "text": 1707,
       "rodata": 75,
       "data": 8,
       "bss": 96
     },
     "x86_64-musl": {
-      "text": 1763,
+      "text": 1771,
       "rodata": 75,
       "data": 8,
       "bss": 96

@@ -55,7 +55,7 @@ name = "STACK_OVERFLOW" / "UNALIGNED_ACCESS" / "FP_EXCEPTION"
      / "DATA_ACCESS_FAULT" / "DIV_BY_ZERO" / "TRAP_0x" 8HEXDIG
 ```
 
-Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `leon3TrapRe` in `internal/gates/layer3.go` as `T-L3-SPARC-TRAP` (checked before the assert marker). Every trap other than the window traps reaches it through `crt0.S`'s one fatal path with its SPARC trap type (CP 8.21c); `STACK_OVERFLOW` is the window-overflow handler finding the trapped code's newest frame below `_stack_limit`, with the PC of the overflowing `save`.
+Printed by `t_leon3_report_trap` in `arch/leon3/leon3_runtime.c`; consumed by `leon3TrapRe` in `internal/gates/layer3.go` as `T-L3-SPARC-TRAP` (checked before the assert marker). Every trap other than the window traps reaches it through `crt0.S`'s one fatal path with its SPARC trap type (CP 8.21c); `STACK_OVERFLOW` is the window-overflow handler finding the trapped code's newest frame below the running stack's lowest byte, with the PC of the overflowing `save`. That address is the word `t_leon3_stack_limit`: the main stack's end (`_stack_limit`) at the start, and `core/t_ctx` changes it together with the stack (CP 9.14).
 
 ## T_LEON3_EXIT
 
@@ -130,6 +130,6 @@ Since CP 8.21c the DOS lanes have no assembly (the port kit is `arch/dos/t_rt_po
 | LEON3 timing counter | `arch/leon3/cycles.c` | `TestDoctorE2E` (`doc-sparc-leon3`) | leon3-bare |
 | Register-window overflow and underflow | `_trap_win_ovf`/`_trap_win_unf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3`: 20 nested calls must sum to 210), every LEON3 run | leon3-bare |
 | Fatal traps (`T-L3-SPARC-TRAP`): unaligned access, and every other trap type through the same path | trap table and `_fatal_trap` in `crt0.S`, report in `t_leon3_report_trap` | `TestNegativeFixturesE2E` (`18_sparc_unaligned`, `62_leon3_trap_located`), `TestDoctorE2E` | leon3-bare |
-| `STACK_OVERFLOW` (newest frame below `_stack_limit`) | `_trap_win_ovf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3` stack probe) | leon3-bare |
+| `STACK_OVERFLOW` (newest frame below `t_leon3_stack_limit`) | `_trap_win_ovf` in `crt0.S` | `TestDoctorE2E` (`doc-sparc-leon3` stack probe); `testdata/negative/164_ctx_stack_too_small` (a coroutine's stack) | leon3-bare |
 | No trap handler before static storage is set up; C with traps off stays within the register windows | ET clear at entry, `t_leon3_enable_traps` after `.bss`; DOS installs its one vector from the runtime's `main` | `TestPortKit/trap_order` | leon3-bare, dos16 |
 | Exit markers `T_LEON3_EXIT` and `T_DOS_EXIT` | `t_leon3_finish`, `t_dos_finish` | `TestPositiveExamplesE2E`, `TestDoctorE2E`, `TestExitToken`, `TestNegativeFixturesE2E` (`136_forged_exit_marker`, `137_built_exit_marker`) | leon3-bare |

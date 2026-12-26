@@ -328,6 +328,8 @@ var plantedSites = map[string][]planted{
 		{"L1-no-suppress", "T-L1-SUPPRESSION", "mute.c", 6, `__pragma`}},
 	"161_silent_harness":        {{"L5-cbmc", "T-L5-EMPTY-PROOF", "formal_low.c", 6, `^This proof checks nothing of the slice`}},
 	"162_harness_ends_with_one": {{"L5-cbmc", "T-L5-EMPTY-PROOF", "formal_idle.c", 6, `^No input brings this proof to the end of its main with the result 0,`}},
+	"163_asm_landing_mark":      {{"L4-asm-check", "T-L4-ASM-LANDING", "step.x86_64.S", 8, `^global function step_down begins with lea, not with endbr64`}},
+	"164_ctx_stack_too_small":   {{"L3-sparc-leon3", "T-L3-SPARC-TRAP", "", 0, `^STACK_OVERFLOW at pc=0x[0-9a-f]+ in t_ctx_`}},
 	"148_sanitizer_hook":        {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
 	"134_cxx_bare_runtime":      {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
 }

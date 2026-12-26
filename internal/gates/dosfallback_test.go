@@ -59,11 +59,22 @@ func TestDOSIrqRuntimeAndCBackendDetection(t *testing.T) {
 	m := &contract.Manifest{
 		Sources: []string{"t_atomic.c", "t_atomic_dos.c", "t_atomic.x86_64.S"},
 		SourceWhen: map[string]map[string]string{
-			"t_atomic_dos.c": {"asm_arch": "dos"},
+			"t_atomic_dos.c": {"asm_arch": "dos16|dos32"},
 		},
 	}
 	if !hasLaneCBackend(m, lanes.LaneDOS16) {
-		t.Fatal("expected hasLaneCBackend=true for asm_arch=dos C source")
+		t.Fatal("expected hasLaneCBackend=true for a C source of both DOS conventions")
+	}
+	// CP 9.14: L2-dos runs both conventions, so a backend for one leaves the
+	// slice without a DOS variant, whichever it is.
+	for one, other := range map[string]string{lanes.LaneDOS16: lanes.LaneDOS32, lanes.LaneDOS32: lanes.LaneDOS16} {
+		half := &contract.Manifest{SchemaVersion: 2, Sources: m.Sources, SourceWhen: map[string]map[string]string{"t_atomic_dos.c": {"asm_arch": one}}}
+		if !hasLaneCBackend(half, one) || hasLaneCBackend(half, other) {
+			t.Errorf("a C backend for %s alone: %v on %s, %v on %s", one, hasLaneCBackend(half, one), one, hasLaneCBackend(half, other), other)
+		}
+		if plan := dosPlan(dir, half); plan.none != "skipped (no dos variant)" || len(plan.unmet) == 0 {
+			t.Errorf("a C backend for %s alone: plan %+v", one, plan)
+		}
 	}
 	if hasLaneCBackend(m, lanes.LaneX8664GCC) {
 		t.Fatal("expected hasLaneCBackend=false on x86_64 when only dos C backend exists")

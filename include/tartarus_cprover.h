@@ -86,6 +86,13 @@ void t_model_threads(unsigned int create_refused, unsigned int join_refused);
  * one without this call or t_model_threads proves nothing. */
 void t_model_run_threads(void);
 
+/* One signal whose handler body stores 1 into *flag, beside the program from
+ * here on: the prover tries it before, between and after every read and write
+ * that follows, with all of them in one order. t_model_signal_came keeps the
+ * paths on which it has run. One call for each program. */
+void t_model_signal(volatile unsigned int *flag);
+void t_model_signal_came(void);
+
 /* 1 when the path of the last open that met t_model_file is path, else 0. */
 int t_model_opened(const char *path);
 

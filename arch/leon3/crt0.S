@@ -72,8 +72,7 @@ _start:
     nop
 
     /* 8 windows, window 1 invalid; trap base */
-    mov 2, %g1
-    wr  %g1, %wim
+    wr  %g0, 2, %wim
     nop
     nop
     nop
@@ -120,7 +119,9 @@ t_leon3_enable_traps:
  * slot runs only when the branch is taken). Checking the newest frame, not
  * the window being spilled, catches a deep recursion within one frame. */
 _trap_win_ovf:
-    set _stack_limit, %l5
+    /* the running stack's end: core/t_ctx changes it with the stack (CP 9.14) */
+    sethi %hi(t_leon3_stack_limit), %l5
+    ld  [%l5 + %lo(t_leon3_stack_limit)], %l5
     cmp %fp, %l5
     blu,a _fatal_trap
     mov 0, %g2
@@ -194,8 +195,7 @@ _fatal_trap:
     nop
     nop
     nop
-    mov 2, %g1
-    wr  %g1, %wim
+    wr  %g0, 2, %wim
     nop
     nop
     nop

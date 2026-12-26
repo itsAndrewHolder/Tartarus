@@ -12484,8 +12484,8 @@ static const BannedFacility kBannedFacilities[] = {
     {"popen", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "", "", "Process spawning stays in adopted or quarantined code.", false},
     {"tmpnam", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.6", "t_os_temp_open", "core/t_os/t_os.h", "", false},
     {"mktemp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "", "t_os_temp_open", "core/t_os/t_os.h", "", false},
-    {"setjmp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
-    {"longjmp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    {"setjmp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.4", "t_ctx_make", "core/t_ctx/t_ctx.h", "Return a status code up the call chain; where a whole stack has to be left, run the work in a coroutine and yield (t_ctx_coro_resume, t_ctx_coro_yield).", false},
+    {"longjmp", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.4", "t_ctx_coro_yield", "core/t_ctx/t_ctx.h", "Return a status code up the call chain; where a whole stack has to be left, run the work in a coroutine and yield (t_ctx_coro_resume, t_ctx_coro_yield).", false},
     // Rule 21.9: <stdlib.h> sorting and searching
     {"qsort", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.9", "t_sort_records", "core/t_sort/t_sort.h", "", false},
     {"bsearch", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.9", "t_sort_search", "core/t_sort/t_sort.h", "", false},
@@ -12510,7 +12510,7 @@ static const BannedFacility kBannedFacilities[] = {
     {"strerror", BannedFacility::FUNCTION, "T-L1-BANNED-LIBC", "21.19", "mech-explicit-state", "testdata/mechanism_ok/status_text", "Turn the status into text in a buffer the caller passes.", true},
     // Headers (T-L1-BANNED-HEADER)
     {"stdarg.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
-    {"setjmp.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    {"setjmp.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.4", "t_ctx_make", "core/t_ctx/t_ctx.h", "Return a status code up the call chain; where a whole stack has to be left, run the work in a coroutine and yield (t_ctx_coro_resume, t_ctx_coro_yield).", false},
     {"signal.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.5", "t_os_signal_watch", "core/t_os/t_os.h", "Watch the signal and poll the flag with t_os_flag_take.", false},
     {"time.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.10", "t_os_clock_mono", "core/t_os/t_os.h", "Read t_os clocks (t_os_clock_real for wall time).", false},
     {"stdio.h", BannedFacility::HEADER, "T-L1-BANNED-HEADER", "21.6", "t_host_read_file", "core/t_host/t_host.h", "Tier 0 has no stdio streams: read and write through core/t_host (t_host_read_file, t_host_out) or core/t_os handles.", true},
@@ -12519,7 +12519,7 @@ static const BannedFacility kBannedFacilities[] = {
     {"va_arg", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
     {"va_copy", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
     {"va_end", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "17.1", "t_sb_append_str", "core/t_sb/t_sb.h", "Use fixed-arity functions, or build text with t_sb appends.", false},
-    {"setjmp", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "21.4", "", "", "Return a status code up the call chain instead of a non-local jump.", false},
+    {"setjmp", BannedFacility::MACRO, "T-L1-BANNED-LIBC", "21.4", "t_ctx_make", "core/t_ctx/t_ctx.h", "Return a status code up the call chain; where a whole stack has to be left, run the work in a coroutine and yield (t_ctx_coro_resume, t_ctx_coro_yield).", false},
     // Rule 21.14 and Tier 0 string comparison: calls on character data
     {"memcmp", BannedFacility::CHAR_DATA, "T-L1-BANNED-LIBC", "21.14", "t_str_eq", "core/t_str/t_str.h", "Compare string views.", false},
     {"strcmp", BannedFacility::CHAR_DATA, "T-L1-BANNED-LIBC", "", "t_str_cmp", "core/t_str/t_str.h", "Compare string views.", true},

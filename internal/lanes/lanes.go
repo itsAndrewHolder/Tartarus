@@ -147,8 +147,9 @@ type Lane struct {
 	ToolchainSource string `json:"toolchain_source"`
 	Arch            string `json:"arch"`
 	// AsmArch is the arch token of the isolated assembly the lane assembles
-	// (CP 7.13a): a slice's `<name>.<asm_arch>.S` (or, for "dos", its .asm)
-	// is linked on the lane, every other arch's assembly is not. Empty for a
+	// (CP 7.13a): a slice's `<name>.<asm_arch>.S` (on the DOS lanes `.asm`)
+	// is linked on the lane, every other arch's assembly is not. The DOS lanes
+	// are two conventions and so two tokens (CP 9.14). Empty for a
 	// lane that assembles no slice source (analysis, the Windows lanes).
 	AsmArch      string   `json:"asm_arch"`
 	Toolchain    string   `json:"toolchain"`
@@ -413,12 +414,23 @@ func (l Lane) Field(key string) (string, bool) {
 	return l.Fact(key)
 }
 
+// AsmArchDOS16 and AsmArchDOS32 are the two conventions of DOS assembly: the
+// 16-bit large model (far code and data) and the 32-bit flat model.
+const (
+	AsmArchDOS16 = "dos16"
+	AsmArchDOS32 = "dos32"
+)
+
+// Alternatives are the values a predicate's value names: "dos16|dos32" is two.
+func Alternatives(want string) []string { return strings.Split(want, "|") }
+
 // Matches reports whether the lane satisfies every key of a manifest lane
-// predicate (static_checks "when", source_when); an unknown key never matches.
+// predicate (static_checks "when", source_when), a key with alternatives by
+// one of them; an unknown key never matches.
 func (l Lane) Matches(when map[string]string) bool {
 	for key, want := range when {
 		got, ok := l.Fact(key)
-		if !ok || got != want {
+		if !ok || !slices.Contains(Alternatives(want), got) {
 			return false
 		}
 	}
@@ -619,7 +631,7 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "i8086",
-		AsmArch:         "dos",
+		AsmArch:         AsmArchDOS16,
 		Toolchain:       "wcc",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,
@@ -634,7 +646,7 @@ var registry = []Lane{
 		AlignFaults:     AlignFaultsLenient,
 		ToolchainSource: SourcePinned,
 		Arch:            "i386",
-		AsmArch:         "dos",
+		AsmArch:         AsmArchDOS32,
 		Toolchain:       "wcc386",
 		Emulator:        "qemu-system-i386",
 		SyncBackend:     SyncSingle,

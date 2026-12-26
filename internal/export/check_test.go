@@ -279,7 +279,8 @@ func TestExportAsmLane(t *testing.T) {
 		{"x86_64-gcc", []carriedFile{asm("x.x86_64.S"), asm("x.sparc.S")}, texts, []string{"asm/x.x86_64.S", "asm/x.sparc.S", "x_asm.S"}},
 		{"i386-gcc", []carriedFile{asm("x.x86_64.S")}, texts, nil},
 		{"win-llp64-mingw", []carriedFile{asm("x.x86_64.S")}, texts, nil},
-		{"dos16", []carriedFile{asm("x.dos.asm")}, texts, []string{"x.dos.asm"}},
+		{"dos16", []carriedFile{asm("x.dos16.asm")}, texts, []string{"x.dos16.asm"}},
+		{"dos16", []carriedFile{asm("x.dos32.asm")}, texts, nil}, // the other convention
 		{"i386-gcc", []carriedFile{asm("x.x86_64.S")}, []string{"int x_twice(int a);\n"}, []string{}},
 	} {
 		got := []string{}

@@ -21,7 +21,8 @@
  *     proof then says which status, handle, address or count that answer has
  *     to give;
  *   - nonblock reads and sets the descriptor's status flags in the model OS;
- *   - with every handle in use, no call that opens one reaches the kernel.
+ *   - with every handle in use, and with a finished os, no call that opens one
+ *     reaches the kernel.
  * Not shown: that the bytes of a path to open and of an address on its way out
  * arrive at the OS unchanged (prove_addr in formal_t_os.c proves the packing),
  * and the call numbers, which are a generated table outside the proof; that read,
@@ -234,20 +235,25 @@ static t_os_status_t status_for(t_isys r)
 }
 
 /* Write v into the object at obj (size bytes) in the lane's byte order: no
- * cast may give an enum or a t_bool a value that it does not name. */
-static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
+ * cast may give an enum or a t_bool a value that it does not name. The result
+ * is the value that the object then holds. */
+static t_u32 raw_store(t_u8 *obj, t_u32 size, t_u32 v)
 {
     const t_u32 probe = 1U;
     const t_u8 *first = (const t_u8 *)&probe;
     const t_bool little = (first[0] == 1U) ? T_TRUE : T_FALSE;
+    t_u32 held = 0U;
     t_u32 k;
 
     t_assert(((size > 0U) && (size <= 4U)) ? T_TRUE : T_FALSE);
     for (k = 0U; k < size; ++k) {
         const t_u32 at = (little == T_TRUE) ? k : ((size - 1U) - k);
+        const t_u32 byte = (v >> (8U * k)) & 0xFFU;
 
-        obj[at] = (t_u8)((v >> (8U * k)) & 0xFFU);
+        obj[at] = (t_u8)byte;
+        held = held | (byte << (8U * k));
     }
+    return held;
 }
 
 /* Any 32-bit offset, negative ones included. */
@@ -281,7 +287,7 @@ static t_os_fd_t never_opened(void)
 static void seek_open_file(const t_os_t *s, t_os_fd_t fd)
 {
     const t_i32 off = any_offset();
-    const t_u32 raw = t_nondet_u32() & 3U;
+    t_u32 raw;
     t_os_whence_t whence = T_OS_SEEK_SET;
     t_u32 pos = 77U;
     t_u32 low = 0U;
@@ -292,7 +298,7 @@ static void seek_open_file(const t_os_t *s, t_os_fd_t fd)
 
     t_assert((t_os_seek(NULL, fd, off, whence, &pos) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((t_os_seek(s, fd, off, whence, NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
-    raw_store((t_u8 *)&whence, (t_u32)sizeof(whence), raw);
+    raw = raw_store((t_u8 *)&whence, (t_u32)sizeof(whence), t_nondet_u32());
     st = t_os_seek(s, fd, off, whence, &pos);
     answer = t_model_seek(&origin, &asked_off, &low);
     if (raw > (t_u32)T_OS_SEEK_END) {
@@ -524,17 +530,22 @@ static t_os_status_t open_socket(t_os_t *s, t_os_family_t family, t_os_fd_t *fd)
     const t_bool tcp = t_nondet_bool();
     t_os_family_t no_family = T_OS_INET4;
     t_os_socktype_t no_type = T_OS_TCP;
+    t_u32 raw;
     t_os_status_t st;
 
     *fd = 7U;
     g_kernel.calls = 0U;
     g_kernel.answer = any_answer();
-    raw_store((t_u8 *)&no_family, (t_u32)sizeof(no_family), 5U);
-    raw_store((t_u8 *)&no_type, (t_u32)sizeof(no_type), (t_nondet_bool() == T_TRUE) ? 0U : 3U);
     t_assert((t_os_sock_open(NULL, family, T_OS_TCP, fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((t_os_sock_open(s, family, T_OS_TCP, NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
-    t_assert((t_os_sock_open(s, no_family, T_OS_TCP, fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
-    t_assert((t_os_sock_open(s, family, no_type, fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    raw = raw_store((t_u8 *)&no_family, (t_u32)sizeof(no_family), t_nondet_u32());
+    if ((raw != (t_u32)T_OS_INET4) && (raw != (t_u32)T_OS_INET6)) {
+        t_assert((t_os_sock_open(s, no_family, T_OS_TCP, fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    }
+    raw = raw_store((t_u8 *)&no_type, (t_u32)sizeof(no_type), t_nondet_u32());
+    if ((raw != (t_u32)T_OS_TCP) && (raw != (t_u32)T_OS_UDP)) {
+        t_assert((t_os_sock_open(s, family, no_type, fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    }
     t_assert((g_kernel.calls == 0U) ? T_TRUE : T_FALSE);
     st = t_os_sock_open(s, family, (tcp == T_TRUE) ? T_OS_TCP : T_OS_UDP, fd);
     if (t_os_backend() == T_OS_BACKEND_POSIX) {
@@ -562,6 +573,7 @@ static void connect_and_listen(const t_os_t *s, t_os_fd_t fd, t_u32 bfd, const t
 {
     const t_u32 backlog = t_nondet_u32();
     t_os_addr_t odd = *addr;
+    t_u32 raw;
     t_os_status_t st;
 
     g_kernel.calls = 0U;
@@ -569,8 +581,10 @@ static void connect_and_listen(const t_os_t *s, t_os_fd_t fd, t_u32 bfd, const t
     st = t_os_sock_connect(s, fd, addr);
     t_assert((st == status_for(g_kernel.answer)) ? T_TRUE : T_FALSE);
     t_assert(asked(1U, (t_u32)CALL_CONNECT, bfd, addr_size(addr)));
-    raw_store((t_u8 *)&odd.family, (t_u32)sizeof(odd.family), 5U);
-    t_assert((t_os_sock_connect(s, fd, &odd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    raw = raw_store((t_u8 *)&odd.family, (t_u32)sizeof(odd.family), t_nondet_u32());
+    if ((raw != (t_u32)T_OS_INET4) && (raw != (t_u32)T_OS_INET6)) {
+        t_assert((t_os_sock_connect(s, fd, &odd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    }
     t_assert((t_os_sock_connect(s, fd, NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
     t_assert((g_kernel.calls == 1U) ? T_TRUE : T_FALSE);
 
@@ -587,7 +601,7 @@ static void connect_and_listen(const t_os_t *s, t_os_fd_t fd, t_u32 bfd, const t
 /* bind and shutdown on the open socket fd: as connect. */
 static void bind_and_shutdown(const t_os_t *s, t_os_fd_t fd, t_u32 bfd, const t_os_addr_t *addr)
 {
-    const t_u32 raw = t_nondet_u32() & 3U;
+    t_u32 raw;
     t_os_shut_t how = T_OS_SHUT_RD;
     t_os_status_t st;
 
@@ -599,7 +613,7 @@ static void bind_and_shutdown(const t_os_t *s, t_os_fd_t fd, t_u32 bfd, const t_
     t_assert((t_os_sock_bind(s, fd, NULL) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
 
     any_kernel();
-    raw_store((t_u8 *)&how, (t_u32)sizeof(how), raw);
+    raw = raw_store((t_u8 *)&how, (t_u32)sizeof(how), t_nondet_u32());
     st = t_os_sock_shutdown(s, fd, how);
     if (raw > (t_u32)T_OS_SHUT_RDWR) {
         t_assert(((st == T_OS_ERR_ARG) && (g_kernel.calls == 1U)) ? T_TRUE : T_FALSE);
@@ -766,11 +780,11 @@ static void read_error(const t_os_t *s, t_os_fd_t fd, t_u32 bfd)
  * means that the descriptor's flag is as asked, both ways. */
 static void switch_nonblock(const t_os_t *s, t_os_fd_t fd, t_u32 bfd)
 {
-    const t_u32 raw = t_nondet_u32() & 3U;
+    t_u32 raw;
     t_bool on = T_FALSE;
     t_os_status_t st;
 
-    raw_store((t_u8 *)&on, (t_u32)sizeof(on), raw);
+    raw = raw_store((t_u8 *)&on, (t_u32)sizeof(on), t_nondet_u32());
     st = t_os_sock_nonblock(s, fd, on);
     if (raw > 1U) {
         t_assert((st == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
@@ -868,9 +882,47 @@ static void prove_full(void)
     t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
 }
 
+/* A finished os: open, temp_open, sock_open and pipe are refused as such on every
+ * backend. accept finds no socket, because t_os_fini closed them all. Nothing
+ * reaches the OS and no output changes; a second t_os_init makes the os usable
+ * again. */
+static void prove_finished(void)
+{
+    t_u8 name[1] = { 97U };
+    t_os_t s;
+    t_bytes_t path;
+    t_os_fd_t fd = 7U;
+    t_os_fd_t wr = 7U;
+    t_os_status_t st;
+
+    path.ptr = name;
+    path.len = 1U;
+    t_assert((t_os_init(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+    t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+    g_kernel.calls = 0U;
+    t_assert((t_os_open(&s, path, (t_u32)T_OS_FLAG_READ, &fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_temp_open(&s, &fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_sock_open(&s, T_OS_INET4, T_OS_TCP, &fd) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_pipe(&s, &fd, &wr) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    t_assert((t_os_sock_accept(&s, never_opened(), &fd, NULL) == T_OS_ERR_BADF) ? T_TRUE
+                                                                                : T_FALSE);
+    t_assert(((fd == 7U) && (wr == 7U) && (g_kernel.calls == 0U)) ? T_TRUE : T_FALSE);
+    if (t_os_backend() == T_OS_BACKEND_POSIX) {
+        t_assert((t_model_last_open() == -1) ? T_TRUE : T_FALSE);
+    }
+    t_assert((t_os_init(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+    st = t_os_temp_open(&s, &fd);
+    t_assert((st != T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
+    if (st == T_OS_OK) {
+        (void)t_os_close(&s, fd);
+    }
+    t_assert((t_os_fini(&s) == T_OS_OK) ? T_TRUE : T_FALSE);
+}
+
 int main(void)
 {
     prove_full();
+    prove_finished();
     prove_seek();
     prove_unlink();
     prove_pipe();

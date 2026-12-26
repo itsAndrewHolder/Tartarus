@@ -22,7 +22,7 @@
   ],
   "source_when": {
     "t_atomic_dos.c": {
-      "asm_arch": "dos"
+      "asm_arch": "dos16|dos32"
     },
     "test_t_atomic_tsan.c": {
       "os_backend": "posix"

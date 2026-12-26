@@ -14,11 +14,12 @@ import (
 	"time"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
+	"github.com/itsAndrewHolder/Tartarus/internal/ctxgen"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 )
 
 // CP 3.4 (Q39, D10): isolated, documented assembly is how Tier 0 meets MISRA
-// Dir 4.2 and Dir 4.3. Assembly lives only in `<name>.<arch>.S` (or `.asm` for
+// Dir 4.2 and Dir 4.3. Assembly lives only in `<name>.<arch>.S` (`.asm` for
 // the DOS lanes), is documented by an @tartarus-asm annotation in its first
 // comment block, and exports only symbols the slice header declares. Inline
 // assembly in Tier 0 C is never allowed.
@@ -37,7 +38,10 @@ var asmAnnotRe = regexp.MustCompile(`@tartarus-asm\s+arch=(\S+)\s+reason=(.+?)\s
 // asmGlobalRe matches a GNU `.globl`/`.global` or a MASM/wasm `PUBLIC` symbol.
 var asmGlobalRe = regexp.MustCompile(`(?i)^\s*(?:\.globl|\.global|public)\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)`)
 
-// globalNames splits the symbol list of one asmGlobalRe match.
+// asmWeakRe matches a GNU `.weak` or `.weakref` symbol.
+var asmWeakRe = regexp.MustCompile(`^\s*\.weak(?:ref)?\s+([A-Za-z_][A-Za-z0-9_]*(?:\s*,\s*[A-Za-z_][A-Za-z0-9_]*)*)`)
+
+// globalNames splits the symbol list of one match.
 func globalNames(list string) []string {
 	var out []string
 	for _, s := range strings.Split(list, ",") {
@@ -254,12 +258,24 @@ func checkAsmFile(src, rel string, header map[string]bool) []diag.Diagnostic {
 				}
 			}
 		}
+		// CP 9.14: a weak definition was not looked at. It may stand in for the
+		// stack limit of its own convention, which the lane's runtime has, and
+		// never for a function of the slice. A weak name without a label here is
+		// only a reference.
+		if w := asmWeakRe.FindStringSubmatch(l); w != nil {
+			for _, s := range globalNames(w[1]) {
+				if definesLabel(src, s) && s != ctxgen.LimitWord(arch) {
+					ds = append(ds, mk("T-L1-ASM-UNDECLARED", i+1,
+						fmt.Sprintf("weak symbol %s is not the stack limit of this file's convention (arch/abi/conventions.json); define a function with .globl and declare it in the slice header", s)))
+				}
+			}
+		}
 	}
 	// norm maps an assembly symbol to its C name. Watcom decorates C names
 	// with a leading or trailing underscore; a name that is already declared
 	// as written is kept.
 	norm := func(s string) string {
-		if arch != "dos" || header[s] {
+		if !contract.IsDOSArch(arch) || header[s] {
 			return s
 		}
 		return strings.TrimSuffix(strings.TrimPrefix(s, "_"), "_")
@@ -296,6 +312,11 @@ func checkAsmFile(src, rel string, header map[string]bool) []diag.Diagnostic {
 	return ds
 }
 
+// definesLabel says that the assembly text defines the symbol.
+func definesLabel(src, symbol string) bool {
+	return regexp.MustCompile(`(?m)^\s*` + regexp.QuoteMeta(symbol) + `:`).MatchString(src)
+}
+
 // asmSymbols returns the global symbols defined by the slice's and its
 // dependencies' assembly files, normalised to their C names and sorted.
 func asmSymbols(sliceDir string, m *contract.Manifest) []string {
@@ -309,7 +330,7 @@ func asmSymbols(sliceDir string, m *contract.Manifest) []string {
 			if err != nil {
 				continue
 			}
-			dos := contract.AsmArch(s) == "dos"
+			dos := contract.IsDOSArch(contract.AsmArch(s))
 			for _, l := range strings.Split(string(raw), "\n") {
 				if g := asmGlobalRe.FindStringSubmatch(l); g != nil {
 					for _, name := range globalNames(g[1]) {

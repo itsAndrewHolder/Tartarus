@@ -2,11 +2,11 @@
   "schema": 1,
   "directives": {
     "4.2": {
-      "reviewer": "Claude (CP 9.13m)",
+      "reviewer": "Claude Code (CP 9.14)",
       "date": "2026-12-25",
-      "evidence": "Reviewed t_os after CP 9.13m. The slice still holds no inline assembly and no assembly file, and arch/linux and every C source of the slice are unchanged since CP 9.13j. New are five proof harnesses and the rewritten ones: some define a typed system-call binding themselves, in the harness alone, so that the proof writes what the kernel writes.",
+      "evidence": "CP 9.14: the slice still holds no inline assembly and no assembly file, and every C source of it is unchanged since CP 9.13m. The x86_64 system-call file outside the slice (arch/linux/t_os_sys.x86_64.S, written by internal/osgen) has endbr64 as the first instruction of each of its functions and the property note at its end, and is otherwise the same. New in the slice is one proof harness, formal_t_os_flag.c, and three others try any 32-bit value where they tried a few.",
       "covers": {
-        "manifest_hash": "7f442b1dc32bf73cb232ec7a1ae6db9cf1d1b722462ab9863c0343be0e89854c",
+        "manifest_hash": "419d3507dd1364cfdfa187672478491f5b19a7bea27b4907a963da69ce604529",
         "source_hashes": {
           "t_os.c": "3f0fc5f9adcf6c0ee193699ac4349628b875f70ffbf040b541dbf3f34ec9bc45",
           "t_os.h": "6d58fcf56e35fd5344a82ff621ed0ed266aa50d22f486bf5a6f2bcac6a1ab759",

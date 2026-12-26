@@ -58,7 +58,7 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | Gate defects left from v0.4.0 | The remaining rows of "Candidate scope" items 1 to 4 are closed, each with a regression fixture | SCOPE 1-4 |
 | Retries and timeouts | An infrastructure failure spends no retry, and no gate or test subprocess runs without a bound | LATER, EARLY |
 | Gaps in what is checked | Exported code is linted; C++ `new` and `delete` follow the memory policy; the analyzer knows `t_assert_fail` does not return; a sanitizer finding names our file, not the compiler's | LATER, SPLIT, LAST |
-| Checks on the tools | TySan's false alias has a recorded skip and fixture; `tartarus doctor` tests CBMC's float model against hardware | LATER, NEW |
+| Checks on the tools | TySan's false alias (a static struct that holds an array or another struct) has a recorded skip and fixture; `tartarus doctor` tests CBMC's float model against hardware | LATER, NEW |
 | Process cost, first measurement | The cost of closing a card is recorded, to compare at m14 | GUARD 4 |
 
 ## m1: early answers
@@ -176,11 +176,12 @@ The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for qu
 
 | Item | Done when | Detail |
 | :- | :- | :- |
-| 32-bit bare x86 (`lane:L2-x86-bare32`) | Runs under stock QEMU with generated startup | NEW |
+| 32-bit bare x86 (`lane:L2-x86-bare32`) | Runs under stock QEMU with generated startup; `t_ctx` has a row without `MXCSR`, for a processor without SSE | NEW, CTX |
 | AVR (`lane:L3-avr`) | Runs with 16-bit pointers and a 32-bit `double` | NEW, MCU |
 | ppc64 big-endian (`lane:ppc64be`) | Runs with function descriptors and double-double `long double` | RULINGS |
 | UEFI start on a PC (`lane:uefi-x64`) | UEFI firmware in QEMU starts our program with nothing under it. The core tests pass, then the program takes the machine over from the firmware and passes them again | FIRMWARE |
 | Legacy BIOS start on a PC (`lane:bios-x86`) | A PC BIOS in QEMU loads our generated boot sector, which starts the same 32-bit program as `lane:L2-x86-bare32`; the core tests pass on an emulated 486 | FIRMWARE |
+| The switch of `t_ctx` on each machine of m9 and m10 | Each lane that runs freestanding slices brings its row of `arch/abi/conventions.json`; `core/t_ctx`, `testdata/ctx_clobber` and `testdata/ctx_hosted` pass there, `TestCtxLostRow` catches each lost row, and no lane reports `skipped (no <arch> variant)` | CTX |
 | ARM64 Linux programs (`lane:L3-aarch64-user`) | CP 12.5's card, brought back: every slice that runs freestanding passes on an emulated ARM64 processor that enforces landing marks, `t_atomic`, `t_spinlock` and `t_ctx` included, and `L4-diff-exec` compares the lane | ARM64 |
 | RISC-V 64 and Thumb-2 Linux programs (`lane:L3-riscv64-user`, `lane:L3-thumb2-user`) | CP 12.7 and 12.6, brought back: the same as for ARM64, on its runner; on Thumb-2 the startup provably runs in Thumb state | ARM64 |
 | 32-bit RISC-V without a system (`lane:L3-riscv32-bare`) | Every slice that runs freestanding passes under stock QEMU, with multiply, divide and floats in software; its startup is a row of the startup table | RV32 |
@@ -313,6 +314,7 @@ Rulings before 2026-12-19 use the old numbers.
 | :- | :- |
 | ARCH | Arch facts: startup and memory map |
 | ARM64 | The ARM64, RISC-V 64 and Thumb-2 lanes |
+| CTX | The rows of `t_ctx` that come with new machines |
 | CHERI | CHERI lanes |
 | CONTORT | Every bug class caught: the contortion scope |
 | COST | Proposals from the verification-cost research |

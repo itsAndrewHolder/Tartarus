@@ -625,7 +625,7 @@ func TestSliceOfAssemblyOnly(t *testing.T) {
 			t.Errorf("%+v", g)
 		}
 	}
-	m.Sources, m.SourceWhen = []string{"s.c", "s.x86_64.S"}, map[string]map[string]string{"s.c": {"asm_arch": "dos"}}
+	m.Sources, m.SourceWhen = []string{"s.c", "s.x86_64.S"}, map[string]map[string]string{"s.c": {"asm_arch": "dos16|dos32"}}
 	for _, run := range cppcheckRuns(dir, m, []string{filepath.Join(dir, "s.c")}) {
 		if len(run.files) == 0 {
 			t.Errorf("Cppcheck runs %q without a file", run.label)

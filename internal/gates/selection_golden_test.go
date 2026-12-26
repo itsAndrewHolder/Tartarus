@@ -48,14 +48,14 @@ const selectionGoldenFile = "testdata/selection_golden.json"
 
 // selectionAsmLanes maps each lane that assembled slice sources before CP
 // 7.13a to the arch token its gate passed (layer0, layer4, bench and
-// implprofile: x86_64; layer2: dos; layer3: sparc). Every other lane
+// implprofile: x86_64; layer2: dos, since CP 9.14 dos16 and dos32; layer3: sparc). Every other lane
 // assembled no slice source.
 var selectionAsmLanes = map[string]string{
 	lanes.LaneX8664GCC:   "x86_64",
 	lanes.LaneX8664Clang: "x86_64",
 	lanes.LaneX8664Musl:  "x86_64",
-	lanes.LaneDOS16:      "dos",
-	lanes.LaneDOS32:      "dos",
+	lanes.LaneDOS16:      "dos16",
+	lanes.LaneDOS32:      "dos32",
 	lanes.LaneLeon3Bare:  "sparc",
 	lanes.LaneSPARCUser:  "sparc",
 }
@@ -108,7 +108,7 @@ func selectionSynthetic() map[string]*contract.Manifest {
 		"synthetic/mixed": {
 			Name:    "mixed",
 			Header:  "mixed.h",
-			Sources: []string{"mixed.c", "m_native.c", "m_pair.c", "m_x87.c", "m.x86_64.S", "m.sparc.S", "m.aarch64.S", "m.riscv64.S", "m.thumb.S", "m.asm"},
+			Sources: []string{"mixed.c", "m_native.c", "m_pair.c", "m_x87.c", "m.x86_64.S", "m.sparc.S", "m.aarch64.S", "m.riscv64.S", "m.thumb.S", "m.dos16.asm", "m.dos32.asm"},
 			SourceWhen: map[string]map[string]string{
 				"m_native.c": {"u64_backend": "native"},
 				"m_pair.c":   {"u64_backend": "pair"},
@@ -120,7 +120,7 @@ func selectionSynthetic() map[string]*contract.Manifest {
 		"synthetic/mixed64": {
 			Name:    "mixed64",
 			Header:  "mixed64.h",
-			Sources: []string{"mixed64.c", "m_native.c", "m_pair.c", "m.x86_64.S", "m.sparc.S", "m.sparc64.S", "m.asm"},
+			Sources: []string{"mixed64.c", "m_native.c", "m_pair.c", "m.x86_64.S", "m.sparc.S", "m.sparc64.S", "m.dos16.asm", "m.dos32.asm"},
 			SourceWhen: map[string]map[string]string{
 				"m_native.c": {"u64_backend": "native"},
 				"m_pair.c":   {"u64_backend": "pair"},

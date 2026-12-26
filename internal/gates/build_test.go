@@ -126,7 +126,7 @@ func TestBuildCompatibilityMatrix(t *testing.T) {
 func TestCollectBuildUnitsDeterministicAndArchFiltered(t *testing.T) {
 	mA := &contract.Manifest{
 		Name:    "parent",
-		Sources: []string{"core.c", "sub/core.c", "fast.x86_64.S", "fast.sparc.S", "fast.asm"},
+		Sources: []string{"core.c", "sub/core.c", "fast.x86_64.S", "fast.sparc.S", "fast.dos16.asm", "fast.dos32.asm"},
 		ResolvedDeps: []contract.ResolvedDep{
 			{Name: "zeta", Dir: "/deps/zeta", Manifest: &contract.Manifest{Name: "zeta", Sources: []string{"util.c"}}},
 			{Name: "alpha", Dir: "/deps/alpha", Manifest: &contract.Manifest{Name: "alpha", Sources: []string{"util.c"}}},
@@ -134,7 +134,7 @@ func TestCollectBuildUnitsDeterministicAndArchFiltered(t *testing.T) {
 	}
 	mB := &contract.Manifest{
 		Name:    "parent",
-		Sources: []string{"core.c", "sub/core.c", "fast.x86_64.S", "fast.sparc.S", "fast.asm"},
+		Sources: []string{"core.c", "sub/core.c", "fast.x86_64.S", "fast.sparc.S", "fast.dos16.asm", "fast.dos32.asm"},
 		ResolvedDeps: []contract.ResolvedDep{
 			{Name: "alpha", Dir: "/deps/alpha", Manifest: &contract.Manifest{Name: "alpha", Sources: []string{"util.c"}}},
 			{Name: "zeta", Dir: "/deps/zeta", Manifest: &contract.Manifest{Name: "zeta", Sources: []string{"util.c"}}},
@@ -162,7 +162,7 @@ func TestCollectBuildUnitsDeterministicAndArchFiltered(t *testing.T) {
 	}
 
 	uDOS := collectBuildUnits("/src", mA, lanes.LaneDOS16)
-	if len(uDOS) != 5 || uDOS[2].RelPath != "fast.asm" || !uDOS[2].IsAsm {
+	if len(uDOS) != 5 || uDOS[2].RelPath != "fast.dos16.asm" || !uDOS[2].IsAsm {
 		t.Fatalf("expected dos asm unit at index 2, got %+v", uDOS)
 	}
 }

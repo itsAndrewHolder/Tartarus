@@ -5,27 +5,33 @@
     .globl t_atomic_u32_load_relaxed, t_atomic_u32_load_acquire, t_atomic_u32_store_relaxed, t_atomic_u32_store_release, t_atomic_u32_exchange_acqrel, t_atomic_u32_cas_acqrel, t_atomic_u32_fetch_add_acqrel, t_atomic_u32_fetch_sub_acqrel, t_atomic_u32_fetch_or_acqrel, t_atomic_u32_fetch_and_acqrel, t_atomic_u32_fence_seqcst
     .section .text.t_atomic_u32_load_relaxed,"ax",@progbits
 t_atomic_u32_load_relaxed:
+    endbr64
     movl (%rdi), %eax
     ret
     .section .text.t_atomic_u32_load_acquire,"ax",@progbits
 t_atomic_u32_load_acquire:
+    endbr64
     movl (%rdi), %eax
     ret
     .section .text.t_atomic_u32_store_relaxed,"ax",@progbits
 t_atomic_u32_store_relaxed:
+    endbr64
     movl %esi, (%rdi)
     ret
     .section .text.t_atomic_u32_store_release,"ax",@progbits
 t_atomic_u32_store_release:
+    endbr64
     movl %esi, (%rdi)
     ret
     .section .text.t_atomic_u32_exchange_acqrel,"ax",@progbits
 t_atomic_u32_exchange_acqrel:
+    endbr64
     movl %esi, %eax
     xchgl %eax, (%rdi)
     ret
     .section .text.t_atomic_u32_cas_acqrel,"ax",@progbits
 t_atomic_u32_cas_acqrel:
+    endbr64
     movl (%rsi), %eax
     lock cmpxchgl %edx, (%rdi)
     je 1f
@@ -36,17 +42,20 @@ t_atomic_u32_cas_acqrel:
     ret
     .section .text.t_atomic_u32_fetch_add_acqrel,"ax",@progbits
 t_atomic_u32_fetch_add_acqrel:
+    endbr64
     movl %esi, %eax
     lock xaddl %eax, (%rdi)
     ret
     .section .text.t_atomic_u32_fetch_sub_acqrel,"ax",@progbits
 t_atomic_u32_fetch_sub_acqrel:
+    endbr64
     movl %esi, %eax
     negl %eax
     lock xaddl %eax, (%rdi)
     ret
     .section .text.t_atomic_u32_fetch_or_acqrel,"ax",@progbits
 t_atomic_u32_fetch_or_acqrel:
+    endbr64
     movl (%rdi), %eax
 1: movl %eax, %ecx
     orl %esi, %ecx
@@ -55,6 +64,7 @@ t_atomic_u32_fetch_or_acqrel:
     ret
     .section .text.t_atomic_u32_fetch_and_acqrel,"ax",@progbits
 t_atomic_u32_fetch_and_acqrel:
+    endbr64
     movl (%rdi), %eax
 1: movl %eax, %ecx
     andl %esi, %ecx
@@ -63,6 +73,12 @@ t_atomic_u32_fetch_and_acqrel:
     ret
     .section .text.t_atomic_u32_fence_seqcst,"ax",@progbits
 t_atomic_u32_fence_seqcst:
+    endbr64
     mfence
     ret
     .section .note.GNU-stack,"",@progbits
+    .section .note.gnu.property,"a"
+    .balign 8
+    .long 4, 16, 5
+    .asciz "GNU"
+    .long 0xc0000002, 4, 1, 0

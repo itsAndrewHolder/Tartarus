@@ -540,6 +540,9 @@ var negativeFixtures = []struct {
 	{"160_pasted_pragma", "L1-tartarus-lint", "T-L1-SUPPRESSION"},
 	{"161_silent_harness", "L5-cbmc", "T-L5-EMPTY-PROOF"},
 	{"162_harness_ends_with_one", "L5-cbmc", "T-L5-EMPTY-PROOF"},
+	// CP 9.14: the note of an assembly file says more than its first instructions.
+	{"163_asm_landing_mark", "L4-asm-check", "T-L4-ASM-LANDING"},
+	{"164_ctx_stack_too_small", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 

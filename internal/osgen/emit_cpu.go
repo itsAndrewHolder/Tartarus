@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"fmt"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/asmmark"
 )
 
 // CP 8.21b: one assembly file per Linux CPU.
@@ -121,7 +123,12 @@ func flagEntries(cpu string, flags []Signal) ([]string, error) {
 		off := i * d.ptrBytes
 		switch cpu {
 		case "x86_64", "i386":
-			out = append(out, fmt.Sprintf("%s: movl $%d, %%eax", s.Symbol(), off))
+			load := fmt.Sprintf("movl $%d, %%eax", off)
+			if cpu == asmmark.Arch {
+				out = append(out, s.Symbol()+": "+asmmark.Insn, load)
+			} else {
+				out = append(out, s.Symbol()+": "+load)
+			}
 			if i != last {
 				out = append(out, "jmp 3f")
 			}
@@ -385,6 +392,7 @@ func CPUFile(cpu string, rows []Row, nr map[[3]string]int, sigNr map[string]int)
 	if err != nil {
 		return nil, err
 	}
+	mark := asmmark.Enter(cpu) // CP 9.14: every entry may be called through a pointer
 	b.WriteString("    .weak environ\n")
 	b.WriteString(packList("    "+d.global+" ", syms, 10))
 	// CP 8.21b: every piece has a section of its own, so a link with
@@ -393,31 +401,31 @@ func CPUFile(cpu string, rows []Row, nr map[[3]string]int, sigNr map[string]int)
 	// section with t_rt_write: a program that only asserts keeps the trap,
 	// not the entry.
 	b.WriteString(pieceSection(cpu, "t_os_sys_call"))
-	b.WriteString(packLabels(append([]string{"t_os_sys_call"}, labels...), 8))
+	b.WriteString(packLabels(append([]string{"t_os_sys_call"}, labels...), 8) + mark)
 	emitInsns(&b, moves)
 	b.WriteString(pieceSection(cpu, "t_rt"))
-	b.WriteString("t_rt_write:\n")
+	b.WriteString("t_rt_write:\n" + mark)
 	emitInsns(&b, rtWrite)
 	emitInsns(&b, trap)
-	b.WriteString("t_rt_trap:\n")
+	b.WriteString("t_rt_trap:\n" + mark)
 	emitInsns(&b, rtTrap)
 	b.WriteString(pieceSection(cpu, "t_os_sys_sig"))
 	emitInsns(&b, handlers)
-	b.WriteString(RestorerSymbol() + ":\n")
+	b.WriteString(RestorerSymbol() + ":\n" + mark)
 	emitInsns(&b, rest)
 	b.WriteString(pieceSection(cpu, "t_os_sys_fp"))
-	b.WriteString(RegopSymbol(FPGetStem) + ":\n")
+	b.WriteString(RegopSymbol(FPGetStem) + ":\n" + mark)
 	emitInsns(&b, fpGet.insns)
-	b.WriteString(RegopSymbol(FPSetStem) + ":\n")
+	b.WriteString(RegopSymbol(FPSetStem) + ":\n" + mark)
 	emitInsns(&b, fpSet.insns)
 	b.WriteString(pieceSection(cpu, "t_host_env"))
-	b.WriteString("t_host_env_entry:\n")
+	b.WriteString("t_host_env_entry:\n" + mark)
 	emitInsns(&b, env)
 	if cycles != nil {
 		b.WriteString(pieceSection(cpu, "t_cycles"))
-		b.WriteString("t_cycles_lo:\n")
+		b.WriteString("t_cycles_lo:\n" + mark)
 		emitInsns(&b, cycles[0])
-		b.WriteString("t_cycles_hi:\n")
+		b.WriteString("t_cycles_hi:\n" + mark)
 		emitInsns(&b, cycles[1])
 	}
 
@@ -450,7 +458,7 @@ func CPUFile(cpu string, rows []Row, nr map[[3]string]int, sigNr map[string]int)
 		sa = RestorerSymbol() + " - 8"
 	}
 	fmt.Fprintf(&b, "t_os_sys_sa_restorer:\n    %s %s\n", d.ptr, sa)
-	b.WriteString("    .section .note.GNU-stack,\"\",@progbits\n")
+	b.WriteString("    .section .note.GNU-stack,\"\",@progbits\n" + asmmark.End(cpu))
 	var out bytes.Buffer
 	out.WriteString(b.String())
 	return out.Bytes(), nil

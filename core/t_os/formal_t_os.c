@@ -297,19 +297,25 @@ static void prove_wait_notify(void)
  * Out-of-range arguments (CP 8.22): no cast may give an enum or t_bool a
  * value outside its named constants (Rule 10.5), so the value's bytes are
  * written into the object at obj (size bytes), in the lane's byte order.
+ * The result is the value that the object then holds.
  */
-static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
+static t_u32 raw_store(t_u8 *obj, t_u32 size, t_u32 v)
 {
     t_u32 probe = 1U;
     const t_u8 *first = (const t_u8 *)&probe;
     const t_bool little = (first[0] == 1U) ? T_TRUE : T_FALSE;
+    t_u32 held = 0U;
     t_u32 k;
 
     t_assert((size > 0U) && (size <= 4U));
     for (k = 0U; k < size; ++k) {
         const t_u32 at = (little == T_TRUE) ? k : ((size - 1U) - k);
-        obj[at] = (t_u8)((v >> (8U * k)) & 0xFFU);
+        const t_u32 byte = (v >> (8U * k)) & 0xFFU;
+
+        obj[at] = (t_u8)byte;
+        held = held | (byte << (8U * k));
     }
+    return held;
 }
 
 /* A halt without a state comes back. Signal calls (CP 7.15) refuse what is
@@ -329,12 +335,12 @@ static void prove_signal_calls(void)
     t_os_status_t st;
 
     t_assert((t_os_halt(NULL, 0U) == T_OS_ERR_ARG) ? T_TRUE : T_FALSE);
-    raw_store((t_u8 *)&sig, (t_u32)sizeof(sig), raw & 15U);
+    raw = raw_store((t_u8 *)&sig, (t_u32)sizeof(sig), raw);
     if (op == 0U) {
-        bad = (((raw & 15U) >= 6U) || (with_flag == T_FALSE)) ? T_TRUE : T_FALSE;
+        bad = ((raw >= 6U) || (with_flag == T_FALSE)) ? T_TRUE : T_FALSE;
         st = t_os_signal_watch(sig, (with_flag == T_TRUE) ? &word : NULL);
     } else {
-        bad = ((raw & 15U) >= 7U) ? T_TRUE : T_FALSE;
+        bad = (raw >= 7U) ? T_TRUE : T_FALSE;
         if (op == 1U) {
             st = t_os_signal_unwatch(sig);
         } else if (op == 2U) {
@@ -411,8 +417,8 @@ static void prove_fp_calls(void)
     } else if (op == 1U) {
         t_os_fp_round_t want = T_OS_FP_NEAREST;
 
-        raw_store((t_u8 *)&want, (t_u32)sizeof(want), raw & 7U);
-        bad = ((raw & 7U) > 3U) ? T_TRUE : T_FALSE;
+        raw = raw_store((t_u8 *)&want, (t_u32)sizeof(want), raw);
+        bad = (raw > 3U) ? T_TRUE : T_FALSE;
         st = t_os_fp_round_set(want);
     } else if (op == 2U) {
         bad = (with_out == T_FALSE) ? T_TRUE : T_FALSE;
@@ -425,8 +431,8 @@ static void prove_fp_calls(void)
     } else {
         t_bool ftz = T_FALSE;
 
-        raw_store((t_u8 *)&ftz, (t_u32)sizeof(ftz), raw & 3U);
-        bad = ((raw & 3U) > 1U) ? T_TRUE : T_FALSE;
+        raw = raw_store((t_u8 *)&ftz, (t_u32)sizeof(ftz), raw);
+        bad = (raw > 1U) ? T_TRUE : T_FALSE;
         st = t_os_fp_ftz_set(ftz);
     }
     if (bad == T_TRUE) {
@@ -558,7 +564,8 @@ static void prove_addr(void)
 /*
  * t_os_fini and t_os_open_count (CP 8.21a, Dir 4.13) on a fresh os: a
  * temporary file (opened or refused) is counted, fini closes it and reports
- * the leak, and the finished os refuses opens until t_os_init.
+ * the leak, and the finished os refuses the next one (every other call that
+ * opens a handle: prove_finished in formal_t_os_calls.c).
  */
 static void prove_fini(void)
 {

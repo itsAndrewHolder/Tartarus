@@ -11,7 +11,7 @@ import (
 func TestAsmArchFromName(t *testing.T) {
 	for in, want := range map[string]string{
 		"add.x86_64.S": "x86_64", "k/add.sparc.S": "sparc", "add.thumb.S": "thumb",
-		"add.S": "", "add.mips.S": "", ".x86_64.S": "", "add.asm": "dos", "add.c": "",
+		"add.S": "", "add.mips.S": "", ".x86_64.S": "", "add.asm": "", "add.dos.asm": "", "add.dos16.asm": "dos16", "k/add.dos32.asm": "dos32", "add.dos16.S": "", "add.sparc.asm": "", "add.c": "",
 	} {
 		if got := contract.AsmArch(in); got != want {
 			t.Errorf("AsmArch(%q) = %q, want %q", in, got, want)

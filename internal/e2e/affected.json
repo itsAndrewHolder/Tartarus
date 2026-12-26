@@ -402,6 +402,26 @@
     },
     {
       "paths": [
+        "core/t_ctx/**",
+        "testdata/ctx_clobber/**",
+        "testdata/ctx_hosted/**",
+        "arch/abi/**",
+        "internal/ctxgen/**"
+      ],
+      "except": [
+        "core/*/.tartarus-lock.json"
+      ],
+      "tests": [
+        "TestCtxLostRow",
+        "TestEveryInputE2E",
+        "TestNegativeFixturesE2E",
+        "TestPassingFixturesE2E",
+        "TestPositiveExamplesE2E"
+      ],
+      "why": "CP 9.14 context switch, its probes and their generator"
+    },
+    {
+      "paths": [
         "testdata/test_programs_ok/**"
       ],
       "tests": [
@@ -450,6 +470,8 @@
         "testdata/c11_threads/**",
         "testdata/cbmc_cxx_ok/**",
         "testdata/concurrency_ok/**",
+        "testdata/ctx_clobber/**",
+        "testdata/ctx_hosted/**",
         "testdata/dialect_c11/**",
         "testdata/dialect_c17/**",
         "testdata/dialect_c23/**",

@@ -66,6 +66,10 @@ var Replacements = []Replacement{
 	{Banned: "tmpnam", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_temp_open", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "mktemp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_os_temp_open", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 
+	// Rule 21.4 (CP 9.14): leave a stack by a switch, and come back to it
+	{Banned: "setjmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_ctx_make", Slice: "core/t_ctx", Header: "core/t_ctx/t_ctx.h"},
+	{Banned: "longjmp", RuleID: "T-L1-BANNED-LIBC", ReplacementSymbol: "t_ctx_coro_yield", Slice: "core/t_ctx", Header: "core/t_ctx/t_ctx.h"},
+
 	// T-L1-NO-MALLOC (tools/tartarus-lint/src/checks_ast.cpp isMallocFamilyName)
 	{Banned: "malloc", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
 	{Banned: "calloc", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_zero", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
@@ -106,9 +110,9 @@ var Replacements = []Replacement{
 	{Banned: "signal", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_signal_watch", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "raise", RuleID: "T-L1-NO-SIGNAL", ReplacementSymbol: "t_os_raise", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 
-	// T-L1-BANNED-HEADER (the table's HEADER rows, CP 8.20). <setjmp.h> has
-	// no row: its facilities setjmp/longjmp are CP 7.27 gaps (CP 9.14).
+	// T-L1-BANNED-HEADER (the table's HEADER rows, CP 8.20)
 	{Banned: "<stdarg.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "<setjmp.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_ctx_make", Slice: "core/t_ctx", Header: "core/t_ctx/t_ctx.h"},
 	{Banned: "<signal.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_os_signal_watch", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 	{Banned: "<time.h>", RuleID: "T-L1-BANNED-HEADER", ReplacementSymbol: "t_os_clock_mono", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 

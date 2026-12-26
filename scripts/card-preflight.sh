@@ -409,8 +409,8 @@ fi
 # ---------------------------------------------------------------------------
 step build
 run "the gate code table is stale (run make build)" go run ./internal/gates/closuregen -check
-run "the osgen outputs are stale (go generate ./internal/osgen)" \
-	scripts/host-bounded.sh go test -count=1 -run '^(TestRegenerationIsClean|TestCPUFiles)$' ./internal/osgen
+run "generated assembly is stale (go generate ./internal/osgen ./internal/atomgen ./internal/ctxgen)" \
+	scripts/host-bounded.sh go test -count=1 -run '^(TestRegenerationIsClean|TestCPUFiles)$' ./internal/osgen ./internal/atomgen ./internal/ctxgen
 run "make build" make --no-print-directory build
 run "go vet" scripts/host-bounded.sh go vet ./...
 step_ok

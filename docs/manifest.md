@@ -128,12 +128,14 @@ predicate is on every lane. The keys a predicate may name are the
 | `u64_backend` | `native`, `pair` | The lane's `t_u64` backend (CP 6.5). |
 | `float_eval` | `binary64`, `x87` | How the lane evaluates `double` (CP 6.10a). |
 | `os_backend` | `posix`, `uart`, `none` | The lane's `core/t_os` backend (CP 7.12). |
-| `asm_arch` | `x86_64`, `i386`, `sparc`, `sparc64`, `dos` (empty: the lane assembles nothing) | The arch token of the assembly the lane links. |
+| `asm_arch` | `x86_64`, `i386`, `sparc`, `sparc64`, `dos16`, `dos32` (empty: the lane assembles nothing) | The arch token of the assembly the lane links. The two DOS tokens are two calling conventions: the 16-bit large model and the 32-bit flat model (CP 9.14). |
 | `os_decl.<fn>` | `libc`, `thunk` | Whether the lane's headers declare `<fn>` under strict C89 (`libc`) or not (`thunk`), for each `<fn>` the `os_decls.json` tables list: the system calls of `core/t_os` (`open`, `read`, …, `futex`, `poll`). Empty on a lane with no table, so a predicate on it never holds there. |
 
 A lane's name, toolchain, emulator and other identity fields are not
 selection facts: a slice selects by what a lane is, never by which lane it
-is. Each value must be nonempty, and each predicate must hold on at least one
+is. A value may list alternatives with `|`: `"asm_arch": "dos16|dos32"` is one
+C file for both DOS conventions. Each value must be nonempty, and each
+predicate, with each alternative on its own, must hold on at least one
 executing lane, or the manifest is refused at load time. For assembly this
 check reads the predicate without the arch term, so assembly for an arch no
 lane has yet (`aarch64`, `riscv64`, `thumb`) may still carry a predicate; no
@@ -143,10 +145,14 @@ the predicate without its `os_decl.<fn>` terms (CP 7.13), whose values must be
 lane profile (`tartarus check --lane-profile <dir>`, below) may give any posix
 lane either value.
 
-**Assembly.** An isolated assembly file (`<name>.<arch>.S`, or `.asm` for
-the DOS lanes, CP 3.4) is already selected by the arch token in its name: its
+**Assembly.** An isolated assembly file (`<name>.<arch>.S`, on the DOS lanes
+`<name>.dos16.asm` and `<name>.dos32.asm`, CP 3.4 and CP 9.14) is already
+selected by the arch token in its name: its
 effective predicate is `asm_arch=<token>` AND its own `source_when`, if it
 has one. An explicit `asm_arch` that contradicts the file name is an error.
+The two DOS files come together, because `L2-dos` runs every slice in both
+conventions, and they need a `<name>.<arch>.S` beside them unless `targets`
+names DOS lanes only: code that exists on DOS alone is no code for the others.
 The export still ships every arch's assembly whose own predicate holds, so an
 exported tree can be built for any arch; only the lane's builds link just
 their own.

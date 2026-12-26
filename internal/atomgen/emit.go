@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/itsAndrewHolder/Tartarus/internal/asmmark"
 )
 
 // Generate renders every generated file from arch/ops/atomics.json:
@@ -60,7 +62,7 @@ func (t *Table) EmitAsm(isa ISA) []byte {
 		if isa.Align > 0 {
 			fmt.Fprintf(&b, "    .align %d\n", isa.Align)
 		}
-		fmt.Fprintf(&b, "%s:\n", op.Symbol)
+		fmt.Fprintf(&b, "%s:\n%s", op.Symbol, asmmark.Enter(isa.Arch))
 		for _, insn := range isa.Bodies[op.Name] {
 			if strings.Contains(insn, ":") && (strings.HasPrefix(insn, "1:") || strings.HasPrefix(insn, "2:")) {
 				fmt.Fprintf(&b, "%s\n", insn)
@@ -69,7 +71,7 @@ func (t *Table) EmitAsm(isa ISA) []byte {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "    .section .note.GNU-stack,\"\",@progbits\n")
+	fmt.Fprintf(&b, "    .section .note.GNU-stack,\"\",@progbits\n%s", asmmark.End(isa.Arch))
 	return b.Bytes()
 }
 

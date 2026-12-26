@@ -1,7 +1,6 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,7 +13,6 @@ import (
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
-	"github.com/itsAndrewHolder/Tartarus/internal/docker"
 	"github.com/itsAndrewHolder/Tartarus/internal/misra"
 	"github.com/itsAndrewHolder/Tartarus/internal/version"
 )
@@ -599,9 +597,7 @@ t_u32 scope_entry(t_u32 x)
 		// take a process-mode slot here to avoid double-acquiring at cap 2.
 		release := acquireProcessSlot(t)
 		defer release()
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		defer cancel()
-		stdout, stderr, runErr := docker.RunToolInSandbox(ctx, image, workDir,
+		stdout, stderr, runErr := runTool(t, 5*time.Minute, image, workDir,
 			"tartarus-lint",
 			"--mode=pure",
 			"--env=freestanding",
@@ -616,9 +612,6 @@ t_u32 scope_entry(t_u32 x)
 			"-I/opt/tartarus/include/lanes/x86_64-gcc",
 			"-I/opt/tartarus/include",
 		)
-		if ctx.Err() != nil {
-			t.Fatalf("tier=%s RunToolInSandbox context error: %v (runErr=%v)\nstderr=%s", tier, ctx.Err(), runErr, stderr)
-		}
 		if strings.TrimSpace(stdout) == "" {
 			t.Fatalf("tier=%s tartarus-lint returned empty stdout (runErr=%v)\nstderr=%s", tier, runErr, stderr)
 		}
@@ -1201,14 +1194,12 @@ void probe(int *p, enum number n, double d, int i) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=freestanding", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
 		"--", "-std=c99", "-ffreestanding", "-isystem", "/workspace/src/sys")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
 	}
 	seen := map[int]bool{}
@@ -1342,14 +1333,12 @@ void probe(const int *pa, const int *pb, int **pp, int **qq, struct box *sb, str
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=freestanding", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
 		"--", "-std=c99", "-ffreestanding", "-isystem", "/workspace/src/sys")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
 	}
 	want := map[int]string{
@@ -1559,14 +1548,12 @@ const int *ok_caller(const int *caller, const int **out, struct holder *out_s, c
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=freestanding", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
 		"--", "-std=c99", "-ffreestanding", "-isystem", "/workspace/src/sys")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
 	}
 	wantLines := map[int]bool{
@@ -1892,14 +1879,12 @@ static void d_touch(void) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "/workspace/src/probe.c",
 		"--", "-std=c99", "-isystem", "/workspace/src/sys")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint: %v, parse: %v, stderr: %s, stdout: %s", runErr, err, stderr, out)
 	}
 	want := map[int]bool{}
@@ -1996,13 +1981,11 @@ unsigned probe(unsigned flag, unsigned *a) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0", "--taint-header=/workspace/src/t_os.h", "--taint-sanitizer=clean", "/workspace/src/probe.c", "--", "-std=c89")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	want := map[int]bool{}
@@ -2068,14 +2051,12 @@ typedef int sum_fn(int total, int tota1);
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
 		"/workspace/src/first.c", "/workspace/src/second.c", "--", "-std=c89")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	// Lines 21-29: a prototype that declares no function is its own scope
@@ -2169,14 +2150,12 @@ int main(int argc, char **argv) { (void)argc; (void)argv; return (int)probe_resu
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
 		"/workspace/src/probe.c", "--", "-std=c17", "-I/opt/tartarus/include")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	// Line -> the declaration each report must name.
@@ -2396,14 +2375,12 @@ int main(void) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
 		"/workspace/src/probe.c", "--", "-std=c17", "-I/opt/tartarus/include")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	got := map[int]int{}
@@ -2550,14 +2527,12 @@ int main(void) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
 		"/workspace/src/probe.c", "--", "-std=c17", "-I/opt/tartarus/include")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	got := map[int]int{}
@@ -2697,15 +2672,12 @@ const	 probe_fn *w3; /* want */
 	release := acquireProcessSlot(t)
 	defer release()
 	for _, std := range []string{"c89", "c17"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
 			"/workspace/src/probe.c", "--", "-std="+std, "-I/workspace/src")
-		ctxErr := ctx.Err()
-		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil || (runErr != nil && strings.TrimSpace(out) == "") {
+		if err != nil || (runErr != nil && strings.TrimSpace(out) == "") {
 			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
 		}
 		got := map[spot]int{}
@@ -2827,15 +2799,12 @@ int b = PICK(
 	release := acquireProcessSlot(t)
 	defer release()
 	for _, std := range []string{"c89", "c17"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
 			"/workspace/src/probe.c", "--", "-std="+std, "-I/workspace/src")
-		ctxErr := ctx.Err()
-		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil || (runErr != nil && strings.TrimSpace(out) == "") {
+		if err != nil || (runErr != nil && strings.TrimSpace(out) == "") {
 			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
 		}
 		type site struct {
@@ -3079,16 +3048,13 @@ _done: /* want 5.10 */
 		if (len(want) == 0) != (unit == "modern.c") {
 			t.Fatalf("%s %s: %d expectations read", unit, std, len(want))
 		}
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src/slice",
 			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
 			"/workspace/src/slice/"+unit, "--", "-std="+std, "-I/workspace/src/slice", "-I/workspace/src/shared", "-D_FROM_COMMAND_LINE=1",
 			"-isystem/workspace/src/sys")
-		ctxErr := ctx.Err()
-		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil {
+		if err != nil {
 			t.Fatalf("%s %s: lint %v parse %v: %s", unit, std, runErr, err, stderr)
 		}
 		for _, d := range ds {
@@ -3768,15 +3734,12 @@ func checkCopyLines(t *testing.T, image, body, rule string) {
 	release := acquireProcessSlot(t)
 	defer release()
 	for _, std := range []string{"c89", "c17"} {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+		out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 			"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier2",
 			"/workspace/src/probe.c", "--", "-std="+std, "-I/workspace/src")
-		ctxErr := ctx.Err()
-		cancel()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil || (runErr != nil && strings.TrimSpace(out) == "") {
+		if err != nil || (runErr != nil && strings.TrimSpace(out) == "") {
 			t.Fatalf("%s: lint %v parse %v: %s", std, runErr, err, stderr)
 		}
 		got := make([]int, len(lines)+1)
@@ -3836,11 +3799,10 @@ func checkSizedTypesHeaderSkip(t *testing.T, image string) {
 		args := append([]string{"tartarus-lint", "--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 			"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0"}, tc.extra...)
 		args = append(args, "/workspace/src/probe.c", "--", "-std=c99", "-I/workspace/src")
-		release := acquireProcessSlot(t)
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, args...)
-		cancel()
-		release()
+		out, stderr, runErr := func() (string, string, error) {
+			defer acquireProcessSlot(t)()
+			return runTool(t, 5*time.Minute, image, dir, args...)
+		}()
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
 		if err != nil {
 			t.Fatalf("%s: lint %v parse %v: %s", tc.name, runErr, err, stderr)
@@ -3903,11 +3865,9 @@ func checkStructHidingUses(t *testing.T, image string) {
 	args = append(args, "--", "-std=c17", "-I/opt/tartarus/include", "-I/workspace/src")
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, append([]string{"tartarus-lint"}, args...)...)
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, append([]string{"tartarus-lint"}, args...)...)
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	want := map[string]bool{"ptr_param.c": true, "typedef_ptr.c": true, "fn_ptr.c": true,
@@ -3954,9 +3914,7 @@ func TestMisraAddonInventory(t *testing.T) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
-	defer cancel()
-	stdout, stderr, runErr := docker.RunToolInSandbox(ctx, image, t.TempDir(), "sh", "-c",
+	stdout, stderr, runErr := runTool(t, 3*time.Minute, image, t.TempDir(), "sh", "-c",
 		`grep -ohE 'def misra_[0-9]+_[0-9]+' /usr/lib/*/cppcheck/addons/misra.py /usr/share/cppcheck/addons/misra.py 2>/dev/null | sort -u`)
 	if runErr != nil && strings.TrimSpace(stdout) == "" {
 		t.Fatalf("listing the addon's rules failed: %v\n%s", runErr, stderr)
@@ -4000,15 +3958,13 @@ func checkExternalIdentifiers(t *testing.T, image string) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src/slice",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier0",
 		"--ext-ident-limit=6", "--ext-ident-header=/workspace/src/dep.h",
 		"/workspace/src/slice/a.c", "/workspace/src/slice/b.c", "--", "-std=c89")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	want := map[int]string{2: "/workspace/src/dep.h", 3: "a.c"}
@@ -4167,12 +4123,9 @@ local_idle: /* want 2.6 */
 			}
 		}
 		args = append(args, "--", "-std="+flag, "-isystem", "/workspace/src/sys")
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-		out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, args...)
-		ctxErr := ctx.Err()
-		cancel()
+		out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, args...)
 		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-		if err != nil || ctxErr != nil {
+		if err != nil {
 			t.Fatalf("%s: lint %v parse %v: %s", flag, runErr, err, stderr)
 		}
 		got := map[string]int{}
@@ -4213,14 +4166,12 @@ int g = L'\12!';
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=pure", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier3",
 		"/workspace/src/a.c", "--", "-std=c89")
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	want := map[int]string{1: "", 4: `"\07" "X\x2e" "Y"`, 5: `"\x41" "B"`, 7: ""}
@@ -4256,14 +4207,12 @@ func checkSizeofParameters(t *testing.T, image string) {
 			}
 			release := acquireProcessSlot(t)
 			defer release()
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-			defer cancel()
-			out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+			out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 				"--mode=concurrent", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 				"--slice-name=probe", "--slice-mode=greenfield", "--compliance="+tier,
 				"/workspace/src/a.c", "--", "-std="+std)
 			ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-			if err != nil || ctx.Err() != nil {
+			if err != nil {
 				t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 			}
 			got := map[int]int{}
@@ -4361,14 +4310,12 @@ func probeEvaluationOrder(t *testing.T, image, std, source string) {
 	}
 	release := acquireProcessSlot(t)
 	defer release()
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
-	defer cancel()
-	out, stderr, runErr := docker.RunToolInSandbox(ctx, image, dir, "tartarus-lint",
+	out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint",
 		"--mode=concurrent", "--env=hosted", "--memory=no_alloc", "--slice-dir=/workspace/src",
 		"--slice-name=probe", "--slice-mode=greenfield", "--compliance=tier3",
 		"/workspace/src/a.c", "--", "-std="+std)
 	ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
-	if err != nil || ctx.Err() != nil {
+	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
 	got := map[int]bool{}
@@ -4389,7 +4336,7 @@ func probeEvaluationOrder(t *testing.T, image, std, source string) {
 			t.Errorf("no finding on line %d", line)
 		}
 	}
-	out, stderr, runErr = docker.RunToolInSandbox(ctx, image, dir, "gcc",
+	out, stderr, runErr = runTool(t, 5*time.Minute, image, dir, "gcc",
 		"-std="+std, "-Wall", "-Wextra", "-fsyntax-only", "/workspace/src/a.c")
 	for line := range gcc {
 		if !regexp.MustCompile(fmt.Sprintf(`a\.c:%d:.*sequence-point`, line)).MatchString(out + stderr) {

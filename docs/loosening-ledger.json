@@ -1438,6 +1438,85 @@
       ],
       "reason": "Andrew's ruling of 2026-12-24 after CP 9.13l, row 1: used again only for the same program and a limit that is not higher, never counted as proved. In CP 9.13l these programs took 830 s of prover time at every close that changes a gate",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQLKLf+nVNLl4XGPoxEdXInfsdlt5U1L1ZXtLOSf5xwF+wl\nL9G4H7xzSGjt1u19qL1/HvD6OT0oYqhusrdRlXmgU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-105",
+      "date": "2026-12-25",
+      "checkpoint": "9.14",
+      "kind": "e",
+      "what": "Raise max_amendments of core/t_os from 32 to 34. (The path shows the change since the milestone began, 28 -> 34; L-080, L-092 and L-101 sign the part up to 32.) One amendment is spent in this card (33 of 34): the four texts of t_os that said more than its proofs show, with a new harness for a signal that lands inside a take of its flag. The other one is for CP 9.14a, which comes right after and takes hand-written stand-ins out of the t_os proofs, or for a late finding of a review in this card, which then has to be reported. No code of t_os changes",
+      "paths": [
+        "core/t_os/tartarus.json:239 max_amendments 28 -> 34"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25 during CP 9.14, asked before any code was written: 32 to 34. docs/v0.4.1/details.md, cores, row 12, names the four texts",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDpTvEkYtFVbWCx8oAHp6j51DCIdzs0bhHBM1K/Z8H6g8z\nGgDXTLHE2hDK6MBsgRFcroxJVMSrAZdMbh+9YTXAY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-106",
+      "date": "2026-12-25",
+      "checkpoint": "9.14",
+      "kind": "l",
+      "what": "Generated assembly grows from 8 files with 899 lines to 14 files with 1319. 384 of the new lines are the context switch of core/t_ctx, one file for each calling convention (x86_64, i386, sparc, sparc64, dos16, dos32); 36 are the landing marks endbr64 and their note in the x86_64 files of t_atomic and of the system calls. (The paths show the change since the milestone began, from 4 files and 478 lines; L-075 and L-081 sign the part up to 8 files and 899 lines.) No line is written by hand: internal/ctxgen, internal/atomgen and internal/osgen write them from tables in arch/, and a test fails when a file is not what its emitter writes. Hand-written product assembly gets smaller, 156 -> 155 lines",
+      "paths": [
+        "docs/asm-budget.json:0 generated.files 4 -> 14",
+        "docs/asm-budget.json:0 generated.lines 478 -> 1319"
+      ],
+      "reason": "Card CP 9.14, steps 1 and 7: a switch of stacks cannot be said in C, and Tier 0 allows neither setjmp nor inline assembly. The marks are Andrew's ruling of 2026-12-23: a processor that checks them stops a program that enters an unmarked function through a pointer",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPEPjHuCdGuIE43OLuA47zUDP0DS6Jq1z/2m1k+6G24uFd\nWAYZyAc3GPnQYMibtK99Xq8KeiG5MU6WMsrhwGtAk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-107",
+      "date": "2026-12-25",
+      "checkpoint": "9.14",
+      "kind": "l",
+      "what": "The runtime grows by 8 bytes of code on x86_64-gcc, x86_64-clang and x86_64-musl (the landing marks of t_rt_write and t_rt_trap, 4 bytes each), and by 4 bytes of data on leon3-bare (the word that holds the limit of the running stack). Measured, as always, on the probe that uses the runtime alone; a program that uses more of our x86_64 assembly has 4 bytes more for each function it uses, because the linker drops the others",
+      "paths": [
+        "docs/runtime-size-budget.json:12 lane leon3-bare data 0 -> 4",
+        "docs/runtime-size-budget.json:30 lane x86_64-clang text 1776 -> 1784",
+        "docs/runtime-size-budget.json:36 lane x86_64-gcc text 1699 -> 1707",
+        "docs/runtime-size-budget.json:42 lane x86_64-musl text 1763 -> 1771"
+      ],
+      "reason": "Card CP 9.14: step 7 marks every entry of our x86_64 assembly, and the overflow check of LEON3 has to know which stack runs, or it stops every coroutine. The limit was a constant of the linker script; as a word it can change together with the stack",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAsKOKNpWXiCCbeOWe8Ml6Q163N4dAI3FbSm/p2pl1hgTG\nUcRzq3xQnicleLuOPzUEG/cjTuwWjS1qdh57qVkw8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-108",
+      "date": "2026-12-25",
+      "checkpoint": "9.14",
+      "kind": "j",
+      "what": "Four rules let something through that they refused before. (1) L1-no-suppress refuses every private name of a bare runtime in a slice; it now accepts one, the word t_leon3_stack_limit, in an assembly file for SPARC, the convention that has this word in arch/abi/conventions.json. In C, in an assembly file for another processor and for every other private name it fails as before. (2) A manifest may list .asm files for DOS beside .S files; before, .asm was allowed only when every target is a DOS lane. In return both DOS conventions are required, each in a file of its own, and a slice with .asm alone still has to say that it is for DOS only. (3) A lane condition in a manifest (source_when, static_checks when) may name several values of a fact, as in \"asm_arch\": \"dos16|dos32\"; before, such a value matched no lane and was refused. Each value has to select a lane by itself, and none may be empty or stand twice. The two DOS lanes have an asm_arch each now, so a C file can also be for one of them alone; a slice that has code for only one of them is reported on DOS as skipped (no dos variant), as one without any is. No slice of ours is like that. (4) The stack check of the DOS and LEON3 runtimes compares with the limit of the stack that runs, not with one constant for the program. The switch changes the limit together with the stack, and for the few instructions in between the limit is 0, so that an interrupt there is not compared with the wrong stack",
+      "paths": [
+        "internal/gates/nosuppress.go:0 L1-no-suppress: the stack limit word in assembly for SPARC",
+        "internal/contract/manifest.go:0 validateAsmSource: .asm for both DOS conventions beside .S",
+        "internal/lanes/lanes.go:0 Lane.Matches: a condition may name several values of a fact",
+        "arch/leon3/crt0.S:0 the window-overflow trap reads the limit of the running stack from a word"
+      ],
+      "reason": "Card CP 9.14. A program with more than one stack is stopped by a check that knows only the first one, and the switch is the only place that can change both together. The large and the flat model of DOS are two calling conventions, so one name for both no longer says which file a lane needs, and t_atomic has one C file for both. Tests fail when an allowance goes further: TestWeakDefinition (1), TestDOSAsmNames (2), TestSourceWhenAlternatives (3) and TestLimitWordOrder (4); fixture 164_ctx_stack_too_small shows that the check of LEON3 still stops a stack that is too small",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDc2QIYokKaKRr1gN/6kJ8JcfAWqLDY60giTRUoKkMh3NQ\nv2QrcxY7kwTUO68hhh/XcJBsq1dwfOKSmNHST8fAk=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-109",
+      "date": "2026-12-25",
+      "checkpoint": "9.14",
+      "kind": "e",
+      "what": "Raise max_amendments of core/t_json from 8 to 9 (the path shows the change since the milestone began, 7 -> 9), and spend it here: jp_link_ok decides in one place whether a resumed parse has a parent link that fits its token count and its mode, where two functions decided parts of it with more comparisons. The prover shows for every parser state, with and without token storage, that old and new accept the same. The proof of t_json gets one line more: counting on after tokens were stored is refused. No header changes",
+      "paths": [
+        "core/t_json/tartarus.json:26 max_amendments 7 -> 9"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25 during CP 9.14 (\"Do both\"): t_json pays less for the safety check that it has since CP 9.13j. Measured in 24 alternating rounds on a document of 67 bytes: 0.9976 of the speed without the check, where it was 0.9939",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQARFbQ7E26rZZGGWlVo1pOkPLZhwqlHMlekq7/8UfwAyNn\n1fRTvXE9XQagLOoS+CvpsJI5U3+7RCy1MsutCjxQM=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-110",
+      "date": "2026-12-25",
+      "checkpoint": "9.14",
+      "kind": "j",
+      "what": "TestObjConstZeroCostE2E compares each core with its version from before CP 5.12a, to show that typed constants cost no speed. The old t_json now gets one condition of CP 9.13j before it is timed: a resumed parse has to stay in the mode it began in. So the test no longer counts the price of that check, about 0.7 % of a parse of 67 bytes. The limit, the noise rule and the number of rounds stay as they are. The old version gets the check in its first form and today's has the cheaper one, so a slowdown of t_json of up to about 0.4 % from another cause would not be seen here. The old t_lock is built with that old t_json; its benchmark parses nothing. When the line to replace does not stand exactly once in the old file, the test fails",
+      "paths": [
+        "internal/e2e/objconst_test.go:0 TestObjConstZeroCostE2E: the old side of t_json gets the mode check of CP 9.13j (addObjConstSafetyCheck)"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25 during CP 9.14 (\"Do both\"). The test compared a core that does more with one that does less: 1.000 until CP 9.13i, 0.988 to 0.995 at every close since CP 9.13j, and two failures in three runs in CP 9.14, whose own changes do not touch t_json",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJh5O5C4hFQJK2bvB9QX0URvG27eAYH2nVgYqovrpm7oJM\nzJ2M+0pjbDOt9FlQDKTFq7DA7jSbaGbv7JjIzyDQM=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

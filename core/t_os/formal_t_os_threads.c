@@ -30,20 +30,25 @@ static void *formal_entry(void *context)
 }
 
 /* Write v into the object at obj (size bytes) in the lane's byte order: no
- * cast may give a t_bool a value that it does not name. */
-static void raw_store(t_u8 *obj, t_u32 size, t_u32 v)
+ * cast may give a t_bool a value that it does not name. The result is the value
+ * that the object then holds. */
+static t_u32 raw_store(t_u8 *obj, t_u32 size, t_u32 v)
 {
     const t_u32 probe = 1U;
     const t_u8 *first = (const t_u8 *)&probe;
     const t_bool little = (first[0] == 1U) ? T_TRUE : T_FALSE;
+    t_u32 held = 0U;
     t_u32 k;
 
     t_assert(((size > 0U) && (size <= 4U)) ? T_TRUE : T_FALSE);
     for (k = 0U; k < size; ++k) {
         const t_u32 at = (little == T_TRUE) ? k : ((size - 1U) - k);
+        const t_u32 byte = (v >> (8U * k)) & 0xFFU;
 
-        obj[at] = (t_u8)((v >> (8U * k)) & 0xFFU);
+        obj[at] = (t_u8)byte;
+        held = held | (byte << (8U * k));
     }
+    return held;
 }
 
 /* Only a success moves the handle to the state asked for. */
@@ -101,20 +106,20 @@ static void prove_masks(void)
 static void class_of_live(const t_os_thread_t *th)
 {
     const t_u32 prio = t_nondet_u32();
-    const t_u32 raw = t_nondet_u32() & 3U;
+    t_u32 raw;
     t_bool rt = T_FALSE;
     t_bool allowed = T_FALSE;
     t_i32 asked_prio = -1;
     t_i32 asked_rt;
     t_os_status_t st;
 
-    raw_store((t_u8 *)&rt, (t_u32)sizeof(rt), raw);
+    raw = raw_store((t_u8 *)&rt, (t_u32)sizeof(rt), t_nondet_u32());
     if (raw == 0U) {
         allowed = (prio == 0U) ? T_TRUE : T_FALSE;
     } else if (raw == 1U) {
         allowed = ((prio >= 1U) && (prio <= 99U)) ? T_TRUE : T_FALSE;
     } else {
-        /* 2 and 3 are no t_bool: never allowed. */
+        /* Any other value is no t_bool: never allowed. */
     }
     st = t_os_thread_set_class(th, prio, rt);
     asked_rt = t_model_class(&asked_prio);

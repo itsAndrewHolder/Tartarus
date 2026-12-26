@@ -990,30 +990,33 @@ static t_json_status_t jp_run(t_json_parser_t *p, const jp_in_t *in)
     return st;
 }
 
-/* T_TRUE iff the parent link fits the mode the parse began in: count mode never
- * sets one, and token mode has one from its first token on. In token mode no
- * more tokens are claimed than the storage holds (see jp_sup_ok). */
-static t_bool jp_mode_ok(const t_json_parser_t *p, const t_json_tok_t *tokens, t_u32 max)
+/* The other half of jp_state_ok, which keeps cont and sup from T_JSON_NONE up:
+ * T_TRUE iff the parent link fits the token count and the mode the parse began
+ * in. Count mode never sets a link, and token mode has one from its first token
+ * on. In token mode no more tokens are claimed than the storage holds (see
+ * jp_sup_ok). */
+static t_bool jp_link_ok(const t_json_parser_t *p, const t_json_tok_t *tokens, t_u32 max)
 {
     t_bool ok;
 
-    if (tokens == NULL) {
-        ok = ((p->sup == T_JSON_NONE) && (p->cont == T_JSON_NONE)) ? T_TRUE : T_FALSE;
+    if (p->sup < 0) {
+        ok = ((tokens == NULL) || (p->next == 0U)) ? T_TRUE : T_FALSE;
     } else {
-        ok = ((p->next <= max) && ((p->next == 0U) || (p->sup != T_JSON_NONE))) ? T_TRUE : T_FALSE;
+        ok = ((tokens != NULL) && ((t_u32)p->sup < p->next) && (p->next <= max)) ? T_TRUE : T_FALSE;
     }
     return ok;
 }
 
-/* T_TRUE iff p holds a consistent unfinished state (an initialised parser). */
+/* T_TRUE iff p is an initialised, unfinished parser whose state is consistent,
+ * its parent link apart (jp_link_ok). */
 static t_bool jp_state_ok(const t_json_parser_t *p)
 {
     t_bool ok = T_FALSE;
 
     if ((p->phase == JP_ACTIVE) && (p->state < JS_DONE) && (p->depth <= JP_MAX_DEPTH) &&
-        (p->pos <= T_JSON_MAX_LIMIT) && (p->next <= p->pos) && (p->sup >= T_JSON_NONE)) {
-        if (((p->sup < 0) || ((t_u32)p->sup < p->next)) && (p->cont >= T_JSON_NONE) &&
-            (p->cont <= p->sup) && ((t_u32)jt_state_kind[p->state] == jp_top_kind(p))) {
+        (p->pos <= T_JSON_MAX_LIMIT) && (p->next <= p->pos)) {
+        if ((p->cont >= T_JSON_NONE) && (p->cont <= p->sup) &&
+            ((t_u32)jt_state_kind[p->state] == jp_top_kind(p))) {
             ok = T_TRUE;
         }
     }
@@ -1035,7 +1038,7 @@ t_json_status_t t_json_init(t_json_parser_t *p)
     p->kinds_hi = 0U;
     p->state = JS_VALUE;
     p->phase = JP_ACTIVE;
-    t_assert(jp_state_ok(p) == T_TRUE);
+    t_assert((jp_state_ok(p) == T_TRUE) && (jp_link_ok(p, NULL, 0U) == T_TRUE));
     return T_JSON_OK;
 }
 
@@ -1051,7 +1054,7 @@ t_json_status_t t_json_parse(t_json_parser_t *p, const t_u8 *buf, t_u32 len,
         ((tokens == NULL) && (max_tokens != 0U)) || (len > T_JSON_MAX_LIMIT)) {
         return T_JSON_ERR_ARG;
     }
-    if ((jp_state_ok(p) == T_FALSE) || (jp_mode_ok(p, tokens, max_tokens) == T_FALSE)) {
+    if ((jp_state_ok(p) == T_FALSE) || (jp_link_ok(p, tokens, max_tokens) == T_FALSE)) {
         return T_JSON_ERR_ARG;
     }
     in.buf = buf;

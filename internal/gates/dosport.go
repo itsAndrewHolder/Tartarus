@@ -59,18 +59,8 @@ func hasLaneCBackend(m *contract.Manifest, lane string) bool {
 		return false
 	}
 	checkOne := func(mf *contract.Manifest) bool {
-		if !mf.HasAsmSources() {
-			return true
-		}
-		for _, s := range mf.AllSources() {
-			if contract.IsAsmSource(s) {
-				continue
-			}
-			if when, ok := mf.SourceCondition(s); ok && when["asm_arch"] == l.AsmArch && mf.SourceOnLaneFacts(s, l) {
-				return true
-			}
-		}
-		return false
+		return !mf.HasAsmSources() ||
+			slices.ContainsFunc(mf.AllSources(), func(s string) bool { return mf.LaneCBackend(s, l) })
 	}
 	if !checkOne(m) {
 		return false

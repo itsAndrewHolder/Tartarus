@@ -3,10 +3,10 @@
   "doc": "Assembly budget (CP 8.21c, Andrew 2026-12-17): the exact non-comment line and file counts of the product assembly, as scripts/asm-inventory.sh measures them, split into hand-written files and files a generator in internal/ writes. asm-inventory.sh checks it on every run and fails on any difference: a count above it is a loosening (raise it only with a signed ledger entry), a count below it means lowering the budget in the same change.",
   "hand_written": {
     "files": 1,
-    "lines": 156
+    "lines": 155
   },
   "generated": {
-    "files": 8,
-    "lines": 899
+    "files": 14,
+    "lines": 1319
   }
 }

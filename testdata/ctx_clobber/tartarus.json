@@ -1,0 +1,46 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "ctx_clobber",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Shows on every lane that the switch of core/t_ctx keeps each register of its calling convention, and that the look would see one that is lost.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "ctx_clobber.h",
+  "sources": [
+    "ctx_clobber.c",
+    "ctx_probe.x86_64.S",
+    "ctx_probe.i386.S",
+    "ctx_probe.sparc.S",
+    "ctx_probe.sparc64.S",
+    "ctx_probe.dos16.asm",
+    "ctx_probe.dos32.asm"
+  ],
+  "source_when": {
+    "test_ctx_clobber_threads.c": {
+      "os_backend": "posix"
+    }
+  },
+  "tests": [
+    "test_ctx_clobber.c",
+    "test_ctx_clobber_threads.c"
+  ],
+  "formal_harnesses": [
+    "formal_ctx_clobber.c"
+  ],
+  "formal_models": [
+    "ctx_clobber_cbmc.c"
+  ],
+  "cbmc_unwind": 20,
+  "stack_budget": 2048,
+  "unverified_boundary": "The probes are assembly, written by internal/ctxgen from arch/abi/conventions.json. The proof has a C model of them (ctx_clobber_cbmc.c); that the assembly fills, loses and finds the registers is shown by the tests, on each lane that runs. In that model the number of rows, the place of the stack and the control words are constants, and the other side loses nothing, so the proof says how a look ends and that nothing overflows, not that a switch is right. That ctx_clobber_all counts no wrong look is shown by the tests alone. A new context is compared with the control words of its maker, which in the tests are the ones a program starts with. A row whose loss leaves no program to report it, or that is lost before the first probe (stack pointer, frame pointer and return address of SPARC, register windows, alignment, control words of a new context), is planted by a Go test (TestCtxLostRow), and so is one register of each convention in the switch itself. Where a convention has a stack limit, it is not judged in two threads (ctx_clobber_shared), because it is one word for both.",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "deps": [
+    "../../core/t_ctx"
+  ]
+}

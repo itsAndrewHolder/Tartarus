@@ -807,20 +807,10 @@ func formalModelPaths(sliceDir string, m *contract.Manifest, lane string) []stri
 			return true
 		}
 		// If this lane selects a lane-specific C backend (e.g. t_atomic_dos.c
-		// on asm_arch=dos), CBMC proves that C backend directly instead of the
+		// on the DOS lanes), CBMC proves that C backend directly instead of the
 		// assembly formal model. Otherwise (any assembly lane, even if this
 		// representative lane lacks an asm body of its own) include the model.
-		if l.AsmArch != "" {
-			for _, s := range mf.AllSources() {
-				if contract.IsAsmSource(s) {
-					continue
-				}
-				if when, ok := mf.SourceCondition(s); ok && when["asm_arch"] == l.AsmArch && mf.SourceOnLaneFacts(s, l) {
-					return false
-				}
-			}
-		}
-		return true
+		return !slices.ContainsFunc(mf.AllSources(), func(s string) bool { return mf.LaneCBackend(s, l) })
 	}
 	var out []string
 	if needsModel(m) {
