@@ -35,7 +35,9 @@ tartarus-lint)
 		echo "{\"tu\":\"$b\",\"functions\":[],\"address_taken\":[]}" > "$out/stackgraph.$b.json"
 		echo "{\"tu\":\"$b\",\"edges\":[]}" > "$out/lockorder.$b.json"
 	done
-	echo "{\"judged\":[${list#,}]}" > "$out/judged.json"
+	texts=
+	for a in "$@"; do case $a in --) break ;; --text-file=*) texts="$texts,\"${a#*=}\"" ;; esac; done
+	echo "{\"judged\":[${list#,}],\"searched\":[${texts#,}]}" > "$out/judged.json"
 	echo '[]' ;;
 tartarus-core) echo '{"tier":1,"tier_name":"MODERN_C","feature_flags":1}' ;;
 *gcc*|*g++*|clang*) # a compiler lists what it read where -MF says

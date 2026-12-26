@@ -64,6 +64,9 @@ private:
     std::vector<LintDiagnostic> &Diags_;
     std::set<std::string> SeenHeaders_;
     std::set<std::string> SeenSliceFiles_;
+    // CP 9.15: every file of the slice that the preprocessor entered, whatever
+    // its name ends with: also one that only a macro names (#include P_H).
+    std::set<std::string> SeenTexts_;
     // CP 5.12: files under T-L1-PP-ALLOWLIST (Tier 0 slice files and
     // Tartarus-owned files outside the slice), and their valueless #defines.
     std::set<std::string> PPAllowFiles_;

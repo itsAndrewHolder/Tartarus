@@ -904,7 +904,7 @@ sort -u "$findings"
 classes="$(jq '.classes | length' "$JSON")"
 items="$(jq '.items | length' "$JSON")"
 if [ "$n" -eq 0 ]; then
-	echo "plan-coherence: pass ($classes classes, $items items, $(wc -l <"$work/anchors") decisions, $(wc -l <"$work/files") plan files, every class caught by $(jq -r .gate_release "$JSON") or ruled; path: $path_counts)"
+	echo "plan-coherence: pass ($classes classes, $items items, $(wc -l <"$work/anchors") decisions, $(wc -l <"$work/files") plan files, every listed class caught by $(jq -r .gate_release "$JSON") or ruled; path: $path_counts)"
 	exit 0
 fi
 echo "plan-coherence: FAIL ($(sort -u "$findings" | grep -c '^FAIL ') findings)"

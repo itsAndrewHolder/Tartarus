@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 107 classes, 178 items, 79 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -154,6 +154,7 @@ Counts: 107 classes, 178 items, 79 decisions, 4 risks; 3 classes are ruled excep
 | `OS-FSNAMES` | file names assumed case-sensitive and unrestricted (case-insensitive, reserved names, 8.3, path limits) | `kampe:os-side` (v0.4.1): macOS-, Windows- and DOS-like name rules; `card:12.8` (v0.4.0): Wine's case-insensitive names |  |  | `pilot:msvcrt` (v0.5.0) |
 | `OS-PAGESIZE` | a 4096-byte page assumed | `kampe:os-side` (v0.4.1): 16 KiB and 64 KiB pages |  |  |  |
 | `OS-TEXTMODE` | LF line ends assumed for text I/O (CRLF translation) | `kampe:os-side` (v0.4.1): CRLF personalities |  |  | `pilot:msvcrt` (v0.5.0) |
+| `OS-TEXT` | a file name, an argument or an environment value given to the system in another encoding than it reads | `card:12.9` (v0.4.0): UTF-8 inside, the wide functions of Windows at the edge, and a name that cannot be converted exactly is refused |  |  |  |
 
 ## toolchain
 
@@ -169,7 +170,15 @@ Counts: 107 classes, 178 items, 79 decisions, 4 risks; 3 classes are ruled excep
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
 | `CS-EBCDIC` | an ASCII execution character set assumed | `kampe:charset` (v0.4.1): literals re-encoded to EBCDIC, output compared after converting back |  |  |  |
-| `TEXT-HIDDEN` | source text that reads differently from what the compiler sees (bidirectional or invisible characters) | `card:9.15` (v0.4.0): bidirectional and invisible characters refused before preprocessing |  |  |  |
+| `TEXT-HIDDEN` | source text that shows as nothing, or in another order or on another line than the compiler reads it (direction controls, invisible characters, control characters, line separators) | `rule:T-L1-UNICODE-BIDI` (v0.4.0): every character of every C, C++ and assembly text of a slice, from the Unicode properties Bidi_Control and Default_Ignorable_Code_Point and the controls; `card:9.15` (v0.4.0): fixture 165 and the passing twin testdata/bidi_ok |  |  |  |
+| `TEXT-ENCODING` | source bytes that are no UTF-8, so each editor and compiler guesses another character | `rule:T-L1-TEXT-UTF8` (v0.4.0): the same search decodes every character; fixture 166 |  |  |  |
+| `TEXT-LOOKALIKE` | two names, numbers or signs that look the same and are different characters | `rule:T-L1-TEXT-ASCII` (v0.4.0): only ASCII outside comments and quoted text; fixture 167. Letters inside a string, and names behind a comment sign in assembly: docs/v0.4.1/details.md, Gates, rows 23 and 28 |  |  |  |
+| `TEXT-UNCHECKED` | bytes from outside taken for valid text without a check, so a second spelling of a character passes a filter | `lib:utf8` (v0.4.1): reports the first mistake of a text; compared with an independent decoder over every code point and every ill-formed form; `rule:text-kinds` (v0.4.1): only the check makes checked text out of raw bytes |  |  |  |
+| `TEXT-SPLIT` | a character cut in the middle: at a length limit, at the end of a chunk, or between the two units of a UTF-16 pair | `gate:text-contortion` (v0.4.1): characters of every length moved through every limit and chunk border; the output is still valid text or an error; `lib:utf8` (v0.4.1): cuts only between characters and carries one over a border |  |  |  |
+| `TEXT-UNIT` | one unit taken for one character: a byte of UTF-8, a UTF-16 unit, or a wchar_t thought to have 16 or 32 bits | `rule:text-kinds` (v0.4.1): no wchar_t and no wide literal in Tier 0; a UTF-16 unit has a type of its own, and <ctype.h> takes no byte of a checked text |  |  |  |
+| `TEXT-MARK` | the byte order of UTF-16 text assumed, or the mark at the start of a text read as its first character | `lib:utf8` (v0.4.1): the caller names the byte order, and the check reports a mark at the start; `gate:text-contortion` (v0.4.1): outside text that starts with U+FEFF |  |  |  |
+| `TEXT-NUL` | a zero byte inside a counted text that ends it for one reader and not for another | `rule:text-kinds` (v0.4.1): a counted text becomes a C string only in a conversion that refuses a zero byte; `gate:text-contortion` (v0.4.1): a zero byte in the middle of every outside text |  |  |  |
+| `TEXT-CONTROL` | control characters from outside reach a terminal or a log and move the cursor, hide a line or forge one | `rule:text-kinds` (v0.4.1): a function that writes to a terminal or a log takes text whose control characters were made visible; `gate:text-contortion` (v0.4.1): control characters in every outside text |  |  |  |
 
 ## limits
 
@@ -326,3 +335,4 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `v041-address-kinds` | `docs/v0.4.1/grill_me_questions_decisions.md` | a class and a v0.4.1 rule for an address of one memory used in another |  |
 | `v041-class-sources` | `docs/v0.4.1/grill_me_questions_decisions.md` | the class register is checked against outside lists in v0.4.1 m0 |  |
 | `spin-block-9.23` | `docs/v0.4.1/grill_me_questions_decisions.md` | CP 9.23 also finds a blocking call under a spinlock |  |
+| `v041-runtime-text` | `docs/v0.4.1/grill_me_questions_decisions.md` | seven classes for text that a program handles, with a slice, a rule and a gate in v0.4.1 m8, and the edge to Windows in CP 12.9 |  |

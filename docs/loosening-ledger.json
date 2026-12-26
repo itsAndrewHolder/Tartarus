@@ -1558,6 +1558,31 @@
       ],
       "reason": "Card CP 9.14a, step 3. No core has such an entry today, so the first one will ask Andrew",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQG24JSTKEtboZRa8c9MEUFsTrLT9PUSu5GcFzrHK1OT40P\ncWWfkoEwAnjbwiJKEpZZuI/LdlFbECbaYIGFrktww=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-114",
+      "date": "2026-12-26",
+      "checkpoint": "9.15",
+      "kind": "e",
+      "what": "Raise max_amendments of core/t_pcheck from 7 to 10 (the path shows the change since the milestone began, 5 -> 10), and spend one here: t_pcheck_find_bidi finds the first place of a text that is no UTF-8 or holds a character that a text may not hold: a control character other than a tab and a line end, a line separator, a direction control, or one that an editor does not show. Two may stand in one place: U+FEFF as the first character, and U+FE0F behind a visible character that is not ASCII. The functions that were there and their proofs stay as they are; the new one has its own tests and its own proof",
+      "paths": [
+        "core/t_pcheck/tartarus.json:27 max_amendments 5 -> 10"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25: \"A core that a card has to amend and that has no amendment left gets three more without a question. The report names each raise, and the ledger entry quotes this ruling. A core that the card does not amend is never raised.\" All 7 amendments were spent before this card",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQD1XNMylSuQssH935fY9U7wl+K2lgfaZbpyQu1bBPI4+bm\nTyuld2AH4FuIlA7n8TUvH8D8bHD3c3AUDBxuz5Ogo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-115",
+      "date": "2026-12-26",
+      "checkpoint": "9.15",
+      "kind": "j",
+      "what": "TestInlineParity compares t_json with its version from before CP 5.11, to show that plain functions instead of the inline switch cost no speed. The old t_json now gets one condition of CP 9.13j before it is timed: a resumed parse has to stay in the mode it began in. It is the same edit that TestObjConstZeroCostE2E has since CP 9.14 (L-110), and both tests take it from one place now. So this test no longer counts the price of that check either, about 0.7 % of a parse of 67 bytes. The limit, the noise rule and the number of rounds stay as they are. The old version gets the check in its first form and today's has the cheaper one, so a slowdown of t_json of up to about 0.4 % from another cause would not be seen here. When the line to replace does not stand exactly once in the old file, the test fails",
+      "paths": [
+        "internal/export/inline_test.go:0 TestInlineParity: the old side of t_json gets the mode check of CP 9.13j (timing.AddJSONModeCheck)",
+        "internal/e2e/objconst_test.go:0 TestObjConstZeroCostE2E: the same edit as before, now from internal/timing/jsoncheck.go"
+      ],
+      "reason": "Andrew's ruling of 2026-12-26, card CP 9.15, step 5. make test-timing failed since CP 9.14, because the test compared a core that does more with one that does less: 0.9932 without the check on the old side, 1.0024 with it",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHcNvzyHB8vEjoNvNFgjINRCDyLH/VFf5CPjtVARv2Q9Jn\nqeWzchzWi26fNZE3R69aFvW9j3LeFf885oTWpRuAM=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

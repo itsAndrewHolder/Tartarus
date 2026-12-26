@@ -543,6 +543,10 @@ var negativeFixtures = []struct {
 	// CP 9.14: the note of an assembly file says more than its first instructions.
 	{"163_asm_landing_mark", "L4-asm-check", "T-L4-ASM-LANDING"},
 	{"164_ctx_stack_too_small", "L3-sparc-leon3", "T-L3-SPARC-TRAP"},
+	// CP 9.15: a comment that an editor shows closed too early (Trojan Source).
+	{"165_bidi_comment", "L1-tartarus-lint", "T-L1-UNICODE-BIDI"},
+	{"166_text_not_utf8", "L1-tartarus-lint", "T-L1-TEXT-UTF8"},
+	{"167_name_lookalike", "L1-tartarus-lint", "T-L1-TEXT-ASCII"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 

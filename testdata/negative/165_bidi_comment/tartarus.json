@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "door",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 165_bidi_comment (CP 9.15): eight bidirectional controls inside a comment make an editor show its end before the check of the guest, so a reader sees code that the compiler takes for a comment.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "door.h",
+  "sources": [
+    "door.c"
+  ],
+  "tests": [
+    "test_door.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

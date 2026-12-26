@@ -2,6 +2,7 @@
 #include "checks_atomics.h"
 #include "checks_misra25.h"
 #include "checks_pp.h"
+#include "source_text.h"
 #include "checks_threads.h"
 #include "exports.h"
 #include "json_out.h"
@@ -105,6 +106,16 @@ llvm::cl::list<std::string> OptTestFiles(
     "test-file",
     llvm::cl::desc("Test file relative path or basename (exempt from production density/pure checks)"),
     llvm::cl::ZeroOrMore,
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptTextFiles(
+    "text-file",
+    llvm::cl::desc("C text of the slice whose characters are checked (T-L1-UNICODE-BIDI, T-L1-TEXT-*; repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
+
+llvm::cl::list<std::string> OptAsmTexts(
+    "asm-text",
+    llvm::cl::desc("One of the --text-file files that only assembly includes, whatever its name ends with (repeatable)"),
     llvm::cl::cat(TartarusLintCat));
 
 llvm::cl::opt<std::string> OptTriage(
@@ -956,6 +967,8 @@ int main(int argc, const char **argv) {
     for (const std::string &gf : OptGeneratedFiles) {
         cfg.generated_files.push_back(gf);
     }
+    cfg.text_files.assign(OptTextFiles.begin(), OptTextFiles.end());
+    cfg.asm_texts.assign(OptAsmTexts.begin(), OptAsmTexts.end());
 
     std::vector<tartarus::LintDiagnostic> diags;
     if (cfg.quarantine) {
@@ -1047,6 +1060,12 @@ int main(int argc, const char **argv) {
     Factory.diagnostics.compileErrors.clear();
     Factory.judged.clear();
     const int ToolResult = Tool.run(&Factory);
+    std::vector<std::string> searched;
+    for (const std::string &f : cfg.text_files) {
+        if (tartarus::checkSourceText(f, cfg, diags)) {
+            searched.push_back(f);
+        }
+    }
     if (!cfg.outdir.empty()) {
         // Silence is no answer: the gate compares this list with the files it
         // asked for. A list that cannot be written is one that names none.
@@ -1054,7 +1073,8 @@ int main(int argc, const char **argv) {
         llvm::raw_fd_ostream out(cfg.outdir + "/judged.json", ec, llvm::sys::fs::OF_Text);
         if (!ec) {
             out << llvm::json::Value(llvm::json::Object{
-                {"judged", llvm::json::Array(Factory.judged)}}) << '\n';
+                {"judged", llvm::json::Array(Factory.judged)},
+                {"searched", llvm::json::Array(searched)}}) << '\n';
         }
     }
     for (const auto &err : Factory.diagnostics.compileErrors) {

@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "words",
+  "locked_at": "2026-12-26T16:37:13Z",
+  "manifest_hash": "afa5ebd6c489dd09290a829d01dbe6962fd0e29d0c34d0a124aaec11ac59f919",
+  "header_file": "words.h",
+  "header_hash": "8d7df1f550f924e9178eee4c71d3b26361d35a8770581999deb8a5f9518c352f",
+  "test_hashes": {
+    "test_words.c": "44ef7b669c323e28ecb0dd48e7e72d7a246762376bd1ceac41c5461035767a78"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "70a567d196e0c284dc6f84e39c5ff7585c77514ed90aa74914bdc6d176a72125"
+}

@@ -259,7 +259,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.15 | Add `T-L1-UNICODE-BIDI` | E2 | `v0.4.1.classes` | it catches code that reads differently from what the compiler sees |
 | 9.16 | Find every resource that is not given back, with one check | E2 | `v0.4.1.classes` | a resource not given back on some path is caught before the msvcrt.dll stress test |
 | 9.17 | Add `T-L1-PADDING-LEAK` | E2 | `v0.4.1.classes` | it catches old memory that leaves through structure padding |
 | 9.18 | Add `T-L1-NONREENTRANT` | E2 | `olympos-poc.interrupts` | an interrupt handler must not call a function that keeps hidden state |

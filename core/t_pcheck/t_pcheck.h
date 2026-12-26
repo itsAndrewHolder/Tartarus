@@ -26,7 +26,9 @@ typedef enum t_pcheck_kind_e {
 /* Status codes returned by t_pcheck API functions. */
 typedef enum t_pcheck_status_e {
     T_PCHECK_OK = 0,
-    T_PCHECK_ERR_ARG = -1
+    T_PCHECK_ERR_ARG = -1,
+    T_PCHECK_ERR_UTF8 = -2,
+    T_PCHECK_ERR_NUL = -3
 } t_pcheck_status_t;
 
 /* Result codes of t_pcheck_parse_stamp. */
@@ -144,5 +146,29 @@ t_i32 t_pcheck_scan_file(const t_u8 *buf,
                          t_pcheck_finding_t *findings,
                          t_u32 max_findings,
                          t_pcheck_summary_t *out_summary);
+
+/*
+ * Find the next place in the text buf[0..len) where a person may read something
+ * else than a compiler: a character that shows as nothing or that moves other
+ * text, or bytes that are no character. The refused characters are
+ *   - the controls U+0001 to U+001F and U+007F to U+009F, but not a tab, a line
+ *     feed, or a carriage return right before a line feed;
+ *   - the line separators U+2028 and U+2029;
+ *   - all that Unicode calls Bidi_Control or Default_Ignorable_Code_Point, such
+ *     as U+202E, U+200B and U+00AD, and U+FFF9 to U+FFFB. Two may stand in one
+ *     place: U+FEFF as the first character of buf, and U+FE0F right behind a
+ *     character that is neither ASCII nor refused.
+ * Letters, signs and pictures of every script pass.
+ *
+ * The search begins behind the place (*line, *col): set both to 0 for the first
+ * one, and leave them as they are to go on. Lines and columns count from 1, a
+ * column is a byte, a line ends with a line feed. Returns, with the place in
+ * *line and *col: the code point of the character; T_PCHECK_ERR_NUL for a NUL
+ * byte; T_PCHECK_ERR_UTF8 for bytes that are no UTF-8, once for the bytes that
+ * could still have become one character. Returns with the place unchanged:
+ * T_PCHECK_OK when there is no other; T_PCHECK_ERR_ARG when line or col is NULL,
+ * or buf is NULL and len is not 0.
+ */
+t_i32 t_pcheck_find_bidi(const t_u8 *buf, t_u32 len, t_u32 *line, t_u32 *col);
 
 #endif /* T_PCHECK_H */

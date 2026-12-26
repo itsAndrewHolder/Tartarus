@@ -248,12 +248,17 @@ func TestInlineParity(t *testing.T) {
 	// one session, rounds alternating old,new then new,old (Andrew, 2026-12-08:
 	// the fixed recorded medians drifted ~2% on the host with no code change).
 	// Pass (the CP 5.10 noise-aware rule): old/new median ratio >= 1.00x, or
-	// below by no more than the larger A/A spread of the two sides.
+	// below by no more than the larger A/A spread of the two sides. The old
+	// t_json gets the mode check of CP 9.13j first (timing.AddJSONModeCheck):
+	// that check is a cost of safety, not of the inline switch.
 	t.Run("c99_matches_baseline", func(t *testing.T) {
 		image := requireImage(t)
 		var old string
 		if timingSelected() {
 			old = archiveTree(t, inlineSwitchCommit)
+			if err := timing.AddJSONModeCheck(old); err != nil {
+				t.Fatalf("%s: %v", inlineSwitchCommit, err)
+			}
 		}
 		for _, name := range []string{"t_sha256", "t_json", "t_lock"} {
 			t.Run(name, func(t *testing.T) {

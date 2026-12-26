@@ -50,7 +50,7 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | Guard-fire tests | Every own rule that a tool can check has a small bad file that makes it fire. The list of rules without one only shrinks. A rule that does not fire is fixed. The MISRA rows moved to v0.4.0, CP 13.6a to 13.6e (Andrew, 2026-12-22) | GUARD 1 |
 | Known holes | The sparc64 user lane runs on the core slices; 9.4 and 18.8 apply on Tiers 1 to 3; the linter's self-test rules leave the release image | GUARD 2 |
 | Leak baseline of `tartarus adopt` | A leak count that a person wrote into `.tartarus-adopted.json` is no baseline: the tool that made the entry signs for it, or the count comes from a build of the last commit (`docs/v0.4.0/research/verdict-integrity-2026-12-22.md`, below row 31) | GUARD 2 |
-| Completeness of the class list (`gate:class-sources`) | Every C weakness of the pinned CWE copy, every CERT C rule and every fault that we found ourselves names a class of the register, or a reason why Tier 0 cannot have it. One without either fails. A class found this way gets its catcher in this release. The first draft of the table proposes 42 classes; Andrew decides them together when this release starts (2026-12-24). An exception that reopens on a condition shows when that was last looked up | GUARD 6 |
+| Completeness of the class list (`gate:class-sources`) | Every entry of the pinned CWE copy (not only those that name C), every behaviour that the C standard leaves open, every CERT C rule and every fault that we found ourselves names a class of the register, or a reason why Tier 0 cannot have it. One without either fails. A class found this way gets its catcher in this release. The first draft of the table proposes 42 classes; Andrew decides them together when this release starts (2026-12-24). An exception that reopens on a condition shows when that was last looked up | GUARD 6 |
 | Catchers that really ran | The bug-class register fails if a catcher marked `exists` did not run on a core slice in the last full run | GUARD 2 |
 | Layer-skip audit (`audit:mode-aware`) | Each run samples the layers it really executes | RULINGS |
 | Honest verdicts | Every result is proved, refuted or not checked with a reason, and records what settled it. No gate reports `skipped` without a recorded reason | COST, EARLY |
@@ -166,11 +166,12 @@ The resource, work, state and call-order checks come after the vacuity gate, so 
 | :- | :- | :- |
 | Safe numeric primitives (`lib:total-numeric`) | Division, shifts and float-to-integer conversion are defined for every input | CONTORT |
 | Idiom catalogue, generators and lane primitives | The forms every later slice uses are recorded and generated, using the Kampe tax numbers. The generators may slip | REV9 |
+| Text while a program runs (`lib:utf8`, `rule:text-kinds`, `gate:text-contortion`) | `t_utf8` checks, reads, writes, cuts and converts text and agrees with an independent decoder on every character and on every kind of broken text; raw bytes, checked text and UTF-16 units do not mix; no slice that handles text gives out broken text at any buffer size or chunk border. Each of the seven classes has a failing example | TEXT |
 | Port capabilities (Q13) | Process control, canonical JSON output and a Tier 0 test harness exist | REV83 |
 | Names and the public map | Every public name is reviewed; `README.md` shows the layers; internal slices are marked | NAMES |
 | Library rules (Part E) | Andrew's answers on admission, kits and stability are written into the roadmap | LIBRARY |
 
-The eight new primitives (checked arithmetic, CRC, UTF-8 and others) wait for question E7, which recommends v0.5.0.
+The other seven new primitives (checked arithmetic, CRC and others) wait for question E7, which recommends v0.5.0.
 
 ## m9: new machines, ready-made emulators
 
@@ -339,3 +340,4 @@ Rulings before 2026-12-19 use the old numbers.
 | SCOPE | Candidate scope |
 | SHAPE | Function size and assertion strength |
 | SPLIT | Proposals from the CP 6.2 side quest |
+| TEXT | Text while a program runs |

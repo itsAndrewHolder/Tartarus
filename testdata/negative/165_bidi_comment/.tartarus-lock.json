@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "door",
+  "locked_at": "2026-12-26T19:26:13Z",
+  "manifest_hash": "4d61b9d51aeed886a9d9f0bfd633d5fb1024fe1ae10e1d2bc226869808ea676f",
+  "header_file": "door.h",
+  "header_hash": "c47731321115ee5e8332f2b91d123dd7bbcd4a6f1bef9db553d0085d9795119d",
+  "test_hashes": {
+    "test_door.c": "245448d95e4209e7ebd44ff62eab8135e3a203fbaafe5c5b5ded0bbcb441cf6f"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "85bd94da418cc0f3f9261971d750873a96aab83c5374e1e37b0b79653c509df2"
+}

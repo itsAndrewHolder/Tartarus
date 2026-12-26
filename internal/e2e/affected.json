@@ -280,6 +280,21 @@
     },
     {
       "paths": [
+        "testdata/asm_ok/**",
+        "testdata/bench_ok/**",
+        "testdata/bidi_ok/**",
+        "testdata/dialect_cxx17/**",
+        "testdata/gen_container/**",
+        "testdata/threads_quarantine/**",
+        "examples/brownfield_legacy_crc/**"
+      ],
+      "tests": [
+        "TestHiddenText"
+      ],
+      "why": "CP 9.15: the slices whose copies get a hidden character"
+    },
+    {
+      "paths": [
         "testdata/compiler_evidence/**"
       ],
       "tests": [
@@ -476,6 +491,7 @@
         "testdata/atomic_hosted/**",
         "testdata/atomics_ok/**",
         "testdata/bench_ok/**",
+        "testdata/bidi_ok/**",
         "testdata/c11_atomics/**",
         "testdata/c11_atomics_unlocked_ok/**",
         "testdata/c11_threads/**",

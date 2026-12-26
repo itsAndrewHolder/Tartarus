@@ -552,6 +552,14 @@ func TestIncludesOf(t *testing.T) {
 			t.Errorf("%s: names %q", src, names)
 		}
 	}
+	// CP 9.15: what an assembler includes by itself, .include or Open Watcom's include.
+	for src, want := range map[string][]string{".include \"p.inc\"\n": {"p.inc"}, "\tnop; .include \"p.inc\" # x\n": {"p.inc"}, "\tINCLUDE p.inc\n": {"p.inc"},
+		"include p.inc ; x\n\t.include \"q.inc\"\n": {"p.inc", "q.inc"}, "l1:\t.include \"p.inc\"\n": {"p.inc"},
+		"\t.included \"p.inc\"\n/* .include \"p.inc\" */\nchar *s = \"a; include p.inc; .include \\\"p.inc\\\"\";\nint include;\n": nil} {
+		if names, computed := includesOf(src); !slices.Equal(names, want) || len(computed) != 0 {
+			t.Errorf("%q: names %q, computed %q, want %q", src, names, computed, want)
+		}
+	}
 	for src, want := range map[string][]string{"#include P_H\n": {"P_H"}, "/* #include \"p.h\" */\n": nil, "#included \"p.h\"\nchar *s = \"#include\";\n": nil} {
 		if names, computed := includesOf(src); len(names) != 0 || !slices.Equal(computed, want) {
 			t.Errorf("%q: names %q, computed %q, want %q", src, names, computed, want)
@@ -648,13 +656,37 @@ func TestStaticCheckNeedsALane(t *testing.T) {
 	}
 }
 
+// TestAsmOnlyTexts (CP 9.15): a file that only assembly includes, directly or
+// through another, is searched as assembly. One that a C text includes too is
+// not, and neither is a header.
+func TestAsmOnlyTexts(t *testing.T) {
+	dir := t.TempDir()
+	for name, text := range map[string]string{
+		"s.h": "", "s.c": "#include \"s.h\"\n#include \"both.inc\"\n", "both.inc": "", "deep.inc": "", "regs.h": "",
+		"s.x86_64.S": "#include \"s.h\"\n#include \"both.inc\"\n#include \"macros.inc\"\n", "macros.inc": "\t.include \"deep.inc\"\n#include \"regs.h\"\n",
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(text), 0o666); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &contract.Manifest{SchemaVersion: 2, Header: "s.h", Sources: []string{"s.c", "s.x86_64.S"}}
+	all, asm := hiddenTextFiles(dir, m), asmOnlyTexts(dir, m)
+	slices.Sort(all)
+	slices.Sort(asm)
+	if !slices.Equal(all, []string{"both.inc", "deep.inc", "macros.inc", "regs.h", "s.c", "s.h", "s.x86_64.S"}) || !slices.Equal(asm, []string{"deep.inc", "macros.inc"}) {
+		t.Errorf("texts %q, of assembly alone %q", all, asm)
+	}
+}
+
 // TestLayer1PlansEveryKindOfFile (CP 9.13h): what each gate has to read, by
 // kind of file, written out by hand. A kind that the plan and the gate both
 // forget would leave no gap in any account.
 func TestLayer1PlansEveryKindOfFile(t *testing.T) {
 	m := &contract.Manifest{SchemaVersion: 2, Compliance: contract.CompliancePortable, Triage: "tartarus_core", Env: "hosted", Header: "s.h",
 		Sources: []string{"s.c", "sub/t.c", "s.x86_64.S"}, Tests: []string{"test_s.c"}, FormalModels: []string{"model.c"},
-		FormalHarnesses: []string{"formal.c"}, Benches: []string{"bench.c"}, StaticChecks: []contract.StaticCheck{{Expr: "1", Why: "w"}}}
+		FormalHarnesses: []string{"formal.c"}, Benches: []string{"bench.c"}, StaticChecks: []contract.StaticCheck{{Expr: "1", Why: "w"}},
+		BenchOracle: &contract.BenchOracle{Sources: []string{"oracle.c"}}, LegacyOracle: &contract.LegacyOracle{Sources: []string{"legacy/old.c"}},
+		NegativeProbes: []contract.NegativeProbe{{File: "probe.c"}}}
 	compiled := []string{"model.c", "s.c", "sub/t.c", "test_s.c"}
 	named := []string{"bench.c", "formal.c", "s.h", "s.x86_64.S"}
 	want := map[string][]string{
@@ -666,7 +698,7 @@ func TestLayer1PlansEveryKindOfFile(t *testing.T) {
 	plans := layer1Plans(t.TempDir(), m, false, false)
 	for gate, files := range want {
 		got := slices.DeleteFunc(slices.Clone(plans[gate].items), func(item string) bool {
-			return strings.HasPrefix(item, "text:") || strings.HasPrefix(item, "static_checks:")
+			return strings.HasPrefix(item, "text:") || strings.HasPrefix(item, hiddenItem) || strings.HasPrefix(item, "static_checks:")
 		})
 		if slices.Sort(files); !slices.Equal(got, files) {
 			t.Errorf("%s plans %v, want %v", gate, got, files)
@@ -678,15 +710,26 @@ func TestLayer1PlansEveryKindOfFile(t *testing.T) {
 			t.Errorf("the lint plans no %s: %s", item, lint)
 		}
 	}
-	quarantine := &contract.Manifest{SchemaVersion: 2, Triage: "foreign_quarantine", ForeignDialect: "gnu11", Header: "s.h", Sources: []string{"s.c"}, Tests: []string{"test_s.c"}}
-	if got := layer1Plans(t.TempDir(), quarantine, false, false)["L1-quarantine-shell"].items; !slices.Equal(got, []string{"s.c", "test_s.c"}) {
+	// CP 9.15: hidden characters are searched for in every text, whoever compiles it.
+	var searched []string
+	for _, item := range plans["L1-tartarus-lint"].items {
+		if f, ok := strings.CutPrefix(item, hiddenItem); ok {
+			searched = append(searched, f)
+		}
+	}
+	texts := slices.Concat(compiled, named, []string{"oracle.c", "legacy/old.c", "probe.c"})
+	if slices.Sort(texts); !slices.Equal(searched, texts) {
+		t.Errorf("the lint plans to search %v for hidden characters, want %v", searched, texts)
+	}
+	quarantine := &contract.Manifest{SchemaVersion: 2, Triage: "foreign_quarantine", ForeignDialect: "gnu11", Header: "s.h", Sources: []string{"s.c", "s.x86_64.S"}, Tests: []string{"test_s.c"}}
+	if got := layer1Plans(t.TempDir(), quarantine, false, false)["L1-quarantine-shell"].items; !slices.Equal(got, []string{hiddenItem + "s.c", hiddenItem + "s.h", hiddenItem + "s.x86_64.S", hiddenItem + "test_s.c", "s.c", "test_s.c"}) {
 		t.Errorf("the quarantine shell plans %v", got)
 	}
 }
 
 // TestHarnessFindings (CP 9.13l): a finding in a proof harness counts unless its
 // rule is one that a harness need not keep, and what the run says of the slice's
-// own files is left to their run.
+// own files is left to their run. What a text may hold is asked of every file.
 func TestHarnessFindings(t *testing.T) {
 	dir, _ := writeFiles(t, map[string]string{"s.h": "", "s.c": "#include \"s.h\"\n", "formal.c": "#include \"s.h\"\n#include \"help.h\"\n", "help.h": "", "test_s.c": ""})
 	m := &contract.Manifest{SchemaVersion: 2, Header: "s.h", Sources: []string{"s.c"}, Tests: []string{"test_s.c"}, FormalHarnesses: []string{"formal.c"}}
@@ -694,10 +737,12 @@ func TestHarnessFindings(t *testing.T) {
 	for _, d := range ofProofs(dir, m, []diag.Diagnostic{
 		{RuleID: "T-MISRA-14.4", File: "formal.c"}, {RuleID: "T-MISRA-8.9", File: "formal.c"}, {RuleID: "T-MISRA-14.4", File: "help.h"},
 		{RuleID: "T-MISRA-14.4", File: "s.h"}, {RuleID: "T-MISRA-14.4", File: "s.c"}, {RuleID: "T-CPPCHECK-uninitvar", File: "formal.c"}, {RuleID: "T-CPPCHECK-ERROR"},
+		{RuleID: "T-L1-UNICODE-BIDI", File: "computed.h"}, {RuleID: "T-L1-TEXT-UTF8", File: "computed.h"}, {RuleID: "T-L1-TEXT-ASCII", File: "computed.h"},
 	}) {
 		kept = append(kept, d.RuleID+" "+d.File)
 	}
-	if want := []string{"T-MISRA-14.4 formal.c", "T-MISRA-14.4 help.h", "T-CPPCHECK-ERROR "}; !slices.Equal(kept, want) {
+	if want := []string{"T-MISRA-14.4 formal.c", "T-MISRA-14.4 help.h", "T-CPPCHECK-ERROR ",
+		"T-L1-UNICODE-BIDI computed.h", "T-L1-TEXT-UTF8 computed.h", "T-L1-TEXT-ASCII computed.h"}; !slices.Equal(kept, want) {
 		t.Errorf("kept %q, want %q", kept, want)
 	}
 }

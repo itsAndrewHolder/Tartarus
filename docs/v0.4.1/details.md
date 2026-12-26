@@ -255,6 +255,53 @@ A review of the lanes without a ruling found five classes that the register did 
 
 **`L3-riscv32-bare`.** RV32I under stock `qemu-system-riscv32 -M virt`, after `L3-riscv64-virt` (CP 12.20), whose startup it takes over as a row of the startup table. It has no multiply or divide instruction and no floating point, so the helpers of `arch/` do that work. With clang 20 the main files of 28 of 29 cores compile for it unchanged (2026-12-23); `t_os` stops because it has no system-call file for this processor. Estimate: about 1 checkpoint. It is full tier. It also stands for the newer ESP32 chips, which are 32-bit RISC-V.
 
+## Text while a program runs (Andrew, 2026-12-26, during CP 9.15)
+
+CP 9.15 closes one half of the subject: the text of the source itself. The other half is the text that a program handles while it runs, and the register had no class for it.
+
+**What the words mean.** Unicode gives every character a number, up to 0x10FFFF. An encoding says how that number is written down. UTF-8 uses 1 to 4 bytes, and ASCII stays as it is. UTF-16 uses one or two units of 16 bits, in either byte order; Windows chose it when 16 bits were thought to be enough for every character. UTF-32 uses one unit of 32 bits.
+
+**The choice: UTF-8 inside, a check where text comes in, a conversion at the edge.** UTF-8 has no byte order, needs no wide type and contains every ASCII text unchanged, so it is the same on every lane. Where a system wants something else, only the file that speaks to that system converts.
+
+| Class | The mistake | Caught by | Lands in |
+| :- | :- | :- | :- |
+| `TEXT-UNCHECKED` | Bytes from outside are taken for valid text. A second spelling of `/` or of a quote passes a filter and becomes that character later | `rule:text-kinds`, `lib:utf8` | v0.4.1 m8 |
+| `TEXT-SPLIT` | A character is cut in the middle: at a length limit, at the end of a chunk, between the two units of a UTF-16 pair | `gate:text-contortion`, `lib:utf8` | v0.4.1 m8 |
+| `TEXT-UNIT` | One unit is taken for one character: a byte of UTF-8 (`isalpha` on each byte), a UTF-16 unit, or a `wchar_t` that is thought to have 16 or 32 bits | `rule:text-kinds` | v0.4.1 m8 |
+| `TEXT-MARK` | The byte order of UTF-16 text is assumed, or the mark at the start of a text (U+FEFF) is read as its first character, so the first name in a file never matches | `lib:utf8`, `gate:text-contortion` | v0.4.1 m8 |
+| `TEXT-NUL` | A zero byte inside a counted text ends it for one reader and not for another, so what was checked is not what is used | `rule:text-kinds`, `gate:text-contortion` | v0.4.1 m8 |
+| `OS-TEXT` | A file name, an argument or an environment value reaches the system in another encoding, so another file is opened, or none | CP 12.9 | v0.4.0 M12 |
+| `TEXT-CONTROL` | Control characters from outside reach a terminal or a log, where they move the cursor, hide a line or forge one | `rule:text-kinds`, `gate:text-contortion` | v0.4.1 m8 |
+
+**What is there today** (looked up 2026-12-26).
+- `t_json` and `t_pcheck` each check UTF-8, with a reader of their own.
+- `<wchar.h>` is refused in Tier 0, but C89 also defines `wchar_t` in `<stddef.h>`. A Tier 0 file with `L"ab"` and an assertion that `wchar_t` has 2 or 4 bytes got no finding about it in the fast check.
+- `T-L1-CTYPE-CAST` refuses a plain `char` as the argument of `isalpha` and the like. A byte of a longer character, cast as the rule asks, still goes in and is taken for a character.
+- `t_os_open` refuses a name with a zero byte in it.
+
+1. **`lib:utf8`: the slice `t_utf8`.** Tier 0, no allocation, every lane.
+   - It checks a text and names the place of the first mistake; reads and writes one character; cuts a text at the last whole character that fits; carries a character over the border of two chunks; converts to and from UTF-16 in a byte order that the caller names; says whether the text starts with a mark; and shows control and hidden characters in a visible form.
+   - A mistake is reported, never repaired in silence. Putting U+FFFD in its place is a function of its own that the caller has to choose.
+   - On a machine whose `char` has 16 or 32 bits, one byte of the text lies in each `char`. A larger value is a mistake in the text.
+   - Judge: a second decoder, written from the table of well-formed sequences in the Unicode Standard, over every code point, and for ill-formed text over each row of that table with the bytes just inside and just outside every limit. `t_json` and `t_pcheck` have to agree with it too. Whether they then use `t_utf8` is a question of their size, asked in the card.
+   - Failing examples: the two-byte spelling of `/`, half a UTF-16 pair written as UTF-8, a number above 0x10FFFF, a sequence cut off at the end.
+2. **`rule:text-kinds`.** Built like `rule:address-kinds`: raw bytes, checked text and UTF-16 units have types of their own, so the compiler refuses to mix them.
+   - Checked text comes only from the check in `t_utf8`. Only functions that the manifest declares as conversions open the types.
+   - A function that writes to a terminal or a log takes checked text whose control characters were made visible, or a literal.
+   - Tier 0 refuses `wchar_t` and wide literals. A UTF-16 unit has a struct type of its own around a `t_u16`; a bare `t_u16` would mix with every other number.
+   - A counted text becomes a C string only in a declared conversion, which refuses a zero byte inside it. The functions of `<ctype.h>` take no byte of a checked text.
+   - Failing examples: bytes read from a file and handed on as text, a UTF-16 unit used as a character, `isalpha` over the bytes of a name with é in it, `L"ab"`, a text with a zero byte compared by `strcmp`, an argument printed as it came.
+3. **`gate:text-contortion`.** Every slice that takes or gives out text runs its own tests with characters of one, two, three and four bytes, moved through every length limit and every chunk border, with control characters, with a zero byte in the middle, and with U+FEFF at the start. What comes out must still be valid text, or a reported error. The first subjects are `t_json`, `t_pcheck`, `t_host` and `examples/host_cat`.
+   - Failing examples: a copy that stops after a fixed number of bytes, a reader that starts afresh at each chunk, a log line with an outside line end in it.
+4. **The edge to Windows: CP 12.9.** That card planned `CreateFileA` and `GetEnvironmentVariableA`, which read a name in the code page of the computer. It now uses the wide functions and converts. Windows 98 has most of them only as stubs, so the card has a second way for it.
+
+**Order and cost.** The slice, the rule and the gate come in this order in m8, about 1 checkpoint each (estimate). CP 12.9 grows by one step.
+
+**Not closed by this.**
+- *Two spellings of one text.* The letter é can be one character or two, and both are valid. A comparison of bytes calls them different, and some file systems give back the other spelling. The same holds for upper and lower case outside ASCII, for a cut between a letter and the accent that follows it, and for the width of a character on the screen (a Chinese one takes two columns). Way out: question E14, a slice with tables from the Unicode data; recommended for v0.5.0.
+- *Files in an old encoding* (Latin-1, Shift-JIS). They are refused, not guessed. A converter is a table for each encoding, and a kit's work (E5).
+- **For Ambrosia** no text encoding is fixed (Andrew's ruling R5). What moves over is the lesson: bytes and text are two kinds of thing, and the conversion has one place.
+
 ## Prove the guards, simplify the rest (Andrew, 2026-12-19)
 
 **Decided (Andrew, 2026-12-19):** the MISRA checks and the other gates are guardrails, because AI-written code cannot be trusted. They stay until Ambrosia can do their job, whether or not they find anything today. v0.4.1 proves that each guard fires and simplifies the process around the guards. v0.4.0 is still being built; where one of its remaining cards owns an item, the card is named.
@@ -285,6 +332,13 @@ A review of the lanes without a ruling found five classes that the register did 
    The file format and the generator come first, before the pack's cards are written and before m0 starts. This replaces "in the same shape as v0.4.0's" in `docs/roadmap.md`.
 
 6. **Is the class list complete? (m0, `gate:class-sources`, Andrew 2026-12-23).** `scripts/plan-coherence.sh` proves that every class *in the register* has a catcher that exists or is planned. It cannot see a class that nobody wrote down, and two were missing that day (deadlock, blocking under a spinlock), found by reading one overview of kernel programming.
+   - **The search was too narrow (2026-12-26, during CP 9.15).** Andrew asked why gaps keep turning up although every class is accounted for. The list was filtered by the entries that name C: 103 of the 956 live ones. Another 753 hold for any language or name none, and nobody compared them; the faults of "Text while a program runs" stand among them (116, 150, 172 to 180, 838). Many of the 753 are about web pages or the design of hardware and will get a reason instead of a class. **Decided (question H2, Andrew, 2026-12-26):** the search starts beside the cards of v0.4.0, from CP 9.16 on; what is easy to close is closed on the spot, and the rest gets its catcher in v0.4.1.
+     1. *The rest of the list:* all 956 entries, not 103.
+     2. *The language's own list:* every undefined, unspecified, implementation-defined and locale-specific behaviour that the C standard names, for C89 and for each later version that a tier allows. This part has an end, so it can be finished. Numbers and our own words only.
+     3. *A table of the edges:* each thing that crosses the edge of a program (text, numbers, time, files, names, memory, messages, devices, people) against each way to get it wrong (not checked, wrong unit, wrong order, cut off, too late, twice, not at all). Each cell names a class, a reason or "missing". Lists of known faults cannot show what they do not contain; an empty cell can.
+     4. *A measure of what is still unknown:* two finders who see neither the register nor each other write down the classes of the same subject. If they find 40 and 30, and 20 of them are the same, about 60 exist (40 × 30 / 20), so about 10 are known to nobody. The number stands beside the count of classes, and it is an estimate.
+     5. *The words:* the check says "every listed class", never "every class".
+     6. *What Ambrosia does with each class.* Andrew, the same day: "If Ambrosia really wants to be the universal, portable assembler that C never was able to live up to, it is critical that every bug class is identified and accounted for." The register says what catches a class in C and nothing about Ambrosia. Each class gets one of four answers: it cannot be written, the checker refuses it, it is stopped when the program runs, or it is open. The classes that a new language brings with it (a wrong description of a machine, a proof about something else than the program) join the list with the same four answers. A class without an answer is an open question of Ambrosia's design, and the check names it.
    - Outside lists: the C weaknesses of the pinned CWE copy (103 in version 5.0; 56 of them are not in `docs/cwe/cwe-ids.json`, counted 2026-12-23; many are surely caught by a MISRA rule, but nothing says so), the 122 CERT C rules (Part F's study), and the faults we found ourselves ("Found during" in v0.4.0's `STATE.md`).
    - A table maps each entry to a class of the register, or to a reason why Tier 0 cannot have it. A check fails on an entry with neither, and on a new version of a list.
    - Ids and our own words only, no text of the lists.
@@ -314,7 +368,7 @@ checked by hand and say what the row says; **open** means that nobody has checke
 failing example, so each card starts with one. Proposed home: m0 "gate truth", one card for the gates
 (about as large as CP 9.13i) and one for the cores, which spends amendments: all raises are asked for
 at once (Andrew, 2026-12-25). Rows 14 to 19 of the cores and row 22 of the gates come from a second
-round of reading on 2026-12-25.
+round of reading on 2026-12-25, rows 23 to 30 of the gates from CP 9.15.
 
 **Gates**
 
@@ -342,6 +396,14 @@ round of reading on 2026-12-25.
 | 20 | The prover cannot read `examples/cxx_ringbuf`: its C++ parser stops at `noexcept`, so `L5-cbmc` is skipped, with the reason. The example still says `"unverified_boundary": "none"`, and nothing compares the two | read (the report of the example) | the contract refuses "none" where `L5-cbmc` proves nothing; the example says it with its next amendment. A proof of C++ itself needs another front end for the prover, and no card has that yet |
 | 21 | Outside Tier 0 the report counts a C++ function that a harness reaches as "nothing proved", because no program is made for C++; and in some C++ bodies, such as one that only deletes an object, the prover names no place, so a harness that reaches nothing else passes without the word "empty" | read (`everyinput.go`, `call`) and seen (`destroy_counter` in `testdata/cbmc_cxx_ok`) | Take the state of a C++ function from what the harnesses reach, and ask for the place of the call where the body has none; with row 20 |
 | 22 | The other way round, a right slice that fails: `tartarus export` of a slice with `open_at_halt` keeps the entries of tests that the exported lane does not carry, and the contract refuses the copy | read (`internal/export/check.go`, `unitManifest`; `internal/contract/testprograms.go`). No slice of ours uses the key today | cut `open_at_halt` to the tests of the lane, with a failing example. Eleven more suspected rules of the same kind are not checked yet |
+| 23 | A letter that looks like another one passes inside a comment or a string: `"\u0430dmin"` with a Cyrillic first letter is another string than `"admin"`. Names, numbers and signs are safe since CP 9.15 (`T-L1-TEXT-ASCII`), and a comment or a string may hold visible text of every script by design | read (`source_text.cpp`) | a finding for one word of a string that mixes letters of two scripts which look alike (Latin with Greek or Cyrillic), from the lists in Unicode's UTS #39; words of one script stay free. One table in the lint, no amendment |
+| 24 | The three rules for the text of a source (`T-L1-UNICODE-BIDI`, `T-L1-TEXT-UTF8`, `T-L1-TEXT-ASCII`) read the C, C++ and assembly texts of a slice. A user's scripts, documents, linker scripts, `tartarus.json` and the inputs of `generated[]` are not read, since no gate reads them and a finding could name no line that a compiler sees. In this repository `TestNoHiddenText` reads every file that git tracks or would add | read (`layer1.go`, `hiddenTextFiles`) | `tartarus check --texts`: every file of the folder that git knows, as a warning; small, the search is there |
+| 25 | A project with `"mode": "adopted"` has no Layer 1 for its C files, so nobody looks for hidden characters there | read (`adopted.go`) | the same search over the files of its `compile_commands.json`, counted in the baseline like the other findings |
+| 26 | A private header that only an `#include MACRO` names, in a proof, a benchmark, an oracle or a branch that this machine does not take, stands in no list of texts (one that the prover or the compiler here reads is searched all the same): neither `L1-no-suppress` nor the search for hidden characters reads it. A greenfield slice of Tier 0 cannot have such a line (`T-L1-PP-ALLOWLIST`), an older one can | read (`l5reach.go`, `includesOf` returns it as computed) | the compiler's own list of the files it read (`-M`) for each program that a gate builds |
+| 27 | The other way round, a right file that fails: one that begins with U+FEFF and needs a stamp gets `T-L1-PROVENANCE-STAMP`, because the stamp is looked for at the first byte | read (`t_pcheck.c`) | `t_pcheck_parse_stamp` and the scan pass over the mark, with the next amendment of `t_pcheck` |
+| 28 | In assembly `T-L1-TEXT-ASCII` takes everything behind a comment sign of any of the five assemblers (`#`, `;`, `@`, `!`, a bar, a quote, a slash) for text, up to the end of the line. So a name with a foreign letter passes in `mov $1, @\u0430x` or behind an immediate `#1` | read (`plainAsmStretches`) | the comment signs of each architecture, from the row of its assembler in `arch/`; the isolated assembly of a slice names its architecture in its first line |
+| 29 | A file that assembly includes (`#include`, `.include`, Open Watcom's `include`) is searched for hidden characters since CP 9.15, but `L1-asm-isolation` reads only the assembly files that the manifest lists: a function in an included one needs no note and no declaration. No slice of ours has one | read (`asmcheck.go`) | the same check over what the listed files include (`includesOf` knows the three forms), with a failing example; `.incbin`, which brings in bytes that nobody reads, is refused |
+| 30 | The other way round, a right text that fails: a header `*.h` in C++ that only the oracle of a C slice includes is read as C, so a letter behind a quote inside a raw string counts as a name | read (`source_text.cpp`) | the dialect of the oracle for what only the oracle includes; until then the header can end with `.hpp` |
 
 **Cores**
 
@@ -714,7 +776,7 @@ v0.4.0 stays the course: no answer changes a v0.4.0 card, so E2 and E4 decide la
 **Primitives that pass the test and are not planned** (candidates for E7, agent's judgement):
 1. Checked integer arithmetic (add, subtract, multiply reporting overflow, as C23's `ckd_*`), every width. Every domain; signed overflow is C's classic trap. Nothing in `core/` today.
 2. CRC and checksums (CRC-32, CRC-32C, Adler/Fletcher): filesystems, networking, storage, firmware.
-3. UTF-8 validate, decode, encode: JSON, command lines, networking, file names.
+3. UTF-8 validate, decode, encode: JSON, command lines, networking, file names. **Decided (Andrew, 2026-12-26): v0.4.1 m8;** see "Text while a program runs".
 4. Durable-write calls in `t_os`: `fsync`/`fdatasync`, `rename`, directory sync, `pread`/`pwrite`. The one thing filesystems and storage need from the OS boundary that the plan lacks.
 5. Priority queue (binary heap) and bitset: schedulers, event loops, allocators, graphs.
 6. Elementary math, staged: `sqrt` first (IEEE requires it correctly rounded), then exp, log and trig with a stated error bound. HPC, DSP, graphics; large, its own slice family after `t_f64`.

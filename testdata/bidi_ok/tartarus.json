@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "words",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Passing twin of negative/165_bidi_comment (CP 9.15): comments with text of several scripts, right-to-left ones among them, with signs, typographic quotes and a picture, and without a hidden character.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "words.h",
+  "sources": [
+    "words.c"
+  ],
+  "tests": [
+    "test_words.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

@@ -413,6 +413,11 @@
       "checkpoint": "9.14",
       "bytes": 10449,
       "reason": "Measured 2026-12-25 on tartarus:dev rebuilt for CP 9.14 (e11a018831fa, 3686265163 bytes, up from 3686254714 on pre-9.14 3d3832658709). The files grew by 8903 bytes: arch/abi/conventions.json +6727 (new: the calling conventions that the context switch is generated from), arch/linux/t_os_sys.x86_64.S +296 (landing marks), arch/leon3/crt0.S +118 and leon3.ld +449 (the limit of the running stack is a word), arch/cycles.go +223, arch/lanes.json +4, tartarus_cbmc_os.c +708 and tartarus_cprover.h +378 (a signal that lands beside the program). tartarus-lint has new hints and tartarus-core the cheaper check of t_json, and both keep their size. The other 1546 bytes are Docker's own accounting of the layers. No new component."
+    },
+    {
+      "checkpoint": "9.15",
+      "bytes": 43081,
+      "reason": "Measured 2026-12-26 on tartarus:dev rebuilt for CP 9.15 (31bf25c6cf9f, 3686308244 bytes, up from 3686265163 on pre-9.15 e11a018831fa; first measured at b82f75463f35, 3686308232, before the amendment rewrote the generated core/t_pcheck/assert_sites.json, which the build stage copies: the same programs). The files grew by 30648 bytes: tartarus-lint (the search for characters that a text may not hold, the reader that finds what stands outside comments and quoted text, and the names of those characters). The other 12433 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

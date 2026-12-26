@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: b14f3a32ad0fee636a89b62fae013240ba99a62233ed3a9af7cfed50516850a0 -->
+<!-- source-sha256: 5f1314e5e9886f8482057c6d490773eacf60f4ad57957b092ebe700ed6ebf1ff -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **320 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **323 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **320 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (137 rules)
+## Layer L1 (140 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -155,9 +155,12 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **320 static rules** a
 | `T-L1-STATIC-CHECK` | `L1` | Manifest static check failed. | Fix the layout or the type, or correct the manifest entry. _(fix: `none`)_ | - |
 | `T-L1-SUPPRESSION` | `L1` | A suppression marker (cppcheck-suppress, NOLINT, #pragma GCC/clang diagnostic, #pragma warning) or an attribute that switches a sanitizer off (no_sanitize) is in a slice. | Delete the marker and fix the code it hid, or leave the finding visible. _(fix: `none`)_ | - |
 | `T-L1-TAGGED-UNION` | `L1` | Unions are permitted only inside a tagged-variant struct with guarded reads and paired tag stores (replaces Disapplied Rule 19.2). | Wrap the union as the second field of a struct immediately after an enum or t_u8/t_u16 tag (no bit-fields), guard every payload read with switch(v.tag) or if(v.tag == ...), and set v.tag in the same compound statement as every payload store. _(fix: `none`)_ | - |
+| `T-L1-TEXT-ASCII` | `L1` | A character that is not ASCII stands outside comments and quoted text. | Write the name, number or sign in plain ASCII. _(fix: `none`)_ | - |
+| `T-L1-TEXT-UTF8` | `L1` | A text of the slice holds bytes that are no UTF-8. | Save the file as UTF-8. A string that needs these bytes spells them, as in "\351". _(fix: `none`)_ | - |
 | `T-L1-THREAD-CREATE` | `L1` | Thread creation bypasses the start-up pool policy (Dir 5.3). | Initialize the pool at start-up with t_threads_init and dispatch work with t_threads_start. _(fix: `none`)_ | - |
 | `T-L1-TIER0-U64OPT` | `L1` | A Tier 0 (portable) slice includes tartarus_u64opt.h. | Remove #include "tartarus_u64opt.h" and use opaque t_u64 for Tier 0, or declare compliance: c89_lp64 in tartarus.json. _(fix: `none`)_ | - |
 | `T-L1-U64-OPAQUE` | `L1` | Code outside core/t_u64 depends on the t_u64 representation (member access, cast, operator or sizeof). | use `t_u64_add` etc.: the t_u64_* API (t_u64_add, t_u64_sub, t_u64_cmp, t_u64_eq, t_u64_lo, t_u64_hi); only pass, return and assign whole t_u64 values. _(fix: `none`)_ | - |
+| `T-L1-UNICODE-BIDI` | `L1` | A text of the slice holds a character that shows as nothing or that moves other text: a control character other than a tab and a line end, a line separator (U+2028, U+2029), or one that Unicode calls Bidi_Control or Default_Ignorable_Code_Point, such as U+202E, U+200B and U+00AD. | Delete the character, or say in visible ASCII text what it is for. A string that needs it spells its bytes, as "\342\200\256" for U+202E. _(fix: `none`)_ | - |
 | `T-LINT-COMPILE` | `L1` | A file does not compile, so tartarus-lint could not judge all of it (CP 9.13f). | Fix the compiler error first; the lint rules then see the whole file. _(fix: `none`)_ | - |
 | `T-LINT-ERROR` | `L1` | tartarus-lint crashed, timed out, refused its arguments or exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ | - |
 | `T-LINT-PARSE` | `L1` | Failed to parse JSON output from tartarus-lint. | Check tartarus-lint stderr or run 'tartarus doctor'. _(fix: `none`)_ | - |

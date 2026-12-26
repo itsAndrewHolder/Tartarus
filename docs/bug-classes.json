@@ -617,6 +617,12 @@
       "source": "docs/v0.4.1/grill_me_questions_decisions.md",
       "anchor": "| Blocking under a spinlock |",
       "summary": "CP 9.23 also finds a blocking call under a spinlock"
+    },
+    {
+      "id": "v041-runtime-text",
+      "source": "docs/v0.4.1/grill_me_questions_decisions.md",
+      "anchor": "| Text while a program runs |",
+      "summary": "seven classes for text that a program handles, with a slice, a rule and a gate in v0.4.1 m8, and the edge to Windows in CP 12.9"
     }
   ],
   "items": [
@@ -873,6 +879,27 @@
       "home": "internal/diag/rules.go"
     },
     {
+      "id": "rule:T-L1-UNICODE-BIDI",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-TEXT-UTF8",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-TEXT-ASCII",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
       "id": "rule:T-L1-STACK-FRAME",
       "kind": "rule",
       "release": "v0.4.0",
@@ -1031,7 +1058,7 @@
       "id": "card:9.15",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
       "note": "T-L1-UNICODE-BIDI"
@@ -2061,6 +2088,39 @@
       "home": "docs/v0.4.1/draft.md",
       "decision": "v041-address-kinds",
       "note": "struct types for physical, user and device addresses; CP 13.3 uses the first one"
+    },
+    {
+      "id": "lib:utf8",
+      "kind": "library",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-runtime-text",
+      "note": "slice t_utf8: check, read, write, cut and convert text; UTF-16 in a named byte order"
+    },
+    {
+      "id": "rule:text-kinds",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-runtime-text",
+      "after": [
+        "lib:utf8"
+      ],
+      "note": "raw bytes, checked text and UTF-16 units have types of their own; no wchar_t in Tier 0"
+    },
+    {
+      "id": "gate:text-contortion",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-runtime-text",
+      "after": [
+        "lib:utf8"
+      ],
+      "note": "characters of one to four bytes at every length limit and chunk border; control characters, a zero byte and a mark at the start"
     },
     {
       "id": "gate:class-sources",
@@ -3570,11 +3630,134 @@
     {
       "id": "TEXT-HIDDEN",
       "axis": "charset",
-      "definition": "source text that reads differently from what the compiler sees (bidirectional or invisible characters)",
+      "definition": "source text that shows as nothing, or in another order or on another line than the compiler reads it (direction controls, invisible characters, control characters, line separators)",
       "catchers": [
         {
+          "item": "rule:T-L1-UNICODE-BIDI",
+          "how": "every character of every C, C++ and assembly text of a slice, from the Unicode properties Bidi_Control and Default_Ignorable_Code_Point and the controls"
+        },
+        {
           "item": "card:9.15",
-          "how": "bidirectional and invisible characters refused before preprocessing"
+          "how": "fixture 165 and the passing twin testdata/bidi_ok"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-ENCODING",
+      "axis": "charset",
+      "definition": "source bytes that are no UTF-8, so each editor and compiler guesses another character",
+      "catchers": [
+        {
+          "item": "rule:T-L1-TEXT-UTF8",
+          "how": "the same search decodes every character; fixture 166"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-LOOKALIKE",
+      "axis": "charset",
+      "definition": "two names, numbers or signs that look the same and are different characters",
+      "catchers": [
+        {
+          "item": "rule:T-L1-TEXT-ASCII",
+          "how": "only ASCII outside comments and quoted text; fixture 167. Letters inside a string, and names behind a comment sign in assembly: docs/v0.4.1/details.md, Gates, rows 23 and 28"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-UNCHECKED",
+      "axis": "charset",
+      "definition": "bytes from outside taken for valid text without a check, so a second spelling of a character passes a filter",
+      "catchers": [
+        {
+          "item": "lib:utf8",
+          "how": "reports the first mistake of a text; compared with an independent decoder over every code point and every ill-formed form"
+        },
+        {
+          "item": "rule:text-kinds",
+          "how": "only the check makes checked text out of raw bytes"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-SPLIT",
+      "axis": "charset",
+      "definition": "a character cut in the middle: at a length limit, at the end of a chunk, or between the two units of a UTF-16 pair",
+      "catchers": [
+        {
+          "item": "gate:text-contortion",
+          "how": "characters of every length moved through every limit and chunk border; the output is still valid text or an error"
+        },
+        {
+          "item": "lib:utf8",
+          "how": "cuts only between characters and carries one over a border"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-UNIT",
+      "axis": "charset",
+      "definition": "one unit taken for one character: a byte of UTF-8, a UTF-16 unit, or a wchar_t thought to have 16 or 32 bits",
+      "catchers": [
+        {
+          "item": "rule:text-kinds",
+          "how": "no wchar_t and no wide literal in Tier 0; a UTF-16 unit has a type of its own, and <ctype.h> takes no byte of a checked text"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-MARK",
+      "axis": "charset",
+      "definition": "the byte order of UTF-16 text assumed, or the mark at the start of a text read as its first character",
+      "catchers": [
+        {
+          "item": "lib:utf8",
+          "how": "the caller names the byte order, and the check reports a mark at the start"
+        },
+        {
+          "item": "gate:text-contortion",
+          "how": "outside text that starts with U+FEFF"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-NUL",
+      "axis": "charset",
+      "definition": "a zero byte inside a counted text that ends it for one reader and not for another",
+      "catchers": [
+        {
+          "item": "rule:text-kinds",
+          "how": "a counted text becomes a C string only in a conversion that refuses a zero byte"
+        },
+        {
+          "item": "gate:text-contortion",
+          "how": "a zero byte in the middle of every outside text"
+        }
+      ]
+    },
+    {
+      "id": "TEXT-CONTROL",
+      "axis": "charset",
+      "definition": "control characters from outside reach a terminal or a log and move the cursor, hide a line or forge one",
+      "catchers": [
+        {
+          "item": "rule:text-kinds",
+          "how": "a function that writes to a terminal or a log takes text whose control characters were made visible"
+        },
+        {
+          "item": "gate:text-contortion",
+          "how": "control characters in every outside text"
+        }
+      ]
+    },
+    {
+      "id": "OS-TEXT",
+      "axis": "os-seam",
+      "definition": "a file name, an argument or an environment value given to the system in another encoding than it reads",
+      "catchers": [
+        {
+          "item": "card:12.9",
+          "how": "UTF-8 inside, the wide functions of Windows at the edge, and a name that cannot be converted exactly is refused"
         }
       ]
     },

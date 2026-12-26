@@ -90,6 +90,10 @@ struct LintConfig {
     std::string header_file;
     std::vector<std::string> test_files;
     std::vector<std::string> generated_files;
+    // CP 9.15: every C text of the slice (--text-file), for source_text.h.
+    // It names the files that no translation unit holds too, such as assembly.
+    std::vector<std::string> text_files;
+    std::vector<std::string> asm_texts; // those that only assembly includes (--asm-text)
     bool quarantine = false;
     // CP 5.12a: the manifest triage class; empty means tartarus_core (schema 1
     // fixtures and direct runs). T-L1-OBJ-MACRO-ENUM exempts the other classes.

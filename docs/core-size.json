@@ -247,16 +247,16 @@
    }
   },
   "t_pcheck": {
-   "code": "4b8e3a890f03d6a16ef37989f17fa07beaecd46f06ac8af8b68903373cbba51c",
-   "reason": "CP 9.13m: t_pcheck stops at a text of the largest length, t_spill disarms its fault plan when it refuses a new one, t_topo reports a clear that was refused",
+   "code": "d0ddb43be6667ce6d07eced6496f0da7340b27a8f4fea0753d448cc3077b5fa2",
+   "reason": "CP 9.15: t_pcheck_find_bidi, the search for characters that a text may not hold",
    "lanes": {
-    "dos16": {"text": 6714, "rodata": 282, "data": 46, "bss": 0},
-    "leon3-bare": {"text": 7028, "rodata": 264, "data": 0, "bss": 0},
-    "win-llp64-clang-cl": {"text": 9563, "rodata": 317, "data": 0, "bss": 0},
-    "win-llp64-mingw": {"text": 7616, "rodata": 416, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 5786, "rodata": 252, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 7267, "rodata": 329, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 7267, "rodata": 329, "data": 0, "bss": 0}
+    "dos16": {"text": 8018, "rodata": 602, "data": 46, "bss": 0},
+    "leon3-bare": {"text": 8032, "rodata": 584, "data": 0, "bss": 0},
+    "win-llp64-clang-cl": {"text": 11096, "rodata": 641, "data": 0, "bss": 0},
+    "win-llp64-mingw": {"text": 8848, "rodata": 736, "data": 0, "bss": 0},
+    "x86_64-clang": {"text": 6874, "rodata": 580, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 8212, "rodata": 649, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 8212, "rodata": 649, "data": 0, "bss": 0}
    }
   },
   "t_pool": {

@@ -691,6 +691,7 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 		args = append(args, "--c89-headers")
 	}
 	harnessArgs := slices.Clone(args)
+	args = append(args, textFileArgs(sliceDir, m)...)
 	if assertFixes {
 		args = append(args, "--assert-fixes")
 		allFiles = slices.Clone(allFiles)
@@ -738,7 +739,7 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 		ds = append(ds, *fault) // the checks below do not read its output
 	} else {
 		ds, v.lockOrder, v.stack = lintFindings(lintOutDir, sliceDir, m, res)
-		a.looked(lintJudged(lintOutDir))
+		a.lintLooked(lintOutDir)
 	}
 	if !assertFixes && len(m.FormalHarnesses) > 0 {
 		found, ms := lintHarnesses(ctx, a, m, harnessArgs, flags)
@@ -790,6 +791,60 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 	return v
 }
 
+// textFileArgs names every C text of the slice for tartarus-lint, which searches
+// each for hidden characters (T-L1-UNICODE-BIDI, CP 9.15), also what it does not
+// parse: assembly, a benchmark, an oracle, a negative probe, a header that no
+// source includes. The rule holds for every tier and for a quarantined slice.
+func textFileArgs(sliceDir string, m *contract.Manifest) []string {
+	var args []string
+	for _, f := range hiddenTextFiles(sliceDir, m) {
+		args = append(args, "--text-file="+filepath.Join(sliceDir, f))
+	}
+	for _, f := range asmOnlyTexts(sliceDir, m) {
+		args = append(args, "--asm-text="+filepath.Join(sliceDir, f))
+	}
+	return args
+}
+
+var namedAsC = regexp.MustCompile(`(?i)\.(c|h)(c|h|pp|xx)?$`)
+
+// asmOnlyTexts are the files that assembly includes and no C text does, but not
+// those whose names say that they are C, such as a header. Their comments are
+// those of an assembler.
+func asmOnlyTexts(sliceDir string, m *contract.Manifest) []string {
+	files := hiddenTextFiles(sliceDir, m)
+	under := func(files []string) []string {
+		var paths []string
+		for _, f := range files {
+			paths = append(paths, filepath.Join(sliceDir, f))
+		}
+		return includedFiles(sliceDir, m, paths)
+	}
+	isAsm := func(f string) bool { return contract.IsAsmSource(f) }
+	fromAsm := slices.DeleteFunc(under(slices.DeleteFunc(slices.Clone(files), func(f string) bool { return !isAsm(f) })), isAsm)
+	fromC := under(slices.DeleteFunc(files, func(f string) bool { return isAsm(f) || slices.Contains(fromAsm, f) }))
+	return slices.DeleteFunc(fromAsm, func(f string) bool { return namedAsC.MatchString(f) || slices.Contains(fromC, f) })
+}
+
+// hiddenTextFiles are the C, C++ and assembly texts of the slice: what the
+// manifest names, with the probes and the two oracles, and what one of them
+// includes. tree_sources are not among them: they are files of Tartarus itself,
+// built into the program, and TestNoHiddenText reads them.
+func hiddenTextFiles(sliceDir string, m *contract.Manifest) []string {
+	files, texts := proofsAndBenches(m), *m
+	for _, probe := range m.NegativeProbes {
+		files = append(files, probe.File)
+	}
+	if m.BenchOracle != nil {
+		files = append(files, m.BenchOracle.Sources...)
+	}
+	if m.LegacyOracle != nil {
+		files = append(files, m.LegacyOracle.Sources...)
+		texts.IncludeDirs = slices.Concat(m.IncludeDirs, m.LegacyOracle.IncludeDirs)
+	}
+	return sliceTextFiles(sliceDir, &texts, files...)
+}
+
 // lintHarnesses judges the proof harnesses, and what only they include, as test
 // code (CP 9.13l). It is a run of its own: a harness is a program that only the
 // prover builds, with the prover's declarations in front of it, and what it uses
@@ -823,7 +878,7 @@ func lintHarnesses(ctx context.Context, a *account, m *contract.Manifest, args, 
 	if err != nil {
 		return a.toolFault("tartarus-lint", "T-LINT-PARSE", res).because(err).diags, ms
 	}
-	a.looked(lintJudged(outDir))
+	a.lintLooked(outDir)
 	diag.ApplyComplianceSeverity(found, m.EffectiveCompliance())
 	return ofProofs(a.sliceDir, m, found), ms
 }
@@ -849,12 +904,17 @@ var notOfProofs = map[string]bool{
 	"T-MISRA-12.1": true, "T-MISRA-15.7": true, "T-MISRA-17.8": true,
 }
 
+// ofText are the rules for the characters of a text (source_text.cpp).
+var ofText = map[string]bool{"T-L1-UNICODE-BIDI": true, "T-L1-TEXT-UTF8": true, "T-L1-TEXT-ASCII": true}
+
 // ofProofs drops what an analyzer of the proof harnesses says of other files,
-// which their own runs judge, and the rules that a harness need not keep.
+// which their own runs judge, and the rules that a harness need not keep. What a
+// text may hold is asked of every file that the prover reads, also of one that
+// only an #include of a macro names and that no list therefore has.
 func ofProofs(sliceDir string, m *contract.Manifest, ds []diag.Diagnostic) []diag.Diagnostic {
 	own := proofTexts(sliceDir, m)
 	return slices.DeleteFunc(ds, func(d diag.Diagnostic) bool {
-		return notOfProofs[d.RuleID] || d.File != "" && !slices.Contains(own, filepath.ToSlash(filepath.Clean(d.File)))
+		return notOfProofs[d.RuleID] || !ofText[d.RuleID] && d.File != "" && !slices.Contains(own, filepath.ToSlash(filepath.Clean(d.File)))
 	})
 }
 
@@ -1043,6 +1103,7 @@ func runL1QuarantineShell(
 	for _, gf := range m.GeneratedOutputPaths() {
 		args = append(args, "--generated-file="+filepath.Clean(gf))
 	}
+	args = append(args, textFileArgs(sliceDir, m)...)
 	lintOutDir, outErr := os.MkdirTemp("", "tartarus-lint-qout-*")
 	if outErr != nil {
 		return a.fault("tartarus", "T-LINT-ERROR", "failed to create temp outdir for thread-creation scan", outErr.Error())
@@ -1080,7 +1141,7 @@ func runL1QuarantineShell(
 	} else {
 		ds = append(ds, tcDiags...)
 	}
-	a.looked(lintJudged(lintOutDir))
+	a.lintLooked(lintOutDir)
 	hasErrors := slices.ContainsFunc(ds, func(d diag.Diagnostic) bool { return !isNonBlockingThreadInfo(d) })
 	if res.ExitCode != 0 && !hasErrors {
 		ds = append(ds, a.toolFault("tartarus-lint", "T-LINT-ERROR", res).diags...)

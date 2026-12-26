@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "bill",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 167_name_lookalike (CP 9.15): two names that look the same, one of them with a Cyrillic letter, which C17 allows.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "c17_strict",
+  "header": "bill.h",
+  "sources": [
+    "bill.c"
+  ],
+  "tests": [
+    "test_bill.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3,
+  "compliance_reason": "C17 line comments, and a name with a letter that is not ASCII (CP 9.15)"
+}

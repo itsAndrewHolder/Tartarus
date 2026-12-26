@@ -698,19 +698,32 @@ func cppcheckAnalyzed(buildDir string) ([]string, error) {
 	return files, nil
 }
 
-// lintJudged are the files that every rule of tartarus-lint judged to the end.
-func lintJudged(outDir string) ([]string, error) {
+// lintRecord is judged.json: the files that every rule of tartarus-lint judged to
+// the end, and those that it searched for hidden characters (CP 9.15).
+type lintRecord struct {
+	Judged   []string `json:"judged"`
+	Searched []string `json:"searched"`
+}
+
+// hiddenItem is the entry of a file that has been searched for hidden characters.
+const hiddenItem = "hidden characters:"
+
+// lintLooked enters what tartarus-lint wrote about its own run.
+func (a *account) lintLooked(outDir string) {
 	raw, err := os.ReadFile(filepath.Join(outDir, "judged.json"))
 	if err != nil {
-		return nil, err
+		a.missed(err.Error())
+		return
 	}
-	var doc struct {
-		Judged []string `json:"judged"`
+	var rec lintRecord
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		a.missed("judged.json: " + err.Error())
+		return
 	}
-	if err := json.Unmarshal(raw, &doc); err != nil {
-		return nil, fmt.Errorf("judged.json: %w", err)
+	a.looked(rec.Judged, nil)
+	for _, f := range rec.Searched {
+		a.saw(hiddenItem + a.file(f))
 	}
-	return doc.Judged, nil
 }
 
 // looked enters the files a tool's own record names; a record that cannot be

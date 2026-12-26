@@ -87,6 +87,7 @@ add_executable(tartarus-lint
     src/main.cpp
     src/json_out.cpp
     src/checks_pp.cpp
+    src/source_text.cpp
     src/checks_ast.cpp
     src/concurrency.cpp
     src/checks_threads.cpp

@@ -49,6 +49,7 @@ var passingFixtures = []passingFixture{
 	{dir: "atomic_hosted", cards: "9.9"},
 	{dir: "atomics_ok", cards: "9.9"},
 	{dir: "bench_ok", cards: "5.2"},
+	{dir: "bidi_ok", cards: "9.15"},
 	{dir: "c11_atomics", cards: "9.9"},
 	{dir: "c11_atomics_unlocked_ok", cards: "9.13l", proofs: &[4]int{3, 0, 3, 0}, duties: []string{"c11free_run: v <= 1U"}},
 	{dir: "c11_threads", cards: "9.13", proofs: &[4]int{4, 0, 2, 2}, duties: []string{"c11_threads_init: input <= 1000U"}},

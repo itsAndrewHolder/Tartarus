@@ -432,6 +432,242 @@ static void test_scan_file_order(void)
     t_emit_u32("pcheck_order_lines", summary.total_lines);
 }
 
+enum { HIDDEN_TEXT_BYTES = 300, HIDDEN_CASES = 35 };
+
+/* A text of len bytes, how many places in it are refused, and the first one. */
+typedef struct hidden_case_s {
+    t_u8 text[18];
+    t_u32 len;
+    t_u32 count;
+    t_i32 first;
+    t_u32 line;
+    t_u32 col;
+} hidden_case_t;
+
+static void check_hidden(const hidden_case_t *want)
+{
+    t_u32 line = (t_u32)0U;
+    t_u32 col = (t_u32)0U;
+    t_u32 count = (t_u32)0U;
+    t_i32 found = t_pcheck_find_bidi(want->text, want->len, &line, &col);
+
+    t_assert((found == want->first) && (line == want->line) && (col == want->col));
+    while ((found != (t_i32)T_PCHECK_OK) && (count < want->len)) {
+        ++count;
+        found = t_pcheck_find_bidi(want->text, want->len, &line, &col);
+    }
+    t_assert((found == (t_i32)T_PCHECK_OK) && (count == want->count));
+}
+
+static void test_find_bidi_texts(void)
+{
+    static const hidden_case_t cases[HIDDEN_CASES] = {
+        /* A comment that seems to close: U+202E, a slash and a star, U+202C. */
+        { { 'x', '\n', '/', '*', ' ', 0xE2U, 0x80U, 0xAEU, '/',
+            ' ', '*', 0xE2U, 0x80U, 0xACU, ' ', '*', '/' }, 17U, 2U, 0x202E, 2U, 4U },
+        /* Inside a string, between two letters of a name, and first in a line. */
+        { { '"', 'a', 0xE2U, 0x80U, 0x8BU, 'b', '"' }, 7U, 1U, 0x200B, 1U, 3U },
+        { { 'i', 0xE2U, 0x81U, 0xA0U, 'j', ';' }, 6U, 1U, 0x2060, 1U, 2U },
+        { { 'a', '\r', '\n', '\n', 0xE2U, 0x81U, 0xA6U, '\n' }, 8U, 1U, 0x2066, 3U, 1U },
+        /* Controls: escape, backspace, delete, a tab, U+0085. */
+        { { '/', '*', 0x1BU, '[', '2', 'K', '*', '/' }, 8U, 1U, 0x001B, 1U, 3U },
+        { { 'a', 'b', 'c', 0x08U, 0x08U, 'x', 'y' }, 7U, 2U, 0x0008, 1U, 4U },
+        { { 'a', '\t', 'b', 0x7FU }, 4U, 1U, 0x007F, 1U, 4U },
+        { { 'a', 0xC2U, 0x85U, 'b' }, 4U, 1U, 0x0085, 1U, 2U },
+        /* A carriage return belongs in front of a line feed only. */
+        { { 'a', '\r', '\n', 'b', '\r', '\n' }, 6U, 0U, 0, 0U, 0U },
+        { { 'a', '\r', 'b' }, 3U, 1U, 0x000D, 1U, 2U },
+        { { 'a', '\r', '\r', '\n' }, 4U, 1U, 0x000D, 1U, 2U },
+        { { 'a', '\n', '\r' }, 3U, 1U, 0x000D, 2U, 1U },
+        /* A NUL byte, and U+2028, which begins a line for some editors only. */
+        { { 'a', 0x00U, 'b' }, 3U, 1U, (t_i32)T_PCHECK_ERR_NUL, 1U, 2U },
+        { { 'a', 0xE2U, 0x80U, 0xA8U, 'b', 0xE2U, 0x80U, 0xA9U }, 8U, 2U, 0x2028, 1U, 2U },
+        /* U+FEFF is the mark of the text only as its first character. */
+        { { 0xEFU, 0xBBU, 0xBFU, 'a' }, 4U, 0U, 0, 0U, 0U },
+        { { 'a', 0xEFU, 0xBBU, 0xBFU }, 4U, 1U, 0xFEFF, 1U, 2U },
+        { { 0xEFU, 0xBBU, 0xBFU, 0xEFU, 0xBBU, 0xBFU }, 6U, 1U, 0xFEFF, 1U, 4U },
+        { { '\n', 0xEFU, 0xBBU, 0xBFU }, 4U, 1U, 0xFEFF, 2U, 1U },
+        /* U+FE0F behind a picture; a letter, itself, a mark, nothing, a bad byte. */
+        { { 0xE2U, 0x98U, 0xBAU, 0xEFU, 0xB8U, 0x8FU }, 6U, 0U, 0, 0U, 0U },
+        { { 'a', 0xEFU, 0xB8U, 0x8FU }, 4U, 1U, 0xFE0F, 1U, 2U },
+        { { 0xE2U, 0x9AU, 0xA0U, 0xEFU, 0xB8U, 0x8FU, 0xEFU, 0xB8U, 0x8FU,
+             }, 9U, 1U, 0xFE0F, 1U, 7U },
+        { { 0xEFU, 0xBBU, 0xBFU, 0xEFU, 0xB8U, 0x8FU, 'a' }, 7U, 1U, 0xFE0F, 1U, 4U },
+        { { 0xEFU, 0xB8U, 0x8FU, 'a' }, 4U, 1U, 0xFE0F, 1U, 1U },
+        { { 0xE9U, 0xEFU, 0xB8U, 0x8FU }, 4U, 2U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 1U },
+        /* Side by side, and first in the text. */
+        { { 0xE2U, 0x80U, 0x8DU, 0xE2U, 0x80U, 0x8CU }, 6U, 2U, 0x200D, 1U, 1U },
+        /* Letters, signs and a picture of other scripts; a typographic quote. */
+        { { 0xC3U, 0xA9U, 0xCEU, 0xA9U, 0xE4U, 0xB8U, 0xADU, 0xE2U, 0x86U,
+            0x92U, 0xF0U, 0x9FU, 0x98U, 0x80U }, 14U, 0U, 0, 0U, 0U },
+        { { 0xE2U, 0x80U, 0x99U, 0xE2U, 0x82U, 0xACU, 0xEFU, 0xBCU, 0x81U }, 9U, 0U, 0, 0U, 0U },
+        /* No UTF-8: a Latin-1 letter, too long a form, a surrogate, too large. */
+        { { 'c', 'a', 'f', 0xE9U, ' ' }, 5U, 1U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 4U },
+        { { 0xC0U, 0xAFU }, 2U, 2U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 1U },
+        { { 'a', 0xEDU, 0xA0U, 0x80U }, 4U, 3U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 2U },
+        { { 0xF4U, 0x90U, 0x80U, 0x80U }, 4U, 4U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 1U },
+        { { 0xC1U, 0xBFU, 0xE0U, 0x9FU, 0xBFU, 0xF0U, 0x8FU, 0xBFU, 0xBFU, 0xF5U,
+            0x80U, 0x80U, 0x80U }, 13U, 13U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 1U },
+        /* Cut off: by the end, by a line feed, by the next character. */
+        { { 'a', 0xF0U, 0x9FU, 0x98U }, 4U, 1U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 2U },
+        { { 0xE2U, 0x80U, '\n', 0x80U }, 4U, 2U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 1U },
+        { { 0xE2U, 0xE2U, 0x80U, 0xAEU }, 4U, 2U, (t_i32)T_PCHECK_ERR_UTF8, 1U, 1U }
+    };
+    t_u32 i;
+
+    for (i = (t_u32)0U; i < (t_u32)HIDDEN_CASES; ++i) {
+        check_hidden(&cases[i]);
+    }
+    t_emit_u32("pcheck_hidden_texts", i);
+}
+
+/* The refused characters behind an ASCII letter, written out once more. */
+static t_bool hidden_point(t_u32 p)
+{
+    const t_bool control = ((p < 0x20U) && (p != (t_u32)'\t') && (p != (t_u32)'\n'))
+                               ? T_TRUE : T_FALSE;
+    const t_bool general = (((p >= 0x7FU) && (p <= 0x9FU)) || (p == 0xADU) || (p == 0x34FU) ||
+                            (p == 0x61CU) || ((p >= 0x200BU) && (p <= 0x200FU)) ||
+                            ((p >= 0x2028U) && (p <= 0x202EU)) ||
+                            ((p >= 0x2060U) && (p <= 0x206FU))) ? T_TRUE : T_FALSE;
+    const t_bool scripts = ((p == 0x115FU) || (p == 0x1160U) || (p == 0x17B4U) || (p == 0x17B5U) ||
+                            ((p >= 0x180BU) && (p <= 0x180FU)) || (p == 0x3164U) ||
+                            (p == 0xFFA0U)) ? T_TRUE : T_FALSE;
+    const t_bool special = (((p >= 0xFE00U) && (p <= 0xFE0FU)) || (p == 0xFEFFU) ||
+                            ((p >= 0xFFF0U) && (p <= 0xFFFBU)) ||
+                            ((p >= 0x1BCA0U) && (p <= 0x1BCA3U)) ||
+                            ((p >= 0x1D173U) && (p <= 0x1D17AU)) || ((p >> 12U) == 0xE0U))
+                               ? T_TRUE : T_FALSE;
+
+    return ((control == T_TRUE) || (general == T_TRUE) || (scripts == T_TRUE) ||
+            (special == T_TRUE)) ? T_TRUE : T_FALSE;
+}
+
+/* Writes one code point as UTF-8 does, also a surrogate; returns its bytes. */
+static t_u32 write_point(t_u8 *out, t_u32 point)
+{
+    t_u32 more = (point < 0x80U) ? (t_u32)0U : ((point < 0x800U) ? (t_u32)1U
+                                                : ((point < 0x10000U) ? (t_u32)2U : (t_u32)3U));
+    static const t_u8 leads[4] = {0x00U, 0xC0U, 0xE0U, 0xF0U};
+    const t_u32 size = more + (t_u32)1U;
+    t_u32 rest = point;
+
+    while (more > (t_u32)0U) {
+        out[more] = (t_u8)(0x80U | (rest & 0x3FU));
+        rest = rest >> 6U;
+        --more;
+    }
+    out[0] = (t_u8)((t_u32)leads[size - (t_u32)1U] | rest);
+    return size;
+}
+
+/* Each code point of the first plane, and around each edge behind it. */
+static void test_find_bidi_points(void)
+{
+    t_u32 found = (t_u32)0U;
+    t_u32 point = (t_u32)1U;
+
+    while (point <= 0x10FFFFU) {
+        const t_u32 low = point & 0x0FFFU;
+        t_u8 text[6];
+        t_u32 line = (t_u32)0U;
+        t_u32 col = (t_u32)0U;
+        t_i32 want = (hidden_point(point) == T_TRUE) ? (t_i32)point : (t_i32)T_PCHECK_OK;
+        t_u32 size;
+
+        if ((point >= 0xD800U) && (point <= 0xDFFFU)) {
+            want = (t_i32)T_PCHECK_ERR_UTF8;
+        }
+        text[0] = (t_u8)'a';
+        size = write_point(&text[1], point) + (t_u32)1U;
+        text[size] = (t_u8)'b';
+        t_assert(t_pcheck_find_bidi(text, size + (t_u32)1U, &line, &col) == want);
+        if (want != (t_i32)T_PCHECK_OK) {
+            t_assert((line == (t_u32)1U) && (col == (t_u32)2U));
+            ++found;
+        }
+        /* Behind the first plane: all of the two pages with an edge inside, and
+         * 32 around the end of each 4096. */
+        if ((point < 0x10000U) || ((point >> 12U) == 0x1BU) || ((point >> 12U) == 0x1DU) ||
+            (low < 16U) || (low >= 0x0FEFU)) {
+            ++point;
+        } else {
+            point = point + (0x0FF0U - low);
+        }
+    }
+    t_assert(found == (t_u32)2226U);
+    t_emit_u32("pcheck_hidden_points", found);
+}
+
+/* At every place of a text with one line of 99 bytes and then lines of 6. */
+static void test_find_bidi_places(void)
+{
+    t_u8 text[HIDDEN_TEXT_BYTES];
+    t_u32 want_line = (t_u32)1U;
+    t_u32 want_col = (t_u32)1U;
+    t_u32 at;
+    t_u32 i;
+
+    for (i = (t_u32)0U; i < (t_u32)HIDDEN_TEXT_BYTES; ++i) {
+        text[i] = ((i >= (t_u32)99U) && (((i - (t_u32)99U) % (t_u32)7U) == (t_u32)0U))
+                      ? (t_u8)'\n' : (t_u8)'a';
+    }
+    for (at = (t_u32)0U; (at + (t_u32)2U) < (t_u32)HIDDEN_TEXT_BYTES; ++at) {
+        const t_u8 first = text[at];
+        const t_u8 second = text[at + (t_u32)1U];
+        const t_u8 third = text[at + (t_u32)2U];
+        t_u32 line = (t_u32)0U;
+        t_u32 col = (t_u32)0U;
+
+        text[at] = 0xE2U;
+        text[at + (t_u32)1U] = 0x81U;
+        text[at + (t_u32)2U] = 0xA9U;
+        t_assert(t_pcheck_find_bidi(text, (t_u32)sizeof text, &line, &col) == 0x2069);
+        t_assert((line == want_line) && (col == want_col));
+        t_assert(t_pcheck_find_bidi(text, (t_u32)sizeof text, &line, &col) == (t_i32)T_PCHECK_OK);
+        text[at] = first;
+        text[at + (t_u32)1U] = second;
+        text[at + (t_u32)2U] = third;
+        ++want_col;
+        if (first == (t_u8)'\n') {
+            ++want_line;
+            want_col = (t_u32)1U;
+        }
+    }
+    t_assert(want_line == (t_u32)30U);
+    t_emit_u32("pcheck_hidden_places", at);
+}
+
+/* A character that the end of the text cuts, and arguments that say nothing. */
+static void test_find_bidi_edges(void)
+{
+    static const t_u8 cut_two[2] = {0xE2U, 0x80U};
+    static const t_u8 cut_one[1] = {0xE2U};
+    static const t_u8 whole[3] = {0xE2U, 0x80U, 0xAEU};
+    t_u32 line = (t_u32)0U;
+    t_u32 col = (t_u32)0U;
+
+    t_assert(t_pcheck_find_bidi(cut_two, (t_u32)2U, &line, &col) == (t_i32)T_PCHECK_ERR_UTF8);
+    t_assert((line == (t_u32)1U) && (col == (t_u32)1U));
+    t_assert(t_pcheck_find_bidi(cut_two, (t_u32)2U, &line, &col) == (t_i32)T_PCHECK_OK);
+    line = (t_u32)0U;
+    t_assert(t_pcheck_find_bidi(cut_one, (t_u32)1U, &line, &col) == (t_i32)T_PCHECK_ERR_UTF8);
+    line = (t_u32)0U;
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)2U, &line, &col) == (t_i32)T_PCHECK_ERR_UTF8);
+    line = (t_u32)0U;
+    col = (t_u32)0U;
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)0U, &line, &col) == (t_i32)T_PCHECK_OK);
+    t_assert(t_pcheck_find_bidi(NULL, (t_u32)0U, &line, &col) == (t_i32)T_PCHECK_OK);
+    t_assert((line == (t_u32)0U) && (col == (t_u32)0U));
+    t_assert(t_pcheck_find_bidi(NULL, (t_u32)1U, &line, &col) == (t_i32)T_PCHECK_ERR_ARG);
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)3U, NULL, &col) == (t_i32)T_PCHECK_ERR_ARG);
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)3U, &line, NULL) == (t_i32)T_PCHECK_ERR_ARG);
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)0U, NULL, &col) == (t_i32)T_PCHECK_ERR_ARG);
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)0U, &line, NULL) == (t_i32)T_PCHECK_ERR_ARG);
+    t_assert(t_pcheck_find_bidi(whole, (t_u32)3U, &line, &col) == 0x202E);
+    t_assert((line == (t_u32)1U) && (col == (t_u32)1U));
+}
+
 int main(void)
 {
     test_provenance_stamp();
@@ -443,5 +679,9 @@ int main(void)
     test_scan_file_and_caps();
     test_scan_file_tokens();
     test_scan_file_order();
+    test_find_bidi_texts();
+    test_find_bidi_points();
+    test_find_bidi_places();
+    test_find_bidi_edges();
     return 0;
 }

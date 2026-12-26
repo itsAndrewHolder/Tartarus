@@ -1,4 +1,5 @@
 #include "checks_pp.h"
+#include "source_text.h"
 #include "slice_loc.h"
 #include "checks_misra25.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
@@ -443,6 +444,7 @@ void TartarusPPCallbacks::FileChanged(clang::SourceLocation Loc,
     }
 
     if (isPathInSlice(file, Cfg_)) {
+        SeenTexts_.insert(file);
         if (file.size() >= 2 &&
             (file.substr(file.size() - 2) == ".c" || file.substr(file.size() - 2) == ".h")) {
             SeenSliceFiles_.insert(file);
@@ -713,6 +715,9 @@ void TartarusPPCallbacks::PragmaDirective(clang::SourceLocation Loc,
 void TartarusPPCallbacks::EndOfMainFile() {
     for (const std::string &f : PPAllowFiles_) {
         checkDirectiveAllowlist(f);
+    }
+    for (const std::string &f : SeenTexts_) {
+        checkSourceText(f, Cfg_, Diags_);
     }
     if (Cfg_.quarantine) {
         for (const std::string &hdr : SeenHeaders_) {

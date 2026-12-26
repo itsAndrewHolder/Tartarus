@@ -33,6 +33,15 @@ func layer1Plans(sliceDir string, m *contract.Manifest, sdk, assertFixes bool) m
 		}
 	}
 	const noC = "the slice has no C source"
+	shipped := slices.Concat([]string{m.Header}, m.AllSources(), m.GeneratedHeaders())
+	named := slices.Concat(shipped, m.Tests)
+	proofsAndBenches := slices.Concat(m.FormalHarnesses, m.Benches)
+	// A private header stands in no list of the manifest: the sources name it.
+	every := withIncluded(sliceDir, m, slices.Concat(named, m.SpillFiles(), m.FormalModels, proofsAndBenches))
+	var searched []string // for hidden characters, whatever the tier (CP 9.15)
+	for _, f := range cleanItems(hiddenTextFiles(sliceDir, m)) {
+		searched = append(searched, hiddenItem+f)
+	}
 	if m.Triage == "foreign_quarantine" {
 		shell := slices.Clone(cSources)
 		if m.EffectiveForeignDialect() != "c++17" && !m.HasCppSources() {
@@ -41,18 +50,13 @@ func layer1Plans(sliceDir string, m *contract.Manifest, sdk, assertFixes bool) m
 		return map[string]gatePlan{
 			"L1-gcc":              filePlan(noC, cSources),
 			"L1-clang":            filePlan(noC, cSources),
-			"L1-quarantine-shell": filePlan(noC, shell),
+			"L1-quarantine-shell": planOf(append(cleanItems(shell), searched...), noC),
 		}
 	}
 
 	tier := m.EffectiveCompliance()
 	portable := tier == contract.CompliancePortable
 	compiled := slices.Concat(cSources, m.Tests, m.SpillLintFiles(), m.FormalModels)
-	shipped := slices.Concat([]string{m.Header}, m.AllSources(), m.GeneratedHeaders())
-	named := slices.Concat(shipped, m.Tests)
-	proofsAndBenches := slices.Concat(m.FormalHarnesses, m.Benches)
-	// A private header stands in no list of the manifest: the sources name it.
-	every := withIncluded(sliceDir, m, slices.Concat(named, m.SpillFiles(), m.FormalModels, proofsAndBenches))
 
 	suppressible := cleanItems(every)
 	for _, f := range every { // nobody can say which file that is
@@ -87,7 +91,7 @@ func layer1Plans(sliceDir string, m *contract.Manifest, sdk, assertFixes bool) m
 	if assertFixes { // the harnesses are in the same run then
 		lint = append(lint, m.Benches...)
 	}
-	items := cleanItems(lint)
+	items := append(cleanItems(lint), searched...)
 	if portable || isKernelProfile(m) {
 		texts := withIncluded(sliceDir, m, named)
 		if portable {

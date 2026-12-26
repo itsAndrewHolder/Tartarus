@@ -340,7 +340,7 @@ Source for every question: `details.md`, "The standard library's scope", which h
 - (Recommended) A domain is served when four things exist: its primitives, its gates, a kit (E5) and a reference build in `examples/`. `docs/roadmap.md` gets one table, one row per domain (HPC, OS and bare metal, embedded and DSP, filesystems and storage, networking, concurrency, security), one column per part, each cell naming a release or "none yet". The table answers the next "what about networking?". Cost: keeping the table current at each release.
 - Primitives and examples only; gates stay a separate list. Simpler, but it hides that most gaps are gates.
 
-**E7. In which release do the new primitives land?** Eight candidates pass E1 and are not planned (`draft.md` list): checked integer arithmetic, CRC and checksums, UTF-8, durable-write calls in `t_os`, priority queue and bitset, a staged math family (`sqrt` first), OS cryptographic randomness, calendar time. Their order and per-slice scope are v0.5.0's own question (Part D).
+**E7. In which release do the new primitives land?** **Answered for UTF-8 (Andrew, 2026-12-26): v0.4.1 m8;** row "Text while a program runs" in the decision log. The other seven are open. Eight candidates pass E1 and are not planned (`draft.md` list): checked integer arithmetic, CRC and checksums, UTF-8, durable-write calls in `t_os`, priority queue and bitset, a staged math family (`sqrt` first), OS cryptographic randomness, calendar time. Their order and per-slice scope are v0.5.0's own question (Part D).
 - (Recommended) v0.5.0, as a named library-growth milestone in its draft. v0.4.1 is already full-size (A1 took everything) and front-loaded with lanes. Cost: kits wait until v0.5.0.
 - The four smallest (checked arithmetic, CRC, UTF-8, durable-write calls) in v0.4.1: they unlock kits sooner; v0.4.1 grows by three slices and one `t_os` amendment raise.
 - Decide each candidate only when a kit or example needs it. The least speculative, and the slowest to a complete library.
@@ -374,6 +374,11 @@ Source for every question: `details.md`, "The standard library's scope", which h
 - Only the new-fault count: cheaper, but a quiet test can also be a weak one.
 - Leave the five criteria: the stress tests inform Andrew and gate nothing.
 - Affects C7 (the five criteria are his ruling, so a sixth needs his yes) and the open point on two or three releases.
+
+**E14. Does the library compare text by what it means, or only by its bytes?** (Added 2026-12-26, during CP 9.15.) `t_utf8` (v0.4.1) makes sure that text is valid. Two valid texts can still look the same and differ: é is one character or two, and some file systems give back the other spelling. Upper and lower case outside ASCII, a cut between a letter and its accent, and the width of a character on the screen need the same tables.
+- (Recommended) A slice of its own in v0.5.0, with the library growth of E7: one normal form and one comparison without case, from tables generated from the Unicode data, and a test over the published test file. Until then the header of `t_utf8` says that it compares bytes. Cost: 1 to 2 checkpoints and tables of some ten kilobytes (both estimates), so it is opt-in on small machines.
+- Bytes only, and the header says so. Cheapest; a program that looks up names from two systems can miss one.
+- Only when a kit needs it.
 
 ### Part F: SEI CERT C coverage (added 2026-12-20, for the follow-up pass)
 
@@ -447,11 +452,16 @@ Andrew (2026-12-24, after CP 9.13k): the 42 proposed classes are decided togethe
 - All 42 join the one register. Cost: one list less, but the count of classes mixes faults in C code with faults in our tools.
 - Only the classes with a fault that really happened to us join; the others get a reason. Cost: least work now, but a weakness from an outside list waits until it happens.
 
+**H2. How is the class list searched from now on, and when?** **Answered (Andrew, 2026-12-26): the recommendation;** row "H2" in the decision log. (Added 2026-12-26, during CP 9.15. Andrew: "all future bug classes appear to be accounted for, but time and time again, gaps are being found. Is this due to past audits being narrow minded?" They were: `details.md`, "Is the class list complete?".)
+- (Recommended) The wider search with all six parts, and its draft beside the next v0.4.0 cards, before H1 is asked. Reason: a class found now can still change a v0.4.0 card, as `OS-TEXT` changed CP 12.9, and Ambrosia is designed from this list. Cost: about 2 checkpoints and a half (estimate), most of it reading that subagents do while a card is built; m0 keeps the check itself.
+- The same search at the start of v0.4.1. Nothing changes in v0.4.0, and a class that belongs in one of its cards is found after that card is closed.
+- Only the rest of the outside list and the language's own list. Half the cost; it finds nothing that no list contains, and gives no measure of what is unknown.
+
 ### Part D: for each later release's own grill-me (listed so none is lost)
 
 **v0.5.0.** Upgrade path (`tier0-upgrade-path.md` §7): where the release-level re-baseline lives; previous release as fixture or rebuilt from the tag; the bar for `examples/*`; whether patch releases take the full chain (proposed: move patch-chain support into v0.5.0); who runs the first self-hosted upgrade. Zeus (`draft.md`): ownership or arithmetic first; the `proved` floor and the loop residue caps; the first `t_hot_assert` core; one function per translation unit as the proof unit; the derivation-first slice template. Ledger: Cppcheck replaced, forked or kept as an oracle; bison and flex leave. The C++ boundary models and the four research verdicts in the private findings.
 
-**v0.5.0, library growth (if E7 goes as recommended).** The order and the per-slice scope of the eight candidate primitives; the error bound the math family promises beyond `sqrt` (correctly rounded, or a stated ULP bound per function); whether durable-write calls need a crash-model gate before they ship.
+**v0.5.0, library growth (if E7 goes as recommended).** The order and the per-slice scope of the seven candidate primitives (UTF-8 lands in v0.4.1); the error bound the math family promises beyond `sqrt` (correctly rounded, or a stated ULP bound per function); whether durable-write calls need a crash-model gate before they ship.
 
 **v0.5.1.** Regexp, JSON-schema validation and Docker control as new Tier 0 slices or behind a call-plan boundary for one release (proposed: named slices here, because v0.6.0's port needs all three); shell out to `docker` or speak the socket through `t_os`; gate parallelism on the `t_threads` parked pool; the one cache key; e2e shard count; whether `L0-reproducible` moves here from v0.6.1.
 

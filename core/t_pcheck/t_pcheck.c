@@ -901,3 +901,173 @@ t_i32 t_pcheck_scan_file(const t_u8 *buf,
 
     return (t_i32)status;
 }
+
+/* First and last of a range of characters. */
+typedef struct pcheck_range_s {
+    t_u32 first;
+    t_u32 last;
+} pcheck_range_t;
+
+/* First bytes that UTF-8 treats alike, the second bytes they allow, and how
+ * many bytes follow the first (The Unicode Standard, table 3-7). */
+typedef struct pcheck_form_s {
+    t_u32 first;
+    t_u32 last;
+    t_u32 low;
+    t_u32 high;
+    t_u32 more;
+} pcheck_form_t;
+
+enum { PCHECK_HIDDEN_RANGES = 20, PCHECK_FORMS = 8 };
+
+/* The last code point, and what pcheck_char_at answers for bytes that are none. */
+static const t_u32 pcheck_last_char = 0x10FFFFU;
+static const t_u32 pcheck_no_char = 0xFFFFFFFFU;
+
+/*
+ * The character that begins at buf[pos], or pcheck_no_char. *size is the number
+ * of its bytes, or of the bytes that could still have become a character.
+ */
+static t_u32 pcheck_char_at(const t_u8 *buf, t_u32 len, t_u32 pos, t_u32 *size)
+{
+    static const pcheck_form_t forms[PCHECK_FORMS] = {
+        {0xC2U, 0xDFU, 0x80U, 0xBFU, 1U}, {0xE0U, 0xE0U, 0xA0U, 0xBFU, 2U},
+        {0xE1U, 0xECU, 0x80U, 0xBFU, 2U}, {0xEDU, 0xEDU, 0x80U, 0x9FU, 2U},
+        {0xEEU, 0xEFU, 0x80U, 0xBFU, 2U}, {0xF0U, 0xF0U, 0x90U, 0xBFU, 3U},
+        {0xF1U, 0xF3U, 0x80U, 0xBFU, 3U}, {0xF4U, 0xF4U, 0x80U, 0x8FU, 3U}
+    };
+    const t_u32 lead = (t_u32)buf[pos];
+    t_u32 form = (t_u32)0U;
+    t_u32 low;
+    t_u32 high;
+    t_u32 point;
+    t_u32 i;
+
+    t_assert(pos < len);
+    *size = (t_u32)1U;
+    if (lead < 0x80U) {
+        return lead;
+    }
+    while ((form < (t_u32)PCHECK_FORMS) &&
+           ((lead < forms[form].first) || (lead > forms[form].last))) {
+        ++form;
+    }
+    if (form == (t_u32)PCHECK_FORMS) {
+        return pcheck_no_char;
+    }
+    low = forms[form].low;
+    high = forms[form].high;
+    point = lead & (0x3FU >> forms[form].more);
+    for (i = (t_u32)1U; i <= forms[form].more; ++i) {
+        t_u32 next;
+
+        *size = i;
+        if ((len - pos) <= i) {
+            return pcheck_no_char;
+        }
+        next = (t_u32)buf[pos + i];
+        if ((next < low) || (next > high)) {
+            return pcheck_no_char;
+        }
+        point = (point << 6U) | (next & 0x3FU);
+        low = 0x80U;
+        high = 0xBFU;
+    }
+    *size = forms[form].more + (t_u32)1U;
+    return point;
+}
+
+/*
+ * T_TRUE iff the character shows as nothing, or makes an editor or a terminal
+ * show other text in another order or place: the controls but the tab and the
+ * line feed, the line separators, and the Unicode properties Bidi_Control and
+ * Default_Ignorable_Code_Point, with the marks of an annotation (U+FFF9).
+ */
+static t_bool pcheck_is_hidden(t_u32 point)
+{
+    /* In order, for a search by halves: the first range that does not end before
+     * the character decides. */
+    static const pcheck_range_t hidden[PCHECK_HIDDEN_RANGES] = {
+        {0x0001U, 0x0008U}, {0x000BU, 0x001FU}, {0x007FU, 0x009FU}, {0x00ADU, 0x00ADU},
+        {0x034FU, 0x034FU}, {0x061CU, 0x061CU}, {0x115FU, 0x1160U}, {0x17B4U, 0x17B5U},
+        {0x180BU, 0x180FU}, {0x200BU, 0x200FU}, {0x2028U, 0x202EU}, {0x2060U, 0x206FU},
+        {0x3164U, 0x3164U}, {0xFE00U, 0xFE0FU}, {0xFEFFU, 0xFEFFU}, {0xFFA0U, 0xFFA0U},
+        {0xFFF0U, 0xFFFBU}, {0x1BCA0U, 0x1BCA3U}, {0x1D173U, 0x1D17AU}, {0xE0000U, 0xE0FFFU}
+    };
+    t_u32 low = (t_u32)0U;
+    t_u32 high = (t_u32)PCHECK_HIDDEN_RANGES;
+
+    t_assert(point <= pcheck_last_char);
+    while (low < high) {
+        const t_u32 mid = low + ((high - low) / 2U);
+
+        if (point > hidden[mid].last) {
+            low = mid + (t_u32)1U;
+        } else {
+            high = mid;
+        }
+    }
+    return ((low < (t_u32)PCHECK_HIDDEN_RANGES) && (point >= hidden[low].first)) ? T_TRUE : T_FALSE;
+}
+
+/* What is wrong with a character: itself, a status below 0, or T_PCHECK_OK. */
+static t_i32 pcheck_judge(t_u32 point, t_u32 before, t_bool line_ends)
+{
+    t_assert((before <= pcheck_last_char) || (before == pcheck_no_char));
+    if ((point >= (t_u32)' ') && (point <= (t_u32)'~')) {
+        return (t_i32)T_PCHECK_OK; /* most of every C text */
+    }
+    if (point == pcheck_no_char) {
+        return (t_i32)T_PCHECK_ERR_UTF8;
+    }
+    if (point == (t_u32)0U) {
+        return (t_i32)T_PCHECK_ERR_NUL;
+    }
+    if ((point == (t_u32)'\r') && (line_ends == T_TRUE)) {
+        return (t_i32)T_PCHECK_OK;
+    }
+    /* U+FE0F asks for the coloured form of the picture before it. */
+    if ((point == 0xFE0FU) && (before >= 0x80U) && (before != pcheck_no_char) &&
+        (pcheck_is_hidden(before) == T_FALSE)) {
+        return (t_i32)T_PCHECK_OK;
+    }
+    return (pcheck_is_hidden(point) == T_TRUE) ? (t_i32)point : (t_i32)T_PCHECK_OK;
+}
+
+t_i32 t_pcheck_find_bidi(const t_u8 *buf, t_u32 len, t_u32 *line, t_u32 *col)
+{
+    t_u32 row = (t_u32)1U;
+    t_u32 start = (t_u32)0U; /* where the line of the next character begins */
+    t_u32 before = (t_u32)0U;
+    t_u32 pos = (t_u32)0U;
+
+    if ((line == NULL) || (col == NULL) || ((buf == NULL) && (len > (t_u32)0U))) {
+        return (t_i32)T_PCHECK_ERR_ARG;
+    }
+    while (pos < len) {
+        t_u32 size = (t_u32)0U;
+        const t_u32 point = pcheck_char_at(buf, len, pos, &size);
+        const t_u32 next = pos + size;
+        const t_u32 at = (pos - start) + (t_u32)1U;
+
+        t_assert((start <= pos) && (next > pos) && (next <= len));
+        if (((row > *line) || ((row == *line) && (at > *col))) &&
+            ((pos > (t_u32)0U) || (point != 0xFEFFU))) {
+            const t_bool line_ends = ((next < len) && (buf[next] == (t_u8)'\n')) ? T_TRUE : T_FALSE;
+            const t_i32 found = pcheck_judge(point, before, line_ends);
+
+            if (found != (t_i32)T_PCHECK_OK) {
+                *line = row;
+                *col = at;
+                return found;
+            }
+        }
+        if (point == (t_u32)'\n') {
+            row = row + (t_u32)1U;
+            start = next;
+        }
+        before = point;
+        pos = next;
+    }
+    return (t_i32)T_PCHECK_OK;
+}

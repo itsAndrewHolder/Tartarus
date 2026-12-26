@@ -16,7 +16,11 @@ var (
 	includeCRe = regexp.MustCompile(`(?m)^\s*#\s*include\s*["<][^">]*\.c[">]`)
 	includeRe  = regexp.MustCompile(`^[\s\v]*(?:#|%:)[\s\v]*include(?:_next)?\b[\s\v]*(.*)`)
 	quotedRe   = regexp.MustCompile(`^(?:"([^"]+)"|<([^>]+)>)`)
-	identRe    = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]*\b`)
+	// An assembler has its own way to read another file: .include "x" for the
+	// GNU one, also behind a label or a semicolon, and include x for Open
+	// Watcom's. No C line looks like it.
+	asmIncludeRe = regexp.MustCompile(`(?i)(?:^|[;:])\s*\.include\s+"([^"]+)"|^\s*include\s+"?([^\s"';]+)`)
+	identRe      = regexp.MustCompile(`\b[A-Za-z_][A-Za-z0-9_]*\b`)
 )
 
 // l5Reaching decides, for each harness group (the harness files of one L5
@@ -187,7 +191,7 @@ func l5Reaching(groups [][]string, variantInputs [][]string, includeDirs []strin
 	return reaches, ""
 }
 
-// includesOf returns the names that a C text includes, and the operand of each
+// includesOf returns the names that a C or assembly text includes, and the operand of each
 // #include that names no file itself but a macro. It reads the text as the
 // compiler does: a byte order mark, trigraphs, spliced lines and comments first
 // (CP 9.13h).
@@ -198,6 +202,9 @@ func includesOf(text string) (names, computed []string) {
 		line, inBlock = stripCommentsKeepLiterals(line, inBlock)
 		m := includeRe.FindStringSubmatch(line)
 		if m == nil {
+			for _, inc := range asmIncludeRe.FindAllStringSubmatch(line, -1) {
+				names = append(names, inc[1]+inc[2])
+			}
 			continue
 		}
 		operand := strings.TrimSpace(m[1])
