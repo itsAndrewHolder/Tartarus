@@ -534,6 +534,7 @@
         "testdata/lockorder_ok/**",
         "testdata/migrate_cxx_extract/**",
         "testdata/padding_ok/**",
+        "testdata/reentrant_ok/**",
         "testdata/stack_ok_freestanding/**",
         "testdata/stack_ok_hosted/**",
         "testdata/static_checks_ok/**",

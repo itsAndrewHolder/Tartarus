@@ -2,7 +2,7 @@
 
 This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one card in `checkpoints/M<n>.md` (format: `checkpoints/_TEMPLATE.md`). `STATE.md` points at the current row; this file only changes when the plan changes.
 
-**Totals:** **354 checkpoint rows (321 active, 13 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 37 · M10 13 (12 active, 1 superseded) · M11 9 (5 active, 4 superseded) · M12 38 (21 active; 1 superseded, 16 moved) · M13 29 (20 active; 7 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
+**Totals:** **358 checkpoint rows (325 active, 13 superseded, 20 moved)** in 15 milestones: M0 14 · M1 8 · M2 20 · M3 12 · M4 22 · M5 13 · M6 16 · M7 47 · M8 65 (63 active, 2 moved) · M9 41 · M10 13 (12 active, 1 superseded) · M11 9 (5 active, 4 superseded) · M12 38 (21 active; 1 superseded, 16 moved) · M13 29 (20 active; 7 superseded, 2 moved) · M14 11. Rev 8.3 (grill-me on the plan of attack, 2026-12-12; decision rows Q1–Q20 in `STATE.md`, plan in `research/plan-of-attack-2026-12-12.md`) added 7.19b–7.19l and moved 20 cards out of v0.4.0: 18 breadth cards to wave 2 (Q2) and 8.42, 8.43 past v0.6.0 (Q6). A moved card keeps its id, row and card here and a row in `docs/v0.6.1/draft.md`; it is never silently dropped.
 
 **How ids work.**
 - An id is `<milestone>.<k>`, numbered from 1 within each milestone with no gaps. `0.0` is the only exception: it installs this plan pack into the repo, so a fresh session can resume from inside the Tartarus repo.
@@ -296,7 +296,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 8.43 | Extend `tartarus audit` with the AI-provenance report (`--ai-trace`) | 2.13, 3.11, 8.19 | Q7; Rev 8.3 Q6: moved past v0.6.0, written in C (`docs/v0.6.1/draft.md`) | split from 8.19 | moved |
 | 8.44 | Reject feature-test macros in manifests and build flags (`T-L0-FEATURE-MACRO`) | 8.27, 3.1 | Q39b | split from 8.27 | done |
 
-## M9: Concurrency, threads, embedded safety and bug-class closure (37)
+## M9: Concurrency, threads, embedded safety and bug-class closure (41)
 
 | ID | Title | Depends on | Decisions | Rev 7 source | Status |
 | :- | :- | :- | :- | :- | :- |
@@ -331,12 +331,16 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | done |
 | 9.16 | Find every resource that is not given back, with one check | 8.1, 8.21a, 9.8, 9.9, 9.12 | Andrew 2026-12-22 (CP 9.13d) | 9.10 (renumbered; re-scoped 2026-12-22) | done |
 | 9.17 | Add `T-L1-PADDING-LEAK` | 8.1 | — | 9.11 (renumbered) | done |
-| 9.18 | Add `T-L1-NONREENTRANT` | 8.1, 7.27 | — | 9.12 (renumbered) | todo |
+| 9.18 | Add `T-L1-NONREENTRANT` | 8.1, 7.27 | — | 9.12 (renumbered) | done |
 | 9.19 | Add `T-L1-DIV-INT-MIN` | 8.1 | — | 9.13 (split, part 1/3) | todo |
 | 9.20 | Add `T-L1-NULL-ARITH` | 8.1 | — | 9.13 (split, part 2/3) | todo |
 | 9.21 | Add `T-L1-SECRET-WIPE` | 8.1, 6.9 | — | 9.13 (split, part 3/3) | todo |
 | 9.22 | Add `T-L1-ISR-SHARED-STATE` | 8.1, 9.5 | Q18 | 9.14 (renumbered) | todo |
 | 9.23 | Add `T-L1-ISR-REACHABLE` | 9.10, 9.18, 9.22 | Q18, Q27 | 9.15 (renumbered) | todo |
+| 9.24 | Read a folder without hidden state (`core/t_dir`) | 9.14, 9.18 | Andrew 2026-12-27 (during CP 9.18) | new in Rev 8.3 (2026-12-27) | todo |
+| 9.25 | Look up users and groups without hidden state (`core/t_user`) | 9.14, 9.18 | Andrew 2026-12-27 (during CP 9.18) | new in Rev 8.3 (2026-12-27) | todo |
+| 9.26 | Write and read network addresses as text (`core/t_addr`) | 9.18 | Andrew 2026-12-27 (during CP 9.18) | new in Rev 8.3 (2026-12-27) | todo |
+| 9.27 | Close what two attacks found in the checks of resources and old bytes | 9.16, 9.17, 9.18 | Andrew 2026-12-27 (during CP 9.18) | new in Rev 8.3 (2026-12-27) | todo |
 
 ## M10: Design rules and test rigor (13)
 

@@ -216,7 +216,7 @@ t_u32 t_nondet_u32(void);
 /* Return a symbolic 8-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u8 t_nondet_u8(void);
 
-/* Return the JPL Rule 10 guarded 64-byte scratch buffer checked for canary integrity on DOS. */
+/* Take the guarded 64-byte scratch buffer (JPL Rule 10; DOS checks its ends), once: then NULL. */
 t_u8 *t_canary_scratch(void);
 
 /*
@@ -914,7 +914,7 @@ const TartarusRuntimeCBase = `#include <stdio.h>
 
 #include "tartarus.h"
 
-static t_u8 g_linux_scratch[64];
+static struct t_linux_scratch_s { t_u8 bytes[64]; t_u8 taken; } g_linux_scratch;
 
 void t_secure_zero(void *ptr, size_t len)
 {
@@ -1014,7 +1014,9 @@ t_u8 t_nondet_u8(void)
 
 t_u8 *t_canary_scratch(void)
 {
-    return g_linux_scratch;
+    t_u8 *scratch = (g_linux_scratch.taken == 0U) ? g_linux_scratch.bytes : NULL;
+    g_linux_scratch.taken = 1U;
+    return scratch;
 }
 `
 

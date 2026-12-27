@@ -4,6 +4,18 @@ Collected on 2026-12-22 for the planning of our own C89 compiler (`docs/path.md`
 which starts at the C mastery gate). **Nothing here is decided.** Sizes and quotes come from the
 projects' own pages; our own guesses say so.
 
+## Proposed first rule: it never exploits undefined behaviour
+
+It deletes or moves code only because of a fact that is proved or that the source states, never because "a right program
+would not do that". Mature compilers turn `x + 1 > x` into the constant 1 and remove a null check that stands behind a read
+(both tried with GCC at `-O2`, 2026-12-27). This is where C stopped being an assembler, and our own compiler is the place to
+win it back. It follows from ruling R7 of `path-to-ambrosia_decisions.md` (nothing hidden, and it reads downwards), which is
+about Ambrosia. For this compiler it is a proposal for its own grill-me.
+
+What it costs: some speed where today's compilers use that licence. How much is measured with the first compiler, by
+building the cores with and without such rewrites (GCC and Clang: `-fwrapv`, `-fno-strict-aliasing`,
+`-fno-delete-null-pointer-checks`).
+
 ## What it needs and no release has yet
 
 | Need | Today |

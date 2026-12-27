@@ -59,6 +59,8 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | Gate defects left from v0.4.0 | The remaining rows of "Candidate scope" items 1 to 4 are closed, each with a regression fixture | SCOPE 1-4 |
 | Retries and timeouts | An infrastructure failure spends no retry, and no gate or test subprocess runs without a bound | LATER, EARLY |
 | Gaps in what is checked | Exported code is linted; C++ `new` and `delete` follow the memory policy; the analyzer knows `t_assert_fail` does not return; a sanitizer finding names our file, not the compiler's | LATER, SPLIT, LAST |
+| Names of the system that slip through | A slice that declares a listed function by hand in a header of another slice is refused; code that clang cannot read is judged by the import table of its object file, against the same table (`diag.HiddenStates`) | HIDDEN 6, 7 |
+| Calls that the compiler adds (`gate:added-calls`; proposed 2026-12-27) | For each lane, every call in the finished object file that the source does not name (a 64-bit division, floating point without hardware, a block copy, a stack guard) is listed with where it comes from; a new one fails until it is declared. Today only functions marked as hot are held to that (`T-L4-ASM-CALL-CLIFF`) | ADDED |
 | Checks on the tools | TySan's false alias (a static struct that holds an array or another struct) has a recorded skip and fixture; `tartarus doctor` tests CBMC's float model against hardware | LATER, NEW |
 | Process cost, first measurement | The cost of closing a card is recorded, to compare at m14 | GUARD 4 |
 
@@ -131,6 +133,8 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | Call order (`gate:call-order`, A19) | Every forbidden order is refused | GUARD 3 |
 | Bounds of a member (`rule:member-bounds`) | A count that goes with the address of one member or one row is held against the size of that part, across functions and files. Failing example: the bytes of a name of 8 are written with a count of 12, into the number that stands behind it | PADDING 1 |
 | Bytes that were filled (`rule:filled-count`) | A buffer that another function filled leaves only with the count that this function gave back. Failing example: a short read, then the whole buffer is sent | PADDING 2 |
+| Hidden state across functions (`rule:hidden-fill`) | An address that leaves a function is held against every write of the slice, also behind a function pointer. Failing example: `set_name()` fills a static buffer, `name()` hands it out | HIDDEN 1, 2 |
+| Settings of the process (`rule:process-settings`) | Each setting has one owner, named in the manifest. Failing example: two functions change the rounding mode, and neither puts it back | HIDDEN 4 |
 | Ready for Horkos | One abstract is carried as a header comment (A16) and the claim schema exists as data only | HORKOS |
 
 The resource, work, state and call-order checks come after the vacuity gate, so their proofs cannot pass empty.
@@ -327,6 +331,8 @@ Rulings before 2026-12-19 use the old numbers.
 | DSP | DSP lanes on our own simulator |
 | EARLY | Proposals from the CP 6.1–6.4 leftovers |
 | GUARD | Prove the guards, simplify the rest |
+| HIDDEN | Hidden state: what the checks of CP 9.18 do not see |
+| ADDED | Calls that a compiler adds |
 | HORKOS | Proposals that prepare Horkos and the speed priority |
 | LAST | Proposals from the CP 7.13c–7.16 findings |
 | LATER | Proposals from the CP 6.5–7.13 findings |

@@ -453,6 +453,7 @@ t_threads_status_t t_threads_init(t_threads_pool_t *pool, const t_threads_cfg_t 
 t_threads_status_t t_threads_reinit_after_fork(t_threads_pool_t *pool)
 {
     const t_threads_cfg_t *saved_cfg;
+    t_threads_status_t result;
 
     if ((pool == NULL) || (pool->cfg == NULL) || (pool->count != 0U) ||
         (pool->stopping == T_TRUE)) {
@@ -460,5 +461,10 @@ t_threads_status_t t_threads_reinit_after_fork(t_threads_pool_t *pool)
     }
     saved_cfg = pool->cfg;
     pool->cfg = NULL;
-    return t_threads_init(pool, saved_cfg);
+    result = t_threads_init(pool, saved_cfg);
+    if (result != T_THREADS_OK) {
+        pool->cfg = saved_cfg;
+    }
+    t_assert((pool->cfg == saved_cfg) ? T_TRUE : T_FALSE);
+    return result;
 }

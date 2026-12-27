@@ -76,7 +76,7 @@ private:
                              const clang::FunctionDecl *fn, clang::SourceLocation loc);
     void writeLockOrderJSON();
 
-    void noteAllocator(const std::string &name, clang::SourceLocation loc);
+    void noteAllocator(const clang::FunctionDecl *FD, clang::SourceLocation loc);
     void noteBooleanAssertArgument(clang::SourceLocation loc, const clang::Expr *arg,
                                    llvm::StringRef macro);
     bool locInSlice(clang::SourceLocation Loc, bool skipTestFiles = false) const;

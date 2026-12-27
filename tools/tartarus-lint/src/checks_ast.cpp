@@ -2,6 +2,7 @@
 #include "slice_loc.h"
 #include "checks_atomics.h"
 #include "checks_misra25.h"
+#include "checks_state.h"
 #include "checks_threads.h"
 // Tier 0 headers carry no extern "C" (CP 5.11); this C++ consumer gives
 // the C core its C linkage at the include site.
@@ -182,6 +183,17 @@ bool isMallocFamilyName(const std::string &name) {
     return name == "malloc" || name == "calloc" || name == "realloc" ||
            name == "free" || name == "alloca" || name == "__builtin_alloca" ||
            name == "aligned_alloc";
+}
+
+// CP 9.18: the other functions of C and POSIX that take memory from the heap or
+// give it back. Somebody may have a function of their own with such a name.
+bool isLibraryAllocator(const std::string &name) {
+    static const std::set<std::string> names = {
+        "strdup", "strndup", "wcsdup", "reallocarray", "posix_memalign", "memalign", "valloc", "pvalloc",
+        "free_sized", "free_aligned_sized", "asprintf", "vasprintf", "getline", "getdelim",
+        "open_memstream", "open_wmemstream", "tempnam",
+    };
+    return names.count(name) > 0;
 }
 
 bool isCtypeFuncName(const std::string &name) {
@@ -567,7 +579,7 @@ uint64_t TartarusASTVisitor::sumLocalStackBytes(const clang::Stmt *S) const {
                 continue;
             }
             clang::QualType QT = VD->getType();
-            if (!QT.isNull() && !QT->isDependentType() && !QT->isIncompleteType()) {
+            if (!QT.isNull() && !QT->isDependentType() && !QT->isIncompleteType() && !QT->isUndeducedType()) {
                 int64_t bytes = Ctx_.getTypeSizeInChars(QT).getQuantity();
                 if (bytes > 0) {
                     total += static_cast<uint64_t>(bytes);
@@ -638,6 +650,9 @@ bool TartarusASTVisitor::VisitFunctionDecl(clang::FunctionDecl *FD) {
     }
 
     std::string fname = FD->getNameAsString();
+    if (FD->doesThisDeclarationHaveABody() && FD->isExternC() && FD->isExternallyVisible() && locInSlice(FD->getLocation(), true)) {
+        CrossTU_.defined_like_system.insert(fname); // CP 9.18
+    }
     if (!Cfg_.quarantine && (Cfg_.env == "freestanding" || Cfg_.env == "kernel") &&
         FD->isThisDeclarationADefinition() && FD->hasBody() &&
         locInSlice(FD->getLocation(), false)) {
@@ -1015,11 +1030,21 @@ bool TartarusASTVisitor::VisitEnumConstantDecl(clang::EnumConstantDecl *ECD) {
 
 // noteAllocator reports a heap function the storage policy forbids, by its
 // library name or the compiler's __builtin_ spelling of it.
-void TartarusASTVisitor::noteAllocator(const std::string &name, clang::SourceLocation loc) {
+void TartarusASTVisitor::noteAllocator(const clang::FunctionDecl *FD, clang::SourceLocation loc) {
+    const std::string name = FD->getNameAsString();
     llvm::StringRef library(name);
     library.consume_front("__builtin_");
+    const size_t before = Diags_.size();
+    bool perhaps = false;
     if (!isMallocFamilyName(library.str())) {
-        return;
+        if (!isLibraryAllocator(library.str()) || !FD->isExternC()) {
+            return; // std::getline() is another function
+        }
+        const Owner owner = ownerOf(FD, Cfg_);
+        if (owner == Owner::SLICE) {
+            return;
+        }
+        perhaps = owner == Owner::UNKNOWN;
     }
     if (Cfg_.memory == "no_alloc") {
         addDiag("T-L1-NO-MALLOC", loc,
@@ -1037,6 +1062,10 @@ void TartarusASTVisitor::noteAllocator(const std::string &name, clang::SourceLoc
                 "Direct libc heap call '" + name + "' is forbidden in explicit_allocator mode.",
                 "Route allocations through an injected caller allocator interface.");
     }
+    if (perhaps && Diags_.size() > before) {
+        CrossTU_.perhaps_system[name].push_back(std::move(Diags_.back()));
+        Diags_.pop_back();
+    }
 }
 
 bool TartarusASTVisitor::VisitDeclRefExpr(clang::DeclRefExpr *DRE) {
@@ -1047,7 +1076,14 @@ bool TartarusASTVisitor::VisitDeclRefExpr(clang::DeclRefExpr *DRE) {
     // VisitCallExpr, which runs first, reports the direct calls.
     if (const auto *FD = llvm::dyn_cast<clang::FunctionDecl>(DRE->getDecl())) {
         if (!DirectCallees_.count(DRE)) {
-            noteAllocator(FD->getNameAsString(), DRE->getBeginLoc());
+            const std::string name = FD->getNameAsString();
+            noteAllocator(FD, DRE->getBeginLoc());
+            const BannedFacility *B = findBannedFacility(name, BannedFacility::FUNCTION); // CP 9.18
+            if (B && (!B->tier0_only || normalizeComplianceTier(Cfg_.compliance) == "tier0")) {
+                addDiag(B->rule, DRE->getBeginLoc(),
+                        "The address of the forbidden libc function '" + name + "' is taken.",
+                        bannedFacilityHint(*B));
+            }
         }
     }
     std::string file = getFileForLoc(DRE->getBeginLoc());
@@ -1152,7 +1188,7 @@ bool TartarusASTVisitor::VisitCallExpr(clang::CallExpr *CE) {
         }
     }
 
-    noteAllocator(cname, CE->getBeginLoc());
+    noteAllocator(Callee, CE->getBeginLoc());
 
     if (!locInSlice(CE->getBeginLoc(), true)) {
         return true;

@@ -53,7 +53,7 @@ t_u32 t_nondet_u32(void);
 /* Return a symbolic 8-bit unsigned value under CBMC (L5-cbmc), or 0U natively. */
 t_u8 t_nondet_u8(void);
 
-/* Return the JPL Rule 10 guarded 64-byte scratch buffer checked for canary integrity on DOS. */
+/* Take the guarded 64-byte scratch buffer (JPL Rule 10; DOS checks its ends), once: then NULL. */
 t_u8 *t_canary_scratch(void);
 
 /*

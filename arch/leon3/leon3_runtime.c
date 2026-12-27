@@ -13,7 +13,7 @@ enum { UART_CTRL_TE = 0x0002 }; /* Transmitter enable */
 /* GPTIMER control: enable (1), restart on underflow (2), load reload (4). */
 enum { T_LEON3_GPTIMER_START = 7 };
 
-static t_u8 g_leon3_scratch[64];
+static struct t_leon3_scratch_s { t_u8 bytes[64]; t_u8 taken; } g_leon3_scratch;
 
 /* Called by crt0.S, and by compiled code (leon3.ld gives the last four their C names). */
 void t_leon3_start(void);
@@ -231,7 +231,9 @@ t_u8 t_nondet_u8(void)
 
 t_u8 *t_canary_scratch(void)
 {
-    return g_leon3_scratch;
+    t_u8 *scratch = (g_leon3_scratch.taken == 0U) ? g_leon3_scratch.bytes : NULL;
+    g_leon3_scratch.taken = 1U;
+    return scratch;
 }
 
 void *t_leon3_memcpy(void *dst, const void *src, size_t n)

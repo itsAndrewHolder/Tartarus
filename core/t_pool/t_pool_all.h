@@ -269,7 +269,9 @@ t_pool_all_status_t t_pool_all_shared_init(t_pool_all_shared_t *self, t_page_spa
 t_page_status_t t_pool_all_shared_start(t_pool_all_shared_t *self, t_page_space_t *space,
                                         t_page_entry_t *table, t_u32 pages);
 
-/* Stop the spilling instance after every worker joined. */
+/* Stop the spilling instance after every worker joined and every pin was
+ * released. While a page is pinned t_pool_all_stop answers T_PAGE_NO_VICTIM; this
+ * call holds the lock, which no pin may cross, and ends at an assertion. */
 t_page_status_t t_pool_all_shared_stop(t_pool_all_shared_t *self);
 
 /* Lock and return the container for pointer access through the plain API.

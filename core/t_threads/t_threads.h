@@ -103,7 +103,9 @@ t_threads_status_t t_threads_init(t_threads_pool_t *pool, const t_threads_cfg_t 
 /* Drain accepted work, stop and join all live workers; retryable if a join fails. */
 t_threads_status_t t_threads_shutdown(t_threads_pool_t *pool);
 
-/* Re-initialize a shut-down pool in a child process from retained cfg (live fork is exec-only). */
+/* Re-initialize a shut-down pool in a child process from retained cfg (live fork is exec-only).
+ * On an error pool keeps cfg, so the call can be tried again; while a failed join still holds
+ * workers (count is not 0), t_threads_shutdown has to succeed first. */
 t_threads_status_t t_threads_reinit_after_fork(t_threads_pool_t *pool);
 
 /* Return the smallest standard Q27 stack class (4096, 8192, 16384 B), or 0 if out of range. */

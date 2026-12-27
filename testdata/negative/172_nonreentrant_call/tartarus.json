@@ -1,0 +1,25 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "folder",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 172_nonreentrant_call (CP 9.18): the entries of a folder are read with readdir(), which keeps its result where the next call writes over it.",
+  "env": "hosted",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "gnu11_linux",
+  "compliance_reason": "readdir() is a function of POSIX",
+  "header": "folder.h",
+  "sources": [
+    "folder.c"
+  ],
+  "tests": [
+    "test_folder.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

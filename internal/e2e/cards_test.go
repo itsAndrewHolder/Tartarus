@@ -77,6 +77,7 @@ var passingFixtures = []passingFixture{
 	{dir: "lockorder_ok", cards: "9.2"},
 	{dir: "migrate_cxx_extract", cards: "4.12", claim: "none"},
 	{dir: "padding_ok", cards: "9.17"},
+	{dir: "reentrant_ok", cards: "9.18"},
 	{dir: "stack_ok_freestanding", cards: "8.12"},
 	{dir: "stack_ok_hosted", cards: "8.12"},
 	{dir: "static_checks_ok", cards: "5.9"},

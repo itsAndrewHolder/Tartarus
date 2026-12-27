@@ -428,6 +428,11 @@
       "checkpoint": "9.17",
       "bytes": 472417,
       "reason": "Measured 2026-12-27 on tartarus:dev rebuilt for CP 9.17 (f0532b9ebf29, 3687375305 bytes, up from 3686902888 on 9f22f7bc1daa). The files grew by 330280 bytes: tartarus-lint +330240 (the check that follows old bytes through an object to each place where bytes leave the program, the rule for the size of a pointer, and the pairs of the system and of C11 in the check of resources), and 40 in the clang-tidy list. The other 142137 bytes are Docker's own accounting of the layers. No new component."
+    },
+    {
+      "checkpoint": "9.18",
+      "bytes": 955376,
+      "reason": "Measured 2026-12-27 on tartarus:dev rebuilt for CP 9.18 (7122e8fe3b65, 3688330681 bytes, up from 3687375305 on f0532b9ebf29). The files grew by 711814 bytes: tartarus-lint +711360 (the check that follows static memory out of a function, the walk over the paths of a function that tells whether a mark gives each entry to one caller only, and the table of 163 functions with hidden state and their ways out), arch/ +298 and include/ +156 (the runtimes give their scratch buffer out once). The other 243562 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

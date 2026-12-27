@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "label",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 173_static_buffer_return (CP 9.18): label_of() fills its own static buffer under a lock and hands out the address, so the second label writes over the first and two different numbers look the same.",
+  "env": "hosted",
+  "concurrency": "concurrent",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "label.h",
+  "sources": [
+    "label.c"
+  ],
+  "tests": [
+    "test_label.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "label_same makes and destroys the lock itself; it is never called concurrently",
+  "max_retries": 10,
+  "max_amendments": 3
+}

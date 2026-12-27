@@ -1,9 +1,15 @@
 # Inputs for the OlympOS grill-me
 
 Collected on 2026-12-22 for the grill-me that comes before the microkernel proof of concept
-(`docs/v0.6.1/draft.md`). **Nothing here is decided.** It holds options with the strongest
+(`docs/v0.6.1/draft.md`). **Nothing here is decided**, except where a ruling is named. It holds options with the strongest
 argument against each, a recommendation to argue with, and what published kernels report about
 the cost of their proofs. Figures come from the papers themselves; our own estimates say so.
+
+## One direction: OlympOS knows Ambrosia, Ambrosia does not know OlympOS
+
+Ruled as a direction on 2026-12-27 (`path-to-ambrosia_decisions.md`, R7, rule 5). What we take from it, to argue with: a right that a program holds, a message and
+a process are values and functions of a library: they are passed in like any other value. None of them becomes a word of the
+language, or a calculator without an operating system would carry them. How such a value looks is still open.
 
 ## What published kernels paid
 

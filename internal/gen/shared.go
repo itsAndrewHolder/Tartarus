@@ -156,7 +156,9 @@ func addShared(req ContainerRequest, files []OutputFile) error {
 			" *     object=self ok=T_PAGE_OK", sig)
 		bind(sig, "t_page_status_t", "T_PAGE_ERR_ARG", "@N@_start(&self->value, space, table, pages)", "T_PAGE_OK")
 		sig = "t_page_status_t @N@_shared_stop(@N@_shared_t *self)"
-		decl("Stop the spilling instance after every worker joined.", sig)
+		decl("Stop the spilling instance after every worker joined and every pin was\n"+
+			" * released. While a page is pinned @N@_stop answers T_PAGE_NO_VICTIM; this\n"+
+			" * call holds the lock, which no pin may cross, and ends at an assertion.", sig)
 		locked(sig, "t_page_status_t", "T_PAGE_ERR_ARG", "@N@_stop()")
 	}
 

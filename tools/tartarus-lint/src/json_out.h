@@ -38,14 +38,6 @@ struct ObjectIndex {
     std::set<std::string> published; // external names the slice's public header declares
 };
 
-struct CrossTUState {
-    IdentifierIndex fileNames;
-    ObjectIndex objects;
-    IdentifierIndex externalNames; // first site per significant prefix, seen full spellings
-    std::map<std::string, ExportedFuncLoc> exported_header_funcs;
-    std::set<std::string> test_referenced_funcs;
-};
-
 // LintFix describes a structured source edit attached to a LintDiagnostic
 // (CP 8.1). startLine/startCol are 1-based inclusive; endLine/endCol are
 // 1-based exclusive (matching Clang CharSourceRange; equal start/end encodes
@@ -71,6 +63,25 @@ struct LintDiagnostic {
     std::string hint;
     std::vector<LintFix> fixes;
     std::vector<IdentifierSite> related;
+};
+
+struct CrossTUState {
+    IdentifierIndex fileNames;
+    ObjectIndex objects;
+    IdentifierIndex externalNames; // first site per significant prefix, seen full spellings
+    std::map<std::string, ExportedFuncLoc> exported_header_funcs;
+    std::set<std::string> test_referenced_funcs;
+    // CP 9.18: a function that the code declares by hand is the system's when
+    // no file of the slice defines it. The findings wait here until all are read.
+    // defined_like_system holds the functions that the slice defines.
+    std::map<std::string, std::vector<LintDiagnostic>> perhaps_system;
+    std::set<std::string> defined_like_system;
+    // fills says for each argument of a function that other files can call how the
+    // function writes to it: "" itself, else through that argument of another one.
+    // perhaps_filled holds the findings that rest on one of some arguments; a '?'
+    // in front counts the write when no file of the slice has the function.
+    std::map<std::string, std::set<std::string>> fills;
+    std::vector<std::pair<LintDiagnostic, std::set<std::string>>> perhaps_filled;
 };
 
 // ResourcePair is one @tartarus-resource declaration

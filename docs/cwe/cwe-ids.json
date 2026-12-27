@@ -124,6 +124,7 @@
   {"id": "CWE-590", "kind": "weakness", "abstraction": "Variant", "status": "Incomplete", "usage": "Allowed", "summary": "A free call is given memory the heap never handed out."},
   {"id": "CWE-617", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "An assertion can be made to fail, stopping the program."},
   {"id": "CWE-639", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "A user reaches another user's records by changing an id they control."},
+  {"id": "CWE-663", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "Code that several threads run calls a routine that keeps hidden state between its calls."},
   {"id": "CWE-667", "kind": "weakness", "abstraction": "Class", "status": "Draft", "usage": "Allowed-with-Review", "summary": "A lock is taken or released wrongly, so shared state goes unprotected."},
   {"id": "CWE-674", "kind": "weakness", "abstraction": "Class", "status": "Draft", "usage": "Allowed-with-Review", "summary": "Recursion has no bound on depth and can exhaust the stack."},
   {"id": "CWE-680", "kind": "weakness", "abstraction": "Compound", "status": "Draft", "usage": "Discouraged", "summary": "An integer overflow in a size calculation leads to a too-small buffer and an overrun."},

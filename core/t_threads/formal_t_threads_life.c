@@ -194,18 +194,27 @@ static void check_parked(void)
     }
 }
 
+/* Without workers the pool counts none, and none of its slots has one. */
+static void check_empty(void)
+{
+    t_u32 i;
+
+    t_assert(((g_pool.count == 0U) && (g_pool.stopping == T_FALSE)) ? T_TRUE : T_FALSE);
+    for (i = 0U; i < (t_u32)WORKERS; ++i) {
+        t_assert((g_pool.slots[i].alive == T_FALSE) ? T_TRUE : T_FALSE);
+    }
+}
+
 /* After a shutdown that is OK every worker was told to stop. */
 static void check_stopped(void)
 {
     t_u32 i;
 
-    t_assert((g_pool.count == 0U) ? T_TRUE : T_FALSE);
+    check_empty();
     for (i = 0U; i < (t_u32)WORKERS; ++i) {
-        const t_threads_slot_t *slot = &g_pool.slots[i];
-
-        t_assert((slot->alive == T_FALSE) ? T_TRUE : T_FALSE);
-        t_assert((t_atomic_u32_load_acquire(&slot->state) == (t_u32)T_THREADS_STOP) ? T_TRUE
-                                                                                   : T_FALSE);
+        t_assert((t_atomic_u32_load_acquire(&g_pool.slots[i].state) == (t_u32)T_THREADS_STOP)
+                     ? T_TRUE
+                     : T_FALSE);
     }
 }
 
@@ -275,8 +284,24 @@ static void drain_and_stop(t_u32 join_refused)
     check_stopped();
 }
 
-/* A whole life: init, work, shutdown, and once more with the table that the
- * pool kept. join_refused is the join that the OS refuses (0: none), idle the
+/* The OS refuses to create the second worker of a pool that is started again,
+ * and with join_fails also the join of the first. The pool keeps its table, so
+ * that the call can be tried once more. */
+static void restart_fails(const t_threads_cfg_t *cfg, t_bool join_fails)
+{
+    t_model_threads(2U, (join_fails == T_TRUE) ? 1U : 0U);
+    expect(t_threads_reinit_after_fork(&g_pool), T_THREADS_OS_ERROR);
+    if (join_fails == T_TRUE) {
+        expect(t_threads_reinit_after_fork(&g_pool), T_THREADS_BAD_ARG);
+        expect(t_threads_shutdown(&g_pool), T_THREADS_OK);
+    }
+    t_assert((g_pool.cfg == cfg) ? T_TRUE : T_FALSE);
+    check_empty();
+    t_model_threads(0U, 0U);
+}
+
+/* A whole life: init, work, shutdown, two starts that fail, and once more with
+ * the table that the pool kept. join_refused is the join that the OS refuses (0: none), idle the
  * futex calls that pass before a worker moves. */
 static void life(const t_threads_cfg_t *cfg, t_u32 join_refused, t_u32 idle)
 {
@@ -293,7 +318,8 @@ static void life(const t_threads_cfg_t *cfg, t_u32 join_refused, t_u32 idle)
     drain_and_stop(join_refused);
 
     t_assert((g_pool.cfg == cfg) ? T_TRUE : T_FALSE);
-    t_model_threads(0U, 0U);
+    restart_fails(cfg, T_FALSE);
+    restart_fails(cfg, T_TRUE);
     expect(t_threads_reinit_after_fork(&g_pool), T_THREADS_OK);
     check_parked();
     expect(t_threads_shutdown(&g_pool), T_THREADS_OK);

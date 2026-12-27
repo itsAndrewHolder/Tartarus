@@ -1,6 +1,7 @@
 #include "checks_misra25.h"
 #include "branch.h"
 #include "checks_padding.h"
+#include "checks_state.h"
 #include "resources.h"
 #include "slice_loc.h"
 #include "feature_macros_gen.h"
@@ -7927,10 +7928,11 @@ public:
     }
 };
 
-// reportOSConfine reports one use of name (from origin) when the slice may
-// not use it; FILE, EOF and errno are reported whatever declares them.
-void reportOSConfine(Misra25Ctx &ctx, clang::SourceLocation loc, const std::string &name,
-                     std::string origin) {
+// osConfineVerdict is the class for which the slice may not use name (from
+// origin) here, and NONE when it may or when another rule refuses it. FILE, EOF
+// and errno are judged whatever declares them.
+OSConfineClass osConfineVerdict(Misra25Ctx &ctx, clang::SourceLocation loc, const std::string &name,
+                                std::string &origin) {
     // FILE and EOF are stdio's whatever header declares them, so t_os cannot
     // reach them through an OS header either; errno is an OS name.
     OSConfineClass cls = OSConfineClass::NONE;
@@ -7945,10 +7947,19 @@ void reportOSConfine(Misra25Ctx &ctx, clang::SourceLocation loc, const std::stri
         }
     }
     if (cls == OSConfineClass::NONE || (cls == OSConfineClass::OS && ctx.cfg.slice_name == "t_os")) {
-        return;
+        return OSConfineClass::NONE;
     }
     // Reported as T-L1-BANNED-LIBC by the banned-library table.
     if (findBannedFacility(name, BannedFacility::FUNCTION) || findBannedFacility(name, BannedFacility::MACRO)) {
+        return OSConfineClass::NONE;
+    }
+    return cls;
+}
+
+void reportOSConfine(Misra25Ctx &ctx, clang::SourceLocation loc, const std::string &name,
+                     std::string origin) {
+    const OSConfineClass cls = osConfineVerdict(ctx, loc, name, origin);
+    if (cls == OSConfineClass::NONE) {
         return;
     }
     std::string msg = (cls == OSConfineClass::STDIO)
@@ -11888,6 +11899,14 @@ static const Misra25Rule kMisra25Rules[] = {
         &checkOldBytes,
     },
     {
+        "T-L1-NONREENTRANT",
+        "",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23", nullptr},
+        &checkNonreentrant,
+    },
+    {
         "T-L1-SIZEOF-POINTER",
         "",
         Misra25Rule::SCOPE_ALL,
@@ -11922,6 +11941,23 @@ static const Misra25Rule kMisra25Rules[] = {
         nullptr,
     },
 };
+
+// osConfineReports (CP 9.18) says whether T-M25-OS-CONFINE refuses a use of fd
+// here, so that T-L1-NONREENTRANT does not say the same again.
+bool osConfineReports(Misra25Ctx &ctx, const clang::FunctionDecl *fd, clang::SourceLocation loc) {
+    if (ctx.cfg.quarantine || loc.isInvalid() || !loc.isFileID() || !ctx.locInSlice(loc)) {
+        return false;
+    }
+    const bool active = std::any_of(std::begin(kMisra25Rules), std::end(kMisra25Rules), [&ctx](const Misra25Rule &rule) {
+        return rule.id && std::string(rule.id) == "T-M25-OS-CONFINE" && ruleApplies(rule, ctx.complianceTier, ctx.dialect);
+    });
+    if (!active) {
+        return false;
+    }
+    std::map<unsigned, std::string> origins;
+    std::string origin = originSystemHeader(ctx.ast.getSourceManager(), fd->getLocation(), &origins);
+    return osConfineVerdict(ctx, loc, fd->getNameAsString(), origin) != OSConfineClass::NONE;
+}
 
 Misra25PPCallbacks::Misra25PPCallbacks(clang::Preprocessor &pp,
                                        const LintConfig &cfg,

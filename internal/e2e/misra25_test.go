@@ -301,6 +301,10 @@ func TestMisra25(t *testing.T) {
 					}
 					code, rep, out := runTartarusJSON(t, bin, args...)
 
+					if r.Kind == "pos" && slug == "r21_19_20" {
+						checkOnlyHiddenStateBan(t, bin, workDir, image)
+						return
+					}
 					if r.Kind == "pos" {
 						if code != 0 || rep.Status != diag.StatusPass {
 							t.Fatalf("pos fixture %s/%s failed (exit %d):\n%s", r.Slug, dirName, code, out)
@@ -3415,23 +3419,41 @@ out:
 // reason: Rule 22.2 itself has nothing to say.
 func checkOnlyAllocationBan(t *testing.T, bin, workDir, image string) {
 	t.Helper()
+	checkOnlyBan(t, bin, workDir, image, "T-L1-NO-MALLOC", "T-MISRA-21.3")
+}
+
+// checkOnlyHiddenStateBan (CP 9.18): strerror and its relatives are refused in
+// every tier, so a slice that reads their buffer correctly is refused too. The
+// ban must be the only reason: Rules 21.19 and 21.20 have nothing to say.
+func checkOnlyHiddenStateBan(t *testing.T, bin, workDir, image string) {
+	t.Helper()
+	checkOnlyBan(t, bin, workDir, image, "T-L1-NONREENTRANT")
+}
+
+// checkOnlyBan wants a finding of the ban, and none of a rule that is not named.
+func checkOnlyBan(t *testing.T, bin, workDir, image, ban string, also ...string) {
+	t.Helper()
 	code, rep, out := runTartarusJSON(t, bin, "check", workDir, "--phase", "verify",
 		"--fast", "--image", image, "--json")
 	if code == 0 {
-		t.Fatalf("a slice that calls malloc passed Layer 1:\n%s", out)
+		t.Fatalf("a slice with a call that %s refuses passed Layer 1:\n%s", ban, out)
 	}
 	banned := false
 	for _, d := range rep.Diagnostics {
-		switch d.RuleID {
-		case "T-L1-NO-MALLOC":
+		if d.RuleID == ban {
 			banned = true
-		case "T-MISRA-21.3":
-		default:
+		} else if !slices.Contains(also, d.RuleID) {
 			t.Errorf("unexpected finding %s at %s:%d: %s", d.RuleID, d.File, d.Line, d.Message)
 		}
 	}
 	if !banned {
-		t.Fatalf("T-L1-NO-MALLOC did not report the allocator calls:\n%s", out)
+		t.Fatalf("%s did not report the calls:\n%s", ban, out)
+	}
+	for _, g := range rep.Gates { // every other gate still has to pass
+		found := slices.ContainsFunc(rep.Diagnostics, func(d diag.Diagnostic) bool { return d.Gate == g.Name })
+		if (g.Status == diag.StatusFail) != found {
+			t.Errorf("gate %s: %s, with a finding: %v", g.Name, g.Status, found)
+		}
 	}
 }
 
@@ -4681,6 +4703,10 @@ func TestMisra25Mandatory(t *testing.T) {
 				}
 				lockSliceDir(t, dir)
 				gate := r.gateName()
+				if kind == "pos" && !repairNeeded && pos[r.Rule].Slug == "r21_19_20" {
+					checkOnlyHiddenStateBan(t, bin, dir, image)
+					return
+				}
 				if kind == "pos" && !repairNeeded {
 					control := pos[r.Rule]
 					// The Tier 1 free-once control must trigger only the

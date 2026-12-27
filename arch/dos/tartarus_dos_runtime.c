@@ -26,6 +26,7 @@ struct t_dos_canary_arena_s {
     t_u16 pre_guard[8];
     t_u8 scratch[64];
     t_u16 post_guard[8];
+    t_u16 taken; /* the scratch has an owner */
 };
 static struct t_dos_canary_arena_s g_canary_arena;
 static t_irt g_com_ready = 0;
@@ -136,6 +137,10 @@ static t_bool verify_canaries(void)
 
 t_u8 *t_canary_scratch(void)
 {
+    if (g_canary_arena.taken != 0U) {
+        return NULL;
+    }
+    g_canary_arena.taken = 1U;
     return g_canary_arena.scratch;
 }
 

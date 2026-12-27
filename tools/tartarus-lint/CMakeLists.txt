@@ -95,6 +95,8 @@ add_executable(tartarus-lint
     src/checks_misra25.cpp
     src/resources.cpp
     src/checks_padding.cpp
+    src/checks_state.cpp
+    src/ways.cpp
     src/stackgraph.cpp
     src/exports.cpp
 )

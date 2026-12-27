@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 130 classes, 200 items, 80 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 131 classes, 208 items, 81 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -65,8 +65,8 @@ Counts: 130 classes, 200 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `PTR-16` | data pointers assumed wider than 16 bits | `gate:dos-model-matrix` (v0.4.1): Open Watcom small and medium models: 16-bit near data pointers; `lane:L3-avr` (v0.4.1): 16-bit pointers |  |  |  |
 | `PTR-FNWIDTH` | function and data pointers assumed to have the same width | `gate:dos-model-matrix` (v0.4.1): medium and compact models make them differ |  |  |  |
 | `OBJ-64K` | objects assumed addressable beyond 64 KiB, or size_t as wide as a pointer | `gate:dos-model-matrix` (v0.4.1): compact, large and huge models |  |  |  |
-| `PTR-FUNCDESC` | a function pointer assumed to be a code address (function descriptors) | `card:8.23` (v0.4.0): Rule 11.1: no function pointer conversions; `lane:ppc64be` (v0.4.1): ELFv1 descriptors executed |  |  |  |
-| `PTR-CMP` | pointers to different objects compared or subtracted | `rule:T-MISRA-18.3` (v0.4.0): relational compare across objects banned; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
+| `PTR-FUNCDESC` | a function pointer assumed to be a code address (function descriptors) | `rule:T-M25-R11-1` (v0.4.0): no conversion between a function pointer and another type; `card:8.23` (v0.4.0): Rule 11.1: no function pointer conversions; `lane:ppc64be` (v0.4.1): ELFv1 descriptors executed |  |  |  |
+| `PTR-CMP` | pointers to different objects compared or subtracted | `rule:T-M25-R18-3` (v0.4.0): relational comparison across objects refused; `rule:T-M25-R18-2` (v0.4.0): subtraction across arrays refused; `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
 | `PTR-WORDADDR` | char pointers assumed to share the representation of word pointers | `lane:kampe` (v0.4.1): a Kampe machine profile executes it |  |  |  |
 | `PTR-CAP-RVY` | behaviour specific to the unratified RISC-V CHERI standard's encoding | none |  | `cp821g-P6a`: the CHERI ruling takes frozen specifications only; CHERIoT and Morello cover capability semantics; reopens when the RISC-V CHERI standard is ratified |  |
 
@@ -93,14 +93,15 @@ Counts: 130 classes, 200 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `ORD-WEAK` | sequentially consistent or TSO ordering assumed (ARM, RISC-V) | `lane:litmus` (v0.4.1): litmus tests against the ARMv8 and RVWMO models; `gate:L4-weak-order` (v0.4.1): runs the cores' own code with every old value that the rules allow; `card:9.6` (v0.4.0): static atomic-ordering rules |  |  |  |
 | `ORD-NMCA` | multi-copy atomicity assumed (POWER, IRIW) | `lane:litmus` (v0.4.1): litmus tests against the POWER model; `gate:L4-weak-order` (v0.4.1): runs the cores' own code with every old value that the rules allow |  |  |  |
 | `ORD-RACE` | data race | `gate:L4-tsan` (v0.4.0): ThreadSanitizer |  |  |  |
-| `ORD-DEADLOCK` | threads wait for each other's locks for ever, or one thread for a lock it holds | `rule:T-L1-LOCK-ORDER` (v0.4.0): mutexes: a cycle in the order in which the files of a slice take them; `card:9.23` (v0.4.0): spinlocks: the same rule, and one lock taken twice |  |  |  |
+| `ORD-DEADLOCK` | threads wait for each other's locks for ever, or one thread for a lock it holds | `rule:T-L1-CONCURRENT-LOCK` (v0.4.0): one lock taken twice, or two in two orders, in one file; `rule:T-L1-LOCK-ORDER` (v0.4.0): mutexes: a cycle in the order in which the files of a slice take them; `card:9.23` (v0.4.0): spinlocks: the same rule, and one lock taken twice |  |  |  |
+| `ORD-REENTRANT` | a function keeps a result, a place or a setting where its caller cannot see it, so a second call, from a callback, another thread or an interrupt, changes what the first caller still works with | `rule:T-L1-NONREENTRANT` (v0.4.0): a table of the system's functions, and static memory followed to where it is handed out; `card:9.23` (v0.4.0): an interrupt handler calls none of them |  |  |  |
 | `ORD-SPIN-BLOCK` | code that holds a spinlock sleeps, waits or does I/O, so every other thread spins | `card:9.23` (v0.4.0): a blocking call reachable while a spinlock is held |  |  |  |
 
 ## eval-order
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `EVAL-ORDER` | a result depends on an unspecified evaluation order | `card:8.32` (v0.4.0): Rule 13.2 with dynamic evidence; `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `gate:L4-eval-order-diff` (v0.4.1): the interpreter flags read/write conflicts between unordered operands, naming the expression |  |  |  |
+| `EVAL-ORDER` | a result depends on an unspecified evaluation order | `rule:T-M25-R13-2` (v0.4.0): an expression whose operands write and read the same object; `card:8.32` (v0.4.0): Rule 13.2 with dynamic evidence; `lane:kampe` (v0.4.1): a Kampe machine profile executes it; `gate:L4-eval-order-diff` (v0.4.1): the interpreter flags read/write conflicts between unordered operands, naming the expression |  |  |  |
 
 ## float
 
@@ -110,7 +111,7 @@ Counts: 130 classes, 200 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `FLT-NONIEEE` | IEEE 754 formats assumed | `lane:c3x` (v0.4.1): TI's own float format |  |  |  |
 | `FLT-DBL32` | double assumed wider than binary32 | `lane:L3-avr` (v0.4.1): avr-gcc's 32-bit double |  |  |  |
 | `FLT-FTZ` | subnormals assumed present | `lane:c3x` (v0.4.1): a float format with no subnormals (B14) |  |  |  |
-| `FLT-FMA` | results depend on whether a*b+c is contracted | `flag:fp-contract-off` (v0.4.0): contraction off on every lane, recorded in the profile |  |  |  |
+| `FLT-FMA` | results depend on whether a*b+c is contracted | `rule:T-L4-ASM-FUSED-OP` (v0.4.0): no fused instruction in the machine code; `flag:fp-contract-off` (v0.4.0): contraction off on every lane, recorded in the profile |  |  |  |
 | `FLT-ROUND` | round-to-nearest assumed | `gate:L4-fp-modes` (v0.4.1): all four rounding modes |  |  |  |
 | `FLT-TRAP` | floating-point traps assumed off | `gate:L4-fp-modes` (v0.4.1): one run with the traps for invalid, divide-by-zero and overflow on |  |  |  |
 | `FLT-LDBL-DD` | long double assumed IEEE (IBM double-double) | `rule:no-long-double` (v0.4.1): Tier 0 uses no long double; `lane:ppc64be` (v0.4.1): double-double executed |  |  |  |
@@ -125,9 +126,9 @@ Counts: 130 classes, 200 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `ABI-SYMNAME` | assembly symbols assume one name decoration | `lane:dos16` (v0.4.0): Watcom trailing underscore; `lane:win-llp64-mingw` (v0.4.0): PE/COFF names; `check:macho-static` (v0.4.1): Mach-O leading underscore |  |  |  |
 | `ABI-REGWIN` | flat register file assumed (register windows) | `lane:leon3-bare` (v0.4.0): SPARC register windows; `lane:sparc64-user` (v0.4.0): SPARC V9 windows; `card:9.14` (v0.4.0): SPARC window-flush row in the ABI table, clobber test on SPARC |  |  |  |
 | `ABI-RESERVEDREG` | hand assembly uses a register the platform reserves (x18 on Apple and Windows arm64) | `check:macho-static` (v0.4.1): no x18 in arm64 assembly |  |  |  |
-| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `card:9.14` (v0.4.0): L4-asm-check reads the first instruction of every global x86_64 function; `lane:L3-aarch64-user` (v0.4.1): its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function |  |  |  |
+| `ABI-LANDING` | an assembly function reached through a pointer has no landing mark (endbr64, bti c) | `rule:T-L4-ASM-LANDING` (v0.4.0): the first instruction of every global x86_64 function; `card:9.14` (v0.4.0): L4-asm-check reads the first instruction of every global x86_64 function; `lane:L3-aarch64-user` (v0.4.1): its tests run under qemu-aarch64 -cpu max, which stops a pointer call to an unmarked function |  |  |  |
 | `ABI-MIXEDCOMP` | a caller and callee built by different compilers disagree on the ABI (narrow-argument extension, struct return, double alignment, long double width) | `gate:mixed-link` (v0.4.1): cross-linked builds, outputs diffed |  |  | `pilot:msvcrt` (v0.5.0) |
-| `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
+| `ABI-STACK` | stack depth exceeds the target's stack | `rule:T-L1-STACK-CALLGRAPH` (v0.4.0): the deepest chain of calls against each budget; `rule:T-L1-STACK-FRAME` (v0.4.0): frame size cap; `card:9.10` (v0.4.0): cumulative call graph; `rule:T-L1-NO-RECURSION` (v0.4.0): no recursion; `card:arch-facts` (v0.4.1): bound against each lane real stack from the memory-map table; LEON3 guard region |  |  |  |
 | `ABI-STACKUP` | the stack assumed to grow towards lower addresses | `lane:c3x` (v0.4.1): its stack grows upwards; a planned overflow must be caught; `lane:c28x` (v0.4.1): the same, for those who opt in |  |  |  |
 | `TRAP-BEFORE-INIT` | a trap handler runs before static storage is initialised | `rule:port-kit-startup` (v0.4.1): port-kit startup rule, checked per lane; `card:arch-facts` (v0.4.1): trap order as a startup-generator invariant, generated self-test per lane |  |  |  |
 | `KERNEL-FLOAT` | floating point used in kernel context | `rule:T-L1-KERNEL-NO-FLOAT` (v0.4.0): kernel slices use no float |  |  |  |
@@ -299,6 +300,7 @@ Design risks that must have an owner landing by a given point (`by`). `plan-cohe
 | `gua-Q2` | `docs/research/go-until-ambrosia_decisions.md` | Go until Ambrosia: the after-Go-retirement gate hold is lifted; gates land in Go once their prerequisite exists |  |
 | `gua-Q4` | `docs/research/go-until-ambrosia_decisions.md` | Go until Ambrosia: v0.6.0 Tempering; microkernel PoC and weak memory to v0.6.x |  |
 | `rev9-R1` | `docs/research/path-to-ambrosia_decisions.md` | Ambrosia Stage 1 entry: the C mastery gate, Firewall and the readiness set |  |
+| `ambrosia-R7` | `docs/research/path-to-ambrosia_decisions.md` | nine rules keep Ambrosia a portable assembler, as a direction: one size budget, nothing hidden, the bare machine first, a way down that is said out loud |  |
 | `rev9-v041` | `docs/research/path-to-ambrosia_decisions.md` | Rev 9 v0.4.1 placements: kept-in-v0.6.x items with covering catchers; additions |  |
 | `cheri-2026-12-16` | `docs/v0.4.1/details.md` | CHERIoT and Morello, full tier, in v0.4.1 |  |
 | `contortion-2026-12-16` | `docs/v0.4.1/details.md` | every remaining bug class caught by gates and lanes in v0.4.1; Kampe, contortion gates, litmus lane |  |

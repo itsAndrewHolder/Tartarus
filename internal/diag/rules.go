@@ -1148,6 +1148,18 @@ var ruleRegistry = filledRules(map[string]RuleDoc{
 		Claim:           ClaimTartarus,
 		Dialects:        []string{"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23"},
 	},
+	"T-L1-NONREENTRANT": {
+		ID:         "T-L1-NONREENTRANT",
+		FaultClass: FaultStatic, Layer: "L1",
+		Summary:           "A function keeps state that its caller does not see: one of the system with memory, a place or a setting of its own, or one of yours that hands out static memory which its next call changes.",
+		Rationale:         "The second call changes what the first caller still works with. It can come from another thread, from a callback, from an interrupt, or from the same expression: f(name(1), name(2)) prints one name twice. No lock helps, because the address outlives it. The functions of C and POSIX that do this stand in a table (internal/diag/reentrant.go), and calling them or taking their address is a finding. For your own functions the check follows the addresses of static objects: through return, parameters, structures, C++ references and static helpers. It leaves alone what never changes (static const), a slot that is marked as taken before it is handed out, an object that is set up once, memory whose index only goes forward, and an entry that the caller names by an index, a number or a key.",
+		Hint:              "Let the caller pass the memory and its size, or return the value itself. For a function of the system the finding names the form that does so, or a rule of use where there is none.",
+		Example:           "Bad:  const char *label(t_u32 n) { static char text[12]; put(text, n); return text; }\nGood: void label(t_u32 n, char text[12]) { put(text, n); }",
+		FingerprintInputs: fpStd, FixKind: FixKindNone,
+		NoMechanicalFix: "who owns the memory is part of the interface, so every caller changes with it",
+		Claim:           ClaimTartarus,
+		Dialects:        []string{"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23"},
+	},
 	"T-L1-SIZEOF-POINTER": {
 		ID:         "T-L1-SIZEOF-POINTER",
 		FaultClass: FaultStatic, Layer: "L1",

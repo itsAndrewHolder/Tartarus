@@ -1217,13 +1217,13 @@
         "static-decidable"
       ],
       "evidence": [
-        "own-findings: arch/dos/tartarus_dos_runtime.c:171",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:176",
         "own-findings: arch/leon3/leon3_runtime.c:194",
-        "own-findings: arch/leon3/leon3_runtime.c:240",
         "own-findings: arch/leon3/leon3_runtime.c:242",
-        "own-findings: arch/leon3/leon3_runtime.c:253",
-        "own-findings: arch/leon3/leon3_runtime.c:264",
+        "own-findings: arch/leon3/leon3_runtime.c:244",
+        "own-findings: arch/leon3/leon3_runtime.c:255",
         "own-findings: arch/leon3/leon3_runtime.c:266",
+        "own-findings: arch/leon3/leon3_runtime.c:268",
         "own-findings: include/tartarus_runtime.c:37"
       ],
       "owner_checkpoint": "13.20"
@@ -1297,8 +1297,8 @@
         "static-decidable"
       ],
       "evidence": [
-        "own-findings: arch/dos/tartarus_dos_runtime.c:181",
-        "own-findings: arch/dos/tartarus_dos_runtime.c:218",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:186",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:223",
         "own-findings: arch/leon3/leon3_runtime.c:204"
       ],
       "owner_checkpoint": "13.20"
@@ -1807,8 +1807,8 @@
         "review"
       ],
       "evidence": [
-        "own-findings: arch/dos/tartarus_dos_runtime.c:69",
-        "own-findings: arch/dos/tartarus_dos_runtime.c:83",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:70",
+        "own-findings: arch/dos/tartarus_dos_runtime.c:84",
         "own-findings: arch/leon3/leon3_runtime.c:82",
         "own-findings: arch/leon3/leon3_runtime.c:92"
       ],

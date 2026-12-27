@@ -2,7 +2,7 @@
 #include "tartarus.h"
 #include "tartarus_rt_asm.h"
 
-static t_u8 g_linux_scratch[64];
+static struct t_linux_scratch_s { t_u8 bytes[64]; t_u8 taken; } g_linux_scratch;
 
 void t_assert_fail(t_u32 site)
 {
@@ -73,7 +73,9 @@ t_u8 t_nondet_u8(void)
 
 t_u8 *t_canary_scratch(void)
 {
-    return g_linux_scratch;
+    t_u8 *scratch = (g_linux_scratch.taken == 0U) ? g_linux_scratch.bytes : NULL;
+    g_linux_scratch.taken = 1U;
+    return scratch;
 }
 
 /*

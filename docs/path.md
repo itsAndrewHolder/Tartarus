@@ -18,7 +18,7 @@ Source: [`docs/v0.4.1/draft.md`](v0.4.1/draft.md)
 | :- | :- | :- |
 | `release` | v0.4.0 is released and one command checks the whole tree | `card:13.22`; `card:14.9`; `card:14.10`; `card:14.11` |
 | `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d`; `card:9.13h`; `card:9.13i`; `card:9.13l`; `card:9.13m`; `card:9.14a` |
-| `classes` | Every known bug class has a catcher (docs/bug-classes.json) | `item:gate:poison-fill`; `item:gate:hostile-os-seam`; `item:lane:kampe`; `card:9.15`; `card:9.16`; `card:9.17`; `card:9.19`; `card:9.20`; `card:9.21`; `card:12.19` |
+| `classes` | Every known bug class has a catcher (docs/bug-classes.json) | `item:gate:poison-fill`; `item:gate:hostile-os-seam`; `item:lane:kampe`; `card:9.15`; `card:9.16`; `card:9.17`; `card:9.19`; `card:9.20`; `card:9.21`; `card:9.27`; `card:12.19` |
 | `lanes` | A new machine is a row in the lane table, with its own linker script and runtime | `item:card:arch-facts`; `card:12.22` |
 | `baseline` | Proof time, size and agent results have a recorded baseline | `docs/v0.4.1/draft.md`: Per-harness unwind, then the frozen L5 baseline; `docs/v0.4.1/draft.md`: TartarusBench v1 and the write-loop benchmark; `card:9.13g`; `card:14.5` |
 | `speed` | A checkpoint closes fast enough to run many of them | `card:9.13a`; `card:9.13e` |
@@ -144,9 +144,17 @@ Source: [`docs/research/path-to-ambrosia_decisions.md`](research/path-to-ambrosi
 | :- | :- | :- |
 | `grill-me` | An Ambrosia grill-me with Andrew | `docs/research/path-to-ambrosia_decisions.md`: An Ambrosia grill-me with Andrew (one session) |
 | `specification` | The Ambrosia core specification | `docs/research/path-to-ambrosia_decisions.md`: The Ambrosia core specification (one milestone) |
+| `way-down` | Five programs written out in the drafted grammar: an allocator, a byte copy, a page-table change, an interrupt entry, a context switch | `docs/research/path-to-ambrosia_decisions.md`: the five programs of R7, rule 6 |
 | `oracle` | An independent oracle for the Stage 1 subset, built after Firewall | `step:v0.8.0`; `docs/research/path-to-ambrosia_decisions.md`: An independent oracle for the subset (one milestone) |
 | `archive` | An archived compiler binary from before the project, with Andrew's legal sign-off | `docs/research/path-to-ambrosia_decisions.md`: The archived pre-project compiler binary |
 | `checker` | A small checker for Horkos's proof certificates | `item:horkos:certificates` |
+
+**Open, not decided:**
+
+- Whether each of the nine rules of R7 still holds once C has been bent every way; they are a direction until then
+- How a program says that it depends on a machine (proposal: a marked block at the place of use that names its machines)
+- Who may hold an address, and for how long: regions that exist only in the proof, or loans that end where the text ends
+- Whether a part that belongs to one machine counts in portable_ratio, or is listed with its machines (R6, R7)
 
 ### `owned-compiler`: Our own C89 compiler; starts at the mastery gate
 
@@ -160,6 +168,7 @@ Source: [`docs/research/path-to-ambrosia_decisions.md`](research/path-to-ambrosi
 
 **Open, not decided:**
 
+- Whether its first rule is that it never exploits undefined behaviour (proposal, from R7)
 - Which release gives what the compiler needs before it: a preprocessor, the semantics of all of C89 with each machine's calling convention, a fixed typed intermediate form, an object writer, a linker, the arithmetic helpers, and a test corpus. No release has them today (docs/research/owned-compiler-inputs.md)
 - Whether the first compiler covers one machine and one core only (proposal: riscv64, 64-bit integers, no floating point, t_rtmath and then t_arena, its objects linked with tests built by GCC and Clang)
 
@@ -252,19 +261,22 @@ Source: [`docs/roadmap.md`](roadmap.md)
 - Which existing programs it runs first: Linux, Windows or neither, and which class of them
 - Whether a compatibility layer may hold direct rights to hardware
 - Where drivers come from
-- How a program writes down a right it holds, in Ambrosia
+- How a right that a program holds looks as a value in Ambrosia (R7, rule 5: it is no word of the language)
 - Where the agent service lives
 
 ## Open cards and what they serve
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.18 | Add `T-L1-NONREENTRANT` | E2 | `olympos-poc.interrupts` | an interrupt handler must not call a function that keeps hidden state |
 | 9.19 | Add `T-L1-DIV-INT-MIN` | E2 | `v0.4.1.classes` | it catches the one signed division that overflows |
 | 9.20 | Add `T-L1-NULL-ARITH` | E2 | `v0.4.1.classes` | it catches arithmetic on a null pointer |
 | 9.21 | Add `T-L1-SECRET-WIPE` | E2 | `v0.4.1.classes` | it catches a secret left in memory |
 | 9.22 | Add `T-L1-ISR-SHARED-STATE` | E3 | `olympos-poc.interrupts` | what a handler shares with other code is checked |
 | 9.23 | Add `T-L1-ISR-REACHABLE` | E3 | `olympos-poc.interrupts` | what a handler calls, and its stack, are checked |
+| 9.24 | Read a folder without hidden state (`core/t_dir`) | E2 | `none` | a user of `readdir()` gets a verified function in its place; serves no later step; v0.4.0 also serves every C user in its own right (Andrew, 2026-12-22) |
+| 9.25 | Look up users and groups without hidden state (`core/t_user`) | E2 | `none` | a user of `getpwnam()` or `getlogin()` gets a verified function in its place; serves no later step; v0.4.0 also serves every C user in its own right (Andrew, 2026-12-22) |
+| 9.26 | Write and read network addresses as text (`core/t_addr`) | E2 | `none` | a user of `inet_ntoa()` gets a verified function in its place; serves no later step; v0.4.0 also serves every C user in its own right (Andrew, 2026-12-22) |
+| 9.27 | Close what two attacks found in the checks of resources and old bytes | E2 | `v0.4.1.classes` | a handle that is not given back, and old bytes that leave the program, are caught in the shapes that pass today |
 | 10.1 | Add `T-L1-API-STATUS-ENUM` and the result convention; bump `rulebook_rev` to 4 with migration fixtures | E2 | `v0.5.1.apis` | every function reports its result the same way before the freeze |
 | 10.2 | Add `T-L1-API-PTR-LEN` with views and `opt_diag` | E2 | `v0.5.1.apis` | every pointer to many elements travels with its length before the freeze |
 | 10.3 | Check API const-correctness | E2 | `v0.5.1.apis` | a function that only reads says so in its type before the freeze |

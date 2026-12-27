@@ -98,7 +98,7 @@ Every weakness in CWE's memory-safety grouping.
 
 Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the two lists above.
 
-21 weaknesses: 16 proven by a Tartarus fixture, 0 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 4 candidates only, 0 with no coverage.
+22 weaknesses: 17 proven by a Tartarus fixture, 0 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 4 candidates only, 0 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
@@ -113,6 +113,7 @@ Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the 
 | CWE-467 | The size of a pointer is taken where the size of what it points to is meant. | - | `T-L1-SIZEOF-POINTER` (lint; `testdata/negative/171_sizeof_pointer`) | - | proven |
 | CWE-469 | Two pointers are subtracted to get a size although they are not in one object. | - | `T-M25-R18-2` (lint; `testdata/misra25/r18_2_3/neg_sub_two_arrays`) | - | proven |
 | CWE-617 | An assertion can be made to fail, stopping the program. | - | `T-L2-DOS-ASSERT` (gate; `testdata/negative/67_guest_assert_located`)<br>`T-L5-CBMC` (proof; `testdata/negative/21_cbmc_symbolic_bug`, `testdata/negative/53_cbmc_cxx_assert_fail`) | - | proven |
+| CWE-663 | Code that several threads run calls a routine that keeps hidden state between its calls. | - | `T-L1-NONREENTRANT` (lint; `testdata/negative/173_static_buffer_return`) | - | proven |
 | CWE-667 | A lock is taken or released wrongly, so shared state goes unprotected. | - | `T-L4-TSAN` (gate; `testdata/negative/14_data_race_tsan`) | - | proven |
 | CWE-674 | Recursion has no bound on depth and can exhaust the stack. | - | `T-L1-NO-RECURSION` (lint; `testdata/negative/03_recursion`) | - | proven |
 | CWE-681 | Converting between number types changes the value in a way the code does not expect. | - | `T-M25-D4-15` (lint; `testdata/misra25/d4_15/neg_float_to_int`) | - | proven |

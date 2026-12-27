@@ -283,6 +283,12 @@
       "summary": "Ambrosia Stage 1 entry: the C mastery gate, Firewall and the readiness set"
     },
     {
+      "id": "ambrosia-R7",
+      "source": "docs/research/path-to-ambrosia_decisions.md",
+      "anchor": "| R7 |",
+      "summary": "nine rules keep Ambrosia a portable assembler, as a direction: one size budget, nothing hidden, the bare machine first, a way down that is said out loud"
+    },
+    {
       "id": "rev9-v041",
       "source": "docs/research/path-to-ambrosia_decisions.md",
       "anchor": "**v0.4.1**",
@@ -937,12 +943,60 @@
       "note": "lock-order cycles over all files of a slice (Dir 5.2)"
     },
     {
-      "id": "rule:T-MISRA-18.3",
+      "id": "rule:T-M25-R18-3",
       "kind": "rule",
       "release": "v0.4.0",
       "status": "exists",
-      "home": "docs/misra/coverage.json",
-      "note": "relational pointer compare across objects"
+      "home": "internal/diag/rules.go",
+      "note": "a relational comparison of pointers that are not provably in one object"
+    },
+    {
+      "id": "rule:T-M25-R18-2",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "a subtraction of pointers that are not provably in one array"
+    },
+    {
+      "id": "rule:T-M25-R13-2",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "a result that depends on which operand runs first"
+    },
+    {
+      "id": "rule:T-L1-STACK-CALLGRAPH",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "the deepest chain of calls against the budget of the profile, the manifest and the lane"
+    },
+    {
+      "id": "rule:T-L4-ASM-LANDING",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "the first instruction of a global x86_64 assembly function is the landing mark"
+    },
+    {
+      "id": "rule:T-L4-ASM-FUSED-OP",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "a fused multiply-add in the machine code of a lane"
+    },
+    {
+      "id": "rule:T-L1-CONCURRENT-LOCK",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "a lock taken twice, not given back, or taken in two orders in one file"
     },
     {
       "id": "rule:T-MISRA-11.4",
@@ -2142,6 +2196,15 @@
       "note": "the rules that end at C17 (MISRA C, threads and atomics, Cppcheck) get twins under our own ids for C23 and C++, and the class test covers the C++ tiers"
     },
     {
+      "id": "gate:added-calls",
+      "kind": "gate",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "ambrosia-R7",
+      "note": "each call that a compiler adds and the source does not name is listed for its lane; a new one fails until it is declared"
+    },
+    {
       "id": "rule:member-bounds",
       "kind": "rule",
       "release": "v0.4.1",
@@ -2538,6 +2601,14 @@
       "note": "f(p, sizeof(p)) in every tier; Rule 12.5's shape in C23 and C++"
     },
     {
+      "id": "rule:T-L1-NONREENTRANT",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "162 functions of C and POSIX that keep a hidden result, place or setting, called or by address, and a function that hands out static memory which a later call writes; every C and C++ tier"
+    },
+    {
       "id": "rule:T-M25-R12-5",
       "kind": "rule",
       "release": "v0.4.0",
@@ -2920,6 +2991,10 @@
       "definition": "a function pointer assumed to be a code address (function descriptors)",
       "catchers": [
         {
+          "item": "rule:T-M25-R11-1",
+          "how": "no conversion between a function pointer and another type"
+        },
+        {
           "item": "card:8.23",
           "how": "Rule 11.1: no function pointer conversions"
         },
@@ -2935,8 +3010,12 @@
       "definition": "pointers to different objects compared or subtracted",
       "catchers": [
         {
-          "item": "rule:T-MISRA-18.3",
-          "how": "relational compare across objects banned"
+          "item": "rule:T-M25-R18-3",
+          "how": "relational comparison across objects refused"
+        },
+        {
+          "item": "rule:T-M25-R18-2",
+          "how": "subtraction across arrays refused"
         },
         {
           "item": "lane:kampe",
@@ -3108,12 +3187,31 @@
       "definition": "threads wait for each other's locks for ever, or one thread for a lock it holds",
       "catchers": [
         {
+          "item": "rule:T-L1-CONCURRENT-LOCK",
+          "how": "one lock taken twice, or two in two orders, in one file"
+        },
+        {
           "item": "rule:T-L1-LOCK-ORDER",
           "how": "mutexes: a cycle in the order in which the files of a slice take them"
         },
         {
           "item": "card:9.23",
           "how": "spinlocks: the same rule, and one lock taken twice"
+        }
+      ]
+    },
+    {
+      "id": "ORD-REENTRANT",
+      "axis": "ordering",
+      "definition": "a function keeps a result, a place or a setting where its caller cannot see it, so a second call, from a callback, another thread or an interrupt, changes what the first caller still works with",
+      "catchers": [
+        {
+          "item": "rule:T-L1-NONREENTRANT",
+          "how": "a table of the system's functions, and static memory followed to where it is handed out"
+        },
+        {
+          "item": "card:9.23",
+          "how": "an interrupt handler calls none of them"
         }
       ]
     },
@@ -3133,6 +3231,10 @@
       "axis": "eval-order",
       "definition": "a result depends on an unspecified evaluation order",
       "catchers": [
+        {
+          "item": "rule:T-M25-R13-2",
+          "how": "an expression whose operands write and read the same object"
+        },
         {
           "item": "card:8.32",
           "how": "Rule 13.2 with dynamic evidence"
@@ -3204,6 +3306,10 @@
       "axis": "float",
       "definition": "results depend on whether a*b+c is contracted",
       "catchers": [
+        {
+          "item": "rule:T-L4-ASM-FUSED-OP",
+          "how": "no fused instruction in the machine code"
+        },
         {
           "item": "flag:fp-contract-off",
           "how": "contraction off on every lane, recorded in the profile"
@@ -3340,6 +3446,10 @@
       "definition": "an assembly function reached through a pointer has no landing mark (endbr64, bti c)",
       "catchers": [
         {
+          "item": "rule:T-L4-ASM-LANDING",
+          "how": "the first instruction of every global x86_64 function"
+        },
+        {
           "item": "card:9.14",
           "how": "L4-asm-check reads the first instruction of every global x86_64 function"
         },
@@ -3368,6 +3478,10 @@
       "axis": "abi",
       "definition": "stack depth exceeds the target's stack",
       "catchers": [
+        {
+          "item": "rule:T-L1-STACK-CALLGRAPH",
+          "how": "the deepest chain of calls against each budget"
+        },
         {
           "item": "rule:T-L1-STACK-FRAME",
           "how": "frame size cap"

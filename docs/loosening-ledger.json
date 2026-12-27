@@ -1617,6 +1617,59 @@
       ],
       "reason": "Andrew's ruling 3 of 2026-12-22 (CP 9.13d) replaced the card's text: all pairs now, in this card, found by the check of CP 8.21a and by no second one beside it. The lines were changed that day, but the ratchet compares the Verify block of a card only once the card is done, so they need their entry now. Nothing that the old lines would have caught is lost: the pin that an early return does not release is one of the 14 kinds, and in the other 13 one way out of the function forgets the resource in the same manner",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHFGYXv0BKQgD+w4FufX6hSlanU1QCksVZzXDhEF4YxZZX\n4CSDs05ywpiGNMA7FNViCgHxgZpq+qnY+mZPfNJQ8=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-118",
+      "date": "2026-12-27",
+      "checkpoint": "9.18",
+      "kind": "e",
+      "what": "Raise max_amendments of core/t_threads from 3 to 6, and spend one here. When the restart after a fork fails (t_threads_reinit_after_fork), the pool forgot its settings, so a second try was refused as a wrong argument. Now it keeps them and can be tried again. The header says so, and the proof formal_t_threads_life.c covers both ways in which the restart can fail; on the code before, it fails. One new assertion holds that the settings are kept; nothing else in the core changes",
+      "paths": [
+        "core/t_threads/tartarus.json:42 max_amendments 3 -> 6"
+      ],
+      "reason": "Andrew's rulings. 2026-12-25: \"A core that a card has to amend and that has no amendment left gets three more without a question. The report names each raise, and the ledger entry quotes this ruling. A core that the card does not amend is never raised.\" 2026-12-27, on the question whether CP 9.18 may amend t_threads, t_pool and t_vec for two small faults found in CP 9.17: \"All three now\". All 3 amendments of t_threads were spent before this card; t_pool and t_vec spend one that they still had",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFxfu0rJ2igUa2KYMHlSlUydyE4SRLS1l+Zj0pRNmBILm9\n8z8jSohXUmSRbbO9Cg9lh/8v8KQwjABq/UoxUvKQE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-119",
+      "date": "2026-12-27",
+      "checkpoint": "9.18",
+      "kind": "l",
+      "what": "The table of bug classes names the rules that catch each class. For PTR-CMP (two pointers into different objects are compared or subtracted) it named rule:T-MISRA-18.3, a name that nothing reports: on such a program Cppcheck reports T-CPPCHECK-comparePointers and our lint T-M25-R18-3 for the comparison and T-M25-R18-2 for the subtraction. The entry is replaced by rule:T-M25-R18-3 and rule:T-M25-R18-2. No check changes; the table now names what really runs",
+      "paths": [
+        "docs/bug-classes.json:2993 class PTR-CMP catcher rule:T-MISRA-18.3 removed"
+      ],
+      "reason": "Found on 2026-12-27 by running an example of the class through both tools. The strictness check counts a replaced name as a removed catcher, so the correction needs an entry of its own",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQN52ofkP6/KINpZ4zRJofjIPKFMxnz2mVzyE0I4DiTpm7n\ncwMdyYSSZ2M/paqg2v4eHf9Ip2Hhh7tUSHizxUbwY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-120",
+      "date": "2026-12-27",
+      "checkpoint": "9.18",
+      "kind": "l",
+      "what": "Our own runtimes grow by a few bytes, because t_canary_scratch() gives its buffer out once now and then answers NULL. Until now every caller got the same 64 bytes, the fault that this card refuses in user code. Against the commit before: 18 bytes of code and 2 of memory on dos16; 24 bytes of code and 4 of memory on leon3-bare; 16 bytes of code on x86_64-clang, with 8 of memory less; 8 bytes of memory and no code on x86_64-gcc and x86_64-musl. Three forms were measured, and each runtime has the shortest one that adds no finding of its own (the first took 64 bytes of code on x86_64-gcc). The two code numbers in the paths count from the start of the milestone, so they hold older growth that is signed already",
+      "paths": [
+        "docs/runtime-size-budget.json:6 lane dos16 bss 106 -> 108",
+        "docs/runtime-size-budget.json:6 lane dos16 text 6085 -> 6112",
+        "docs/runtime-size-budget.json:12 lane leon3-bare bss 64 -> 68",
+        "docs/runtime-size-budget.json:30 lane x86_64-clang text 1776 -> 1800",
+        "docs/runtime-size-budget.json:36 lane x86_64-gcc bss 96 -> 104",
+        "docs/runtime-size-budget.json:42 lane x86_64-musl bss 96 -> 104"
+      ],
+      "reason": "Card CP 9.18, step 7: what the new check finds in our own code is fixed at its source. Measured on the probe that uses the runtime alone. No limit of a core or an example changes. One fixture has a new number: testdata/negative/33_size_budget goes from 12895 to 12919 bytes with the runtime, because it has to stay exactly one byte over its budget to fail for that reason alone",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQMy734D1I3UnHXX5z0joKOsSshPChEWxl20Mhy8N72K1Sa\n/quvjfywWynYzSBgMLPtgeYM/l81yxXrG3pIURoQE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-121",
+      "date": "2026-12-27",
+      "checkpoint": "9.18",
+      "kind": "j",
+      "what": "T-L1-PADDING-LEAK and T-L1-OLD-BYTES tell the elements of an array apart only at its beginning: the first 64, as since CP 9.17. From now on it is fewer when one element has more than 64 gaps between its members (4096 gaps in all). Behind that the check takes the bytes for filled. It matters only for a program that cleans the gaps of such elements one by one and stops before the end",
+      "paths": [
+        "tools/tartarus-lint/src/checks_padding.cpp:64 kParts 4096"
+      ],
+      "reason": "Without it a type with arrays in arrays kept the lint busy without end, so the check of such a slice never finished (found by the second attack on the check, 2026-12-27). The way out is row 6 of docs/v0.4.1/details.md, Old bytes: say that the check cannot tell",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAcs6vWhb5SW/FBcQRf80bI9HxzPU6Ntruj841xrqxdxVz\nz0blBALwKrrUm6xmFS/STmLJrL7yEHPt4cy9v7Pwo=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

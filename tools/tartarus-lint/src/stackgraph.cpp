@@ -143,7 +143,7 @@ void accumulateFrame(const clang::Stmt *S, const clang::ASTContext &ctx,
                 hasVla = true;
                 continue;
             }
-            if (QT->isDependentType() || QT->isIncompleteType() || !Canon->isObjectType()) {
+            if (QT->isDependentType() || QT->isUndeducedType() || QT->isIncompleteType() || !Canon->isObjectType()) {
                 continue;
             }
             const int64_t size = ctx.getTypeSizeInChars(QT).getQuantity();

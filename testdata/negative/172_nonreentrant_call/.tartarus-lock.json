@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "folder",
+  "locked_at": "2026-12-27T17:09:01Z",
+  "manifest_hash": "f08e9a22e8af750de17e3de897e418adaacce2e141734d5a9702f59027e5bfec",
+  "header_file": "folder.h",
+  "header_hash": "b5f0e2601a3f179f6cd39a9b19685b2ba0899daf3dbe6c1d56cccd9d9652db88",
+  "test_hashes": {
+    "test_folder.c": "7d9bb934f0f09a92d005c9c7fac8dafa4ec0885d2bff6e4f90d82a21aa34679e"
+  },
+  "compliance": "gnu11_linux",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "2d7c45a316f8a4fe98401f51fcf7344eba28ad962dab8f7b55e51232bb955e31"
+}

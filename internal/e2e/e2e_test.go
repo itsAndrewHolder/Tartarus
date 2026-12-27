@@ -554,6 +554,10 @@ var negativeFixtures = []struct {
 	{"170_old_bytes", "L1-tartarus-lint", "T-L1-OLD-BYTES"},
 	// CP 9.17: the size of a pointer where the size of what it points to is meant.
 	{"171_sizeof_pointer", "L1-tartarus-lint", "T-L1-SIZEOF-POINTER"},
+	// CP 9.18: state that a function keeps where its caller cannot see it.
+	{"172_nonreentrant_call", "L1-tartarus-lint", "T-L1-NONREENTRANT"},
+	{"173_static_buffer_return", "L1-tartarus-lint", "T-L1-NONREENTRANT"},
+	{"174_nonreentrant_tier0", "L1-tartarus-lint", "T-L1-BANNED-LIBC"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 

@@ -1,6 +1,7 @@
 package e2e
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -188,6 +189,7 @@ int w_vector(int fd, unsigned int a) { rec_t r; struct iovec v; r.kind = 1U; r.s
 int w_message(int fd, unsigned int a) { rec_t r; struct iovec v; struct msghdr m; memset(&m, 0, sizeof m); r.kind = 1U; r.size = a; v.iov_base = &r; v.iov_len = sizeof(r); m.msg_iov = &v; m.msg_iovlen = 1; return (int)sendmsg(fd, &m, 0); /*@pad*/ }
 int w_copy(int fd, unsigned int a) { rec_t r; unsigned char b[sizeof(rec_t)]; r.kind = 1U; r.size = a; memcpy(b, &r, sizeof r); return (int)write(fd, b, sizeof b); /*@pad*/ }
 int w_members(int fd, unsigned int a) { rec_t r; unsigned char b[5]; r.kind = 1U; r.size = a; memcpy(b, &r.kind, 1U); memcpy(b + 1, &r.size, 4U); return (int)write(fd, b, sizeof b); }
+int w_far(int fd, unsigned int a) { rec_t r; r.kind = 1U; r.size = a; return (int)write(fd, &r, (size_t)1 << 61); /*@pad*/ }
 void w_view(t_bytes_mut_t to, unsigned int a) { rec_t r; r.kind = 1U; r.size = a; memcpy(to.ptr, &r, sizeof r); /*@pad*/ }
 void w_record(rec_t *to, unsigned int a) { rec_t r; r.kind = 1U; r.size = a; memcpy(to, &r, sizeof r); }
 int w_heap(int fd, unsigned int a) { int n = 0; rec_t *r = malloc(sizeof *r); if (r != NULL) { r->kind = 1U; r->size = a; n = (int)write(fd, r, sizeof *r); /*@pad*/ free(r); } return n; }
@@ -260,6 +262,35 @@ int k_tight(int fd, t_u32 a) { Tight r; r.a = a; return static_cast<int>(write(f
 int k_unset(int fd) { t_u8 b[8]; b[0] = 1U; return static_cast<int>(write(fd, b, sizeof(b))); /*@old*/ }
 `
 
+// oldBytesHard holds what once stopped the check instead of answering it: names
+// of the library with numbers for pointers, an array of arrays of arrays with
+// gaps, and sizes whose bits do not fit in 64. The switch has more ways than a
+// block is walked, and was always answered (CP 9.18).
+func oldBytesHard() string {
+	var b strings.Builder
+	b.WriteString(`#include "probe.h"
+static void memzero_explicit(int a, int b) { (void)a; (void)b; }
+static int *launder(int n) { (void)n; return NULL; }
+void number_sum(int x) { memzero_explicit(x + 1, 4); }
+void number_read(int x) { memzero_explicit(x, 4); }
+void number_step(int x) { memzero_explicit(++x, 4); memzero_explicit(x += 2, 4); }
+t_u32 far_loop(t_u8 k, t_u32 a) { rec_t r; const t_u8 *q = (const t_u8 *)&r; t_u8 c = k; size_t i; r.kind = 1U; r.size = a; for (i = 0U; i < ((size_t)1 << 61); ++i) { c ^= q[i]; /*@pad*/ } return c; }
+t_u32 far_index(t_u32 a) { rec_t r; r.kind = 1U; r.size = a; t_secure_zero((t_u8 *)&r + ((size_t)1 << 61), 8U); return out((const t_u8 *)&r, (t_u32)sizeof(r)); /*@pad*/ }
+void number_back(int x) { t_secure_zero(launder(x + 1), 4U); }
+t_u32 deep(t_u32 a) { rec_t r[64][64][64]; r[0][0][0].kind = 1U; r[0][0][0].size = a; return out((const t_u8 *)r, 8U); /*@pad*/ }
+t_u32 many_ways(const rec_t *from, int k, int flag) { rec_t r; t_u32 x[70]; t_secure_zero(&r, sizeof(r)); switch (k) {
+    case 0: r.kind = 1U; r = *from; x[0] = 1U; break;
+`)
+	for k := 1; k < 70; k++ {
+		fmt.Fprintf(&b, "    case %d: x[%d] = %dU; break;\n", k, k, k)
+	}
+	b.WriteString(`    default: break; }
+    if (flag != 0) { return out((const t_u8 *)&r, (t_u32)sizeof(r)); /*@pad*/ }
+    return 0U; }
+`)
+	return b.String()
+}
+
 // TestOldBytes runs T-L1-PADDING-LEAK, T-L1-OLD-BYTES and T-L1-SIZEOF-POINTER
 // (CP 9.17) over every way in which we know old bytes to leave a program, in
 // each language tier.
@@ -287,6 +318,7 @@ func TestOldBytes(t *testing.T) {
 			for _, source := range tier.sources {
 				oldByteFindings(t, image, tier.compliance, tier.std, source)
 			}
+			oldByteFindings(t, image, tier.compliance, tier.std, oldBytesHard())
 		})
 	}
 }

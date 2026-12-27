@@ -78,6 +78,24 @@ var Replacements = []Replacement{
 	{Banned: "alloca", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
 	{Banned: "__builtin_alloca", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
 	{Banned: "aligned_alloc", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_aligned", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
+	// CP 9.18: the other names that hand out or take back heap memory
+	{Banned: "strdup", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "strndup", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_sb_append_str", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "wcsdup", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
+	{Banned: "reallocarray", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_vec_reserve", Slice: "core/t_vec", Header: "core/t_vec/t_vec.h"},
+	{Banned: "posix_memalign", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_aligned", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
+	{Banned: "memalign", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_aligned", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
+	{Banned: "valloc", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_aligned", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
+	{Banned: "pvalloc", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_arena_alloc_aligned", Slice: "core/t_arena", Header: "core/t_arena/t_arena.h"},
+	{Banned: "free_sized", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_pool_free", Slice: "core/t_pool", Header: "core/t_pool/t_pool.h"},
+	{Banned: "free_aligned_sized", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_pool_free", Slice: "core/t_pool", Header: "core/t_pool/t_pool.h"},
+	{Banned: "asprintf", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_sb_append_u32_dec", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "vasprintf", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_sb_append_bytes", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "open_memstream", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_sb_append_bytes", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "open_wmemstream", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_sb_append_bytes", Slice: "core/t_sb", Header: "core/t_sb/t_sb.h"},
+	{Banned: "getline", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
+	{Banned: "getdelim", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_host_read_file", Slice: "core/t_host", Header: "core/t_host/t_host.h"},
+	{Banned: "tempnam", RuleID: "T-L1-NO-MALLOC", ReplacementSymbol: "t_os_temp_open", Slice: "core/t_os", Header: "core/t_os/t_os.h"},
 
 	// Rule 21.9 and 21.10 functions, Rule 17.1 and 21.4 macros, Rule 21.14
 	// and Tier 0 string comparison (CP 8.20)

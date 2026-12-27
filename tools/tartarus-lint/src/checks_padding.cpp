@@ -37,6 +37,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdint>
+#include <iterator>
 #include <map>
 #include <optional>
 #include <set>
@@ -60,8 +61,12 @@ using llvm::isa;
 
 constexpr uint64_t kFar = uint64_t{1} << 40; // the end of an object of unknown size, in bits
 constexpr uint64_t kElements = 64;           // so many elements of an array are told apart
+constexpr uint64_t kParts = 4096;            // and so many gaps in all its elements, however deep the array is
 constexpr size_t kPlaceCap = 8;              // a pointer with more targets is not known
 constexpr unsigned kVisitCap = 64;           // rounds for one block of the graph
+
+// A product of sizes that ends at the end of everything instead of at zero.
+uint64_t product(uint64_t a, uint64_t b) { return b != 0 && a > kFar / b ? kFar : a * b; }
 
 // Bits of one object: ranges [first, second), sorted and apart.
 class Bits {
@@ -89,7 +94,14 @@ class Bits {
     }
 
     void add(const Bits &o) {
-        for (const auto &r : o.parts) add(r.first, r.second);
+        if (o.parts.empty()) return;
+        std::vector<std::pair<uint64_t, uint64_t>> all, out;
+        std::merge(parts.begin(), parts.end(), o.parts.begin(), o.parts.end(), std::back_inserter(all));
+        for (const auto &r : all) {
+            if (!out.empty() && r.first <= out.back().second) out.back().second = std::max(out.back().second, r.second);
+            else out.push_back(r);
+        }
+        parts = std::move(out);
     }
 
     void drop(uint64_t from, uint64_t to) {
@@ -369,7 +381,7 @@ struct Shared {
     Shared(Misra25Ctx &context, const char *wanted) : ctx(context), rule(wanted) {}
 
     bool sized(QualType type) const {
-        return !type.isNull() && !type->isDependentType() && !type->isIncompleteType() && !type->isFunctionType() &&
+        return !type.isNull() && !type->isDependentType() && !type->isUndeducedType() && !type->isIncompleteType() && !type->isFunctionType() &&
                !type->isVariablyModifiedType() && !type->isSizelessType() && !type->isVoidType();
     }
 
@@ -382,7 +394,8 @@ struct Shared {
             const uint64_t count = array->getSize().getLimitedValue(kFar);
             const Fill &one = fillOf(array->getElementType());
             if (!one.known || count == 0) return;
-            const uint64_t full = one.gaps.empty() ? 0 : std::min(count, kElements);
+            const uint64_t each = std::max<uint64_t>(1, kParts / std::max<uint64_t>(1, one.gaps.parts.size()));
+            const uint64_t full = one.gaps.empty() ? 0 : std::min({count, kElements, each});
             for (uint64_t k = 0; k < full; ++k) {
                 Bits here, there;
                 here.add(at + k * one.size, at + (k + 1) * one.size);
@@ -392,8 +405,8 @@ struct Shared {
                 sure.add(here);
                 some.add(there);
             }
-            sure.add(at + full * one.size, at + count * one.size);
-            some.add(at + full * one.size, at + count * one.size);
+            sure.add(at + full * one.size, at + product(count, one.size));
+            some.add(at + full * one.size, at + product(count, one.size));
             return;
         }
         if (const auto *record = type->getAsRecordDecl()) {
@@ -588,7 +601,7 @@ class Flow {
         for (const Stmt *loop : around->second) {
             const auto by = steps[loop].find(var);
             const auto n = by != steps[loop].end() ? number(by->second) : std::nullopt;
-            if (n && *n > 1) place.leap = *n * place.stride;
+            if (n && *n > 1) place.leap = product(*n, place.stride);
         }
         for (auto loop = around->second.rbegin(); loop != around->second.rend(); ++loop) {
             const auto it = bounds.find({*loop, var});
@@ -842,7 +855,7 @@ class Flow {
     Length lengthOf(const Expr *expr) {
         Length length;
         if (auto bytes = number(expr)) {
-            length.bits = std::min(*bytes * 8, kFar);
+            length.bits = product(*bytes, 8);
             return length;
         }
         length.param = paramOf(varOf(expr));
@@ -871,7 +884,7 @@ class Flow {
             if (!place.exact) {
                 out.insert(place);
             } else if (known) {
-                place.at += *known * bits;
+                place.at = std::min(place.at + product(*known, bits), kFar);
                 out.insert(place);
             } else if (place.stride != 0 || bits == 0) {
                 place.exact = false;
@@ -990,7 +1003,7 @@ class Flow {
                 place.begin = place.end = 0;
             } else if (place.exact) {
                 place.begin = place.at;
-                place.end = place.at + (place.stride == 0 ? 0 : (place.count - 1) * place.stride) + size;
+                place.end = place.at + (place.stride == 0 ? 0 : product(place.count - 1, place.stride)) + size;
             }
             out.insert(place);
         }
@@ -1009,13 +1022,18 @@ class Flow {
         }
     }
 
+    // A user's own bzero(int, int) has the name of a function that takes a pointer.
+    static bool pointing(const Expr *expr) { return !expr->getType()->getPointeeType().isNull(); }
+
     Places pointer(const Expr *expr) {
         expr = plain(expr);
         if (const auto *cast = dyn_cast<clang::CastExpr>(expr)) {
             const Expr *sub = cast->getSubExpr();
             switch (cast->getCastKind()) {
             case clang::CK_ArrayToPointerDecay: return inArray(lvalue(sub), sub->getType());
-            case clang::CK_LValueToRValue: return load(lvalue(sub), cast->getType()->getPointeeType());
+            case clang::CK_LValueToRValue:
+                if (!pointing(cast)) return {};
+                return load(lvalue(sub), cast->getType()->getPointeeType());
             case clang::CK_NullToPointer:
             case clang::CK_IntegralToPointer:
             case clang::CK_FunctionToPointerDecay: return {};
@@ -1028,6 +1046,7 @@ class Flow {
         }
         if (const auto *op = dyn_cast<clang::UnaryOperator>(expr)) {
             if (op->getOpcode() == clang::UO_AddrOf) return lvalue(op->getSubExpr());
+            if (op->isIncrementDecrementOp() && !pointing(op)) return {};
             if (op->isIncrementDecrementOp()) return blurred(load(lvalue(op->getSubExpr()), op->getType()->getPointeeType()));
             if (op->getOpcode() == clang::UO_Extension) return pointer(op->getSubExpr());
             return {};
@@ -1035,6 +1054,7 @@ class Flow {
         if (const auto *op = dyn_cast<clang::BinaryOperator>(expr)) {
             if (op->getOpcode() == clang::BO_Assign) return pointer(op->getRHS());
             if (op->getOpcode() == clang::BO_Comma) return pointer(op->getRHS());
+            if (!pointing(op)) return {};
             if (op->isCompoundAssignmentOp()) return blurred(load(lvalue(op->getLHS()), op->getType()->getPointeeType()));
             if (op->getOpcode() != clang::BO_Add && op->getOpcode() != clang::BO_Sub) return {};
             const bool left = op->getLHS()->getType()->isPointerType() || op->getLHS()->getType()->isArrayType();
@@ -1376,7 +1396,7 @@ class Flow {
         if ((place.some || place.one || place.leap > width) && place.count != 1 && !oldOf(place.object).unset.empty()) return;
         const bool all = inLoop || place.count == 1;
         if (place.stride == width || place.count == 0 || place.count > kElements) {
-            const uint64_t end = place.count == 0 ? place.top() : place.at + place.count * place.stride;
+            const uint64_t end = place.count == 0 ? place.top() : place.at + product(place.count, place.stride);
             return drop(place.object, place.at, end, bytes && all, true);
         }
         for (uint64_t k = 0; k < place.count; ++k)
@@ -1414,7 +1434,7 @@ class Flow {
                 touch(place.object, place.at, kFar);
                 old.unset.drop(place.at, place.stride == 0 && place.exact ? place.at + fill.size
                                          : place.count == 0             ? place.top()
-                                                                        : place.at + place.count * place.stride);
+                                                                        : place.at + product(place.count, place.stride));
             }
             return;
         }
@@ -1495,7 +1515,7 @@ class Flow {
         Bits out;
         const uint64_t times = std::min(place.count == 0 ? kElements * 64 : place.count, kElements * 64);
         if (width && *width == place.stride) {
-            const uint64_t end = place.count == 0 ? place.top() : place.at + place.count * place.stride;
+            const uint64_t end = place.count == 0 ? place.top() : place.at + product(place.count, place.stride);
             return bits.cut(place.at, end, place.at);
         }
         if (!width) return bits.cut(place.at, place.top(), place.at);
@@ -1590,7 +1610,7 @@ class Flow {
                 send.length = length;
                 if (place.stride != 0 || !place.exact) { // p[i], or *p behind ++p
                     send.length = Length();
-                    if (place.exact && place.count != 0) send.length.bits = place.count * place.stride;
+                    if (place.exact && place.count != 0) send.length.bits = product(place.count, place.stride);
                 }
                 if (!send.length.bits && send.length.param < 0 && info.member < 0) send.length.param = lengthBeside(info.param);
                 send.to = to;
@@ -1654,7 +1674,7 @@ class Flow {
         for (const auto *other : field->getParent()->fields()) {
             if (other == field || objects.size() != 1 || out.length.bits || !isNumber(other->getType())) continue;
             const auto it = state.numbers.find({objects.begin()->object, objects.begin()->at + ctx.ast.getFieldOffset(other)});
-            if (it != state.numbers.end()) out.length.bits = std::min(it->second * 8, kFar);
+            if (it != state.numbers.end()) out.length.bits = product(it->second, 8);
         }
         return out;
     }
@@ -1678,7 +1698,7 @@ class Flow {
         if (!field) return out;
         const auto it = value.points.find(ctx.ast.getFieldOffset(field));
         if (it != value.points.end()) out.data = it->second;
-        for (const auto &[bit, n] : value.numbers) out.length.bits = std::min(n * 8, kFar);
+        for (const auto &[bit, n] : value.numbers) out.length.bits = product(n, 8);
         return out;
     }
 
@@ -1696,18 +1716,18 @@ class Flow {
         const auto bytes = number(length);
         const bool strong = to.size() == 1;
         if (!strong && std::all_of(to.begin(), to.end(), [](const Place &place) { return place.exact && place.stride == 0 && place.object != "?"; }))
-            state.either[to] = bytes ? std::min(*bytes, kFar / 8) * 8 : kFar;
+            state.either[to] = bytes ? product(*bytes, 8) : kFar;
         for (const Place &place : to) {
             if (lost(place)) continue;
             const bool inLoop = looped.count(current) != 0;
             if (!place.exact) {
                 drop(place.object, 0, kFar, strong && inLoop, true);
             } else if (place.stride == 0) {
-                drop(place.object, place.at, bytes ? place.at + *bytes * 8 : kFar, strong, false);
+                drop(place.object, place.at, bytes ? place.at + product(*bytes, 8) : kFar, strong, false);
             } else {
                 for (uint64_t k = 0; k < kElements && (place.count == 0 || k < place.count); ++k) {
                     const uint64_t at = place.at + k * place.stride;
-                    drop(place.object, at, at + (bytes ? *bytes * 8 : place.stride), strong && inLoop, true);
+                    drop(place.object, at, at + (bytes ? product(*bytes, 8) : place.stride), strong && inLoop, true);
                 }
             }
             forget(place.object, place.exact ? place.at : 0, kFar);
@@ -1721,8 +1741,8 @@ class Flow {
         if (!arg(how.data)) return;
         auto bytes = number(arg(how.length));
         if (bytes && how.times >= 0) {
-            const auto times = number(arg(how.times));
-            bytes = times ? std::optional<uint64_t>(*bytes * *times) : std::nullopt;
+            const auto items = number(arg(how.times));
+            bytes = items ? std::optional<uint64_t>(product(*bytes, *items)) : std::nullopt;
         }
         uint64_t sure = 0;
         const uint64_t item = how.times >= 0 ? number(arg(how.length)).value_or(1) : 1; // fread() counts items
@@ -1732,7 +1752,7 @@ class Flow {
             if (it != resultIn.end()) tests.insert(tests.end(), varTests[it->second].begin(), varTests[it->second].end());
             for (const Expr *test : tests) {
                 const auto n = number(test);
-                sure = n || test->isIntegerConstantExpr(ctx.ast) ? std::max(sure, std::min(n.value_or(0), kFar / 64) * std::min(item, kFar / 64) * 8) : kFar;
+                sure = n || test->isIntegerConstantExpr(ctx.ast) ? std::max(sure, product(product(n.value_or(0), item), 8)) : kFar;
                 if (sure >= kFar) break;
             }
         }
@@ -1750,7 +1770,7 @@ class Flow {
             // The text and its end fill all bytes at most; that they fill the
             // last one is what nobody can count on.
             const uint64_t size = sizeOf(infos[place.object].type);
-            const uint64_t end = bytes ? std::min(place.at + *bytes * 8, size == 0 ? kFar : size) : size;
+            const uint64_t end = bytes ? std::min(place.at + product(*bytes, 8), size == 0 ? kFar : size) : size;
             const auto *text = how.length < 0 && arg(1) ? dyn_cast<clang::StringLiteral>(arg(1)->IgnoreParenCasts()) : nullptr;
             if (text) drop(place.object, place.at, place.at + (text->getByteLength() + 1) * 8, true, false);
             else drop(place.object, place.at, end >= 8 ? end - 8 : 0, false, false);
@@ -1774,7 +1794,7 @@ class Flow {
             const auto next = i + 1 < call->getNumArgs() && isNumber(call->getArg(i + 1)->getType()) ? number(call->getArg(i + 1)) : std::nullopt;
             if (address && address->getOpcode() == clang::UO_AddrOf && !isa<clang::ArraySubscriptExpr>(address->getSubExpr()->IgnoreParens()))
                 width = sizeOf(address->getSubExpr()->getType());
-            if (next && isBytes(type->getPointeeType())) width = std::min(*next * 8, kFar);
+            if (next && isBytes(type->getPointeeType())) width = product(*next, 8);
             if (width == 0) width = kFar;
             for (const Place &place : to) {
                 if (lost(place)) continue;
@@ -1931,7 +1951,7 @@ class Flow {
                 Length length;
                 for (const uint64_t at : {spot.second + word, spot.second >= word ? spot.second - word : kFar}) {
                     const auto n = state.numbers.find({spot.first, at});
-                    if (n != state.numbers.end() && !length.bits) length.bits = std::min(n->second * 8, kFar);
+                    if (n != state.numbers.end() && !length.bits) length.bits = product(n->second, 8);
                 }
                 leak(places, length, loc, name + "()");
             }
@@ -1956,7 +1976,7 @@ class Flow {
         const Info &info = infos[object];
         if (raw.count(name)) {
             const auto bytes = call->getNumArgs() == 0 ? std::nullopt : number(call->getArg(call->getNumArgs() - 1));
-            old.unset.add(0, bytes ? std::min(*bytes * 8, kFar) : kFar);
+            old.unset.add(0, bytes ? product(*bytes, 8) : kFar);
         } else if (name != "calloc" && !info.type.isNull()) { // calloc() clears the gaps too
             old.gaps = shared.fillOf(info.type).gaps;
         }
@@ -2153,8 +2173,8 @@ void Flow::called(const CallExpr *call) {
         if (!arg(sink.data)->getType()->isPointerType() || (name == "memcmp" && full == "memcmp" && namedByMemcmp(call))) continue;
         Length length = lengthOf(arg(sink.length));
         if (sink.times >= 0) {
-            const auto times = number(arg(sink.times));
-            if (times && length.bits) length.bits = std::min(*length.bits * *times, kFar);
+            const auto items = number(arg(sink.times));
+            if (items && length.bits) length.bits = product(*length.bits, *items);
             else length = Length();
         }
         leak(pointer(arg(sink.data)), length, loc, full + "()");

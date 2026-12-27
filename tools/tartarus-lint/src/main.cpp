@@ -2,6 +2,7 @@
 #include "checks_atomics.h"
 #include "checks_misra25.h"
 #include "checks_pp.h"
+#include "checks_state.h"
 #include "source_text.h"
 #include "checks_threads.h"
 #include "exports.h"
@@ -1100,6 +1101,13 @@ int main(int argc, const char **argv) {
         diags.push_back(std::move(d));
     }
     tartarus::reportUnusedObjects(crossTU.objects, diags);
+    for (auto &[name, found] : crossTU.perhaps_system) {
+        if (crossTU.defined_like_system.count(name) > 0) continue;
+        for (auto &one : found) diags.push_back(std::move(one));
+    }
+    for (auto &[one, arguments] : crossTU.perhaps_filled) {
+        if (tartarus::isFilled(crossTU, arguments)) diags.push_back(std::move(one));
+    }
     tartarus::reportRelaxedPublish(Factory.atomics, diags);
 
     if (!cfg.quarantine && !cfg.test_files.empty()) {

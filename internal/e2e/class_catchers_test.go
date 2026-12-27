@@ -262,6 +262,19 @@ t_u32 FN(t_u32 a)
     return FN_sum(line, (t_u32)sizeof(line)); /*@*/
 }
 `},
+	{"ORD-REENTRANT", "static", `static const t_u32 *FN_last(t_u32 a)
+{
+    static t_u32 last;
+    last = a;
+    return &last; /*@*/
+}
+t_u32 FN(t_u32 a)
+{
+    const t_u32 *one = FN_last(a);
+    const t_u32 *two = FN_last(a / 2U);
+    return *one - *two;
+}
+`},
 	{"SRC-UNIT", "pointer", `t_u32 FN(t_u32 a)
 {
     t_u32 all[8];

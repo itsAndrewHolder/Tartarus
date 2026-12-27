@@ -390,16 +390,16 @@
    }
   },
   "t_threads": {
-   "code": "dde34c27c2f001618f2b18eba898bf62bd84fe53337790cda1d80bcd873ceb8d",
-   "reason": "CP 9.13l: a duty that only the header or a later line stated is asserted at the start of the function: a generation below 4096, a word or a lock that is not NULL, a shift below 64, a divisor other than 0, a field that lies in its word",
+   "code": "447b7992e289c06890caf1ed1e6106bc1a9a3f796e91b11cbfdfec29536dc669",
+   "reason": "CP 9.18: a restart after fork that fails keeps the settings of the pool",
    "lanes": {
-    "dos16": {"text": 3894, "rodata": 10, "data": 4, "bss": 4},
-    "leon3-bare": {"text": 3740, "rodata": 4, "data": 0, "bss": 12},
-    "win-llp64-clang-cl": {"text": 5255, "rodata": 16, "data": 0, "bss": 16},
-    "win-llp64-mingw": {"text": 4480, "rodata": 48, "data": 0, "bss": 16},
-    "x86_64-clang": {"text": 3949, "rodata": 0, "data": 0, "bss": 48},
-    "x86_64-gcc": {"text": 3766, "rodata": 0, "data": 8, "bss": 72},
-    "x86_64-musl": {"text": 3766, "rodata": 0, "data": 8, "bss": 72}
+    "dos16": {"text": 3961, "rodata": 10, "data": 4, "bss": 4},
+    "leon3-bare": {"text": 3792, "rodata": 4, "data": 0, "bss": 12},
+    "win-llp64-clang-cl": {"text": 5319, "rodata": 16, "data": 0, "bss": 16},
+    "win-llp64-mingw": {"text": 4528, "rodata": 48, "data": 0, "bss": 16},
+    "x86_64-clang": {"text": 3996, "rodata": 0, "data": 0, "bss": 48},
+    "x86_64-gcc": {"text": 3830, "rodata": 0, "data": 8, "bss": 72},
+    "x86_64-musl": {"text": 3830, "rodata": 0, "data": 8, "bss": 72}
    }
   },
   "t_topo": {

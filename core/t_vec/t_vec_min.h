@@ -238,7 +238,9 @@ t_vec_min_status_t t_vec_min_shared_init(t_vec_min_shared_t *self, t_page_space_
 t_page_status_t t_vec_min_shared_start(t_vec_min_shared_t *self, t_page_space_t *space,
                                        t_page_entry_t *table, t_u32 pages);
 
-/* Stop the spilling instance after every worker joined. */
+/* Stop the spilling instance after every worker joined and every pin was
+ * released. While a page is pinned t_vec_min_stop answers T_PAGE_NO_VICTIM; this
+ * call holds the lock, which no pin may cross, and ends at an assertion. */
 t_page_status_t t_vec_min_shared_stop(t_vec_min_shared_t *self);
 
 /* Lock and return the container for pointer access through the plain API.
