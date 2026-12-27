@@ -547,6 +547,8 @@ var negativeFixtures = []struct {
 	{"165_bidi_comment", "L1-tartarus-lint", "T-L1-UNICODE-BIDI"},
 	{"166_text_not_utf8", "L1-tartarus-lint", "T-L1-TEXT-UTF8"},
 	{"167_name_lookalike", "L1-tartarus-lint", "T-L1-TEXT-ASCII"},
+	// CP 9.16: a header takes something back and names no pair for it.
+	{"168_resource_undeclared", "L1-tartarus-lint", "T-L1-RESOURCE-UNDECLARED"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 
@@ -3671,7 +3673,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	t.Parallel() // CP 7.19b: independent; the run caps sandboxes (run_test.go)
 	bin, image, root := requireE2E(t)
 	profile := filepath.Join(root, "testdata", "lane_all_thunk")
-	const wrapped = "wrapped 27 system-call entr(ies) in compiler-rt's system-call hooks: "
+	const wrapped = "wrapped 28 system-call entr(ies) in compiler-rt's system-call hooks: "
 
 	// tOsCopy copies core/t_os, optionally edits its manifest, and locks it.
 	tOsCopy := func(t *testing.T, edit func(map[string]any)) string {
@@ -3740,12 +3742,12 @@ func TestThunkSanitizerE2E(t *testing.T) {
 		if code != 0 || g.Status != diag.StatusPass {
 			t.Fatalf("%s must pass, got code=%d %s %q:\n%s", g.Name, code, g.Status, g.Summary, raw)
 		}
-		// All three test programs link all 27 thunks (CP 9.11: 2 affinity calls
-		// joined the 25), each named once per
-		// program (CP 7.15: the signal handler files are not OS calls and are not
+		// All four test programs link all 28 thunks (CP 9.11: 2 affinity calls
+		// joined the 25; CP 9.16: gettid and tgkill took the place of kill),
+		// each named once per program (CP 7.15: the signal handler files are not OS calls and are not
 		// wrapped; CP 7.16: nor are the fp_get/fp_set register reads and writes).
-		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 3 {
-			t.Fatalf("%s must report %q for all three test programs, got %q", g.Name, want, g.Summary)
+		if want := wrapped + strings.Join(thunkNames, ", "); strings.Count(g.Summary, want) != 4 {
+			t.Fatalf("%s must report %q for all four test programs, got %q", g.Name, want, g.Summary)
 		}
 		if !strings.Contains(g.Summary, "test_t_os_trace.c") {
 			t.Errorf("%s must run the trace program, which calls every seam function: %q", g.Name, g.Summary)
@@ -3766,7 +3768,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-tysan", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-tysan", true)
-		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "27 system-call entr(ies) linked without system-call hooks") ||
+		if code != 0 || g.Status != diag.StatusPass || !strings.Contains(g.Summary, "28 system-call entr(ies) linked without system-call hooks") ||
 			strings.Contains(g.Summary, "wrapped") {
 			t.Fatalf("L4-tysan must pass with the thunks unwrapped (its runtime has no hooks), got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
@@ -3781,14 +3783,14 @@ func TestThunkSanitizerE2E(t *testing.T) {
 	})
 	t.Run("t_os/L4-msan/shipped", func(t *testing.T) {
 		code, _, g, raw := only(t, tOs, "L4-msan", false)
-		// CP 8.21b: the CPU file's 27 entry labels all go behind the hooks;
-		// the shipped lane's bindings call the 18 thunk-only ones (CP 7.17:
+		// CP 8.21b: the CPU file's 28 entry labels all go behind the hooks;
+		// the shipped lane's bindings call the 19 thunk-only ones (CP 7.17:
 		// the socket calls and poll have no socket header in Tier 0; CP 9.11:
 		// the affinity calls have no <sched.h> in Tier 0).
-		const want = "wrapped 27 system-call entr(ies) in compiler-rt's system-call hooks: open, read, write, close, lseek, unlink, getpid, _exit, " +
-			"clock_gettime, nanosleep, futex, rt_sigaction, kill, pipe2, socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl, poll, sched_getaffinity, sched_setaffinity"
-		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 3 {
-			t.Fatalf("shipped lane must wrap the 27 entries for all three test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
+		const want = "wrapped 28 system-call entr(ies) in compiler-rt's system-call hooks: open, read, write, close, lseek, unlink, getpid, _exit, " +
+			"clock_gettime, nanosleep, futex, rt_sigaction, gettid, tgkill, pipe2, socket, bind, listen, accept4, connect, sendto, recvfrom, shutdown, getsockopt, fcntl, poll, sched_getaffinity, sched_setaffinity"
+		if code != 0 || g.Status != diag.StatusPass || strings.Count(g.Summary, want) != 4 {
+			t.Fatalf("shipped lane must wrap the 28 entries for all four test programs, got %s %q:\n%s", g.Status, g.Summary, raw)
 		}
 	})
 
@@ -3836,7 +3838,7 @@ func TestThunkSanitizerE2E(t *testing.T) {
 				t.Fatalf("no T-L4-ASAN-UBSAN diagnostic (profile=%v):\n%s", withProfile, raw)
 			}
 			// CP 8.21b: every build that links a binding wraps the CPU file's
-			// 25 entries, and the shipped lane always links some (the
+			// 28 entries, and the shipped lane always links some (the
 			// thunk-only calls), so both runs report the wrapping; which path
 			// read takes (hook or C-library interceptor) is checked above.
 			if !strings.Contains(g.Summary, wrapped) {
@@ -3930,7 +3932,7 @@ func TestKernelLanesE2E(t *testing.T) {
 	}
 	// wantBothRows: a passing gate names each row with the kernel that
 	// booted (its own uname release, the one the registry pins), its
-	// machine, and both of core/t_os's test programs.
+	// machine, and all four of core/t_os's test programs.
 	wantBothRows := func(t *testing.T, g diag.GateResult) {
 		t.Helper()
 		parts := strings.Split(g.Summary, "; ")
@@ -3939,7 +3941,7 @@ func TestKernelLanesE2E(t *testing.T) {
 		}
 		for i, row := range rows {
 			want := row.Name + ": Linux " + row.Kernel.Release + " ("
-			machine := " on " + row.Emulator + " " + strings.Join(row.Kernel.Machine, " ") + ", 3 test program(s), boot and run "
+			machine := " on " + row.Emulator + " " + strings.Join(row.Kernel.Machine, " ") + ", 4 test program(s), boot and run "
 			if !strings.HasPrefix(parts[i], want) || !strings.Contains(parts[i], machine) {
 				t.Errorf("row %d: got %q, want %q ... %q", i, parts[i], want, machine)
 			}
@@ -3985,8 +3987,8 @@ func TestKernelLanesE2E(t *testing.T) {
 		if !strings.Contains(de.Summary, "matched across") {
 			t.Errorf("L4-diff-exec summary: %q", de.Summary)
 		}
-		if !strings.HasPrefix(de.Summary, "3 test programs: ") || strings.Contains(de.Summary, "(unlabelled)") {
-			t.Errorf("L4-diff-exec should report only the three test programs (CP 7.16 adds test_t_os_fp.c): %q", de.Summary)
+		if !strings.HasPrefix(de.Summary, "4 test programs: ") || strings.Contains(de.Summary, "(unlabelled)") {
+			t.Errorf("L4-diff-exec should report only the four test programs (CP 7.16 adds test_t_os_fp.c, CP 9.16 test_t_os_signal.c): %q", de.Summary)
 		}
 	})
 

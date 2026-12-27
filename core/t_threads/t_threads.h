@@ -92,7 +92,12 @@ typedef struct t_threads_pool_s {
     t_threads_slot_t slots[T_THREADS_MAX];
 } t_threads_pool_t;
 
-/* Create and park every configured worker thread at start-up; fails atomically on error. */
+/* @tartarus-resource acquire=t_threads_init,t_threads_reinit_after_fork
+ *     release=t_threads_shutdown object=pool ok=T_THREADS_OK */
+
+/* Create and park every configured worker thread at start-up. On an error the threads made so
+ * far are stopped and joined; only when such a join fails too does pool keep them (its count is
+ * then not 0), and t_threads_shutdown can be tried again. */
 t_threads_status_t t_threads_init(t_threads_pool_t *pool, const t_threads_cfg_t *cfg);
 
 /* Drain accepted work, stop and join all live workers; retryable if a join fails. */
@@ -106,6 +111,9 @@ t_u32 t_threads_class_for(t_u32 stack_bytes);
 
 /* Return the smallest enabled class size in cfg fitting stack_bytes, or 0 if none fits. */
 t_u32 t_threads_route(const t_threads_cfg_t *cfg, t_u32 stack_bytes);
+
+/* @tartarus-resource acquire=t_threads_start release=t_threads_join
+ *     release_all=t_threads_shutdown ok=T_THREADS_OK */
 
 /* Wake a parked worker in the routed class for fn; returns T_THREADS_FULL rather than queueing. */
 t_threads_status_t t_threads_start(t_threads_pool_t *pool, t_threads_entry_t fn,

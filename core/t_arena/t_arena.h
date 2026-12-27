@@ -137,6 +137,10 @@ t_arena_status_t t_arena_alloc_aligned(t_arena_t *a, t_u32 n, t_u32 align, t_u8 
 /* As t_arena_alloc, then every byte of the block is set to 0. */
 t_arena_status_t t_arena_alloc_zero(t_arena_t *a, t_u32 n, t_u8 **out);
 
+/* A mark can be gone back to more than once:
+ * @tartarus-resource acquire=t_arena_mark release=t_arena_rewind
+ *     release_all=t_arena_reset after=t_arena_rewind ok=T_ARENA_OK */
+
 /* Record the current position in *m. ERR_ARG when a or m is NULL or a is not initialised. */
 t_arena_status_t t_arena_mark(const t_arena_t *a, t_arena_mark_t *m);
 

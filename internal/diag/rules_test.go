@@ -522,6 +522,13 @@ func TestR177RuleMetadataAndDedupe(t *testing.T) {
 	if computeFingerprint(d1) == computeFingerprint(d3) {
 		t.Fatalf("distinct callees should not share fingerprint: %q", computeFingerprint(d1))
 	}
+	// The same finding in C23 has a name of its own and is grouped alike (CP 9.16).
+	c1, c2 := d1, d2
+	c1.RuleID, c2.RuleID = "T-L1-RESULT-IGNORED", "T-L1-RESULT-IGNORED"
+	c2.Message = "Discarded return value of 'foo' (unsigned int)."
+	if computeFingerprint(c1) != computeFingerprint(c2) || computeFingerprint(c1) == computeFingerprint(d1) {
+		t.Fatalf("C23: %q and %q, C17: %q", computeFingerprint(c1), computeFingerprint(c2), computeFingerprint(d1))
+	}
 	rep := Report{
 		Phase: PhaseVerify,
 		Diagnostics: []Diagnostic{

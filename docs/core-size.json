@@ -143,16 +143,16 @@
    }
   },
   "t_list": {
-   "code": "754803dc93f31f8a37355e04c55cd23ff99df3309960e0520f57c6860565bca9",
-   "reason": "CP 9.13k: a second instance, t_list_wide, whose handles are two words (a slot serves 4,294,967,295 nodes); the packed instance grew by the comparison of a 64-bit epoch",
+   "code": "6187ef3324c54738325af7647a0cc3f085bb0b1cd5b2c95a62166f2f5d65c211",
+   "reason": "CP 9.16: _release of the instance with two-word handles keeps the page number in a variable",
    "lanes": {
-    "dos16": {"text": 17444, "rodata": 8, "data": 8, "bss": 0},
-    "leon3-bare": {"text": 23012, "rodata": 8, "data": 0, "bss": 0},
+    "dos16": {"text": 17437, "rodata": 8, "data": 8, "bss": 0},
+    "leon3-bare": {"text": 23008, "rodata": 8, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 23609, "rodata": 8, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 20960, "rodata": 80, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 19789, "rodata": 0, "data": 0, "bss": 0},
-    "x86_64-gcc": {"text": 20652, "rodata": 48, "data": 0, "bss": 0},
-    "x86_64-musl": {"text": 20652, "rodata": 48, "data": 0, "bss": 0}
+    "x86_64-clang": {"text": 19805, "rodata": 0, "data": 0, "bss": 0},
+    "x86_64-gcc": {"text": 20668, "rodata": 48, "data": 0, "bss": 0},
+    "x86_64-musl": {"text": 20668, "rodata": 48, "data": 0, "bss": 0}
    }
   },
   "t_lock": {
@@ -195,16 +195,16 @@
    }
   },
   "t_os": {
-   "code": "149a5f6ab52b35dadc5ef576e143626b085d370029f97849d63e4c867386d265",
-   "reason": "CP 9.13j: arguments are checked before the backend, and a write to a socket whose peer is gone is an error and no signal",
+   "code": "370f8593c10aa86719dcef343a7c23e69a3f798381416525135fb6ad4d694964",
+   "reason": "CP 9.16: t_os_raise asks for the number of its thread and signals that thread (gettid and tgkill instead of kill)",
    "lanes": {
     "dos16": {"text": 12832, "rodata": 96, "data": 309, "bss": 0},
     "leon3-bare": {"text": 11424, "rodata": 116, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 18635, "rodata": 156, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 14592, "rodata": 256, "data": 0, "bss": 0},
-    "x86_64-clang": {"text": 21200, "rodata": 403, "data": 8, "bss": 0},
-    "x86_64-gcc": {"text": 16219, "rodata": 150, "data": 8, "bss": 0},
-    "x86_64-musl": {"text": 16283, "rodata": 150, "data": 8, "bss": 0}
+    "x86_64-clang": {"text": 21253, "rodata": 403, "data": 8, "bss": 0},
+    "x86_64-gcc": {"text": 16233, "rodata": 150, "data": 8, "bss": 0},
+    "x86_64-musl": {"text": 16297, "rodata": 150, "data": 8, "bss": 0}
    }
   },
   "t_page": {
@@ -260,11 +260,11 @@
    }
   },
   "t_pool": {
-   "code": "ed52c25c79039c247c7d9adb44070a56ef374c557b73a34704a6fd7c515d765c",
-   "reason": "CP 9.13k: a second instance, t_pool_wide, whose handles are two words (a slot serves 4,294,967,295 records); the packed instance grew by the comparison of a 64-bit epoch",
+   "code": "a792a7b0441baba5e2a77c7904e2f300b1a38f2ed20e4390352b176a0fb7175d",
+   "reason": "CP 9.16: _release of the instance with two-word handles keeps the page number in a variable",
    "lanes": {
-    "dos16": {"text": 9460, "rodata": 0, "data": 16, "bss": 0},
-    "leon3-bare": {"text": 10160, "rodata": 0, "data": 0, "bss": 0},
+    "dos16": {"text": 9453, "rodata": 0, "data": 16, "bss": 0},
+    "leon3-bare": {"text": 10156, "rodata": 0, "data": 0, "bss": 0},
     "win-llp64-clang-cl": {"text": 13482, "rodata": 0, "data": 0, "bss": 0},
     "win-llp64-mingw": {"text": 11488, "rodata": 64, "data": 0, "bss": 0},
     "x86_64-clang": {"text": 9600, "rodata": 0, "data": 0, "bss": 0},

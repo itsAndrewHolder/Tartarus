@@ -501,6 +501,9 @@ typedef struct @N@_iter_s {
  */
 @N@_status_t @N@_put(@N@_t *m, @KP@, const @E@ *value);
 
+/* It stores a copy of the value, and with it whatever that names:
+ * @tartarus-resource keeps=@N@_put:value */
+
 /*
  * Copy the value of key to *out. NOT_FOUND when key is absent; RANGE,
  * PAGE_FAULT and ERR_ARG as for put (out for value).

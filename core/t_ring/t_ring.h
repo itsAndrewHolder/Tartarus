@@ -74,6 +74,8 @@ typedef struct t_ring_s {
 t_ring_status_t t_ring_init(t_ring_t *r, t_u8 *backing, t_u32 capacity,
                             t_u32 elem_size);
 
+/* @tartarus-resource acquire=t_ring_reserve release=t_ring_commit lock=r ok=T_RING_OK */
+
 /*
  * Producer: reserve the next write slot without publishing it. Sets *out_slot
  * to the elem_size-byte slot and marks write_reserved = T_TRUE. *out_slot
@@ -90,6 +92,10 @@ t_ring_status_t t_ring_reserve(t_ring_t *r, t_u8 **out_slot);
  * write_reserved so the ring cannot wedge) defensively if full.
  */
 t_ring_status_t t_ring_commit(t_ring_t *r);
+
+/* A peek alone takes nothing, but the slot is no longer yours after the release:
+ * @tartarus-resource acquire=t_ring_peek release=t_ring_release lock=r
+ *     optional=t_ring_peek ok=T_RING_OK */
 
 /*
  * Consumer: inspect the oldest committed slot without removing it. Sets
@@ -109,6 +115,7 @@ t_ring_status_t t_ring_release(t_ring_t *r);
  * Producer convenience: reserve, copy elem_size bytes from elem, and commit.
  * Returns T_RING_BAD_ARG if r is invalid, elem is NULL, or a write slot is
  * already reserved; T_RING_FULL if full; T_RING_OK on success.
+ * @tartarus-resource keeps=t_ring_push:elem
  */
 t_ring_status_t t_ring_push(t_ring_t *r, const t_u8 *elem);
 

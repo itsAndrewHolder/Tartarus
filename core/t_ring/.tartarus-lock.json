@@ -3,10 +3,10 @@
   "tartarus_version": "0.3.0",
   "rulebook_rev": 3,
   "slice": "t_ring",
-  "locked_at": "2026-12-25T20:44:19Z",
-  "manifest_hash": "6ca82518522e0da2743a7df9db577acd2fd817dc15e01c5c61125b9b53c93269",
+  "locked_at": "2026-12-27T00:35:22Z",
+  "manifest_hash": "e870093ef037d0b40f2590a639af77eea94e3875db8835db5c1215cd8651954d",
   "header_file": "t_ring.h",
-  "header_hash": "fb9f0f8d618ce2cc0bf7d2409597157f8b53a9c265521c6e000db2a408e851ae",
+  "header_hash": "4e17febd15fd25494203cc01ffe16d866bd129b3b79e5cf5cb0ff34277c59fef",
   "test_hashes": {
     "test_t_ring.c": "e68feb9a64884b312105631e2ca38fb3a0cd600c0a4c5543b0436b01b0e1476d",
     "test_t_ring_tsan.c": "d8093acb7cefa64ab5b9d4e964c4f05d34f133a529c27c6bf2d50b14710f0505"
@@ -24,12 +24,6 @@
   },
   "compliance": "portable",
   "memory": "static",
-  "dep_refresh": {
-    "prev_lock_digest": "a632f69d1787b5c41dd450d8075c703714bb6c0bf2e115844a4bb78e7e552a8f",
-    "moved": [
-      "t_atomic"
-    ]
-  },
-  "amendments_spent": 3,
-  "lock_digest": "7c6708091271f62777af743fd146fcc87f8097fb4a3aaf817782e19ab9f7e1ed"
+  "amendments_spent": 4,
+  "lock_digest": "0c99f71829313646c67ee21557b4f5f20bc0f4967e8b5b871736a74082202877"
 }

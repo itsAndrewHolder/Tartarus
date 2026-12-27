@@ -134,6 +134,11 @@ t_sd_min_status_t t_sd_min_init(t_sd_min_t *p, t_page_space_t *space);
  */
 t_sd_min_status_t t_sd_min_alloc(t_sd_min_t *p, t_u32 *h);
 
+/* A record is given back once, and its handle names nothing after that:
+ * @tartarus-resource acquire=t_sd_min_alloc release=t_sd_min_free
+ *     after=t_sd_min_is_live,t_sd_min_handle_slot,t_sd_min_handle_gen
+ *     ok=T_SD_MIN_OK */
+
 /*
  * Free the record h names and advance its slot's generation; at
  * T_SD_MIN_GEN_MAX the slot retires. STALE when h is null, stale or already
@@ -141,6 +146,9 @@ t_sd_min_status_t t_sd_min_alloc(t_sd_min_t *p, t_u32 *h);
  * initialised pool.
  */
 t_sd_min_status_t t_sd_min_free(t_sd_min_t *p, t_u32 h);
+
+/* @tartarus-resource acquire=t_sd_min_get_read,t_sd_min_get_write
+ *     release=t_sd_min_release key=h ok=T_SD_MIN_OK */
 
 /*
  * Pin the page of the record h names and write a pointer to the record to
@@ -166,7 +174,10 @@ t_sd_min_status_t t_sd_min_release(t_sd_min_t *p, t_u32 h);
 /* Copy the record h names to *out. Statuses as for get_read. */
 t_sd_min_status_t t_sd_min_get_copy(t_sd_min_t *p, t_u32 h, t_u32 *out);
 
-/* Overwrite the record h names with *in. Statuses as for get_read. */
+/*
+ * Overwrite the record h names with *in. Statuses as for get_read.
+ * @tartarus-resource keeps=t_sd_min_put:in
+ */
 t_sd_min_status_t t_sd_min_put(t_sd_min_t *p, t_u32 h, const t_u32 *in);
 
 /*
@@ -216,6 +227,8 @@ t_u32 t_sd_min_gen_next(t_u32 gen);
  * A custom codec maps one element to a t_u32 and back. The store uses
  * little-endian words. Decode must accept every bit pattern. A fresh page
  * decodes from all zeros. */
+
+/* @tartarus-resource acquire=t_sd_min_start release=t_sd_min_stop object=v ok=T_PAGE_OK */
 t_page_status_t t_sd_min_start(t_sd_min_t *v, t_page_space_t *space, t_page_entry_t *table,
                                t_u32 pages);
 t_page_status_t t_sd_min_stop(void);

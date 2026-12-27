@@ -84,7 +84,7 @@ func TestHandleOption(t *testing.T) {
 			if !strings.Contains(wide[i].Content, "--handle wide") {
 				t.Errorf("%s %s: the recorded command lacks --handle wide", kind, wide[i].RelPath)
 			}
-			if strings.Contains(strings.ReplaceAll(wide[i].Content, "@tartarus-file", ""), "@") {
+			if strings.Contains(strings.NewReplacer("@tartarus-file", "", " @tartarus-resource acquire=", "", " @tartarus-resource keeps=", "").Replace(wide[i].Content), "@") {
 				t.Errorf("%s %s: a template token is left", kind, wide[i].RelPath)
 			}
 		}

@@ -11,7 +11,7 @@ int main(void)
     t_u32 pair = 0U;
 
     view.count = &count;
-    pair = order_join(order_next(&view), order_next(&view));
+    pair = order_mix(order_next(&view), order_next(&view));
     t_emit_u32("order_pair", pair);
     t_assert(pair >= 12U);
     t_assert(pair <= 21U);

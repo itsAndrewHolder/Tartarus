@@ -273,6 +273,10 @@ typedef struct @N@_iter_s {
  */
 @N@_status_t @N@_push_back(@N@_t *l, const @R@ *val, @H@ *out_h);
 
+/* These store a copy of the payload, and with it whatever it names:
+ * @tartarus-resource keeps=@N@_push_front:val,@N@_push_back:val,
+ *     @N@_insert_after:val,@N@_put:in */
+
 /*
  * Remove the front node, copy its payload to *out, and free its slot as
  * @N@_remove does. EMPTY when l is empty; EPOCH_LIMIT, PAGE_FAULT and ERR_ARG
@@ -353,6 +357,9 @@ t_bool @N@_is_live(@N@_t *l, @H@ h);
 
 /* Overwrite the payload of live node h with *in. STALE, PAGE_FAULT, ERR_ARG. */
 @N@_status_t @N@_put(@N@_t *l, @H@ h, const @R@ *in);
+
+/* @tartarus-resource acquire=@N@_get_read,@N@_get_write
+ *     release=@N@_release key=h ok=@U@_OK */
 
 /*
  * Pin the page of live node h and write a const pointer to its payload to
@@ -1429,13 +1436,14 @@ t_bool @N@_is_live(@N@_t *l, @H@ h)
 @P         }
 @W         } else {
 @W             /* Give the pin back first: at the pin limit no second one fits. */
-@W             t_bool held = (t_page_unpin(l->space, list_page(slot)) == T_PAGE_OK) ? T_TRUE : T_FALSE;
+@W             const t_u32 page = list_page(slot);
+@W             t_bool held = (t_page_unpin(l->space, page) == T_PAGE_OK) ? T_TRUE : T_FALSE;
 @W             t_u32 f = 0U;
 @W
 @W             st = list_open(l, h, T_FALSE, &slot, &f);
 @W             if ((st == @U@_STALE) && (held == T_TRUE)) {
 @W                 /* Not this node's pin: take it back for the get that holds it. */
-@W                 t_page_status_t ps = t_page_pin(l->space, list_page(slot), T_FALSE, &f);
+@W                 t_page_status_t ps = t_page_pin(l->space, page, T_FALSE, &f);
 @W
 @W                 t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 @W             }

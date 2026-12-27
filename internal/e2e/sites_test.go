@@ -332,8 +332,9 @@ var plantedSites = map[string][]planted{
 	"164_ctx_stack_too_small":   {{"L3-sparc-leon3", "T-L3-SPARC-TRAP", "", 0, `^STACK_OVERFLOW at pc=0x[0-9a-f]+ in t_ctx_`}},
 	"165_bidi_comment": {{"L1-tartarus-lint", "T-L1-UNICODE-BIDI", "door.c", 6, `^Hidden character U\+202E RIGHT-TO-LEFT OVERRIDE: `},
 		{"L1-tartarus-lint", "T-L1-UNICODE-BIDI", "door.c", 6, `^Hidden character U\+202C POP DIRECTIONAL FORMATTING: `}},
-	"166_text_not_utf8":    {{"L1-tartarus-lint", "T-L1-TEXT-UTF8", "till.c", 6, `^The bytes here are no UTF-8, `}},
-	"167_name_lookalike":   {{"L1-tartarus-lint", "T-L1-TEXT-ASCII", "bill.c", 10, `^Character U\+0441 stands outside comments and quoted text, `}},
-	"148_sanitizer_hook":   {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
-	"134_cxx_bare_runtime": {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
+	"166_text_not_utf8":       {{"L1-tartarus-lint", "T-L1-TEXT-UTF8", "till.c", 6, `^The bytes here are no UTF-8, `}},
+	"167_name_lookalike":      {{"L1-tartarus-lint", "T-L1-TEXT-ASCII", "bill.c", 10, `^Character U\+0441 stands outside comments and quoted text, `}},
+	"168_resource_undeclared": {{"L1-tartarus-lint", "T-L1-RESOURCE-UNDECLARED", "desk.h", 22, `^desk_close\(\) takes something back, but no @tartarus-resource declaration names it`}},
+	"148_sanitizer_hook":      {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
+	"134_cxx_bare_runtime":    {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
 }

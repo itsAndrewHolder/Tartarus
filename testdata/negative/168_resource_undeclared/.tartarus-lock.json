@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "desk",
+  "locked_at": "2026-12-27T00:37:53Z",
+  "manifest_hash": "7f43a2c3dcc87fdc119b16da216b85b51e4a5e1607d3dcca1b6d80d8cc48c57e",
+  "header_file": "desk.h",
+  "header_hash": "a0eb64d60f67b78e18796a79030bc3d0fd2cd6b456b9a2ce776b78545d51dc21",
+  "test_hashes": {
+    "test_desk.c": "c19f1973c812c352a093671b6c00f537554c42f96c586e124ff34baf75526a8f"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "69175911c512f289811eae9c2803acb076825486bcbf8d3771e2f66dbb97b9c3"
+}

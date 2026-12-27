@@ -190,6 +190,9 @@ typedef struct @N@_iter_s {
  */
 @N@_status_t @N@_push(@N@_t *v, const @E@ *in);
 
+/* Both store a copy of the element, and with it whatever it names:
+ * @tartarus-resource keeps=@N@_push:in,@N@_set:in */
+
 /*
  * Remove the last element and copy it to *out. EMPTY when len is 0;
  * EPOCH_LIMIT and PAGE_FAULT as for push; ERR_ARG when v is not an
@@ -205,6 +208,9 @@ typedef struct @N@_iter_s {
 
 /* Overwrite element i with *in. Statuses as for get (in for out). */
 @N@_status_t @N@_set(@N@_t *v, t_u32 i, const @E@ *in);
+
+/* @tartarus-resource acquire=@N@_pin_read,@N@_pin_write
+ *     release=@N@_unpin key=i ok=@U@_OK */
 
 /*
  * Pin the page of element i and write a pointer to the element to *out;

@@ -277,7 +277,9 @@ var OSDeclFuncs = []OSDeclFunc{
 	// CP 7.15: <signal.h> is banned in Tier 0 (T-L1-BANNED-HEADER since CP 8.20) and pipe2 is
 	// a GNU extension, so these have no libc path on any lane.
 	{"rt_sigaction", ""},
-	{"kill", ""},
+	// CP 9.16: gettid and tgkill are GNU extensions.
+	{"gettid", ""},
+	{"tgkill", ""},
 	{"pipe2", ""},
 	// CP 7.17: Tier 0 never includes <sys/socket.h> (the card's "Do not"),
 	// so the socket calls have no libc path on any lane, and neither does

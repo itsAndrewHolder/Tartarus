@@ -670,17 +670,18 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 			args = append(args, "--taint-header="+filepath.Join(dep.Dir, dep.Manifest.Header))
 		}
 	}
-	// CP 8.21a: the resource pairs the slice's header and its dependencies'
-	// headers declare (@tartarus-resource), for T-M25-D4-13 (Dir 4.13).
-	pairs, rerr := m.ResourceFunctions(sliceDir)
+	// CP 8.21a, CP 9.16: the pairs that the headers of the slice and of what it
+	// uses declare (@tartarus-resource), for T-M25-D4-13 (Dir 4.13), and the
+	// headers in which every such function has to be declared.
+	pairs, rerr := resourcePairs(sliceDir, m)
 	if rerr != nil {
 		return a.fault("tartarus", "T-LINT-ERROR", "malformed @tartarus-resource", "malformed @tartarus-resource declaration in "+rerr.Error())
 	}
-	if len(pairs.Acquire) > 0 && len(pairs.Release) > 0 {
-		args = append(args, "--resource-acquire="+strings.Join(pairs.Acquire, ","), "--resource-release="+strings.Join(pairs.Release, ","))
-		if len(pairs.ReleaseAll) > 0 {
-			args = append(args, "--resource-release-all="+strings.Join(pairs.ReleaseAll, ","))
-		}
+	for _, p := range pairs {
+		args = append(args, "--resource-pair="+p.String())
+	}
+	for _, h := range publicHeaders(sliceDir, m) {
+		args = append(args, "--public-header="+h)
 	}
 	// CP 3.8: a schema_version 2 manifest checks schema=2 stamps against its tier.
 	if m.SchemaVersion >= contract.ManifestSchemaV2 {
@@ -789,6 +790,43 @@ func runL1TartarusLint(ctx context.Context, a *account, m *contract.Manifest, in
 		v.diags = append(v.diags, a.toolFault("tartarus-lint", "T-LINT-ERROR", res).diags...)
 	}
 	return v
+}
+
+// publicHeaders are the headers that a slice offers to others: its header, those
+// that a generator wrote (the containers of its spill program with them), and
+// what one of them includes.
+func publicHeaders(sliceDir string, m *contract.Manifest) []string {
+	own := append([]string{m.Header}, m.GeneratedHeaders()...)
+	if m.Spill != nil {
+		for _, g := range m.Spill.Generated {
+			own = append(own, g.Outputs...)
+		}
+	}
+	var out []string
+	for _, f := range withIncluded(sliceDir, m, slices.DeleteFunc(own, func(f string) bool { return !contract.IsGeneratedHeaderExt(f) })) {
+		out = append(out, filepath.ToSlash(filepath.Clean(f)))
+	}
+	return uniqueStrings(out)
+}
+
+// resourcePairs are the pairs that a slice can use: those that any text of its
+// own declares, and those of the public headers of its deps and of the deps of
+// its spill program.
+func resourcePairs(sliceDir string, m *contract.Manifest) ([]contract.ResourcePair, error) {
+	var paths []string
+	for _, f := range uniqueStrings(append(publicHeaders(sliceDir, m), hiddenTextFiles(sliceDir, m)...)) {
+		if !contract.IsAsmSource(f) {
+			paths = append(paths, filepath.Join(sliceDir, f))
+		}
+	}
+	for _, d := range contract.SpillManifest(m).ResolvedDeps {
+		if d.Manifest != nil {
+			for _, h := range publicHeaders(d.Dir, d.Manifest) {
+				paths = append(paths, filepath.Join(d.Dir, h))
+			}
+		}
+	}
+	return contract.ReadResourcePairs(sliceDir, paths)
 }
 
 // textFileArgs names every C text of the slice for tartarus-lint, which searches

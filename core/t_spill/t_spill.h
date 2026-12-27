@@ -24,6 +24,8 @@ typedef struct t_spill_s {
     t_u32 end;
 } t_spill_t;
 
+/* @tartarus-resource acquire=t_spill_open release=t_spill_close object=s ok=T_SPILL_OK */
+
 /* Start an empty anonymous store with positive, seekable geometry. */
 t_spill_status_t t_spill_open(t_spill_t *s, t_u32 page_bytes, t_u32 n_pages);
 

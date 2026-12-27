@@ -73,6 +73,17 @@ struct LintDiagnostic {
     std::vector<IdentifierSite> related;
 };
 
+// ResourcePair is one @tartarus-resource declaration
+// (internal/contract/resource.go describes the fields).
+struct ResourcePair {
+    std::vector<std::string> acquire, release, release_all;
+    std::vector<std::string> ok;       // the status values that mean success
+    std::vector<std::string> optional; // acquirers that nothing has to follow
+    std::vector<std::string> after;    // functions that may take a handle that was given back
+    std::vector<std::string> keeps;    // <function>:<parameter>: stored for longer
+    std::string key, lock, object;     // the parameter that ties the calls together
+};
+
 struct LintConfig {
     std::string mode;       // "pure" or "concurrent"
     std::string env;        // "freestanding" or "hosted"
@@ -112,11 +123,11 @@ struct LintConfig {
     std::set<std::string> ext_ident_headers;
     std::set<std::string> taint_headers;
     // CP 8.21a: the resource pairs the slice's and its dependencies' headers
-    // declare with @tartarus-resource (--resource-acquire, --resource-release,
-    // --resource-release-all), for Dir 4.13.
-    std::set<std::string> resource_acquirers;
-    std::set<std::string> resource_releasers;
-    std::set<std::string> resource_release_all;
+    // declare with @tartarus-resource (--resource-pair, one for each), for
+    // Dir 4.13 (resources.cpp).
+    std::vector<ResourcePair> resource_pairs;
+    // CP 9.16: the slice's own public headers (--public-header).
+    std::vector<std::string> public_headers;
     // CP 9.13f: T-L1-C89-HEADER is on. Layer 1 sets it (--c89-headers) for a
     // portable slice; scripts/lint-runtimes.sh does not, because the DOS port
     // kit under arch/dos has the compiler's own headers until CP 13.20.
@@ -128,6 +139,7 @@ bool isTartarusOwnedPath(const std::string &path, const LintConfig &cfg);
 bool isTestFile(const std::string &path, const LintConfig &cfg);
 bool isGeneratedFile(const std::string &path, const LintConfig &cfg);
 std::string makeRelativeFile(const std::string &path, const LintConfig &cfg);
+bool parseResourcePair(const std::string &text, ResourcePair &out);
 std::string serializeDiagnosticsJSON(const std::vector<LintDiagnostic> &diags);
 void dedupeAndSortDiagnostics(std::vector<LintDiagnostic> &diags);
 

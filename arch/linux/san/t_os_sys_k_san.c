@@ -172,16 +172,29 @@ t_isys t_os_sys_k_rt_sigaction(t_usys nr, t_usys sig, const void *act,
     return res;
 }
 
-t_isys t_os_sys_k_kill_raw(t_usys nr, t_usys pid, t_usys sig);
-t_isys t_os_sys_k_kill(t_usys nr, t_usys pid, t_usys sig);
+t_isys t_os_sys_k_gettid_raw(t_usys nr);
+t_isys t_os_sys_k_gettid(t_usys nr);
 
-t_isys t_os_sys_k_kill(t_usys nr, t_usys pid, t_usys sig)
+t_isys t_os_sys_k_gettid(t_usys nr)
 {
     t_isys res;
 
-    __sanitizer_syscall_pre_kill(pid, sig);
-    res = t_os_sys_k_kill_raw(nr, pid, sig);
-    __sanitizer_syscall_post_kill(res, pid, sig);
+    __sanitizer_syscall_pre_gettid();
+    res = t_os_sys_k_gettid_raw(nr);
+    __sanitizer_syscall_post_gettid(res);
+    return res;
+}
+
+t_isys t_os_sys_k_tgkill_raw(t_usys nr, t_usys pid, t_usys tid, t_usys sig);
+t_isys t_os_sys_k_tgkill(t_usys nr, t_usys pid, t_usys tid, t_usys sig);
+
+t_isys t_os_sys_k_tgkill(t_usys nr, t_usys pid, t_usys tid, t_usys sig)
+{
+    t_isys res;
+
+    __sanitizer_syscall_pre_tgkill(pid, tid, sig);
+    res = t_os_sys_k_tgkill_raw(nr, pid, tid, sig);
+    __sanitizer_syscall_post_tgkill(res, pid, tid, sig);
     return res;
 }
 

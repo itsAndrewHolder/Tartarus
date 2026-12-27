@@ -49,7 +49,8 @@ linux  x86_64  clock_gettime syscall  clock_gettime clock_gettime
 linux  x86_64  nanosleep     syscall  nanosleep     nanosleep
 linux  x86_64  futex         syscall  futex         futex
 linux  x86_64  rt_sigaction  syscall  rt_sigaction  rt_sigaction
-linux  x86_64  kill          syscall  kill          kill
+linux  x86_64  gettid        syscall  gettid        gettid
+linux  x86_64  tgkill        syscall  tgkill        tgkill
 linux  x86_64  pipe2         syscall  pipe2         pipe2
 linux  x86_64  socket        syscall  socket        socket
 linux  x86_64  bind          syscall  bind          bind
@@ -87,7 +88,8 @@ linux  i386    clock_gettime syscall  clock_gettime clock_gettime
 linux  i386    nanosleep     syscall  nanosleep     nanosleep
 linux  i386    futex         syscall  futex         futex
 linux  i386    rt_sigaction  syscall  rt_sigaction  rt_sigaction
-linux  i386    kill          syscall  kill          kill
+linux  i386    gettid        syscall  gettid        gettid
+linux  i386    tgkill        syscall  tgkill        tgkill
 linux  i386    pipe2         syscall  pipe2         pipe2
 linux  i386    socket        syscall  socket        socket
 linux  i386    bind          syscall  bind          bind
@@ -125,7 +127,8 @@ linux  sparc   clock_gettime syscall  clock_gettime clock_gettime
 linux  sparc   nanosleep     syscall  nanosleep     nanosleep
 linux  sparc   futex         syscall  futex         futex
 linux  sparc   rt_sigaction  syscall  rt_sigaction  rt_sigaction
-linux  sparc   kill          syscall  kill          kill
+linux  sparc   gettid        syscall  gettid        gettid
+linux  sparc   tgkill        syscall  tgkill        tgkill
 linux  sparc   pipe2         syscall  pipe2         pipe2
 linux  sparc   socket        syscall  socket        socket
 linux  sparc   bind          syscall  bind          bind
@@ -163,7 +166,8 @@ linux  sparc64 clock_gettime syscall  clock_gettime clock_gettime
 linux  sparc64 nanosleep     syscall  nanosleep     nanosleep
 linux  sparc64 futex         syscall  futex         futex
 linux  sparc64 rt_sigaction  syscall  rt_sigaction  rt_sigaction
-linux  sparc64 kill          syscall  kill          kill
+linux  sparc64 gettid        syscall  gettid        gettid
+linux  sparc64 tgkill        syscall  tgkill        tgkill
 linux  sparc64 pipe2         syscall  pipe2         pipe2
 linux  sparc64 socket        syscall  socket        socket
 linux  sparc64 bind          syscall  bind          bind

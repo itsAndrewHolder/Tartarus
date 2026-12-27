@@ -176,6 +176,9 @@ t_map_status_t t_map_init(t_map_t *m, t_page_space_t *space);
  */
 t_map_status_t t_map_put(t_map_t *m, t_bytes_t key, const t_u32 *value);
 
+/* It stores a copy of the value, and with it whatever that names:
+ * @tartarus-resource keeps=t_map_put:value */
+
 /*
  * Copy the value of key to *out. NOT_FOUND when key is absent; RANGE,
  * PAGE_FAULT and ERR_ARG as for put (out for value).

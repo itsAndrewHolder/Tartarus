@@ -1583,6 +1583,40 @@
       ],
       "reason": "Andrew's ruling of 2026-12-26, card CP 9.15, step 5. make test-timing failed since CP 9.14, because the test compared a core that does more with one that does less: 0.9932 without the check on the old side, 1.0024 with it",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHcNvzyHB8vEjoNvNFgjINRCDyLH/VFf5CPjtVARv2Q9Jn\nqeWzchzWi26fNZE3R69aFvW9j3LeFf885oTWpRuAM=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-116",
+      "date": "2026-12-26",
+      "checkpoint": "9.16",
+      "kind": "e",
+      "what": "Raise max_amendments by 3 each (the paths show the change since the milestone began): t_arena 4 -> 7, t_list 6 -> 9, t_map 7 -> 10, t_page 4 -> 7, t_pool 9 -> 12, t_ring 3 -> 6, t_sb 9 -> 12, t_spill 6 -> 9 and t_vec 9 -> 12, and spend one of each here. Their headers now say in a comment which functions belong together (@tartarus-resource), so that a caller that forgets to give something back, gives it back twice or uses it afterwards gets a finding. Without their comments these nine headers are the same as before. Two generated files change in one function each, _release in t_list_wide.c and t_pool_wide.c: the page number is computed once and kept in a variable, where it was computed twice from the same slot. It does the same as before, and the check can now see that both calls mean one page. t_os, t_page_policy, t_page_shared, t_spinlock and t_threads spend one amendment that they still had",
+      "paths": [
+        "core/t_arena/tartarus.json:29 max_amendments 3 -> 7",
+        "core/t_list/tartarus.json:64 max_amendments 4 -> 9",
+        "core/t_map/tartarus.json:59 max_amendments 5 -> 10",
+        "core/t_page/tartarus.json:33 max_amendments 3 -> 7",
+        "core/t_pool/tartarus.json:60 max_amendments 5 -> 12",
+        "core/t_ring/tartarus.json:40 max_amendments 3 -> 6",
+        "core/t_sb/tartarus.json:46 max_amendments 6 -> 12",
+        "core/t_spill/tartarus.json:31 max_amendments 4 -> 9",
+        "core/t_vec/tartarus.json:45 max_amendments 5 -> 12"
+      ],
+      "reason": "Andrew's ruling of 2026-12-25: \"A core that a card has to amend and that has no amendment left gets three more without a question. The report names each raise, and the ledger entry quotes this ruling. A core that the card does not amend is never raised.\" The card names seven of the nine. t_map and t_sb came with his ruling of 2026-12-26 on the scope of this card, \"Every pair, all C tiers\", which he gave knowing that both get 3 more",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKJ450FFXOpuFh6KdNET2L43FjRRODl4dM9aifuJMXFdb8\nD3w0kPwSUsm2Z8/YqNswn92qgik7JKHEprdOgqNg0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-117",
+      "date": "2026-12-26",
+      "checkpoint": "9.16",
+      "kind": "f",
+      "what": "CP 9.16's Verify block no longer runs three lines that main still has: two planted examples that had to fail with the rule T-L1-RESOURCE-LEAK, and one example without a leak that had to pass. That rule was never built. The one check T-M25-D4-13 does its work, and the block asks for more examples of it: for each of 14 kinds of pair one that leaks and fails and one that is right and passes, and a planted header that offers a pair without declaring it",
+      "paths": [
+        "docs/v0.4.0/checkpoints/M9.md:2044 CP 9.16 Verify lost: f=$(ls -d testdata/negative/*_resource_leak_pin); out=$(mktemp); if timeout 600 ./bin/tartarus check \"$f\" --json >\"$out\"; then echo \"expected failure\"; exit 1; fi; grep -q -- 'T-L1-RESOURCE-LEAK' \"$out\"",
+        "docs/v0.4.0/checkpoints/M9.md:2044 CP 9.16 Verify lost: f=$(ls -d testdata/negative/*_resource_leak_return); out=$(mktemp); if timeout 600 ./bin/tartarus check \"$f\" --json >\"$out\"; then echo \"expected failure\"; exit 1; fi; grep -q -- 'T-L1-RESOURCE-LEAK' \"$out\"",
+        "docs/v0.4.0/checkpoints/M9.md:2044 CP 9.16 Verify lost: out=$(mktemp); timeout 1800 ./bin/tartarus check testdata/resource_ok --json >\"$out\"; jq -e '.status==\"pass\"' \"$out\" >/dev/null"
+      ],
+      "reason": "Andrew's ruling 3 of 2026-12-22 (CP 9.13d) replaced the card's text: all pairs now, in this card, found by the check of CP 8.21a and by no second one beside it. The lines were changed that day, but the ratchet compares the Verify block of a card only once the card is done, so they need their entry now. Nothing that the old lines would have caught is lost: the pin that an early return does not release is one of the 14 kinds, and in the other 13 one way out of the function forgets the resource in the same manner",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQHFGYXv0BKQgD+w4FufX6hSlanU1QCksVZzXDhEF4YxZZX\n4CSDs05ywpiGNMA7FNViCgHxgZpq+qnY+mZPfNJQ8=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

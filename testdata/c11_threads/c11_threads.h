@@ -9,7 +9,8 @@ extern "C" {
 #endif
 
 // One caller and one worker participate in each round.
-/* Initialize the synchronization objects before starting the worker. */
+/* Initialize the synchronization objects before starting the worker.
+ * @tartarus-resource acquire=c11_threads_init release=c11_threads_destroy */
 void c11_threads_init(t_u32 input);
 
 /* Set the worker's thread-specific value and add one at the rendezvous. */

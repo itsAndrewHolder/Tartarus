@@ -131,9 +131,18 @@
     },
     {
       "paths": [
+        "core/t_arena/**",
+        "core/t_atomic/**",
         "core/t_host/**",
+        "core/t_list/**",
+        "core/t_page_shared/**",
+        "core/t_pool/**",
+        "core/t_ring/**",
         "core/t_sort/**",
-        "core/t_str/**"
+        "core/t_spinlock/**",
+        "core/t_str/**",
+        "core/t_threads/**",
+        "core/t_vec/**"
       ],
       "except": [
         "core/*/.tartarus-lock.json"
@@ -467,6 +476,15 @@
     },
     {
       "paths": [
+        "docs/bug-classes.json"
+      ],
+      "tests": [
+        "TestClassCatchers"
+      ],
+      "why": "CP 9.16: the catchers that the register names for a class"
+    },
+    {
+      "paths": [
         "docs/impl/**"
       ],
       "tests": [
@@ -604,7 +622,6 @@
         "docs/research/**",
         "docs/zeus/**",
         "docs/roadmap.md",
-        "docs/bug-classes.json",
         "docs/bug-classes.md",
         "docs/gate-keys.md",
         "docs/manifest.md",

@@ -954,14 +954,14 @@ t_list_wide_status_t t_list_wide_release(t_list_wide_t *l, t_list_wide_handle_t 
             st = T_LIST_WIDE_STALE;
         } else {
             /* Give the pin back first: at the pin limit no second one fits. */
-            t_bool held = (t_page_unpin(l->space,
-                                        t_list_wide_page(slot)) == T_PAGE_OK) ? T_TRUE : T_FALSE;
+            const t_u32 page = t_list_wide_page(slot);
+            t_bool held = (t_page_unpin(l->space, page) == T_PAGE_OK) ? T_TRUE : T_FALSE;
             t_u32 f = 0U;
 
             st = t_list_wide_open(l, h, T_FALSE, &slot, &f);
             if ((st == T_LIST_WIDE_STALE) && (held == T_TRUE)) {
                 /* Not this node's pin: take it back for the get that holds it. */
-                t_page_status_t ps = t_page_pin(l->space, t_list_wide_page(slot), T_FALSE, &f);
+                t_page_status_t ps = t_page_pin(l->space, page, T_FALSE, &f);
 
                 t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
             }

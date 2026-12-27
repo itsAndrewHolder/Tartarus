@@ -169,6 +169,9 @@ t_sb_all_status_t t_sb_all_clear(t_sb_all_t *sb);
  * A custom codec maps one element to a t_u32 and back. The store uses
  * little-endian words. Decode must accept every bit pattern. A fresh page
  * decodes from all zeros. */
+
+/* @tartarus-resource acquire=t_sb_all_start release=t_sb_all_stop
+ *     object=v ok=T_PAGE_OK */
 t_page_status_t t_sb_all_start(t_sb_all_t *v, t_page_space_t *space, t_page_entry_t *table,
                                t_u32 pages);
 t_page_status_t t_sb_all_stop(void);

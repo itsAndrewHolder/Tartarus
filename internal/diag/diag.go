@@ -579,7 +579,7 @@ func computeFingerprint(d Diagnostic) string {
 		key = strings.Join([]string{d.RuleID, fingerprintPath(d.File), symbol}, "|")
 	}
 	// Rule 17.7 groups discarded calls to the same callee in one file.
-	if d.RuleID == "T-M25-R17-7" {
+	if d.RuleID == "T-M25-R17-7" || d.RuleID == "T-L1-RESULT-IGNORED" {
 		sym := fingerprintMessage(d.Message)
 		if rest, ok := strings.CutPrefix(d.Message, "Discarded return value of '"); ok {
 			if i := strings.IndexByte(rest, '\''); i > 0 {

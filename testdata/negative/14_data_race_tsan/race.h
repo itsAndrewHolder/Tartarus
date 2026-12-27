@@ -3,6 +3,7 @@
 
 #include "tartarus_sync.h"
 
+/* @tartarus-resource acquire=race_init release=race_destroy */
 int race_init(void);
 void race_inc_a(void);
 void race_inc_b(void);

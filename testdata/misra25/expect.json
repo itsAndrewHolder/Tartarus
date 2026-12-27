@@ -765,6 +765,262 @@
     "line": 0
   },
   {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_os_handle",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_os_handle",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_os_thread",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_os_thread",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_spill",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_spill",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_spinlock",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_spinlock",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_spinlock_irq",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_spinlock_irq",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_shared",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 6
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_shared",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_pin",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_pin",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_vec_pin",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_vec_pin",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_page_secret",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_page_secret",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_pool_handle",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_pool_handle",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_list_handle",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 7
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_list_handle",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_arena_mark",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_arena_mark",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_threads",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 8
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_threads",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_read_only_call",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 14
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_read_only_call",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_given_twice",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 18
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_given_twice",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
+    "slug": "d4_13",
+    "kind": "neg",
+    "dir": "neg_used_after",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 11
+  },
+  {
+    "slug": "d4_13",
+    "kind": "pos",
+    "dir": "pos_used_after",
+    "rule": "T-M25-D4-13",
+    "file": "d4_13.c",
+    "line": 0
+  },
+  {
     "slug": "essential",
     "kind": "neg",
     "dir": "neg_char_add",

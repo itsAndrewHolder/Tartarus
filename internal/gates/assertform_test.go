@@ -431,3 +431,77 @@ t_u32 asserthot_check(t_u32 n)
 		t.Fatalf("Boolean typedef was not preserved:\n%s\nfindings: %+v", diff, report.Diagnostics)
 	}
 }
+
+// lostRows names the rows of the assert-form table for one slice that fit no
+// proof of it. Such a proof runs in the default form, which may take twice as
+// long, and nothing else says so.
+func lostRows(tab *AssertFormTable, m *contract.Manifest) []string {
+	proofs := map[assertFormKey]bool{}
+	for _, p := range l5Names(m) {
+		proofs[assertFormKey{slice: m.Name, harness: p.harness, backend: p.backend}] = true
+	}
+	var lost []string
+	for _, row := range tab.Programs {
+		if row.Slice == m.Name && !proofs[assertFormKey{slice: row.Slice, harness: row.Harness, backend: row.Backend}] {
+			lost = append(lost, row.Harness+" with "+row.Backend)
+		}
+	}
+	return lost
+}
+
+// TestAssertFormRowsFitProofs: a row is found by the names of the proof's files.
+// CP 9.16 put two system calls of t_os in the place of one, its 12 rows fitted
+// nothing any more, and a check with nothing stored took 454 s of the 480 s
+// instead of 393 s.
+func TestAssertFormRowsFitProofs(t *testing.T) {
+	tab, err := DefaultAssertFormTable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	load := func(name string) *contract.Manifest {
+		dir := filepath.Join("..", "..", "core", name)
+		m, err := contract.LoadManifest(dir)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if m.ResolvedDeps, err = contract.ResolveDeps(dir, m); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	seen := map[string]bool{}
+	for _, row := range tab.Programs {
+		if seen[row.Slice] {
+			continue
+		}
+		seen[row.Slice] = true
+		if lost := lostRows(tab, load(row.Slice)); len(lost) > 0 {
+			t.Errorf("%d row(s) for %s fit no proof of today: run scripts/measure-assert-forms.sh %s, then make build:\n%s",
+				len(lost), row.Slice, row.Slice, strings.Join(lost, "\n"))
+		}
+	}
+
+	// The same rows with one file more, one file fewer and two files changed
+	// about: none of them fits.
+	const row = `{"schema":"l5-assert-forms/1","generated_by":"test","programs":[{"slice":"t_os","harness":"formal_t_os.c","backend":%q,"form":"bare"}]}`
+	m := load("t_os")
+	label := backendVariants(m)[0].label
+	files := strings.Split(label, "+")
+	if len(files) < 3 {
+		t.Fatalf("t_os has no backend with three files: %q", label)
+	}
+	for name, backend := range map[string]string{
+		"as it is":      label,
+		"one more":      label + "+t_os_sys_no_such_call.c",
+		"one fewer":     strings.Join(files[1:], "+"),
+		"changed about": strings.Join(append([]string{files[1], files[0]}, files[2:]...), "+"),
+	} {
+		one, err := ParseAssertFormTable([]byte(fmt.Sprintf(row, backend)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got, want := len(lostRows(one, m)), map[bool]int{true: 0, false: 1}[name == "as it is"]; got != want {
+			t.Errorf("%s: %d lost row(s), want %d", name, got, want)
+		}
+	}
+}

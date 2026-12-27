@@ -112,13 +112,13 @@ sigact records name the bodies and the restorer -> 1
 rt_sigaction(USR1, body) -> 0
 rt_sigaction(USR1, NULL, old) -> 0
 old handler is the USR1 body -> 1
-kill(pid, USR1) -> 0
-USR1 flag after kill -> 1
+tgkill(pid, tid, USR1) -> 0
+USR1 flag after tgkill -> 1
 USR1 flag after a plain call of the body -> 1
 rt_sigaction(USR1, default) -> 0
 rt_sigaction(0, default) -> refused
 rt_sigaction(USR1, NULL, old, size 4) -> refused
-kill(pid, 0) -> 0
+tgkill(pid, tid, 0) -> 0
 pipe2(fds, 0) -> 0
 write(pipe, "abc", 3) -> 3
 read(pipe, buf, 4) -> 3

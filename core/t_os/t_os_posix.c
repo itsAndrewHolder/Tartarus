@@ -384,13 +384,15 @@ t_os_status_t t_os_be_signal(t_u32 sig, t_os_be_sigact_t how, t_os_be_flag_t fla
 
 t_os_status_t t_os_be_raise(t_u32 sig)
 {
-    t_isys pid = t_os_sys_getpid();
+    const t_isys pid = t_os_sys_getpid();
+    const t_isys tid = t_os_sys_gettid();
 
     t_assert((sig < (t_u32)T_OS_SYS_SIG_COUNT) ? T_TRUE : T_FALSE);
-    if ((pid <= 0L) || (pid > 0x7FFFFFFFL)) {
+    if ((pid <= 0L) || (pid > 0x7FFFFFFFL) || (tid <= 0L) || (tid > 0x7FFFFFFFL)) {
         return T_OS_ERR_IO;
     }
-    return (t_os_sys_kill((t_i32)pid, t_os_sys_signo[sig]) == 0L) ? T_OS_OK : T_OS_ERR_IO;
+    return (t_os_sys_tgkill((t_i32)pid, (t_i32)tid, t_os_sys_signo[sig]) == 0L) ? T_OS_OK
+                                                                                : T_OS_ERR_IO;
 }
 
 t_os_be_pipe_t t_os_be_pipe(void)

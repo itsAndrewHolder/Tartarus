@@ -29,6 +29,9 @@ typedef enum t_spinlock_status_e {
 /* Initialize *lock to the unlocked state (0) before concurrent publication. */
 void t_spinlock_init(t_spinlock_t *lock);
 
+/* @tartarus-resource acquire=t_spinlock_lock,t_spinlock_trylock release=t_spinlock_unlock
+ *     lock=lock ok=T_SPINLOCK_OK */
+
 /* Acquire *lock, spinning with t_arch_cpu_relax() until ownership is obtained. */
 void t_spinlock_lock(t_spinlock_t *lock);
 
@@ -39,11 +42,16 @@ t_spinlock_status_t t_spinlock_trylock(t_spinlock_t *lock);
  * Only the holder may unlock; concurrent unlocks from two CPUs can both see 1 and return OK. */
 t_spinlock_status_t t_spinlock_unlock(t_spinlock_t *lock);
 
+/* @tartarus-resource acquire=t_spinlock_irq_save release=t_spinlock_irq_restore */
+
 /* Disable local interrupts via the HAL hook and return the previous IRQ state. */
 t_u32 t_spinlock_irq_save(void);
 
 /* Restore a previously saved local IRQ state in reverse (LIFO) nesting order. */
 void t_spinlock_irq_restore(t_u32 state);
+
+/* @tartarus-resource acquire=t_spinlock_lock_irq release=t_spinlock_unlock_irq
+ *     lock=lock ok=T_SPINLOCK_OK */
 
 /* Save and disable local interrupts into *state, then acquire *lock. */
 void t_spinlock_lock_irq(t_spinlock_t *lock, t_u32 *state);

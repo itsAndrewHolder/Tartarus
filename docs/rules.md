@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: 5f1314e5e9886f8482057c6d490773eacf60f4ad57957b092ebe700ed6ebf1ff -->
+<!-- source-sha256: d9e1fe013a3eb5f1b24b950af8c2e540fb27c84e03d05476cfe26064e7a69668 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **323 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **326 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **323 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (140 rules)
+## Layer L1 (143 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -148,6 +148,9 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **323 static rules** a
 | `T-L1-QUARANTINE-LOC` | `L1` | foreign_quarantine thin shell exceeds logical LOC cap. | Extract pure logic into a Tartarus C89 core slice and keep only minimal adapter glue here. _(fix: `none`)_ | - |
 | `T-L1-QUARANTINE-UNJUSTIFIED` | `L1` | foreign_quarantine slice has no statically detected non-C89, OS, GNU, or C++ dependency. | Change triage to 'tartarus_core' or 'extract_core' and verify across all 19 gates. _(fix: `none`)_ | - |
 | `T-L1-RELAXED-PUBLISH` | `L1` | Atomic store or read-modify-write without release order publishes an earlier non-atomic write to shared data that a reader acquires. | Use t_atomic_u32_store_release (or the _acqrel read-modify-write; memory_order_release in C11 code) for the flag that publishes the data. _(fix: `none`)_ | - |
+| `T-L1-RESOURCE-FLOW` | `L1` | C23: something that was taken is not given back once on every path, or is used after it was given back. | Give it back once on every path, error paths included, or hand it to the caller through an out-parameter or the return value. Do not use it afterwards. _(fix: `none`)_ | - |
+| `T-L1-RESOURCE-UNDECLARED` | `L1` | A public header offers a function that hands something out or takes it back, and no @tartarus-resource declaration names it. | Declare the pair in a comment of the header: @tartarus-resource acquire=<functions> release=<functions> ok=<the status that means success>; key=, lock= or object= names the parameter that ties the calls together where the handle does not. _(fix: `none`)_ | - |
+| `T-L1-RESULT-IGNORED` | `L1` | C23: the value that a function returns is thrown away without a (void) cast. | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ | - |
 | `T-L1-RUNTIME-PRIVATE` | `L1` | A slice or its test names a symbol that the runtime of a bare lane (DOS, LEON3) keeps to itself. | Use what include/tartarus*.h declares; to end a test, return its status from main. _(fix: `none`)_ | - |
 | `T-L1-SAFETY-COMMENT` | `L1` | Explicit pointer cast or pointer arithmetic lacks a nearby /* SAFETY: ... */ comment. | Prefer buf[idx] indexing, or add /* SAFETY: ... */ on the same line or within 2 lines above. _(fix: `none`)_ | - |
 | `T-L1-STACK-CALLGRAPH` | `L1` | Worst-case cumulative stack depth along a call chain exceeds the profile, manifest, or lane stack budget (or is unbounded). | Reduce local stack frames along the reported call chain, pass caller-owned buffers, or flatten deep call paths to stay within the stack ceiling. _(fix: `none`)_ | - |
@@ -164,7 +167,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **323 static rules** a
 | `T-LINT-COMPILE` | `L1` | A file does not compile, so tartarus-lint could not judge all of it (CP 9.13f). | Fix the compiler error first; the lint rules then see the whole file. _(fix: `none`)_ | - |
 | `T-LINT-ERROR` | `L1` | tartarus-lint crashed, timed out, refused its arguments or exited non-zero without diagnostic output. | Inspect the stderr message and verify include paths in tartarus.json. _(fix: `none`)_ | - |
 | `T-LINT-PARSE` | `L1` | Failed to parse JSON output from tartarus-lint. | Check tartarus-lint stderr or run 'tartarus doctor'. _(fix: `none`)_ | - |
-| `T-M25-D4-13` | `L1` | A handle from a declared acquirer can reach the end of its function still open (Dir 4.13). | Release the handle on every path, error paths included, or hand it to the caller through an out-parameter or the return value. _(fix: `none`)_ | CWE-762 (M) |
+| `T-M25-D4-13` | `L1` | Something that was taken is not given back once on every path, or is used after it was given back (Dir 4.13). | Give it back once on every path, error paths included, or hand it to the caller through an out-parameter or the return value. Do not use it afterwards. _(fix: `none`)_ | CWE-762 (M), CWE-772 (T), CWE-775 (T), CWE-825 (T), CWE-1341 (T) |
 | `T-M25-D4-14` | `L1` | External input reaches a sensitive operation without validation (Dir 4.14). | Validate against the buffer capacity or documented range before use, with a dominating comparison or a declared taint_sanitizers function. _(fix: `none`)_ | CWE-120 (T), CWE-129 (T), CWE-805 (T) |
 | `T-M25-D4-15` | `L1` | Floating-point boundary operation lacks a dominating guard (Dir 4.15). | Guard the floating-point divisor against zero, test domain-limited call arguments against the function domain, or test float-to-integer inputs against both lower and upper bounds before converting. _(fix: `none`)_ | CWE-369 (T), CWE-681 (T) |
 | `T-M25-D4-5` | `L1` | Two identifiers have look-alike spellings (Dir 4.5). | Rename one identifier so the names differ by a whole word. _(fix: `none`)_ | - |

@@ -418,6 +418,11 @@
       "checkpoint": "9.15",
       "bytes": 43081,
       "reason": "Measured 2026-12-26 on tartarus:dev rebuilt for CP 9.15 (31bf25c6cf9f, 3686308244 bytes, up from 3686265163 on pre-9.15 e11a018831fa; first measured at b82f75463f35, 3686308232, before the amendment rewrote the generated core/t_pcheck/assert_sites.json, which the build stage copies: the same programs). The files grew by 30648 bytes: tartarus-lint (the search for characters that a text may not hold, the reader that finds what stands outside comments and quoted text, and the names of those characters). The other 12433 bytes are Docker's own accounting of the layers. No new component."
+    },
+    {
+      "checkpoint": "9.16",
+      "bytes": 594644,
+      "reason": "Measured 2026-12-26 on tartarus:dev rebuilt for CP 9.16 (9f22f7bc1daa, 3686902888 bytes, up from 3686308244 on 31bf25c6cf9f). The files grew by 421306 bytes: tartarus-lint +419944 (the check of the declared resource pairs, which follows every path of a function and keeps a summary of each helper, the rule for a pair that nobody declared, and the rule for an ignored result in C23), and 1362 in arch/ and include/ (two generated system calls, gettid and tgkill, on each Linux processor). The other 173338 bytes are Docker's own accounting of the layers. No new component."
     }
   ],
   "wine_allowance_bytes": 0

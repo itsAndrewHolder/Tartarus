@@ -9,7 +9,7 @@ t_u32 order_next(const order_view_t *view)
     return *view->count;
 }
 
-t_u32 order_join(t_u32 first, t_u32 second)
+t_u32 order_mix(t_u32 first, t_u32 second)
 {
     t_assert(first <= 9U);
     t_assert(second <= 9U);

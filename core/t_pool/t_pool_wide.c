@@ -325,14 +325,14 @@ t_pool_wide_status_t t_pool_wide_release(t_pool_wide_t *p, t_pool_wide_handle_t 
             st = T_POOL_WIDE_STALE;
         } else {
             /* Give the pin back first: at the pin limit no second one fits. */
-            t_bool held = (t_page_unpin(p->space,
-                                        t_pool_wide_page(slot)) == T_PAGE_OK) ? T_TRUE : T_FALSE;
+            const t_u32 page = t_pool_wide_page(slot);
+            t_bool held = (t_page_unpin(p->space, page) == T_PAGE_OK) ? T_TRUE : T_FALSE;
             t_u32 f = 0U;
 
             st = t_pool_wide_open(p, h, T_FALSE, &slot, &f);
             if ((st == T_POOL_WIDE_STALE) && (held == T_TRUE)) {
                 /* Not this record's pin: take it back for the get that holds it. */
-                t_page_status_t ps = t_page_pin(p->space, t_pool_wide_page(slot), T_FALSE, &f);
+                t_page_status_t ps = t_page_pin(p->space, page, T_FALSE, &f);
 
                 t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
             }

@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -29,6 +29,7 @@ Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | resource | resource exhaustion |
 | harness | Tartarus's own checks: a verdict that is wrong or missing |
 | trust | the border to a less trusted side: its data, its pointers and what it may see |
+| source | what the text says against what its author meant |
 
 ## byte-width
 
@@ -114,6 +115,7 @@ Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `FLT-TRAP` | floating-point traps assumed off | `gate:L4-fp-modes` (v0.4.1): one run with the traps for invalid, divide-by-zero and overflow on |  |  |  |
 | `FLT-LDBL-DD` | long double assumed IEEE (IBM double-double) | `rule:no-long-double` (v0.4.1): Tier 0 uses no long double; `lane:ppc64be` (v0.4.1): double-double executed |  |  |  |
 | `FLT-TOINT` | a float converted to an integer type out of range | `gate:L4-asan-ubsan` (v0.4.0): float-cast-overflow on executed paths; `lib:total-numeric` (v0.4.1): checked float-to-integer conversion |  |  |  |
+| `FLT-EXACT` | floats are compared as if equal values had equal bits, or as if nothing had been rounded | `rule:T-L1-FLOAT-EQ` (v0.4.0): == and != on floating-point values; `rule:repr-reliance` (v0.4.1): a float compared through its bytes |  |  |  |
 
 ## abi
 
@@ -207,6 +209,7 @@ Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
 | `UB-NULL` | a null pointer is dereferenced, or a null result is used unchecked | `gate:L4-asan-ubsan` (v0.4.0): UBSan and the fault report; `gate:L5-cbmc` (v0.4.0): --pointer-check |  |  |  |
 | `UB-OVERLAP` | an object is copied or assigned onto an overlapping object | `card:8.34` (v0.4.0): static overlap rule plus CBMC evidence |  |  |  |
+| `UB-QUALIFIER` | an object that is const or volatile, or a string literal, is used through a pointer that dropped the qualifier | `gate:L1-clang` (v0.4.0): -Wcast-qual, -Wwrite-strings; `gate:L1-gcc` (v0.4.0): -Wcast-qual, -Wwrite-strings; `gate:L1-cppcheck-misra` (v0.4.0): Rules 7.4 and 11.8, not in C23 |  |  |  |
 
 ## resource
 
@@ -214,11 +217,12 @@ Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | :- | :- | :- | :- | :- | :- |
 | `RES-EXHAUST` | resources assumed available | `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0; `gate:hostile-os-seam` (v0.4.1): ENOSPC and allocation failure from the OS |  |  |  |
 | `RES-HANDLE-LEAK` | an OS handle is still open when its program ends | `card:8.21a` (v0.4.0): t_os_halt marker on every executed lane, L5 balance on the posix backend, Dir 4.13 lint |  |  |  |
-| `RES-PAIR-MEM` | an arena mark, pool handle or pool page pin is not released on some path | `card:mem-resource-pairs` (v0.4.0): Dir 4.13 lint on every declared pair; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
+| `RES-PAIR-MEM` | something that was taken (a lock, a page pin, a pool record, an arena mark, a thread) is not given back on some path, or its handle is overwritten while it is still open | `card:mem-resource-pairs` (v0.4.0): Dir 4.13 lint on every declared pair; `horkos:resource-contracts` (v0.5.0): per-function proof of each declared pair |  |  | `pilot:msvcrt` (v0.5.0) |
 | `RES-SECRET-WIPE` | a secret is left in memory on some exit path, or its wipe is optimised away | `card:9.21` (v0.4.0): T-L1-SECRET-WIPE |  |  |  |
 | `RES-WORK-GROWTH` | chosen input makes the work grow far faster than its size (colliding map keys, worst-case sort) | `gate:work-growth` (v0.4.1): counted work against a declared bound |  |  |  |
 | `STATE-PARTIAL` | a failed call leaves caller-visible state half-updated | `gate:state-on-failure` (v0.4.1): each failure path checked by test and CBMC |  |  |  |
-| `STATE-ORDER` | calls made in the wrong order: use before init, use after close, close twice | `gate:call-order` (v0.4.1): each forbidden order must be refused |  |  |  |
+| `STATE-ORDER` | calls made in the wrong order: use before init, use after close, close twice | `card:mem-resource-pairs` (v0.4.0): given back twice, or used after it was given back, for every declared pair; `gate:call-order` (v0.4.1): each forbidden order must be refused |  |  |  |
+| `ERR-SILENT` | a failure that nobody sees: the status that reports it is thrown away, or overwritten before anything reads it | `rule:T-M25-R17-7` (v0.4.0): a result thrown away without a cast to void, C89 to C17; `rule:T-L1-RESULT-IGNORED` (v0.4.0): the same in C23; `gate:L1-clang-tidy` (v0.4.0): a status that is stored and never read |  |  |  |
 
 ## harness
 
@@ -240,6 +244,14 @@ Counts: 116 classes, 184 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `TRUST-REFETCH` | a value that the other side can change is checked and then read again | `gate:shared-refetch` (v0.4.1): each read of shared memory gives a new value in the proof; `lane:L3-armv8m` (v0.4.1): the other side changes the value between two reads |  |  |  |
 | `TRUST-PTR` | a pointer from the less trusted side used without a check that it points into that side's memory | `lane:L3-armv8m` (v0.4.1): the other side passes a pointer into trusted memory |  |  |  |
 | `TRUST-REGS` | secrets left in registers when control returns to the less trusted side | `lane:L3-armv8m` (v0.4.1): the other side reads every register after the return |  |  |  |
+
+## source
+
+| Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
+| :- | :- | :- | :- | :- | :- |
+| `SRC-SLIP` | legal code that does not do what it looks like: = for ==, a missing break or brace, a statement without effect, an operand that never runs | `gate:L1-clang` (v0.4.0): warnings as errors; `gate:L1-gcc` (v0.4.0): warnings as errors; `gate:L1-clang-tidy` (v0.4.0): assignment in a condition, indentation; `gate:L1-cppcheck-misra` (v0.4.0): Rules 13.3, 13.4, 15.6 and 16.3, not in C23 |  |  |  |
+| `SRC-DEAD` | code that never runs, a condition that always gives the same answer, or a value that nobody reads | `gate:L1-clang` (v0.4.0): unreachable code, conditions that contradict each other; `gate:L1-clang-tidy` (v0.4.0): dead stores; `gate:L1-cppcheck-misra` (v0.4.0): the same three, not in C23 |  |  |  |
+| `SRC-GAP` | a path or a value for which the code has no answer: a switch without a default or a case, a function that ends without its result | `gate:L1-clang` (v0.4.0): missing return, missing case; `gate:L1-gcc` (v0.4.0): missing return, missing case; `gate:L1-clang-tidy` (v0.4.0): switch without a default; `gate:L1-cppcheck-misra` (v0.4.0): Rule 16.4, not in C23 |  |  |  |
 
 ## Risks and their owners
 

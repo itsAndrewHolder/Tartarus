@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -12,26 +13,80 @@ import (
 const resourceTag = "@tartarus-resource"
 
 // ResourcePair is one @tartarus-resource declaration of a header (CP 8.21a,
-// Dir 4.13): the functions that hand out a handle, the functions that take
-// it back, and optionally the function that counts the handles still held.
-// The L1 lint tracks the pair inside each function; Horkos proves it per
-// function (v0.5.0).
+// CP 9.16, Dir 4.13): the functions that hand something out, the functions that
+// take it back, and what ties the calls together. The L1 lint follows the pair
+// through each function; Horkos proves it per function (v0.5.0).
+//
+// What the pair is about follows from the parameters of its functions: a handle
+// written through an out-parameter or returned, or the object that both sides
+// are given. Where that is not enough, one of Key, Lock and Object says it.
 type ResourcePair struct {
 	Acquire []string
 	Release []string
-	// ReleaseAll take back every handle of the pair at once (t_os_fini,
+	// ReleaseAll take back everything of the pair at once (t_os_fini,
 	// t_os_halt).
 	ReleaseAll []string
-	Count      string
-	Line       int
+	// OK are the status values that mean that something was handed out. Without
+	// them it is the enumerator with the value 0, a non-null pointer, or, for a
+	// function without a status, every call.
+	OK []string
+	// Key names the parameter that says which part of the first parameter is
+	// taken (a page of a pool): both sides get the same one.
+	Key string
+	// Lock names the parameter that the running function holds until it gives
+	// it back. It is held by the function, not by who has a handle.
+	Lock string
+	// Object names the parameter that is itself what is given back (a pool of
+	// threads that was started). Beside a Key it is what the acquirer keeps in
+	// use: it has to outlive the pair (the flag of a watched signal), and one
+	// that does may stay in use for the whole program.
+	Object string
+	// Optional are acquirers after which nothing has to be given back
+	// (t_ring_peek: a look without taking).
+	Optional []string
+	// After are functions that may be given a handle that was given back
+	// (t_pool_is_live asks just that).
+	After []string
+	// Keeps are parameters whose value, or what they point to, the function
+	// stores for longer, as <function>:<parameter> (t_vec_push:in). A handle
+	// passed to any other function is only read and still has to be given back.
+	// A declaration may consist of them alone.
+	Keeps []string
+	Count string
+	Line  int
+}
+
+// String is the pair as the lint takes it (--resource-pair).
+func (p ResourcePair) String() string {
+	var out []string
+	for _, f := range []struct {
+		key   string
+		names []string
+	}{
+		{"acquire", p.Acquire}, {"release", p.Release}, {"release_all", p.ReleaseAll}, {"ok", p.OK},
+		{"optional", p.Optional}, {"after", p.After}, {"keeps", p.Keeps}, {"key", one(p.Key)}, {"lock", one(p.Lock)}, {"object", one(p.Object)},
+	} {
+		if len(f.names) > 0 {
+			out = append(out, f.key+"="+strings.Join(f.names, ","))
+		}
+	}
+	return strings.Join(out, ";")
+}
+
+func one(name string) []string {
+	if name == "" {
+		return nil
+	}
+	return []string{name}
 }
 
 // ParseResourcePairs reads every @tartarus-resource declaration of a header.
 // A declaration runs from the tag to the end of its comment and may wrap
 // over several lines (a leading "*" on a continuation line is dropped). Its
-// fields are acquire=<fn>[,<fn>...] (a list may wrap after a comma) and release=<fn>[,<fn>...] (both
-// required), release_all=<fn>[,<fn>...] and count=<fn>; anything else is an error, as is a tag outside a
-// block comment.
+// fields are lists of names (a list may wrap after a comma): acquire= and
+// release= (both required, unless keeps= stands alone), release_all=, ok=,
+// optional=, after= and keeps= (<function>:<parameter>); and single names: key=, lock=, object= and
+// count=. Anything else is an error, as is a tag outside a block comment.
 func ParseResourcePairs(text string) ([]ResourcePair, error) {
 	var pairs []ResourcePair
 	rest := text
@@ -92,80 +147,101 @@ func parseResourceFields(body string) (ResourcePair, error) {
 		seen[key] = true
 		names := strings.Split(val, ",")
 		for _, n := range names {
-			if !isCIdentifier(n) {
+			fn, param, two := strings.Cut(n, ":")
+			if key == "keeps" && !(two && isCIdentifier(fn) && isCIdentifier(param)) {
+				return p, fmt.Errorf("keeps: %q is not <function>:<parameter>", n)
+			}
+			if key != "keeps" && !isCIdentifier(n) {
 				return p, fmt.Errorf("%s: %q is not a C identifier", key, n)
 			}
 		}
-		switch key {
-		case "acquire":
-			p.Acquire = names
-		case "release":
-			p.Release = names
-		case "release_all":
-			p.ReleaseAll = names
-		case "count":
-			if len(names) != 1 {
-				return p, fmt.Errorf("count names one function")
-			}
-			p.Count = names[0]
-		default:
-			return p, fmt.Errorf("unknown field %q (acquire, release, release_all, count)", key)
+		lists := map[string]*[]string{
+			"acquire": &p.Acquire, "release": &p.Release, "release_all": &p.ReleaseAll,
+			"ok": &p.OK, "optional": &p.Optional, "after": &p.After, "keeps": &p.Keeps,
 		}
+		single := map[string]*string{"key": &p.Key, "lock": &p.Lock, "object": &p.Object, "count": &p.Count}
+		switch {
+		case lists[key] != nil:
+			*lists[key] = names
+		case single[key] != nil && len(names) != 1:
+			return p, fmt.Errorf("%s takes one name", key)
+		case single[key] != nil:
+			*single[key] = names[0]
+		default:
+			return p, fmt.Errorf("unknown field %q (acquire, release, release_all, ok, key, lock, object, optional, after, keeps, count)", key)
+		}
+	}
+	if len(seen) == 1 && len(p.Keeps) > 0 {
+		return p, nil
 	}
 	if len(p.Acquire) == 0 || len(p.Release) == 0 {
 		return p, fmt.Errorf("%s needs acquire= and release=", resourceTag)
 	}
+	if p.Lock != "" && p.Key+p.Object != "" {
+		return p, fmt.Errorf("lock stands alone: such a pair has no key and no object")
+	}
+	for _, f := range p.Optional {
+		if !slices.Contains(p.Acquire, f) {
+			return p, fmt.Errorf("optional: %s is not in acquire=", f)
+		}
+	}
 	return p, nil
 }
 
-// ResourceFunctions are the functions of every resource pair a slice can
-// call, for the L1 lint (CP 8.21a): Acquire hand out a handle through an
-// out-parameter, Release take back the handle they are given, ReleaseAll
-// take back every handle at once.
-type ResourceFunctions struct {
-	Acquire, Release, ReleaseAll []string
-}
+var cComment = regexp.MustCompile(`(?s)/\*.*?\*/|//[^\n]*`)
 
-// ResourceFunctions reads the pairs declared in the slice's own header and in
-// each resolved dependency's header, in that order and without duplicates.
-// A header that cannot be read declares nothing (L0 reports a missing
-// header); a malformed declaration is an error naming the header.
-func (m *Manifest) ResourceFunctions(sliceDir string) (ResourceFunctions, error) {
-	var out ResourceFunctions
-	headers := []string{}
-	if m.Header != "" {
-		headers = append(headers, filepath.Join(sliceDir, filepath.Clean(m.Header)))
-	}
-	for _, d := range m.ResolvedDeps {
-		if d.Manifest != nil && d.Manifest.Header != "" {
-			headers = append(headers, filepath.Join(d.Dir, filepath.Clean(d.Manifest.Header)))
-		}
-	}
-	// Each list drops its own repeats; a name may sit in two lists.
-	add := func(list *[]string, names []string) {
-		for _, n := range names {
-			if !slices.Contains(*list, n) {
-				*list = append(*list, n)
+// ownWords reports the first name in a field that makes the check milder
+// (release_all=, optional=, after=, keeps=) and is not the name of a function
+// of text itself. A header can say such a thing about its own functions only:
+// otherwise a slice could excuse what it does with those of another one.
+func ownWords(text string, p ResourcePair) error {
+	code := cComment.ReplaceAllString(text, " ")
+	for _, field := range []struct {
+		name  string
+		names []string
+	}{{"release_all", p.ReleaseAll}, {"optional", p.Optional}, {"after", p.After}, {"keeps", p.Keeps}} {
+		for _, n := range field.names {
+			fn, _, _ := strings.Cut(n, ":")
+			if !regexp.MustCompile(`\b` + fn + `\s*\(`).MatchString(code) {
+				return fmt.Errorf("%s: this file does not declare %s; only the header that declares a function can say this about it", field.name, fn)
 			}
 		}
 	}
-	for _, h := range headers {
-		raw, rerr := os.ReadFile(h)
-		if rerr != nil {
+	return nil
+}
+
+// ReadResourcePairs reads the pairs declared in the headers at paths, in that
+// order; a pair that two of them declare alike counts once. A header that cannot
+// be read declares nothing (L0 reports a missing header); a malformed
+// declaration is an error naming the header, relative to sliceDir.
+func ReadResourcePairs(sliceDir string, paths []string) ([]ResourcePair, error) {
+	var out []ResourcePair
+	seen := map[string]bool{}
+	for _, h := range paths {
+		raw, err := os.ReadFile(h)
+		if err != nil {
 			continue
 		}
-		pairs, perr := ParseResourcePairs(string(raw))
-		if perr != nil {
+		pairs, err := ParseResourcePairs(string(raw))
+		for _, p := range pairs {
+			if err == nil {
+				if err = ownWords(string(raw), p); err != nil {
+					err = fmt.Errorf("line %d: %v", p.Line, err)
+				}
+			}
+		}
+		if err != nil {
 			name := h
 			if rel, rerr := filepath.Rel(sliceDir, h); rerr == nil {
 				name = rel
 			}
-			return ResourceFunctions{}, fmt.Errorf("%s: %v", filepath.ToSlash(name), perr)
+			return nil, fmt.Errorf("%s: %v", filepath.ToSlash(name), err)
 		}
 		for _, p := range pairs {
-			add(&out.Acquire, p.Acquire)
-			add(&out.Release, p.Release)
-			add(&out.ReleaseAll, p.ReleaseAll)
+			if !seen[p.String()] {
+				seen[p.String()] = true
+				out = append(out, p)
+			}
 		}
 	}
 	return out, nil

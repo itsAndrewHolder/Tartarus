@@ -59,8 +59,11 @@ t_isys t_os_sys_k_futex(t_usys nr, const volatile t_u32 *word, t_usys op,
 t_isys t_os_sys_k_rt_sigaction(t_usys nr, t_usys sig, const void *act,
                                void *old, t_usys size, t_usys extra);
 
-/* kill: the typed entry of the generic stub; the binding passes the call number first. */
-t_isys t_os_sys_k_kill(t_usys nr, t_usys pid, t_usys sig);
+/* gettid: the typed entry of the generic stub; the binding passes the call number first. */
+t_isys t_os_sys_k_gettid(t_usys nr);
+
+/* tgkill: the typed entry of the generic stub; the binding passes the call number first. */
+t_isys t_os_sys_k_tgkill(t_usys nr, t_usys pid, t_usys tid, t_usys sig);
 
 /* pipe2: the typed entry of the generic stub; the binding passes the call number first. */
 t_isys t_os_sys_k_pipe2(t_usys nr, t_i32 *fds, t_usys flags);

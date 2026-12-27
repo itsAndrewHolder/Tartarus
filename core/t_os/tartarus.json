@@ -35,7 +35,8 @@
     "t_os_sys_nanosleep_sys.c",
     "t_os_sys_futex_sys.c",
     "t_os_sys_rt_sigaction_sys.c",
-    "t_os_sys_kill_sys.c",
+    "t_os_sys_gettid_sys.c",
+    "t_os_sys_tgkill_sys.c",
     "t_os_sys_pipe2_sys.c",
     "t_os_sys_socket_sys.c",
     "t_os_sys_bind_sys.c",
@@ -149,9 +150,13 @@
       "os_backend": "posix",
       "os_decl.rt_sigaction": "thunk"
     },
-    "t_os_sys_kill_sys.c": {
+    "t_os_sys_gettid_sys.c": {
       "os_backend": "posix",
-      "os_decl.kill": "thunk"
+      "os_decl.gettid": "thunk"
+    },
+    "t_os_sys_tgkill_sys.c": {
+      "os_backend": "posix",
+      "os_decl.tgkill": "thunk"
     },
     "t_os_sys_pipe2_sys.c": {
       "os_backend": "posix",
@@ -207,6 +212,9 @@
     "test_t_os_fp.c": {
       "os_backend": "posix"
     },
+    "test_t_os_signal.c": {
+      "os_backend": "posix"
+    },
     "t_os_sys_sched_getaffinity_sys.c": {
       "os_backend": "posix",
       "os_decl.sched_getaffinity": "thunk"
@@ -219,7 +227,8 @@
   "tests": [
     "test_t_os.c",
     "test_t_os_trace.c",
-    "test_t_os_fp.c"
+    "test_t_os_fp.c",
+    "test_t_os_signal.c"
   ],
   "test_exit": {
     "test_t_os_trace.c": 3

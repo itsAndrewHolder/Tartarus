@@ -141,7 +141,7 @@ static void *probe_raiser(void *arg)
     t_u32 stop = 0U;
     for (k = 0U; (k < 500U) && (stop == 0U); ++k) {
         (void)t_os_sys_nanosleep(wait, NULL);
-        (void)t_os_sys_kill(pid, t_os_sys_signo[4]);
+        (void)t_os_sys_tgkill(pid, pid, t_os_sys_signo[4]);
         t_mutex_lock(&g_lock);
         stop = g_stop;
         t_mutex_unlock(&g_lock);

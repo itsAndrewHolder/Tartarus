@@ -177,6 +177,9 @@ t_map_min_status_t t_map_min_init(t_map_min_t *m, t_page_space_t *space);
  */
 t_map_min_status_t t_map_min_put(t_map_min_t *m, t_bytes_t key, const t_u32 *value);
 
+/* It stores a copy of the value, and with it whatever that names:
+ * @tartarus-resource keeps=t_map_min_put:value */
+
 /*
  * Copy the value of key to *out. NOT_FOUND when key is absent; RANGE,
  * PAGE_FAULT and ERR_ARG as for put (out for value).
@@ -241,6 +244,9 @@ t_u32 t_map_min_hash(const t_u8 *key, t_u32 key_len);
  * A custom codec maps one element to a t_u32 and back. The store uses
  * little-endian words. Decode must accept every bit pattern. A fresh page
  * decodes from all zeros. */
+
+/* @tartarus-resource acquire=t_map_min_start release=t_map_min_stop
+ *     object=v ok=T_PAGE_OK */
 t_page_status_t t_map_min_start(t_map_min_t *v, t_page_space_t *space, t_page_entry_t *table,
                                 t_u32 pages);
 t_page_status_t t_map_min_stop(void);

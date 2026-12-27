@@ -157,6 +157,10 @@ t_list_wide_status_t t_list_wide_push_front(t_list_wide_t *l, const t_u32 *val,
 t_list_wide_status_t t_list_wide_push_back(t_list_wide_t *l, const t_u32 *val,
                                            t_list_wide_handle_t *out_h);
 
+/* These store a copy of the payload, and with it whatever it names:
+ * @tartarus-resource keeps=t_list_wide_push_front:val,t_list_wide_push_back:val,
+ *     t_list_wide_insert_after:val,t_list_wide_put:in */
+
 /*
  * Remove the front node, copy its payload to *out, and free its slot as
  * t_list_wide_remove does. EMPTY when l is empty; EPOCH_LIMIT, PAGE_FAULT and ERR_ARG
@@ -234,6 +238,9 @@ t_list_wide_status_t t_list_wide_get_copy(t_list_wide_t *l, t_list_wide_handle_t
 
 /* Overwrite the payload of live node h with *in. STALE, PAGE_FAULT, ERR_ARG. */
 t_list_wide_status_t t_list_wide_put(t_list_wide_t *l, t_list_wide_handle_t h, const t_u32 *in);
+
+/* @tartarus-resource acquire=t_list_wide_get_read,t_list_wide_get_write
+ *     release=t_list_wide_release key=h ok=T_LIST_WIDE_OK */
 
 /*
  * Pin the page of live node h and write a const pointer to its payload to

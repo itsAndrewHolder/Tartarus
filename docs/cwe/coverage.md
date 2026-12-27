@@ -52,7 +52,7 @@ MITRE's ranking of the most dangerous weaknesses, in rank order.
 
 Every weakness in CWE's memory-safety grouping.
 
-37 weaknesses: 11 proven by a Tartarus fixture, 22 through a MISRA guideline Tartarus enforces, 3 through a partly enforced guideline, 0 candidates only, 1 with no coverage.
+37 weaknesses: 12 proven by a Tartarus fixture, 21 through a MISRA guideline Tartarus enforces, 3 through a partly enforced guideline, 0 candidates only, 1 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
@@ -92,13 +92,13 @@ Every weakness in CWE's memory-safety grouping.
 | CWE-822 | A pointer value from outside is trusted and dereferenced. | Dir 4.7 (partial)<br>Dir 4.14 (partial)<br>Rule 11.1 (enforced)<br>Rule 11.2 (enforced)<br>Rule 11.3 (partial)<br>Rule 11.4 (enforced)<br>Rule 11.5 (partial)<br>Rule 11.6 (partial) | - | - | MISRA, enforced |
 | CWE-823 | A pointer is moved by an offset that lands outside its object. | Rule 18.1 (enforced) | - | - | MISRA, enforced |
 | CWE-824 | A pointer is followed before it was ever given a value. | Rule 9.1 (enforced) | - | - | MISRA, enforced |
-| CWE-825 | A pointer is followed after the memory it named has gone away. | Rule 1.3 (partial)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
+| CWE-825 | A pointer is followed after the memory it named has gone away. | Rule 1.3 (partial)<br>Rule 22.2 (enforced) | `T-M25-D4-13` (lint; `testdata/misra25/d4_13/neg_used_after`) | - | proven |
 
 ## Other tracked weaknesses
 
 Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the two lists above.
 
-17 weaknesses: 11 proven by a Tartarus fixture, 0 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 5 candidates only, 0 with no coverage.
+20 weaknesses: 14 proven by a Tartarus fixture, 0 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 5 candidates only, 0 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
@@ -116,7 +116,10 @@ Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the 
 | CWE-674 | Recursion has no bound on depth and can exhaust the stack. | - | `T-L1-NO-RECURSION` (lint; `testdata/negative/03_recursion`) | - | proven |
 | CWE-681 | Converting between number types changes the value in a way the code does not expect. | - | `T-M25-D4-15` (lint; `testdata/misra25/d4_15/neg_float_to_int`) | - | proven |
 | CWE-764 | The same lock is acquired more times than intended. | - | - | `T-L4-TSAN` (fixture: one mutex locked twice without release) | candidate |
+| CWE-772 | Something taken from the system or a pool is never given back. | - | `T-M25-D4-13` (lint; `testdata/misra25/d4_13/neg_pool_handle`) | - | proven |
+| CWE-775 | A file number or handle is never closed. | - | `T-M25-D4-13` (lint; `testdata/misra25/d4_13/neg_os_handle`) | - | proven |
 | CWE-835 | A loop has an exit condition that can never become true. | - | - | `T-L1-BOUNDED-LOOP` (fixture: a loop whose exit is truly unreachable) | candidate |
 | CWE-843 | An object is read or written as a type it is not. | - | `T-L4-TYSAN` (gate; `testdata/negative/13_strict_alias_tysan`) | `T-M25-R19-3` (fixture: union read through an incompatible member type) | proven |
 | CWE-908 | Data is used before it has been set up. | - | - | `T-L4-MSAN` (fixture: whole buffer used before any initialisation) | candidate |
+| CWE-1341 | The same thing is given back more than once. | - | `T-M25-D4-13` (lint; `testdata/misra25/d4_13/neg_given_twice`) | - | proven |
 

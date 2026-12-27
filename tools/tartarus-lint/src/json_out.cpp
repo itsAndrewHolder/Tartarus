@@ -7,6 +7,7 @@ extern "C" {
 
 #include <algorithm>
 #include <filesystem>
+#include <map>
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -206,6 +207,32 @@ std::string serializeDiagnosticsJSON(const std::vector<LintDiagnostic> &diags) {
     }
     out << "]\n";
     return out.str();
+}
+
+// "acquire=a,b;release=c;ok=X": the form in which Layer 1 hands a pair on.
+bool parseResourcePair(const std::string &text, ResourcePair &out) {
+    const std::map<std::string, std::vector<std::string> *> lists = {
+        {"acquire", &out.acquire},   {"release", &out.release}, {"release_all", &out.release_all},
+        {"ok", &out.ok},             {"optional", &out.optional}, {"after", &out.after}, {"keeps", &out.keeps}};
+    const std::map<std::string, std::string *> names = {
+        {"key", &out.key}, {"lock", &out.lock}, {"object", &out.object}};
+    std::istringstream fields(text);
+    std::string field;
+    while (std::getline(fields, field, ';')) {
+        const size_t eq = field.find('=');
+        if (eq == std::string::npos) return false;
+        const std::string key = field.substr(0, eq), value = field.substr(eq + 1);
+        if (auto one = names.find(key); one != names.end()) {
+            *one->second = value;
+            continue;
+        }
+        auto list = lists.find(key);
+        if (list == lists.end()) return false;
+        std::istringstream items(value);
+        std::string item;
+        while (std::getline(items, item, ',')) list->second->push_back(item);
+    }
+    return out.acquire.empty() == out.release.empty() && !(out.acquire.empty() && out.keeps.empty());
 }
 
 } // namespace tartarus

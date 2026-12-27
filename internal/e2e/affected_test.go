@@ -128,7 +128,7 @@ func TestAffectedMap(t *testing.T) {
 		}
 		// CP 9.13d: no E2E test reads these; the first two are read by unit tests
 		// of internal/gates, the others by scripts/plan-coherence.sh.
-		for _, p := range []string{"docs/gate-keys.md", "docs/port-kit.md", "docs/path.json", "docs/path.md", "docs/bug-classes.json", "docs/bug-classes.md"} {
+		for _, p := range []string{"docs/gate-keys.md", "docs/port-kit.md", "docs/path.json", "docs/path.md", "docs/bug-classes.md"} {
 			if sel := m.Select([]string{p}); sel.All || len(sel.Tests) != 0 || sel.RunPattern() != "" {
 				t.Errorf("%s: %+v", p, sel)
 			}

@@ -200,9 +200,16 @@ var Funcs = []Func{
 		Writes:      asmframe.Frame{"old": "3*word + 8"},
 	},
 	{
-		Decl: "kill", Stem: "kill",
-		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"sig", "t_i32", ParamI32, false}},
-		Result: "0 after the kernel signal number sig is sent to process pid",
+		// CP 9.16: t_os_raise sends to the thread that calls it, so the signal
+		// is handled before the call returns, however many threads run.
+		Decl: "gettid", Stem: "gettid",
+		Params: nil,
+		Result: "the id of the calling thread",
+	},
+	{
+		Decl: "tgkill", Stem: "tgkill",
+		Params: []Param{{"pid", "t_i32", ParamI32, false}, {"tid", "t_i32", ParamI32, false}, {"sig", "t_i32", ParamI32, false}},
+		Result: "0 after the kernel signal number sig is sent to thread tid of process pid",
 	},
 	{
 		Decl: "pipe2", Stem: "pipe2",

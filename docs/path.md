@@ -259,7 +259,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.16 | Find every resource that is not given back, with one check | E2 | `v0.4.1.classes` | a resource not given back on some path is caught before the msvcrt.dll stress test |
 | 9.17 | Add `T-L1-PADDING-LEAK` | E2 | `v0.4.1.classes` | it catches old memory that leaves through structure padding |
 | 9.18 | Add `T-L1-NONREENTRANT` | E2 | `olympos-poc.interrupts` | an interrupt handler must not call a function that keeps hidden state |
 | 9.19 | Add `T-L1-DIV-INT-MIN` | E2 | `v0.4.1.classes` | it catches the one signed division that overflows |

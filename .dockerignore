@@ -24,6 +24,8 @@ skills
 LICENSE*
 Makefile
 **/.tartarus-*.json
+# CP 9.16: an amendment rewrites it, and no build reads it
+**/assert_sites.json
 tools/tartarus-lint/build
 
 # CP 2.6: licence-holder MISRA notes never enter the image

@@ -154,6 +154,10 @@ t_list_all_status_t t_list_all_push_front(t_list_all_t *l, const t_u32 *val, t_u
  */
 t_list_all_status_t t_list_all_push_back(t_list_all_t *l, const t_u32 *val, t_u32 *out_h);
 
+/* These store a copy of the payload, and with it whatever it names:
+ * @tartarus-resource keeps=t_list_all_push_front:val,t_list_all_push_back:val,
+ *     t_list_all_insert_after:val,t_list_all_put:in */
+
 /*
  * Remove the front node, copy its payload to *out, and free its slot as
  * t_list_all_remove does. EMPTY when l is empty; EPOCH_LIMIT, PAGE_FAULT and ERR_ARG
@@ -230,6 +234,9 @@ t_list_all_status_t t_list_all_get_copy(t_list_all_t *l, t_u32 h, t_u32 *out);
 /* Overwrite the payload of live node h with *in. STALE, PAGE_FAULT, ERR_ARG. */
 t_list_all_status_t t_list_all_put(t_list_all_t *l, t_u32 h, const t_u32 *in);
 
+/* @tartarus-resource acquire=t_list_all_get_read,t_list_all_get_write
+ *     release=t_list_all_release key=h ok=T_LIST_ALL_OK */
+
 /*
  * Pin the page of live node h and write a const pointer to its payload to
  * *out; valid until t_list_all_release(l, h). STALE, PAGE_FAULT, ERR_ARG.
@@ -284,6 +291,9 @@ t_u32 t_list_all_gen_next(t_u32 gen);
  * A custom codec maps one element to a t_u32 and back. The store uses
  * little-endian words. Decode must accept every bit pattern. A fresh page
  * decodes from all zeros. */
+
+/* @tartarus-resource acquire=t_list_all_start release=t_list_all_stop
+ *     object=v ok=T_PAGE_OK */
 t_page_status_t t_list_all_start(t_list_all_t *v, t_page_space_t *space, t_page_entry_t *table,
                                  t_u32 pages);
 t_page_status_t t_list_all_stop(void);

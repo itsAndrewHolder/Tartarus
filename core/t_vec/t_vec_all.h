@@ -116,6 +116,9 @@ t_vec_all_status_t t_vec_all_init(t_vec_all_t *v, t_page_space_t *space);
  */
 t_vec_all_status_t t_vec_all_push(t_vec_all_t *v, const t_u32 *in);
 
+/* Both store a copy of the element, and with it whatever it names:
+ * @tartarus-resource keeps=t_vec_all_push:in,t_vec_all_set:in */
+
 /*
  * Remove the last element and copy it to *out. EMPTY when len is 0;
  * EPOCH_LIMIT and PAGE_FAULT as for push; ERR_ARG when v is not an
@@ -131,6 +134,9 @@ t_vec_all_status_t t_vec_all_get(t_vec_all_t *v, t_u32 i, t_u32 *out);
 
 /* Overwrite element i with *in. Statuses as for get (in for out). */
 t_vec_all_status_t t_vec_all_set(t_vec_all_t *v, t_u32 i, const t_u32 *in);
+
+/* @tartarus-resource acquire=t_vec_all_pin_read,t_vec_all_pin_write
+ *     release=t_vec_all_unpin key=i ok=T_VEC_ALL_OK */
 
 /*
  * Pin the page of element i and write a pointer to the element to *out;
@@ -191,6 +197,9 @@ t_vec_all_status_t t_vec_all_iter_next(t_vec_all_t *v, t_vec_all_iter_t *it, t_u
  * A custom codec maps one element to a t_u32 and back. The store uses
  * little-endian words. Decode must accept every bit pattern. A fresh page
  * decodes from all zeros. */
+
+/* @tartarus-resource acquire=t_vec_all_start release=t_vec_all_stop
+ *     object=v ok=T_PAGE_OK */
 t_page_status_t t_vec_all_start(t_vec_all_t *v, t_page_space_t *space, t_page_entry_t *table,
                                 t_u32 pages);
 t_page_status_t t_vec_all_stop(void);
@@ -223,14 +232,18 @@ typedef struct t_vec_all_shared_s {
 /* Initialize the container and bind its guard before publication. */
 t_vec_all_status_t t_vec_all_shared_init(t_vec_all_shared_t *self, t_page_space_t *space);
 
-/* Start the spilling instance and bind its guard before publication. */
+/* Start the spilling instance and bind its guard before publication.
+ * @tartarus-resource acquire=t_vec_all_shared_start release=t_vec_all_shared_stop
+ *     object=self ok=T_PAGE_OK */
 t_page_status_t t_vec_all_shared_start(t_vec_all_shared_t *self, t_page_space_t *space,
                                        t_page_entry_t *table, t_u32 pages);
 
 /* Stop the spilling instance after every worker joined. */
 t_page_status_t t_vec_all_shared_stop(t_vec_all_shared_t *self);
 
-/* Lock and return the container for pointer access through the plain API. */
+/* Lock and return the container for pointer access through the plain API.
+ * @tartarus-resource acquire=t_vec_all_shared_enter release=t_vec_all_shared_leave
+ *     lock=self ok=T_PAGE_SHARED_OK */
 t_vec_all_t *t_vec_all_shared_enter(t_vec_all_shared_t *self);
 
 /* Unlock; T_PAGE_SHARED_PIN_ACROSS_UNLOCK keeps the lock while a page is pinned. */
@@ -239,7 +252,8 @@ t_page_shared_status_t t_vec_all_shared_leave(t_vec_all_shared_t *self);
 /* Shared iter_begin: one locked call (see the protocol above). */
 t_vec_all_status_t t_vec_all_shared_iter_begin(t_vec_all_shared_t *self, t_vec_all_iter_t *it);
 
-/* Shared push: one locked call (see the protocol above). */
+/* Shared push: one locked call (see the protocol above).
+ * @tartarus-resource keeps=t_vec_all_shared_push:in */
 t_vec_all_status_t t_vec_all_shared_push(t_vec_all_shared_t *self, const t_u32 *in);
 
 /* Shared pop: one locked call (see the protocol above). */
@@ -248,7 +262,8 @@ t_vec_all_status_t t_vec_all_shared_pop(t_vec_all_shared_t *self, t_u32 *out);
 /* Shared get: one locked call (see the protocol above). */
 t_vec_all_status_t t_vec_all_shared_get(t_vec_all_shared_t *self, t_u32 i, t_u32 *out);
 
-/* Shared set: one locked call (see the protocol above). */
+/* Shared set: one locked call (see the protocol above).
+ * @tartarus-resource keeps=t_vec_all_shared_set:in */
 t_vec_all_status_t t_vec_all_shared_set(t_vec_all_shared_t *self, t_u32 i, const t_u32 *in);
 
 /* Shared len: one locked call (see the protocol above). */

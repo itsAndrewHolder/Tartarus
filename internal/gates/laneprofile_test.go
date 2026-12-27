@@ -17,8 +17,8 @@ import (
 // helper: with testdata/lane_nodecl_write, each posix lane builds the
 // write thunk for its CPU instead of the write wrapper, L5 gets a new
 // variant and havocs t_os_sys_write, and uart/none lanes are unchanged.
-// The thunk-only calls (the three time calls; CP 7.15: rt_sigaction, kill
-// and pipe2), the signal handler files and the FP environment regops
+// The thunk-only calls (the three time calls; CP 7.15: rt_sigaction, gettid,
+// tgkill and pipe2), the signal handler files and the FP environment regops
 // (CP 7.16) remain selected with and without a profile.
 func TestLaneProfileSelection(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))

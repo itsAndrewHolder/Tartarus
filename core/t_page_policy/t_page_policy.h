@@ -10,6 +10,8 @@
  * called from any thread.
  */
 
+/* @tartarus-resource acquire=t_page_policy_init release=t_page_policy_destroy ok=T_PAGE_OK */
+
 /* Set the policy back to resident only. Always T_PAGE_OK. */
 t_page_status_t t_page_policy_init(void);
 

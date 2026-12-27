@@ -41,6 +41,9 @@ typedef struct t_page_shared_s {
 /* Bind guard to a live space before sharing it; ERR_ARG on a null pointer. */
 t_page_shared_status_t t_page_shared_init(t_page_shared_t *guard, t_page_space_t *space);
 
+/* @tartarus-resource acquire=t_page_shared_enter release=t_page_shared_leave
+ *     lock=guard ok=T_PAGE_SHARED_OK */
+
 /* Acquire exclusive access to the guarded space. Entry is not recursive. */
 void t_page_shared_enter(t_page_shared_t *guard);
 

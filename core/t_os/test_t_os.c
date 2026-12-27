@@ -1255,63 +1255,6 @@ static void test_thread_args(void)
     os_is(t_os_numa_node_cpus(1024U, mask, words), T_OS_ERR_RANGE);
 }
 
-/* posix: USR2 to this process every 10 ms until the parent says stop. */
-static t_u32 os_stop_flag = 0U;
-
-static void *os_raiser(void *arg)
-{
-    t_u32 k;
-    t_u32 stop = 0U;
-
-    for (k = 0U; (k < 500U) && (stop == 0U); ++k) {
-        (void)t_os_sleep(t_u64_from_u32((t_u32)10000000UL));
-        (void)t_os_raise(T_OS_SIG_USR2);
-        t_mutex_lock(&os_start_lock);
-        stop = os_stop_flag;
-        t_mutex_unlock(&os_start_lock);
-    }
-    return arg;
-}
-
-/* posix: a signal that arrives during the wait ends it with INTR, and *ready
- * and revents are 0 (CP 9.13j). The pipe is empty, so nothing else ends it. */
-static void test_poll_interrupted(t_os_t *os)
-{
-    t_os_thread_t th = { 0 };
-    const t_os_entry_t raiser = { &os_raiser };
-    t_os_pollfd_t p;
-    t_os_fd_t rd = 0U;
-    t_os_fd_t wr = 0U;
-    t_u32 ready = 9U;
-    t_os_status_t st;
-
-    if (t_mutex_init(&os_start_lock) != 0) {
-        u32_is(0U, 1U);
-        return;
-    }
-    os_is(t_os_pipe(os, &rd, &wr), T_OS_OK);
-    os_is(t_os_signal_watch(T_OS_SIG_USR2, &g_sig_flag[4]), T_OS_OK);
-    st = t_os_thread_create(1048576UL, raiser, NULL, &th);
-    os_is(st, T_OS_OK);
-    if (st == T_OS_OK) {
-        p.fd = rd;
-        p.events = (t_u32)T_OS_POLL_IN;
-        p.revents = 9U;
-        os_is(t_os_poll(os, &p, 1U, t_u64_mul_32x32(5U, 1000000000U), &ready), T_OS_INTR);
-        u32_is(ready, 0U);
-        u32_is(p.revents, 0U);
-        t_mutex_lock(&os_start_lock);
-        os_stop_flag = 1U;
-        t_mutex_unlock(&os_start_lock);
-        os_is(t_os_thread_join(&th), T_OS_OK);
-    }
-    os_is(t_os_signal_unwatch(T_OS_SIG_USR2), T_OS_OK);
-    g_sig_flag[4] = 0U;
-    os_is(t_os_close(os, rd), T_OS_OK);
-    os_is(t_os_close(os, wr), T_OS_OK);
-    t_mutex_destroy(&os_start_lock);
-}
-
 static void test_thread(void)
 {
     t_os_thread_t th = { 0 };
@@ -1530,7 +1473,6 @@ int main(void)
     if (kind == T_OS_BACKEND_POSIX) {
         test_tcp_posix(&os);
         test_udp_posix(&os);
-        test_poll_interrupted(&os);
     } else {
         test_sock_without_os(&os);
     }

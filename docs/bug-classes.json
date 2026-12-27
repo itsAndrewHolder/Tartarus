@@ -131,7 +131,8 @@
     "ub-core": "core undefined behaviour on any machine",
     "resource": "resource exhaustion",
     "harness": "Tartarus's own checks: a verdict that is wrong or missing",
-    "trust": "the border to a less trusted side: its data, its pointers and what it may see"
+    "trust": "the border to a less trusted side: its data, its pointers and what it may see",
+    "source": "what the text says against what its author meant"
   },
   "decisions": [
     {
@@ -1984,7 +1985,7 @@
       "id": "card:mem-resource-pairs",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "cp913d-R3",
       "names": [
@@ -1993,7 +1994,7 @@
       "after": [
         "card:8.21a"
       ],
-      "note": "every pair the cores hand out, through the Dir 4.13 lint; an undeclared pair fails",
+      "note": "every pair the cores hand out or a user declares, in every C tier: not given back, given back twice, used afterwards, handle lost; an undeclared pair fails",
       "card": "9.16"
     },
     {
@@ -2455,6 +2456,35 @@
         "T-L4-TAUTOLOGY"
       ],
       "note": "a test that cannot fail"
+    },
+    {
+      "id": "gate:L1-clang-tidy",
+      "kind": "gate",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/gates/catalogue.go"
+    },
+    {
+      "id": "rule:T-L1-FLOAT-EQ",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-M25-R17-7",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-RESULT-IGNORED",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "C23, where no MISRA C guideline applies"
     }
   ],
   "classes": [
@@ -4073,7 +4103,7 @@
     {
       "id": "RES-PAIR-MEM",
       "axis": "resource",
-      "definition": "an arena mark, pool handle or pool page pin is not released on some path",
+      "definition": "something that was taken (a lock, a page pin, a pool record, an arena mark, a thread) is not given back on some path, or its handle is overwritten while it is still open",
       "catchers": [
         {
           "item": "card:mem-resource-pairs",
@@ -4198,8 +4228,130 @@
       "definition": "calls made in the wrong order: use before init, use after close, close twice",
       "catchers": [
         {
+          "item": "card:mem-resource-pairs",
+          "how": "given back twice, or used after it was given back, for every declared pair"
+        },
+        {
           "item": "gate:call-order",
           "how": "each forbidden order must be refused"
+        }
+      ]
+    },
+    {
+      "id": "SRC-SLIP",
+      "axis": "source",
+      "definition": "legal code that does not do what it looks like: = for ==, a missing break or brace, a statement without effect, an operand that never runs",
+      "catchers": [
+        {
+          "item": "gate:L1-clang",
+          "how": "warnings as errors"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "warnings as errors"
+        },
+        {
+          "item": "gate:L1-clang-tidy",
+          "how": "assignment in a condition, indentation"
+        },
+        {
+          "item": "gate:L1-cppcheck-misra",
+          "how": "Rules 13.3, 13.4, 15.6 and 16.3, not in C23"
+        }
+      ]
+    },
+    {
+      "id": "SRC-DEAD",
+      "axis": "source",
+      "definition": "code that never runs, a condition that always gives the same answer, or a value that nobody reads",
+      "catchers": [
+        {
+          "item": "gate:L1-clang",
+          "how": "unreachable code, conditions that contradict each other"
+        },
+        {
+          "item": "gate:L1-clang-tidy",
+          "how": "dead stores"
+        },
+        {
+          "item": "gate:L1-cppcheck-misra",
+          "how": "the same three, not in C23"
+        }
+      ]
+    },
+    {
+      "id": "SRC-GAP",
+      "axis": "source",
+      "definition": "a path or a value for which the code has no answer: a switch without a default or a case, a function that ends without its result",
+      "catchers": [
+        {
+          "item": "gate:L1-clang",
+          "how": "missing return, missing case"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "missing return, missing case"
+        },
+        {
+          "item": "gate:L1-clang-tidy",
+          "how": "switch without a default"
+        },
+        {
+          "item": "gate:L1-cppcheck-misra",
+          "how": "Rule 16.4, not in C23"
+        }
+      ]
+    },
+    {
+      "id": "UB-QUALIFIER",
+      "axis": "ub-core",
+      "definition": "an object that is const or volatile, or a string literal, is used through a pointer that dropped the qualifier",
+      "catchers": [
+        {
+          "item": "gate:L1-clang",
+          "how": "-Wcast-qual, -Wwrite-strings"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "-Wcast-qual, -Wwrite-strings"
+        },
+        {
+          "item": "gate:L1-cppcheck-misra",
+          "how": "Rules 7.4 and 11.8, not in C23"
+        }
+      ]
+    },
+    {
+      "id": "ERR-SILENT",
+      "axis": "resource",
+      "definition": "a failure that nobody sees: the status that reports it is thrown away, or overwritten before anything reads it",
+      "catchers": [
+        {
+          "item": "rule:T-M25-R17-7",
+          "how": "a result thrown away without a cast to void, C89 to C17"
+        },
+        {
+          "item": "rule:T-L1-RESULT-IGNORED",
+          "how": "the same in C23"
+        },
+        {
+          "item": "gate:L1-clang-tidy",
+          "how": "a status that is stored and never read"
+        }
+      ]
+    },
+    {
+      "id": "FLT-EXACT",
+      "axis": "float",
+      "definition": "floats are compared as if equal values had equal bits, or as if nothing had been rounded",
+      "catchers": [
+        {
+          "item": "rule:T-L1-FLOAT-EQ",
+          "how": "== and != on floating-point values"
+        },
+        {
+          "item": "rule:repr-reliance",
+          "how": "a float compared through its bytes"
         }
       ]
     }

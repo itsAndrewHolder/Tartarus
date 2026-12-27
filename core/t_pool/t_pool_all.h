@@ -135,6 +135,11 @@ t_pool_all_status_t t_pool_all_init(t_pool_all_t *p, t_page_space_t *space);
  */
 t_pool_all_status_t t_pool_all_alloc(t_pool_all_t *p, t_u32 *h);
 
+/* A record is given back once, and its handle names nothing after that:
+ * @tartarus-resource acquire=t_pool_all_alloc release=t_pool_all_free
+ *     after=t_pool_all_is_live,t_pool_all_handle_slot,t_pool_all_handle_gen
+ *     ok=T_POOL_ALL_OK */
+
 /*
  * Free the record h names and advance its slot's generation; at
  * T_POOL_ALL_GEN_MAX the slot retires. STALE when h is null, stale or already
@@ -142,6 +147,9 @@ t_pool_all_status_t t_pool_all_alloc(t_pool_all_t *p, t_u32 *h);
  * initialised pool.
  */
 t_pool_all_status_t t_pool_all_free(t_pool_all_t *p, t_u32 h);
+
+/* @tartarus-resource acquire=t_pool_all_get_read,t_pool_all_get_write
+ *     release=t_pool_all_release key=h ok=T_POOL_ALL_OK */
 
 /*
  * Pin the page of the record h names and write a pointer to the record to
@@ -167,7 +175,10 @@ t_pool_all_status_t t_pool_all_release(t_pool_all_t *p, t_u32 h);
 /* Copy the record h names to *out. Statuses as for get_read. */
 t_pool_all_status_t t_pool_all_get_copy(t_pool_all_t *p, t_u32 h, t_u32 *out);
 
-/* Overwrite the record h names with *in. Statuses as for get_read. */
+/*
+ * Overwrite the record h names with *in. Statuses as for get_read.
+ * @tartarus-resource keeps=t_pool_all_put:in
+ */
 t_pool_all_status_t t_pool_all_put(t_pool_all_t *p, t_u32 h, const t_u32 *in);
 
 /*
@@ -217,6 +228,9 @@ t_u32 t_pool_all_gen_next(t_u32 gen);
  * A custom codec maps one element to a t_u32 and back. The store uses
  * little-endian words. Decode must accept every bit pattern. A fresh page
  * decodes from all zeros. */
+
+/* @tartarus-resource acquire=t_pool_all_start release=t_pool_all_stop
+ *     object=v ok=T_PAGE_OK */
 t_page_status_t t_pool_all_start(t_pool_all_t *v, t_page_space_t *space, t_page_entry_t *table,
                                  t_u32 pages);
 t_page_status_t t_pool_all_stop(void);
@@ -249,14 +263,18 @@ typedef struct t_pool_all_shared_s {
 /* Initialize the container and bind its guard before publication. */
 t_pool_all_status_t t_pool_all_shared_init(t_pool_all_shared_t *self, t_page_space_t *space);
 
-/* Start the spilling instance and bind its guard before publication. */
+/* Start the spilling instance and bind its guard before publication.
+ * @tartarus-resource acquire=t_pool_all_shared_start release=t_pool_all_shared_stop
+ *     object=self ok=T_PAGE_OK */
 t_page_status_t t_pool_all_shared_start(t_pool_all_shared_t *self, t_page_space_t *space,
                                         t_page_entry_t *table, t_u32 pages);
 
 /* Stop the spilling instance after every worker joined. */
 t_page_status_t t_pool_all_shared_stop(t_pool_all_shared_t *self);
 
-/* Lock and return the container for pointer access through the plain API. */
+/* Lock and return the container for pointer access through the plain API.
+ * @tartarus-resource acquire=t_pool_all_shared_enter release=t_pool_all_shared_leave
+ *     lock=self ok=T_PAGE_SHARED_OK */
 t_pool_all_t *t_pool_all_shared_enter(t_pool_all_shared_t *self);
 
 /* Unlock; T_PAGE_SHARED_PIN_ACROSS_UNLOCK keeps the lock while a page is pinned. */
@@ -265,7 +283,10 @@ t_page_shared_status_t t_pool_all_shared_leave(t_pool_all_shared_t *self);
 /* Shared iter_begin: one locked call (see the protocol above). */
 t_pool_all_status_t t_pool_all_shared_iter_begin(t_pool_all_shared_t *self, t_pool_all_iter_t *it);
 
-/* Shared alloc: one locked call (see the protocol above). */
+/* Shared alloc: one locked call (see the protocol above).
+ * @tartarus-resource acquire=t_pool_all_shared_alloc release=t_pool_all_shared_free
+ *     after=t_pool_all_shared_is_live,t_pool_all_handle_slot,t_pool_all_handle_gen
+ *     ok=T_POOL_ALL_OK */
 t_pool_all_status_t t_pool_all_shared_alloc(t_pool_all_shared_t *self, t_u32 *h);
 
 /* Shared free: one locked call (see the protocol above). */
@@ -274,7 +295,8 @@ t_pool_all_status_t t_pool_all_shared_free(t_pool_all_shared_t *self, t_u32 h);
 /* Shared get_copy: one locked call (see the protocol above). */
 t_pool_all_status_t t_pool_all_shared_get_copy(t_pool_all_shared_t *self, t_u32 h, t_u32 *out);
 
-/* Shared put: one locked call (see the protocol above). */
+/* Shared put: one locked call (see the protocol above).
+ * @tartarus-resource keeps=t_pool_all_shared_put:in */
 t_pool_all_status_t t_pool_all_shared_put(t_pool_all_shared_t *self, t_u32 h, const t_u32 *in);
 
 /* Shared is_live: one locked call (see the protocol above). */

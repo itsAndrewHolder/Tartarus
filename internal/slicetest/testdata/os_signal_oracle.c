@@ -204,7 +204,7 @@ static void compare_records(void)
                   os_word_of_plain(old.handler), (uintptr_t)0U);
 }
 
-/* (c) The slot a body stores into: kill sets the flag, two arrivals coalesce,
+/* (c) The slot a body stores into: tgkill sets the flag, two arrivals coalesce,
  * and with no slot the body touches nothing. */
 static void compare_raise_and_flag(void)
 {
@@ -221,13 +221,13 @@ static void compare_raise_and_flag(void)
                                         &t_os_sys_sigact[3], NULL,
                                         (t_u32)T_OS_SYS_SIGSET_SIZE),
                   0L);
-    os_check_long("t_os_sys_kill(getpid(), SIGUSR1)",
-                  t_os_sys_kill((t_i32)pid, t_os_sys_signo[3]), 0L);
+    os_check_long("t_os_sys_tgkill(getpid(), gettid(), SIGUSR1)",
+                  t_os_sys_tgkill((t_i32)pid, (t_i32)t_os_sys_gettid(), t_os_sys_signo[3]), 0L);
     os_check_long("the body set the flag word", (long)os_flag, 1L);
 
     /* Coalescence: the second arrival stores 1 into the same word. */
-    os_check_long("a second t_os_sys_kill(getpid(), SIGUSR1)",
-                  t_os_sys_kill((t_i32)pid, t_os_sys_signo[3]), 0L);
+    os_check_long("a second t_os_sys_tgkill(getpid(), gettid(), SIGUSR1)",
+                  t_os_sys_tgkill((t_i32)pid, (t_i32)t_os_sys_gettid(), t_os_sys_signo[3]), 0L);
     os_check_long("two arrivals coalesce into the one flag", (long)os_flag, 1L);
 
     /* The same body installed by libc, raised by libc's kill. */
@@ -255,14 +255,18 @@ static void compare_raise_and_flag(void)
                   0L);
 }
 
-/* (d) kill: the signal 0 probe agrees, and a reaped pid is ESRCH. */
+/* (d) tgkill: the signal 0 probe agrees, and a reaped pid is ESRCH. */
 static void compare_kill_errors(void)
 {
     pid_t child;
     int status = 0;
 
-    os_check_long("t_os_sys_kill(getpid(), 0)",
-                  t_os_sys_kill((t_i32)t_os_sys_getpid(), 0), 0L);
+    os_check_long("the first thread's id is the process id",
+                  t_os_sys_gettid(), (long)getpid());
+    os_check_long("t_os_sys_tgkill(getpid(), gettid(), 0)",
+                  t_os_sys_tgkill((t_i32)t_os_sys_getpid(), (t_i32)t_os_sys_gettid(), 0), 0L);
+    os_check_long("t_os_sys_tgkill(getpid(), 0, 0)",
+                  t_os_sys_tgkill((t_i32)t_os_sys_getpid(), 0, 0), -(long)EINVAL);
     os_check_long("libc kill(getpid(), 0)", (long)kill(getpid(), 0), 0L);
 
     child = fork();
@@ -275,8 +279,8 @@ static void compare_kill_errors(void)
     }
     os_check_long("waitpid reaps the child", (long)waitpid(child, &status, 0),
                   (long)child);
-    os_check_long("t_os_sys_kill(reaped pid, 0)",
-                  t_os_sys_kill((t_i32)child, 0), -(long)ESRCH);
+    os_check_long("t_os_sys_tgkill(reaped pid, reaped pid, 0)",
+                  t_os_sys_tgkill((t_i32)child, (t_i32)child, 0), -(long)ESRCH);
     errno = 0;
     os_check_long("libc kill(reaped pid, 0)", (long)kill(child, 0), -1L);
     os_check_long("errno after libc kill(reaped pid, 0)", (long)errno,

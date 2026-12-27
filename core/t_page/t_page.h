@@ -159,6 +159,8 @@ t_page_status_t t_page_space_init(t_page_space_t *sp, t_u32 n_frames, t_page_ent
 
 enum { T_PAGE_SECRET = 1 };
 
+/* @tartarus-resource acquire=t_page_secret_init release=t_page_release object=sp ok=T_PAGE_OK */
+
 /* Bind the complete contiguous frame storage of a secret space: data holds
  * words t_u32 words for all frames together (at least one per frame). Release
  * wipes every word and invalidates the space once no frame is pinned.
@@ -176,6 +178,8 @@ t_page_status_t t_page_release(t_page_space_t *sp);
 
 /* Logical page count, or zero for an invalid space. */
 t_u32 t_page_pages(const t_page_space_t *sp);
+
+/* @tartarus-resource acquire=t_page_pin release=t_page_unpin key=page ok=T_PAGE_OK */
 
 /*
  * Pin page and write its frame index to *frame. for_write T_TRUE marks the

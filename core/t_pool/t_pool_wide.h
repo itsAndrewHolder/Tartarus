@@ -133,6 +133,11 @@ t_pool_wide_status_t t_pool_wide_init(t_pool_wide_t *p, t_page_space_t *space);
  */
 t_pool_wide_status_t t_pool_wide_alloc(t_pool_wide_t *p, t_pool_wide_handle_t *h);
 
+/* A record is given back once, and its handle names nothing after that:
+ * @tartarus-resource acquire=t_pool_wide_alloc release=t_pool_wide_free
+ *     after=t_pool_wide_is_live,t_pool_wide_handle_slot,t_pool_wide_handle_gen
+ *     ok=T_POOL_WIDE_OK */
+
 /*
  * Free the record h names and advance its slot's generation; at the last
  * one the slot retires. STALE when h is null, stale or already
@@ -140,6 +145,9 @@ t_pool_wide_status_t t_pool_wide_alloc(t_pool_wide_t *p, t_pool_wide_handle_t *h
  * initialised pool.
  */
 t_pool_wide_status_t t_pool_wide_free(t_pool_wide_t *p, t_pool_wide_handle_t h);
+
+/* @tartarus-resource acquire=t_pool_wide_get_read,t_pool_wide_get_write
+ *     release=t_pool_wide_release key=h ok=T_POOL_WIDE_OK */
 
 /*
  * Pin the page of the record h names and write a pointer to the record to
@@ -168,7 +176,10 @@ t_pool_wide_status_t t_pool_wide_release(t_pool_wide_t *p, t_pool_wide_handle_t 
 /* Copy the record h names to *out. Statuses as for get_read. */
 t_pool_wide_status_t t_pool_wide_get_copy(t_pool_wide_t *p, t_pool_wide_handle_t h, t_u32 *out);
 
-/* Overwrite the record h names with *in. Statuses as for get_read. */
+/*
+ * Overwrite the record h names with *in. Statuses as for get_read.
+ * @tartarus-resource keeps=t_pool_wide_put:in
+ */
 t_pool_wide_status_t t_pool_wide_put(t_pool_wide_t *p, t_pool_wide_handle_t h, const t_u32 *in);
 
 /*
@@ -241,7 +252,9 @@ typedef struct t_pool_wide_shared_s {
 /* Initialize the container and bind its guard before publication. */
 t_pool_wide_status_t t_pool_wide_shared_init(t_pool_wide_shared_t *self, t_page_space_t *space);
 
-/* Lock and return the container for pointer access through the plain API. */
+/* Lock and return the container for pointer access through the plain API.
+ * @tartarus-resource acquire=t_pool_wide_shared_enter release=t_pool_wide_shared_leave
+ *     lock=self ok=T_PAGE_SHARED_OK */
 t_pool_wide_t *t_pool_wide_shared_enter(t_pool_wide_shared_t *self);
 
 /* Unlock; T_PAGE_SHARED_PIN_ACROSS_UNLOCK keeps the lock while a page is pinned. */
@@ -251,7 +264,10 @@ t_page_shared_status_t t_pool_wide_shared_leave(t_pool_wide_shared_t *self);
 t_pool_wide_status_t t_pool_wide_shared_iter_begin(t_pool_wide_shared_t *self,
         t_pool_wide_iter_t *it);
 
-/* Shared alloc: one locked call (see the protocol above). */
+/* Shared alloc: one locked call (see the protocol above).
+ * @tartarus-resource acquire=t_pool_wide_shared_alloc release=t_pool_wide_shared_free
+ *     after=t_pool_wide_shared_is_live,t_pool_wide_handle_slot,t_pool_wide_handle_gen
+ *     ok=T_POOL_WIDE_OK */
 t_pool_wide_status_t t_pool_wide_shared_alloc(t_pool_wide_shared_t *self, t_pool_wide_handle_t *h);
 
 /* Shared free: one locked call (see the protocol above). */
@@ -261,7 +277,8 @@ t_pool_wide_status_t t_pool_wide_shared_free(t_pool_wide_shared_t *self, t_pool_
 t_pool_wide_status_t t_pool_wide_shared_get_copy(t_pool_wide_shared_t *self, t_pool_wide_handle_t h,
         t_u32 *out);
 
-/* Shared put: one locked call (see the protocol above). */
+/* Shared put: one locked call (see the protocol above).
+ * @tartarus-resource keeps=t_pool_wide_shared_put:in */
 t_pool_wide_status_t t_pool_wide_shared_put(t_pool_wide_shared_t *self, t_pool_wide_handle_t h,
                                             const t_u32 *in);
 

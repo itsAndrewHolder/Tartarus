@@ -1,0 +1,26 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "d4_13",
+  "purpose": "Exercise the resource pair list_handle for Directive 4.13",
+  "unverified_boundary": "none",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "compliance": "portable",
+  "kind": "executable",
+  "concurrency": "pure",
+  "env": "hosted",
+  "memory": "paged",
+  "header": "d4_13.h",
+  "sources": [
+    "d4_13.c"
+  ],
+  "tests": [
+    "test_d4_13.c"
+  ],
+  "formal_harnesses": [],
+  "deps": [
+    "../t_list",
+    "../t_page"
+  ]
+}

@@ -133,6 +133,8 @@
   {"id": "CWE-763", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "A release routine is given a pointer it should not receive."},
   {"id": "CWE-764", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "The same lock is acquired more times than intended."},
   {"id": "CWE-770", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "Resources are handed out with no cap on how many or how much."},
+  {"id": "CWE-772", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "Something taken from the system or a pool is never given back."},
+  {"id": "CWE-775", "kind": "weakness", "abstraction": "Variant", "status": "Incomplete", "usage": "Allowed", "summary": "A file number or handle is never closed."},
   {"id": "CWE-786", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Discouraged", "summary": "Memory just ahead of a buffer's start is accessed."},
   {"id": "CWE-787", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed-with-Review", "summary": "A write stores bytes outside the object being written."},
   {"id": "CWE-788", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Discouraged", "summary": "Memory just past a buffer's end is accessed."},
@@ -148,6 +150,7 @@
   {"id": "CWE-862", "kind": "weakness", "abstraction": "Class", "status": "Incomplete", "usage": "Allowed-with-Review", "summary": "An action runs with no check that the caller is permitted."},
   {"id": "CWE-863", "kind": "weakness", "abstraction": "Class", "status": "Incomplete", "usage": "Allowed-with-Review", "summary": "A permission check exists but decides wrongly."},
   {"id": "CWE-908", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "Data is used before it has been set up."},
-  {"id": "CWE-918", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "A server fetches a location that outside input chose."}
+  {"id": "CWE-918", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "A server fetches a location that outside input chose."},
+  {"id": "CWE-1341", "kind": "weakness", "abstraction": "Base", "status": "Incomplete", "usage": "Allowed", "summary": "The same thing is given back more than once."}
  ]
 }

@@ -14,7 +14,8 @@ typedef enum {
 
 /* Initialize shared counter with upper bound limit. Returns COUNTER_OK, COUNTER_ERR_ARG
  * for a limit of 0, or COUNTER_ERR_INIT while the counter exists. One thread calls
- * counter_init and counter_destroy: before the workers start and after they joined. */
+ * counter_init and counter_destroy: before the workers start and after they joined.
+ * @tartarus-resource acquire=counter_init release=counter_destroy ok=COUNTER_OK */
 t_counter_status_t counter_init(t_u32 limit);
 
 /* Atomically add delta if below limit, writing new value to *out_value. Without a

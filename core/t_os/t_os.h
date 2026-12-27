@@ -248,11 +248,12 @@ t_os_status_t t_os_close(t_os_t *os, t_os_fd_t fd);
 t_os_status_t t_os_halt(t_os_t *os, t_u8 code);
 
 /*
- * The resource pair of t_os (Dir 4.13), read by the L1 lint (Horkos proves
- * it per function from v0.5.0); t_os_fini and t_os_halt close every handle:
+ * The resource pairs of t_os (Dir 4.13), read by the L1 lint (Horkos proves
+ * them per function from v0.5.0). t_os_fini and t_os_halt close every handle.
+ * t_os_init takes nothing: an os without an open handle needs no t_os_fini.
  * @tartarus-resource acquire=t_os_open,t_os_temp_open,t_os_pipe,
  *     t_os_sock_open,t_os_sock_accept release=t_os_close
- *     release_all=t_os_fini,t_os_halt count=t_os_open_count
+ *     release_all=t_os_fini,t_os_halt ok=T_OS_OK count=t_os_open_count
  */
 
 /*
@@ -320,6 +321,9 @@ typedef enum t_os_signal_e {
     T_OS_SIG_PIPE = 6
 } t_os_signal_t;
 
+/* @tartarus-resource acquire=t_os_signal_watch
+ *     release=t_os_signal_unwatch,t_os_signal_ignore key=sig object=flag ok=T_OS_OK */
+
 /* Watch sig (INT .. ALRM): from now on its arrival only stores 1 into
  * *flag, a caller-owned word that must outlive the watch. Replaces an
  * earlier watch or ignore of sig. A blocking call a watched signal
@@ -341,11 +345,10 @@ t_os_status_t t_os_signal_unwatch(t_os_signal_t sig);
  * ending the process. Errors as for t_os_signal_unwatch. */
 t_os_status_t t_os_signal_ignore(t_os_signal_t sig);
 
-/* Send sig (any of the seven) to this process, for tests. A watched or
- * ignored signal is handled before t_os_raise returns when no other thread
- * runs, so its flag is already set; with more threads another one may take
- * it a moment later. Under the default action the process ends. Errors as
- * for t_os_signal_unwatch. */
+/* Send sig (any of the seven) to the thread that calls, for tests. A watched
+ * or ignored signal is handled before t_os_raise returns, so its flag is
+ * already set, however many threads run. Under the default action the whole
+ * process ends. Errors as for t_os_signal_unwatch. */
 t_os_status_t t_os_raise(t_os_signal_t sig);
 
 /* Take *flag: *was_set is T_TRUE when it was set (not 0), and it is 0
@@ -609,6 +612,8 @@ typedef struct t_os_thread_s {
     t_thread_native_t native;
     t_bool live;
 } t_os_thread_t;
+
+/* @tartarus-resource acquire=t_os_thread_create release=t_os_thread_join object=th ok=T_OS_OK */
 
 /* Start entry with arg on a fresh stack and publish the handle on success. */
 t_os_status_t t_os_thread_create(t_u32 stack_bytes, t_os_entry_t entry, void *arg,

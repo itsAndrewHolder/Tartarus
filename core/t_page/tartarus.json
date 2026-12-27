@@ -30,5 +30,5 @@
   "cbmc_unwind": 10,
   "unverified_boundary": "Caller owns the page table and the storage of the frames, and wipes nothing itself: a secret space binds its whole frame storage. CBMC covers spaces of a few pages; a secret space of two pages is bound to at most five words, and larger secret spaces have no proof.",
   "max_retries": 10,
-  "max_amendments": 4
+  "max_amendments": 7
 }

@@ -13,7 +13,8 @@ linux x86_64 clock_gettime clock_gettime 228
 linux x86_64 nanosleep nanosleep 35
 linux x86_64 futex futex 202
 linux x86_64 rt_sigaction rt_sigaction 13
-linux x86_64 kill kill 62
+linux x86_64 gettid gettid 186
+linux x86_64 tgkill tgkill 234
 linux x86_64 pipe2 pipe2 293
 linux x86_64 socket socket 41
 linux x86_64 bind bind 49
@@ -48,7 +49,8 @@ linux i386 clock_gettime clock_gettime 265
 linux i386 nanosleep nanosleep 162
 linux i386 futex futex 240
 linux i386 rt_sigaction rt_sigaction 174
-linux i386 kill kill 37
+linux i386 gettid gettid 224
+linux i386 tgkill tgkill 270
 linux i386 pipe2 pipe2 331
 linux i386 socket socket 359
 linux i386 bind bind 361
@@ -83,7 +85,8 @@ linux sparc clock_gettime clock_gettime 257
 linux sparc nanosleep nanosleep 249
 linux sparc futex futex 142
 linux sparc rt_sigaction rt_sigaction 102
-linux sparc kill kill 37
+linux sparc gettid gettid 143
+linux sparc tgkill tgkill 211
 linux sparc pipe2 pipe2 321
 linux sparc socket socket 97
 linux sparc bind bind 353
@@ -118,7 +121,8 @@ linux sparc64 clock_gettime clock_gettime 257
 linux sparc64 nanosleep nanosleep 249
 linux sparc64 futex futex 142
 linux sparc64 rt_sigaction rt_sigaction 102
-linux sparc64 kill kill 37
+linux sparc64 gettid gettid 143
+linux sparc64 tgkill tgkill 211
 linux sparc64 pipe2 pipe2 321
 linux sparc64 socket socket 97
 linux sparc64 bind bind 353

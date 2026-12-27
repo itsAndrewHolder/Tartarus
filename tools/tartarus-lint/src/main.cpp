@@ -177,21 +177,15 @@ llvm::cl::list<std::string> OptTaintHeaders(
     "taint-header", llvm::cl::desc("Resolved t_os or t_host dependency header"),
     llvm::cl::cat(TartarusLintCat));
 
-// CP 8.21a: Dir 4.13 resource pairs, from @tartarus-resource declarations.
-llvm::cl::list<std::string> OptResourceAcquire(
-    "resource-acquire",
-    llvm::cl::desc("Dir 4.13: function that hands out a handle through an out-parameter"),
-    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+// CP 8.21a, CP 9.16: Dir 4.13 resource pairs, from @tartarus-resource declarations.
+llvm::cl::list<std::string> OptResourcePairs(
+    "resource-pair",
+    llvm::cl::desc("Dir 4.13: one pair, \"acquire=a,b;release=c;ok=X\" (repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
 
-llvm::cl::list<std::string> OptResourceRelease(
-    "resource-release",
-    llvm::cl::desc("Dir 4.13: function that takes back the handle it is given"),
-    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
-
-llvm::cl::list<std::string> OptResourceReleaseAll(
-    "resource-release-all",
-    llvm::cl::desc("Dir 4.13: function that takes back every handle at once"),
-    llvm::cl::CommaSeparated, llvm::cl::cat(TartarusLintCat));
+llvm::cl::list<std::string> OptPublicHeaders(
+    "public-header", llvm::cl::desc("A public header of the slice, relative to it (repeatable)"),
+    llvm::cl::cat(TartarusLintCat));
 
 llvm::cl::opt<bool> OptC89Headers(
     "c89-headers",
@@ -956,9 +950,15 @@ int main(int argc, const char **argv) {
     cfg.dialect = OptDialect;
     cfg.taint_sanitizers.insert(OptTaintSanitizers.begin(), OptTaintSanitizers.end());
     cfg.taint_headers.insert(OptTaintHeaders.begin(), OptTaintHeaders.end());
-    cfg.resource_acquirers.insert(OptResourceAcquire.begin(), OptResourceAcquire.end());
-    cfg.resource_releasers.insert(OptResourceRelease.begin(), OptResourceRelease.end());
-    cfg.resource_release_all.insert(OptResourceReleaseAll.begin(), OptResourceReleaseAll.end());
+    for (const std::string &text : OptResourcePairs) {
+        tartarus::ResourcePair pair;
+        if (!tartarus::parseResourcePair(text, pair)) {
+            llvm::errs() << "tartarus-lint: malformed --resource-pair: " << text << "\n";
+            return 2;
+        }
+        cfg.resource_pairs.push_back(pair);
+    }
+    cfg.public_headers.assign(OptPublicHeaders.begin(), OptPublicHeaders.end());
     cfg.assert_fixes = OptAssertFixes;
     cfg.c89_headers = OptC89Headers;
     for (const std::string &tf : OptTestFiles) {

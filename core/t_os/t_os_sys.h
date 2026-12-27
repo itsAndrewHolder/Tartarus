@@ -60,8 +60,11 @@ t_isys t_os_sys_futex(const volatile t_u32 *word, t_i32 op, t_u32 val,
  * is not NULL) and the previous one stored in *old (when old is not NULL). */
 t_isys t_os_sys_rt_sigaction(t_i32 sig, const void *act, void *old, t_u32 size);
 
-/* kill(2): 0 after the kernel signal number sig is sent to process pid. */
-t_isys t_os_sys_kill(t_i32 pid, t_i32 sig);
+/* gettid(2): the id of the calling thread. */
+t_isys t_os_sys_gettid(void);
+
+/* tgkill(2): 0 after the kernel signal number sig is sent to thread tid of process pid. */
+t_isys t_os_sys_tgkill(t_i32 pid, t_i32 tid, t_i32 sig);
 
 /* pipe2(2): 0 with the read end in fds[0] and the write end in fds[1]. */
 t_isys t_os_sys_pipe2(t_i32 *fds, t_i32 flags);
@@ -245,22 +248,23 @@ enum {
     T_OS_SYS_NR_NANOSLEEP = 9,
     T_OS_SYS_NR_FUTEX = 10,
     T_OS_SYS_NR_RT_SIGACTION = 11,
-    T_OS_SYS_NR_KILL = 12,
-    T_OS_SYS_NR_PIPE2 = 13,
-    T_OS_SYS_NR_SOCKET = 14,
-    T_OS_SYS_NR_BIND = 15,
-    T_OS_SYS_NR_LISTEN = 16,
-    T_OS_SYS_NR_ACCEPT4 = 17,
-    T_OS_SYS_NR_CONNECT = 18,
-    T_OS_SYS_NR_SENDTO = 19,
-    T_OS_SYS_NR_RECVFROM = 20,
-    T_OS_SYS_NR_SHUTDOWN = 21,
-    T_OS_SYS_NR_GETSOCKOPT = 22,
-    T_OS_SYS_NR_FCNTL = 23,
-    T_OS_SYS_NR_POLL = 24,
-    T_OS_SYS_NR_SCHED_GETAFFINITY = 25,
-    T_OS_SYS_NR_SCHED_SETAFFINITY = 26,
-    T_OS_SYS_NR_COUNT = 27
+    T_OS_SYS_NR_GETTID = 12,
+    T_OS_SYS_NR_TGKILL = 13,
+    T_OS_SYS_NR_PIPE2 = 14,
+    T_OS_SYS_NR_SOCKET = 15,
+    T_OS_SYS_NR_BIND = 16,
+    T_OS_SYS_NR_LISTEN = 17,
+    T_OS_SYS_NR_ACCEPT4 = 18,
+    T_OS_SYS_NR_CONNECT = 19,
+    T_OS_SYS_NR_SENDTO = 20,
+    T_OS_SYS_NR_RECVFROM = 21,
+    T_OS_SYS_NR_SHUTDOWN = 22,
+    T_OS_SYS_NR_GETSOCKOPT = 23,
+    T_OS_SYS_NR_FCNTL = 24,
+    T_OS_SYS_NR_POLL = 25,
+    T_OS_SYS_NR_SCHED_GETAFFINITY = 26,
+    T_OS_SYS_NR_SCHED_SETAFFINITY = 27,
+    T_OS_SYS_NR_COUNT = 28
 };
 
 /* The CPU's system-call numbers, in seam order. */

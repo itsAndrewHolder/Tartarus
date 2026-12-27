@@ -33,6 +33,16 @@ type sharedOp struct {
 // what the plain call answers for a NULL container.
 var sharedNull = map[string]string{"@N@_status_t": "@U@_ERR_ARG", "t_bool": "T_FALSE", "t_u32": "0U"}
 
+// sharedResource is the resource declaration beside a wrapped call that takes
+// a record or stores what it is given, by kind and operation.
+var sharedResource = map[string]string{
+	PoolKind + " alloc": "\n * @tartarus-resource acquire=@N@_shared_alloc release=@N@_shared_free" +
+		"\n *     after=@N@_shared_is_live,@N@_handle_slot,@N@_handle_gen\n *     ok=@U@_OK",
+	PoolKind + " put": "\n * @tartarus-resource keeps=@N@_shared_put:in",
+	VecKind + " push": "\n * @tartarus-resource keeps=@N@_shared_push:in",
+	VecKind + " set":  "\n * @tartarus-resource keeps=@N@_shared_set:in",
+}
+
 func sharedPlanFor(kind string) (sharedPlan, error) {
 	const status = "@N@_status_t"
 	switch kind {
@@ -141,7 +151,9 @@ func addShared(req ContainerRequest, files []OutputFile) error {
 	if req.Codec != "none" {
 		sig = "t_page_status_t @N@_shared_start(@N@_shared_t *self, t_page_space_t *space, " +
 			"t_page_entry_t *table, t_u32 pages)"
-		decl("Start the spilling instance and bind its guard before publication.", sig)
+		decl("Start the spilling instance and bind its guard before publication.\n"+
+			" * @tartarus-resource acquire=@N@_shared_start release=@N@_shared_stop\n"+
+			" *     object=self ok=T_PAGE_OK", sig)
 		bind(sig, "t_page_status_t", "T_PAGE_ERR_ARG", "@N@_start(&self->value, space, table, pages)", "T_PAGE_OK")
 		sig = "t_page_status_t @N@_shared_stop(@N@_shared_t *self)"
 		decl("Stop the spilling instance after every worker joined.", sig)
@@ -150,7 +162,9 @@ func addShared(req ContainerRequest, files []OutputFile) error {
 
 	// The bracket for pointer access.
 	sig = "@N@_t *@N@_shared_enter(@N@_shared_t *self)"
-	decl("Lock and return the container for pointer access through the plain API.", sig)
+	decl("Lock and return the container for pointer access through the plain API.\n"+
+		" * @tartarus-resource acquire=@N@_shared_enter release=@N@_shared_leave\n"+
+		" *     lock=self ok=T_PAGE_SHARED_OK", sig)
 	fmt.Fprintf(&c, "\n%s\n{\n    @N@_t *value = NULL;\n\n    if (self != NULL) {\n"+
 		"        t_page_shared_enter(&self->guard);\n        value = &self->value;\n    }\n    return value;\n}\n", sig)
 	sig = "t_page_shared_status_t @N@_shared_leave(@N@_shared_t *self)"
@@ -161,7 +175,7 @@ func addShared(req ContainerRequest, files []OutputFile) error {
 	// By-value calls, each entirely inside the lock.
 	for _, w := range plan.wrapped {
 		sig = w.ret + " @N@_shared_" + w.op + "(@N@_shared_t *self" + w.params + ")"
-		decl("Shared "+w.op+": one locked call (see the protocol above).", sig)
+		decl("Shared "+w.op+": one locked call (see the protocol above)."+sharedResource[req.Kind+" "+w.op], sig)
 		null, ok := sharedNull[w.ret]
 		if !ok {
 			return fmt.Errorf("%w: --shared has no NULL answer for return type %q", ErrUsage, w.ret)

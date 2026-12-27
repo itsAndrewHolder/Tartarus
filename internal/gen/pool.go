@@ -280,6 +280,11 @@ typedef struct @N@_iter_s {
  */
 @N@_status_t @N@_alloc(@N@_t *p, @H@ *h);
 
+/* A record is given back once, and its handle names nothing after that:
+ * @tartarus-resource acquire=@N@_alloc release=@N@_free
+ *     after=@N@_is_live,@N@_handle_slot,@N@_handle_gen
+ *     ok=@U@_OK */
+
 /*
 @P  * Free the record h names and advance its slot's generation; at
 @P  * @U@_GEN_MAX the slot retires. STALE when h is null, stale or already
@@ -289,6 +294,9 @@ typedef struct @N@_iter_s {
  * initialised pool.
  */
 @N@_status_t @N@_free(@N@_t *p, @H@ h);
+
+/* @tartarus-resource acquire=@N@_get_read,@N@_get_write
+ *     release=@N@_release key=h ok=@U@_OK */
 
 /*
  * Pin the page of the record h names and write a pointer to the record to
@@ -322,7 +330,10 @@ typedef struct @N@_iter_s {
 /* Copy the record h names to *out. Statuses as for get_read. */
 @N@_status_t @N@_get_copy(@N@_t *p, @H@ h, @R@ *out);
 
-/* Overwrite the record h names with *in. Statuses as for get_read. */
+/*
+ * Overwrite the record h names with *in. Statuses as for get_read.
+ * @tartarus-resource keeps=@N@_put:in
+ */
 @N@_status_t @N@_put(@N@_t *p, @H@ h, const @R@ *in);
 
 /*
@@ -768,13 +779,14 @@ t_u32 @N@_gen_next(t_u32 gen)
 @P         }
 @W         } else {
 @W             /* Give the pin back first: at the pin limit no second one fits. */
-@W             t_bool held = (t_page_unpin(p->space, pool_page(slot)) == T_PAGE_OK) ? T_TRUE : T_FALSE;
+@W             const t_u32 page = pool_page(slot);
+@W             t_bool held = (t_page_unpin(p->space, page) == T_PAGE_OK) ? T_TRUE : T_FALSE;
 @W             t_u32 f = 0U;
 @W
 @W             st = pool_open(p, h, T_FALSE, &slot, &f);
 @W             if ((st == @U@_STALE) && (held == T_TRUE)) {
 @W                 /* Not this record's pin: take it back for the get that holds it. */
-@W                 t_page_status_t ps = t_page_pin(p->space, pool_page(slot), T_FALSE, &f);
+@W                 t_page_status_t ps = t_page_pin(p->space, page, T_FALSE, &f);
 @W
 @W                 t_assert((ps == T_PAGE_OK) ? T_TRUE : T_FALSE);
 @W             }

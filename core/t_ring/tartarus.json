@@ -37,5 +37,5 @@
   "cbmc_unwind": 12,
   "unverified_boundary": "Caller owns backing[0 .. capacity * elem_size - 1] (within the target single-object limit), must keep elem/out_elem disjoint from backing (not runtime-checkable in C89), must ensure t_ring_init happens-before concurrent producer/consumer calls, and must enforce at most one producer thread (reserve/commit/push) and one consumer thread (peek/release/pop). write_idx and read_idx are t_atomic_u32 published with store_release at t_ring_commit/t_ring_release and read with load_acquire in ring_snapshot (tested for 100,000 items under L4-tsan via test_t_ring_tsan.c). CBMC proves sequential FIFO invariants, split reserve/commit state machine across step boundaries, index bounds, count == writes - reads, no read of an unwritten slot, state-seeded wrap-around transitions across arbitrary capacities 1..4 (including non-power-of-two cap=3), argument validation and reservation misuse guards across three parallel harnesses (unwind 12, elem_size 1..2) using t_atomic's formal model; weak-memory interleavings are deferred to v0.4.1 lane:litmus. Larger capacities (up to 32), wider elem_size (up to 16), and long sequences are covered by test_t_ring.c, L4-diff-exec across lanes and the 40000-step model fuzzer.",
   "max_retries": 10,
-  "max_amendments": 3
+  "max_amendments": 6
 }

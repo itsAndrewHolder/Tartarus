@@ -127,10 +127,10 @@ static volatile t_u32 tr_flag = 0U;
 /*
  * Signals through the seam (CP 7.15): the generated records name the
  * bodies and the restorer; USR1's record is installed and read back, the
- * process sends USR1 to itself and the body sets the registered flag (the
+ * thread sends USR1 to itself and the body sets the registered flag (the
  * handler ran and returned through the restorer), the body also works as
  * a plain call, and the default action is restored. Refusals: signal 0 and
- * a wrong mask size. kill with signal 0 only checks the process exists.
+ * a wrong mask size. tgkill with signal 0 only checks the thread exists.
  * Then a pipe carries three bytes.
  */
 static void tr_signals(t_isys pid, t_u32 *fails)
@@ -145,6 +145,7 @@ static void tr_signals(t_isys pid, t_u32 *fails)
     t_u32 i;
     t_bool same = T_TRUE;
     const t_i32 usr1 = t_os_sys_signo[3];
+    const t_i32 tid = (t_i32)t_os_sys_gettid();
 
     for (i = 0U; i < (t_u32)T_OS_SYS_SIG_FLAGS; ++i) {
         if ((t_os_sys_sigact[i].handler != tr_bodies[i]) ||
@@ -169,8 +170,8 @@ static void tr_signals(t_isys pid, t_u32 *fails)
         }
     }
     tr_result("old handler is the USR1 body", (same == T_TRUE) ? 1L : -1L, 1L, fails);
-    tr_result("kill(pid, USR1)", t_os_sys_kill((t_i32)pid, usr1), 0L, fails);
-    tr_result("USR1 flag after kill", (t_isys)tr_flag, 1L, fails);
+    tr_result("tgkill(pid, tid, USR1)", t_os_sys_tgkill((t_i32)pid, tid, usr1), 0L, fails);
+    tr_result("USR1 flag after tgkill", (t_isys)tr_flag, 1L, fails);
     tr_flag = 0U;
     t_os_sys_sig_usr1();
     tr_result("USR1 flag after a plain call of the body", (t_isys)tr_flag, 1L, fails);
@@ -182,7 +183,7 @@ static void tr_signals(t_isys pid, t_u32 *fails)
               TR_REFUSED, fails);
     tr_result("rt_sigaction(USR1, NULL, old, size 4)", t_os_sys_rt_sigaction(usr1, NULL, old, 4U),
               TR_REFUSED, fails);
-    tr_result("kill(pid, 0)", t_os_sys_kill((t_i32)pid, 0), 0L, fails);
+    tr_result("tgkill(pid, tid, 0)", t_os_sys_tgkill((t_i32)pid, tid, 0), 0L, fails);
     fds[0] = -1;
     fds[1] = -1;
     for (i = 0U; i < 4U; ++i) {
