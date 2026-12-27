@@ -39,7 +39,14 @@ func TestParseResourcePairs(t *testing.T) {
 	if got, err := ParseResourcePairs("/* @tartarus-resource keeps=a_push:in,a_set:in */"); err != nil || got[0].String() != "keeps=a_push:in,a_set:in" {
 		t.Fatalf("keeps alone: got %+v, %v", got, err)
 	}
+	if got, err := ParseResourcePairs("/* @tartarus-resource acquire=a release=b lock=x ok=0,OK_ONE */"); err != nil || got[0].String() != "acquire=a;release=b;ok=#0,OK_ONE;lock=x" {
+		t.Fatalf("a number: got %+v, %v", got, err)
+	}
 	for name, c := range map[string]struct{ text, err string }{
+		"ok_octal":         {"/* @tartarus-resource acquire=a release=b ok=00 */", "is not a C identifier"},
+		"ok_negative":      {"/* @tartarus-resource acquire=a release=b ok=-1 */", "is not a C identifier"},
+		"ok_mark":          {"/* @tartarus-resource acquire=a release=b ok=#0 */", "is not a C identifier"},
+		"number_elsewhere": {"/* @tartarus-resource acquire=0 release=b */", "is not a C identifier"},
 		"no_release":       {"/* @tartarus-resource acquire=a */", "needs acquire= and release="},
 		"unknown":          {"/* @tartarus-resource acquire=a release=b owner=c */", `unknown field "owner"`},
 		"twice":            {"/* @tartarus-resource acquire=a release=b acquire=c */", "acquire given twice"},

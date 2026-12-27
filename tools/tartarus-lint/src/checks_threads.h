@@ -53,9 +53,13 @@ private:
 // only on C11 and C17 dialects (never on Tier 0 C89, C99, C23, or C++).
 bool threadsRulesActive(const clang::ASTContext &Ctx, const LintConfig &Cfg);
 
-// True if QT is (or contains, through typedefs/arrays/records) a C11
-// <threads.h> thread or synchronization object type.
+// True if QT is a C11 <threads.h> thread or synchronization object type, or an
+// array of them. A record with a mutex in it is shared state like any other
+// (CP 9.17): its other members need the lock.
 bool isC11ThreadOrSyncType(clang::QualType QT);
+
+// True if QT is such a type or a record or array with one in it.
+bool holdsC11SyncObject(clang::QualType QT);
 
 // True if Name is a standard C11 <threads.h> mutex or condition-variable call
 // whose arguments are synchronization primitives rather than shared data.

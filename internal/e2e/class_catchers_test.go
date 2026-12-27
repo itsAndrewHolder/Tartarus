@@ -182,6 +182,184 @@ t_u32 FN(t_u32 a)
     return (x == y) ? 1U : 0U; /*@*/
 }
 `},
+	{"STRUCT-PAD", "sent", `typedef struct { t_u8 kind; t_u32 size; } FN_t;
+static t_u32 FN_sum(const t_u8 *bytes, t_u32 n)
+{
+    t_u32 sum = n;
+    t_u32 i;
+    for (i = 0U; i < n; ++i) {
+        sum = (sum * 33U) ^ (t_u32)bytes[i];
+    }
+    return sum;
+}
+t_u32 FN(t_u32 a)
+{
+    FN_t r;
+    r.kind = 1U;
+    r.size = a;
+    return FN_sum((const t_u8 *)&r, (t_u32)sizeof(r)); /*@*/
+}
+`},
+	{"STRUCT-PAD", "zeros", `typedef struct { t_u32 size; t_u8 kind; } FN_t;
+t_u32 FN(t_u32 a)
+{
+    FN_t r = { 0U, 0U };
+    const t_u8 *bytes = (const t_u8 *)&r;
+    t_u32 sum = a;
+    t_u32 i;
+    for (i = 0U; i < (t_u32)sizeof(r); ++i) {
+        sum += bytes[i]; /*@*/
+    }
+    return sum;
+}
+`},
+	{"STRUCT-PAD", "compared", `typedef struct { t_u8 kind; t_u32 size; } FN_t;
+t_u32 FN(t_u32 a)
+{
+    FN_t r;
+    FN_t s;
+    r.kind = 1U;
+    r.size = a;
+    s = r;
+    return (memcmp(&r, &s, sizeof(r)) == 0) ? 1U : 0U; /*@*/
+}
+`},
+	{"TRUST-OLD-BYTES", "member", `typedef struct { t_u32 kind; t_u32 size; } FN_t;
+static t_u32 FN_sum(const t_u8 *bytes, t_u32 n)
+{
+    t_u32 sum = n;
+    t_u32 i;
+    for (i = 0U; i < n; ++i) {
+        sum = (sum * 33U) ^ (t_u32)bytes[i];
+    }
+    return sum;
+}
+t_u32 FN(t_u32 a)
+{
+    FN_t r;
+    r.kind = a;
+    return FN_sum((const t_u8 *)&r, (t_u32)sizeof(r)); /*@*/
+}
+`},
+	{"TRUST-OLD-BYTES", "rest", `static t_u32 FN_sum(const t_u8 *bytes, t_u32 n)
+{
+    t_u32 sum = n;
+    t_u32 i;
+    for (i = 0U; i < n; ++i) {
+        sum = (sum * 33U) ^ (t_u32)bytes[i];
+    }
+    return sum;
+}
+t_u32 FN(t_u32 a)
+{
+    t_u8 line[8];
+    t_u32 i;
+    for (i = 0U; i < a; ++i) {
+        line[i] = 32U;
+    }
+    return FN_sum(line, (t_u32)sizeof(line)); /*@*/
+}
+`},
+	{"SRC-UNIT", "pointer", `t_u32 FN(t_u32 a)
+{
+    t_u32 all[8];
+    t_u32 *p = all;
+    t_secure_zero(p, sizeof(p)); /*@*/
+    return all[a & 7U];
+}
+`},
+	{"SRC-UNIT", "param", `static t_u32 FN_count(const t_u32 all[8])
+{
+    return (t_u32)(sizeof(all) / sizeof(all[0])); /*@*/
+}
+t_u32 FN(t_u32 a)
+{
+    static const t_u32 all[8] = { 0U, 1U, 2U, 3U, 4U, 5U, 6U, 7U };
+    return FN_count(all) + a;
+}
+`},
+	{"SRC-ARG-MIX", "swapped", `static t_u32 FN_area(t_u32 width, t_u32 height)
+{
+    return (width * 2U) + height;
+}
+t_u32 FN(t_u32 a)
+{
+    const t_u32 width = a;
+    const t_u32 height = 3U;
+    return FN_area(height, width); /*@*/
+}
+`},
+	{"LINK-MISMATCH", "pointer", `static t_u32 FN_two(t_u32 a, t_u32 b)
+{
+    return a + b;
+}
+typedef t_u32 (*FN_one_t)(t_u32 a);
+t_u32 FN(t_u32 a)
+{
+    const FN_one_t f = (FN_one_t)&FN_two; /*@*/
+    return f(a);
+}
+`},
+	{"LINK-MISMATCH", "undeclared", `t_u32 FN_other(t_u32 a) /*@*/
+{
+    return a;
+}
+t_u32 FN(t_u32 a)
+{
+    return FN_other(a);
+}
+`},
+	{"NAME-OWNED", "library", `#undef NULL /*@*/
+#define NULL 0
+t_u32 FN(t_u32 a)
+{
+    return a;
+}
+`},
+	{"NAME-OWNED", "function", `static t_u32 isalnum(t_u32 a) /*@*/
+{
+    return a;
+}
+t_u32 FN(t_u32 a)
+{
+    return isalnum(a);
+}
+`},
+	{"SRC-PREPROC", "unknown", `#if FN_SIZE > 2 /*@*/
+enum { FN_N = 1 };
+#else
+enum { FN_N = 2 };
+#endif
+t_u32 FN(t_u32 a)
+{
+    return a + (t_u32)FN_N;
+}
+`},
+	{"SRC-PREPROC", "paste", `#define FN_NAME(a, b) a##b##1 /*@*/
+t_u32 FN(t_u32 a)
+{
+    const t_u32 FN_NAME(x, y) = a;
+    return xy1;
+}
+`},
+	{"LIB-VARIES", "number", `#include <stdlib.h>
+t_u32 FN(t_u32 a)
+{
+    return (atoi("12") == 12) ? a : 0U; /*@*/
+}
+`},
+	{"LIB-VARIES", "order", `#include <stdlib.h>
+static int FN_cmp(const void *x, const void *y)
+{
+    return (*(const t_u32 *)x < *(const t_u32 *)y) ? 1 : 0;
+}
+t_u32 FN(t_u32 a)
+{
+    t_u32 all[2] = { 1U, 2U };
+    qsort(all, 2U, sizeof(all[0]), &FN_cmp); /*@*/
+    return all[a & 1U];
+}
+`},
 }
 
 // TestClassCatchers checks one slice with every example in each C tier. In
@@ -267,7 +445,7 @@ func plantClasses(t *testing.T, tier string) (string, []int) {
 		reason = "\n  \"compliance_reason\": \"Planted bug classes\","
 	}
 	stamp := "/* @tartarus-file version=" + version.Number + " schema=2 env=hosted mem=no_alloc compliance=" + profile + " */\n"
-	header := stamp + "#ifndef CLASSES_H\n#define CLASSES_H\n\n#include \"tartarus.h\"\n\n"
+	header := stamp + "#ifndef CLASSES_H\n#define CLASSES_H\n\n#include <string.h>\n#include \"tartarus.h\"\n\n"
 	source := stamp + "#include \"classes.h\"\n"
 	var lines []int
 	for _, example := range classCatchers {

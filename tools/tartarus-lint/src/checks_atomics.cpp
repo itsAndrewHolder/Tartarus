@@ -595,10 +595,9 @@ bool isOrderedTAtomicCall(const clang::FunctionDecl *Callee, const clang::Source
         return false;
     }
     // The real operations stand in the header that defines the word itself.
-    const clang::RecordDecl *word =
-        Callee->getNumParams() > 0U
-            ? Callee->getParamDecl(0)->getType()->getPointeeType()->getAsRecordDecl()
-            : nullptr;
+    const clang::QualType pointed =
+        Callee->getNumParams() > 0U ? Callee->getParamDecl(0)->getType()->getPointeeType() : clang::QualType();
+    const clang::RecordDecl *word = pointed.isNull() ? nullptr : pointed->getAsRecordDecl();
     if (!word) {
         return false;
     }

@@ -8,20 +8,20 @@ package gates
 var gateCodeDigests = map[string]string{
 	"core-lock":      "10f8ace55e2a7a0ad4ebfd1deadda7673effd55e3986e801f305108043d88587",
 	"exec-oracle":    "0c1bcdeca46ef61b8397034ed29c107ab62ec53d80cb22093581abe13c1fbc11",
-	"layer1":         "479e47c0146238677607a7ff20f561516a6d4d72684b37957f4eb9b445975444",
-	"layer1-tools":   "957d2350dfe7da432b13150b4bbeb083b753fa59324d2d91b6b68e738637614a",
+	"layer1":         "1f7269a6790ee94a1961877f128eec0c3eb0cb352b6eab5941416b04b0d08935",
+	"layer1-tools":   "db215a80fd3e3325ae2d1f2d7463395f18f9dc9886a17a0276de6080dd765772",
 	"layer2":         "e4b07cd1be3af633f4ca67ea8a5dae2507f0bc07265b9914cce8fb67474c0133",
 	"layer3":         "f1bd95229bb926a91916011b9714093aa423b62fc03d584549252eba7911b8ed",
 	"layer3-kernel":  "ce6ed79f44cba7488f8a2a5c522697d2ed1bf91254f936e1c15b1b4857ef2d65",
 	"layer3-sparc64": "142d3bd18367e16e6a1dcf1ac535d48b38222ad6dee3b75da9792e236ae22e8e",
 	"layer4":         "cb33f1144a2d68f8479c7d2c8963367dfb2641040c070469cd86d1b61bc0df34",
 	"layer5":         "101e50cdfc73d4c43242a887ebc78345339a96044e8bc98d5b819dd5a0def45a",
-	"runner":         "add298f20f237ab0ca87630794b7226f6fbe26acdfa0e20c7641adfc1db2c2d5",
+	"runner":         "080118a53d5046764e50a7a24dc918922a163eee09b04969da657ca84b2e8a46",
 }
 
 // closureSourceDigest is srcdigest.Digest of the sources the table was
 // generated from (a run from the source tree checks it).
-const closureSourceDigest = "faaaa8693afa6d75761b48ae909f5a44e0668d759278615c2b838ca3a4b50baa"
+const closureSourceDigest = "4ac5afa1f65f395c2f1802994f2b69621c38688d1d604d5666cb2b2ef215d231"
 
 // closureEmbedPatterns are the module's //go:embed patterns; the digest
 // covers the files they match.

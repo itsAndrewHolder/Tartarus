@@ -1,4 +1,6 @@
 #include "checks_misra25.h"
+#include "branch.h"
+#include "checks_padding.h"
 #include "resources.h"
 #include "slice_loc.h"
 #include "feature_macros_gen.h"
@@ -7164,7 +7166,7 @@ public:
                 sink(test, "loop bound", true);
             // A short-circuit operand's block tests only that operand, but its
             // terminator condition is the whole `||`/`&&`: guard the operand.
-            const Expr *tested = block->getLastCondition();
+            const Expr *tested = lastCondition(*block);
             if (!tested) tested = test;
             unsigned index = 0;
             for (const CFGBlock *next : block->succs()) {
@@ -11398,6 +11400,82 @@ static void checkR125(Misra25Ctx &ctx) {
     }
 }
 
+// The same variable, or the same member, element or pointed-to object of it.
+static bool samePlace(const clang::Expr *a, const clang::Expr *b) {
+    a = a->IgnoreParenCasts();
+    b = b->IgnoreParenCasts();
+    if (const auto *x = llvm::dyn_cast<clang::DeclRefExpr>(a)) {
+        const auto *y = llvm::dyn_cast<clang::DeclRefExpr>(b);
+        return y && x->getDecl()->getCanonicalDecl() == y->getDecl()->getCanonicalDecl();
+    }
+    if (const auto *x = llvm::dyn_cast<clang::IntegerLiteral>(a)) {
+        const auto *y = llvm::dyn_cast<clang::IntegerLiteral>(b);
+        return y && llvm::APInt::isSameValue(x->getValue(), y->getValue());
+    }
+    if (const auto *x = llvm::dyn_cast<clang::UnaryOperator>(a)) {
+        const auto *y = llvm::dyn_cast<clang::UnaryOperator>(b);
+        return y && x->getOpcode() == clang::UO_Deref && y->getOpcode() == clang::UO_Deref &&
+               samePlace(x->getSubExpr(), y->getSubExpr());
+    }
+    if (const auto *x = llvm::dyn_cast<clang::ArraySubscriptExpr>(a)) {
+        const auto *y = llvm::dyn_cast<clang::ArraySubscriptExpr>(b);
+        return y && samePlace(x->getBase(), y->getBase()) && samePlace(x->getIdx(), y->getIdx());
+    }
+    const auto *x = llvm::dyn_cast<clang::MemberExpr>(a);
+    const auto *y = llvm::dyn_cast<clang::MemberExpr>(b);
+    return x && y && x->getMemberDecl() == y->getMemberDecl() && samePlace(x->getBase(), y->getBase());
+}
+
+// T-L1-SIZEOF-POINTER (CP 9.17): f(p, sizeof(p)) says 4 or 8 bytes where all
+// that p points to is meant. The compilers know this of memset() and its like
+// only. Where Rule 12.5 makes no claim (C23, C++) its shape is found here too.
+static void checkSizeofPointer(Misra25Ctx &ctx) {
+    const char *const id = "T-L1-SIZEOF-POINTER";
+    std::set<const clang::UnaryExprOrTypeTraitExpr *> said;
+    const auto say = [&](const clang::UnaryExprOrTypeTraitExpr *size, const std::string &what) {
+        if (!ctx.locInSlice(size->getBeginLoc()) || !said.insert(size).second) return;
+        ctx.addM25Diag(id, size->getBeginLoc(), what,
+                       "Use the size of what it points to (sizeof(*p)), or the count that belongs to it (a t_u32 or a t_bytes_t).");
+    };
+    const bool misra = ctx.dialect == "c89" || ctx.dialect == "c99" || ctx.dialect == "c11" || ctx.dialect == "c17";
+    std::function<void(const clang::Stmt *)> walk = [&](const clang::Stmt *stmt) {
+        if (!stmt) return;
+        for (const clang::Stmt *child : stmt->children()) walk(child);
+        const auto *call = llvm::dyn_cast<clang::CallExpr>(stmt);
+        if (!call || call->isTypeDependent()) return;
+        const clang::FunctionDecl *callee = call->getDirectCallee();
+        // -Wsizeof-pointer-memaccess speaks of these calls, but not of a void *.
+        const bool compilers = callee && callee->getMemoryFunctionKind() != 0;
+        for (const clang::Expr *arg : call->arguments()) {
+            const auto *size = llvm::dyn_cast<clang::UnaryExprOrTypeTraitExpr>(arg->IgnoreParenCasts());
+            if (!size || size->getKind() != clang::UETT_SizeOf || size->isArgumentType()) continue;
+            const clang::Expr *of = size->getArgumentExpr()->IgnoreParenCasts();
+            if (!of->getType()->isPointerType() || (compilers && !of->getType()->isVoidPointerType())) continue;
+            const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(of);
+            const auto *param = ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
+            if (param && param->getOriginalType()->isArrayType()) continue; // Rule 12.5, or below
+            const bool given = std::any_of(call->arg_begin(), call->arg_end(), [&](const clang::Expr *other) {
+                return other != arg && other->getType()->isPointerType() && samePlace(other, of);
+            });
+            if (!given) continue;
+            say(size, "The call is given a pointer and sizeof the same pointer: that is " +
+                          std::to_string(ctx.ast.getTypeSizeInChars(of->getType()).getQuantity()) +
+                          " bytes on this lane, whatever it points to.");
+        }
+    };
+    for (const clang::FunctionDecl *fd : ctx.functions) {
+        if (fd->doesThisDeclarationHaveABody() && !fd->isDependentContext()) walk(fd->getBody());
+    }
+    if (misra) return;
+    for (const clang::UnaryExprOrTypeTraitExpr *e : ctx.sizeofExprs) {
+        const auto *ref = llvm::dyn_cast<clang::DeclRefExpr>(e->getArgumentExpr()->IgnoreParenCasts());
+        const auto *param = ref ? llvm::dyn_cast<clang::ParmVarDecl>(ref->getDecl()) : nullptr;
+        if (!param || !param->getOriginalType()->isArrayType()) continue;
+        say(e, "sizeof measures a pointer here: parameter '" + param->getNameAsString() + "' is declared as an array, "
+               "and an array parameter is a pointer.");
+    }
+}
+
 static const Misra25Rule kMisra25Rules[] = {
     {
         "T-M25-D4-5",
@@ -11792,6 +11870,30 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_TARTARUS,
         {"c89", "c99", "c11", "c17", "c23", nullptr},
         &checkResourceNames,
+    },
+    {
+        "T-L1-PADDING-LEAK",
+        "",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23", nullptr},
+        &checkPaddingLeak,
+    },
+    {
+        "T-L1-OLD-BYTES",
+        "",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23", nullptr},
+        &checkOldBytes,
+    },
+    {
+        "T-L1-SIZEOF-POINTER",
+        "",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23", nullptr},
+        &checkSizeofPointer,
     },
 #ifdef TARTARUS_LINT_SELFTEST
     {

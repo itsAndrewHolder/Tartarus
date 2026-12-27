@@ -1590,6 +1590,17 @@ void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *F
                 (threadsRulesActive(Ctx_, Cfg_) && isC11SyncApiCallName(cn))) {
                 return;
             }
+            // A new thread is given the address of a record with its lock inside.
+            if (cn == "thrd_create" && threadsRulesActive(Ctx_, Cfg_)) {
+                for (const clang::Expr *arg : CE->arguments()) {
+                    const auto *ref = llvm::dyn_cast<clang::UnaryOperator>(arg->IgnoreParenCasts());
+                    const bool whole = ref && ref->getOpcode() == clang::UO_AddrOf &&
+                                       llvm::isa<clang::DeclRefExpr>(ref->getSubExpr()->IgnoreParens()) &&
+                                       holdsC11SyncObject(ref->getSubExpr()->getType());
+                    if (!whole) checkExprForUnlockedShared(FD, arg, HeldLocks);
+                }
+                return;
+            }
             // An ordered operation on an atomic word is its own protection; its
             // other arguments, and the index of the word, are read as usual.
             if (isOrderedTAtomicCall(Callee, Ctx_.getSourceManager(), Cfg_)) {
@@ -1611,6 +1622,12 @@ void TartarusASTVisitor::checkExprForUnlockedShared(const clang::FunctionDecl *F
                 }
             }
             checkOrderedOperation(FD, args, target, AE->isCmpXChg());
+            return;
+        }
+    }
+    // A lock or a thread that is a member of a shared record is none of its data.
+    if (const auto *ME = llvm::dyn_cast<clang::MemberExpr>(S)) {
+        if (threadsRulesActive(Ctx_, Cfg_) && isC11ThreadOrSyncType(ME->getType())) {
             return;
         }
     }

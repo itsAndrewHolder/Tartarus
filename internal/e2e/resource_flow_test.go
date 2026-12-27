@@ -1,8 +1,10 @@
 package e2e
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -447,6 +449,10 @@ func TestResourceFlow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	systemPairs, err := contract.ParseResourcePairs(resourceFlowSystemHeader)
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, tier := range []struct {
 		compliance, std string
 		c99, gnu        bool
@@ -463,6 +469,9 @@ func TestResourceFlow(t *testing.T) {
 		if tier.gnu {
 			sources["gnu"] = resourceFlowGNU
 		}
+		if tier.c99 && tier.std != "c99" {
+			sources["threads"] = resourceFlowThreads
+		}
 		for name, source := range sources {
 			t.Run(tier.compliance+"/"+name, func(t *testing.T) {
 				release := acquireProcessSlot(t)
@@ -470,6 +479,19 @@ func TestResourceFlow(t *testing.T) {
 				flowFindings(t, image, tier.compliance, tier.std, header, source, pairs)
 			})
 		}
+		// The calls of the system need no declaration at all.
+		for name, source := range map[string]string{"system": resourceFlowSystem, "own_names": resourceFlowOwnNames} {
+			t.Run(tier.compliance+"/"+name, func(t *testing.T) {
+				release := acquireProcessSlot(t)
+				defer release()
+				flowFindings(t, image, tier.compliance, tier.std, "", source, nil)
+			})
+		}
+		t.Run(tier.compliance+"/system_own", func(t *testing.T) {
+			release := acquireProcessSlot(t)
+			defer release()
+			flowFindings(t, image, tier.compliance, tier.std, resourceFlowSystemHeader, resourceFlowSystemOwn, systemPairs)
+		})
 	}
 }
 
@@ -478,6 +500,7 @@ func flowFindings(t *testing.T, image, compliance, std, header, source string, p
 	t.Helper()
 	kinds := map[string]string{
 		"leak": "can reach the end of", "twice": "a second time", "after": "is used after", "lost": "is overwritten in",
+		"held": "locked on exit",
 	}
 	rule := "T-M25-D4-13"
 	if std == "c23" {
@@ -499,17 +522,28 @@ func flowFindings(t *testing.T, image, compliance, std, header, source string, p
 	if err != nil {
 		t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
 	}
+	if strings.Contains(string(stderr), "Error while processing") {
+		t.Fatalf("the examples do not compile: %s", stderr)
+	}
 	want := map[int]string{}
 	for i, line := range strings.Split(source, "\n") {
 		if _, mark, ok := strings.Cut(line, "/*@"); ok {
 			want[i+1], _, _ = strings.Cut(mark, "*/")
 		}
 	}
+	if strings.Contains(source, "/*@held*/") {
+		// Each lock is reported once: by the rule for C11's threads or by the pairs.
+		threads := std == "c11" || std == "c17"
+		maps.DeleteFunc(want, func(_ int, kind string) bool { return (kind == "held") != threads })
+	}
 	for _, d := range ds {
-		if d.RuleID != "T-M25-D4-13" && d.RuleID != "T-L1-RESOURCE-FLOW" {
+		if d.RuleID != "T-M25-D4-13" && d.RuleID != "T-L1-RESOURCE-FLOW" && d.RuleID != "T-L1-MISRA-22-16" {
 			continue
 		}
-		kind := want[d.Line]
+		kind, rule := want[d.Line], rule
+		if kind == "held" {
+			rule = "T-L1-MISRA-22-16"
+		}
 		if d.RuleID != rule || kind == "" || !strings.Contains(d.Message, kinds[kind]) || (std == "c23" && strings.Contains(d.Message, "Dir ")) {
 			t.Errorf("line %d, marked %q: %s %s", d.Line, kind, d.RuleID, d.Message)
 		}
@@ -517,6 +551,55 @@ func flowFindings(t *testing.T, image, compliance, std, header, source string, p
 	}
 	for line, kind := range want {
 		t.Errorf("line %d: no finding of %q", line, kind)
+	}
+}
+
+// TestC11LocksConcurrent lints a concurrent slice that uses the locks of C11:
+// right code passes in C11 and C17, and each fault has a finding of
+// T-L1-CONCURRENT-LOCK and none of the pairs (CP 9.17). In C23 and GNU C that
+// check does not know mtx_t yet and refuses every such slice
+// (docs/v0.4.1/details.md); it has to go on doing so until it does.
+func TestC11LocksConcurrent(t *testing.T) {
+	t.Parallel()
+	_, image, _ := requireE2E(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "probe.c"), []byte(c11LocksConcurrent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for tier, std := range map[string]string{contract.ComplianceC11Strict: "c11", contract.ComplianceC17Strict: "c17",
+		contract.ComplianceC23Strict: "c23", contract.ComplianceGNU11Linux: "gnu11"} {
+		out, stderr, runErr := runTool(t, 5*time.Minute, image, dir, "tartarus-lint", "--mode=concurrent", "--env=hosted",
+			"--memory=no_alloc", "--slice-dir=/workspace/src", "--slice-name=probe", "--slice-mode=greenfield",
+			"--compliance="+tier, "/workspace/src/probe.c", "--", "-std="+std)
+		ds, err := diag.ParseTartarusLintJSON("L1-tartarus-lint", out)
+		if err != nil {
+			t.Fatalf("lint %v parse %v: %s", runErr, err, stderr)
+		}
+		if strings.Contains(string(stderr), "Error while processing") {
+			t.Fatalf("%s: the example does not compile: %s", tier, stderr)
+		}
+		got := map[int][]string{}
+		for _, d := range ds {
+			switch d.RuleID {
+			case "T-L1-CONCURRENT-LOCK":
+				got[d.Line] = append(got[d.Line], d.Message)
+			case "T-L1-RESOURCE-FLOW", "T-M25-D4-13":
+				t.Errorf("%s: line %d is reported by the pairs as well: %s", tier, d.Line, d.Message)
+			}
+		}
+		if std != "c11" && std != "c17" {
+			if len(got) == 0 {
+				t.Errorf("%s: the slice passes, and nothing follows its locks", tier)
+			}
+			continue
+		}
+		for i, line := range strings.Split(c11LocksConcurrent, "\n") {
+			_, mark, marked := strings.Cut(strings.TrimSuffix(line, "*/"), "/*@")
+			found := got[i+1]
+			if marked && !slices.ContainsFunc(found, func(m string) bool { return strings.Contains(m, mark) }) || !marked && len(found) != 0 {
+				t.Errorf("%s: line %d, marked %q: %q", tier, i+1, mark, found)
+			}
+		}
 	}
 }
 
@@ -559,6 +642,9 @@ void n_unpack(box_t *b);
 void o_store_release(box_t *b, int v);
 /* @tartarus-resource keeps=p_store:f */
 void p_store(box_t *b, one_t g); /*@p_store() has no parameter f*/
+/* @tartarus-resource acquire=q_enter release=q_leave lock=b ok=0 */
+int q_enter(box_t *b);
+res_t q_leave(box_t *b); /*@it returns an enumeration, so ok= takes a name and not 0*/
 #endif
 `
 	want := map[int]string{}

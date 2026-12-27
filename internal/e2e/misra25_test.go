@@ -729,11 +729,16 @@ func TestC23ParseSmoke(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	padding, err := os.ReadFile(filepath.Join(root, "testdata", "dialect_c23", "padding_c23.c"))
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	workDir := t.TempDir()
 	files := map[string]string{
 		"emb.bin":       "abc",
 		"atomics_c23.c": string(atomics),
+		"padding_c23.c": string(padding),
 		"tartarus.json": `{
   "schema_version": 2,
   "tartarus_version": "` + version.Number + `",
@@ -748,7 +753,7 @@ func TestC23ParseSmoke(t *testing.T) {
   "env": "freestanding",
   "memory": "no_alloc",
   "header": "c23smoke.h",
-  "sources": ["c23smoke.c", "atomics_c23.c"],
+  "sources": ["c23smoke.c", "atomics_c23.c", "padding_c23.c"],
   "tests": ["test_c23smoke.c"],
   "formal_harnesses": []
 }

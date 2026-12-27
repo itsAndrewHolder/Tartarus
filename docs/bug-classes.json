@@ -1068,7 +1068,7 @@
       "id": "card:9.17",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
       "note": "T-L1-PADDING-LEAK"
@@ -2133,6 +2133,33 @@
       "note": "every entry of the outside lists has a class here, or a reason why Tier 0 cannot have it"
     },
     {
+      "id": "rule:c23-parity",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-class-sources",
+      "note": "the rules that end at C17 (MISRA C, threads and atomics, Cppcheck) get twins under our own ids for C23 and C++, and the class test covers the C++ tiers"
+    },
+    {
+      "id": "rule:member-bounds",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-class-sources",
+      "note": "a pointer to one member of a record is given a count that reaches past that member, across functions and files"
+    },
+    {
+      "id": "rule:filled-count",
+      "kind": "rule",
+      "release": "v0.4.1",
+      "status": "planned",
+      "home": "docs/v0.4.1/draft.md",
+      "decision": "v041-class-sources",
+      "note": "a buffer is sent with a count that nothing ties to what was written: another function filled it, or the count came as a parameter"
+    },
+    {
       "id": "tool:audit-tiers",
       "kind": "tool",
       "release": "v0.6.x",
@@ -2485,6 +2512,72 @@
       "status": "exists",
       "home": "internal/diag/rules.go",
       "note": "C23, where no MISRA C guideline applies"
+    },
+    {
+      "id": "rule:T-L1-PADDING-LEAK",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "the bytes of an object that belong to no member are sent, stored, hashed or compared; every C and C++ tier"
+    },
+    {
+      "id": "rule:T-L1-OLD-BYTES",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "bytes that nothing has written leave: an unset member, the rest of an array, more of a buffer than was filled; every C and C++ tier"
+    },
+    {
+      "id": "rule:T-L1-SIZEOF-POINTER",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "f(p, sizeof(p)) in every tier; Rule 12.5's shape in C23 and C++"
+    },
+    {
+      "id": "rule:T-M25-R12-5",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-M25-R11-1",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-M25-R5-10",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-M25-R20-15",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-NO-FN-MACRO",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
+    },
+    {
+      "id": "rule:T-L1-BANNED-LIBC",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go"
     }
   ],
   "classes": [
@@ -2948,7 +3041,7 @@
     {
       "id": "STRUCT-PAD",
       "axis": "align",
-      "definition": "struct padding bytes compared, hashed or leaked",
+      "definition": "the bytes of a structure that belong to no member (gaps, the end behind the last member, the unused end of a union) are compared, hashed, stored or sent",
       "catchers": [
         {
           "item": "rule:T-L1-NO-MEMCMP-STRUCT",
@@ -2957,6 +3050,10 @@
         {
           "item": "card:9.17",
           "how": "T-L1-PADDING-LEAK"
+        },
+        {
+          "item": "rule:T-L1-PADDING-LEAK",
+          "how": "each object is followed to a call, a view, a loop over its bytes or a buffer of the caller"
         }
       ]
     },
@@ -3945,6 +4042,17 @@
       ]
     },
     {
+      "id": "UB-SUBOBJECT",
+      "axis": "ub-core",
+      "definition": "a pointer to one member or one row of an object is used to reach the part beside it: inside the same memory, so no tool sees a wrong address",
+      "catchers": [
+        {
+          "item": "rule:member-bounds",
+          "how": "the size of the member against the count that goes with its address"
+        }
+      ]
+    },
+    {
       "id": "UB-DIV0",
       "axis": "ub-core",
       "definition": "division by zero, or INT_MIN / -1",
@@ -4352,6 +4460,135 @@
         {
           "item": "rule:repr-reliance",
           "how": "a float compared through its bytes"
+        }
+      ]
+    },
+    {
+      "id": "TRUST-OLD-BYTES",
+      "axis": "trust",
+      "definition": "bytes that this program never wrote leave it: a member that nobody set, the rest of an array, a buffer that is sent longer than it was filled",
+      "catchers": [
+        {
+          "item": "rule:T-L1-OLD-BYTES",
+          "how": "what a function wrote is compared with what it sends"
+        },
+        {
+          "item": "rule:filled-count",
+          "how": "the count that a filling function returned, followed to the sink"
+        }
+      ]
+    },
+    {
+      "id": "SRC-UNIT",
+      "axis": "source",
+      "definition": "a size or offset counted in the wrong unit: the pointer for its target, bytes for elements",
+      "catchers": [
+        {
+          "item": "rule:T-L1-SIZEOF-POINTER",
+          "how": "a call that is given a pointer and the size of that pointer"
+        },
+        {
+          "item": "rule:T-M25-R12-5",
+          "how": "sizeof of an array parameter, C89 to C17"
+        },
+        {
+          "item": "gate:L1-clang",
+          "how": "warnings as errors"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "warnings as errors"
+        },
+        {
+          "item": "gate:L1-clang-tidy",
+          "how": "a sizeof that divides a pointer"
+        }
+      ]
+    },
+    {
+      "id": "SRC-ARG-MIX",
+      "axis": "source",
+      "definition": "two arguments of one type stand in each other's place, or the wrong object is passed",
+      "catchers": [
+        {
+          "item": "gate:L1-clang-tidy",
+          "how": "the names of the arguments are the names of the parameters, crossed"
+        },
+        {
+          "item": "card:10.13",
+          "how": "mutated call arguments"
+        }
+      ]
+    },
+    {
+      "id": "LINK-MISMATCH",
+      "axis": "toolchain",
+      "definition": "two places disagree about the type of one function or object: a pointer to it has another type, or a file declares it on its own",
+      "catchers": [
+        {
+          "item": "gate:L1-clang",
+          "how": "warnings as errors"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "warnings as errors"
+        },
+        {
+          "item": "rule:T-M25-R11-1",
+          "how": "a function pointer of another type, C89 to C17"
+        }
+      ]
+    },
+    {
+      "id": "NAME-OWNED",
+      "axis": "toolchain",
+      "definition": "a program defines, removes or declares a name that belongs to the compiler or to the C library",
+      "catchers": [
+        {
+          "item": "rule:T-M25-R5-10",
+          "how": "a declaration, C89 to C17"
+        },
+        {
+          "item": "rule:T-M25-R20-15",
+          "how": "#define and #undef, C89 to C17"
+        },
+        {
+          "item": "rule:T-L1-NO-FN-MACRO",
+          "how": "#undef, every tier"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "warnings as errors"
+        }
+      ]
+    },
+    {
+      "id": "SRC-PREPROC",
+      "axis": "source",
+      "definition": "the text after preprocessing is not what the source shows: an unknown name counts as 0, pasted tokens make a name that nobody wrote",
+      "catchers": [
+        {
+          "item": "gate:L1-clang",
+          "how": "-Wundef"
+        },
+        {
+          "item": "gate:L1-gcc",
+          "how": "-Wundef"
+        },
+        {
+          "item": "rule:T-L1-NO-FN-MACRO",
+          "how": "no macro with parameters, no ##"
+        }
+      ]
+    },
+    {
+      "id": "LIB-VARIES",
+      "axis": "toolchain",
+      "definition": "a library function is relied on where C libraries differ in its result or its failure",
+      "catchers": [
+        {
+          "item": "rule:T-L1-BANNED-LIBC",
+          "how": "atoi, strtok, qsort, rand and their like"
         }
       ]
     }

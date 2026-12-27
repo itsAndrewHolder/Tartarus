@@ -585,6 +585,13 @@ bool threadsRulesActive(const clang::ASTContext &Ctx, const LintConfig &Cfg) {
 }
 
 bool isC11ThreadOrSyncType(clang::QualType QT) {
+    while (!QT.isNull() && directThreadObjKind(QT) == ThreadObjKind::None && QT->isArrayType()) {
+        QT = QT->castAsArrayTypeUnsafe()->getElementType();
+    }
+    return !QT.isNull() && directThreadObjKind(QT) != ThreadObjKind::None;
+}
+
+bool holdsC11SyncObject(clang::QualType QT) {
     std::set<const clang::RecordDecl *> seen;
     return containsThreadObjKindImpl(QT, true, seen) != ThreadObjKind::None;
 }

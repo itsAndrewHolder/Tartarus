@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 130 classes, 200 items, 80 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -84,7 +84,7 @@ Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | :- | :- | :- | :- | :- | :- |
 | `ALIGN-TRAP` | misaligned access assumed to work | `lane:leon3-bare` (v0.4.0): traps on misaligned access; `lane:sparc-user` (v0.4.0): traps; `card:12.19` (v0.4.0): Cortex-M0 strict alignment |  |  |  |
 | `ALIGN-SILENT` | misaligned access that silently returns wrong data (ARMv5 rotate) | `lane:armv5` (v0.4.1): executes the rotate; `lane:leon3-bare` (v0.4.0): the same access traps here; `gate:L4-asan-ubsan` (v0.4.0): UBSan alignment check on every executed path |  |  |  |
-| `STRUCT-PAD` | struct padding bytes compared, hashed or leaked | `rule:T-L1-NO-MEMCMP-STRUCT` (v0.4.0): no memcmp on structs; `card:9.17` (v0.4.0): T-L1-PADDING-LEAK |  |  |  |
+| `STRUCT-PAD` | the bytes of a structure that belong to no member (gaps, the end behind the last member, the unused end of a union) are compared, hashed, stored or sent | `rule:T-L1-NO-MEMCMP-STRUCT` (v0.4.0): no memcmp on structs; `card:9.17` (v0.4.0): T-L1-PADDING-LEAK; `rule:T-L1-PADDING-LEAK` (v0.4.0): each object is followed to a call, a view, a loop over its bytes or a buffer of the caller |  |  |  |
 
 ## ordering
 
@@ -166,6 +166,9 @@ Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `TC-UBOPT` | the optimiser exploits undefined behaviour | `gate:L4-gcc-O2` (v0.4.0): optimised build; `gate:L4-clang-O2` (v0.4.0): optimised build; `gate:L4-asan-ubsan` (v0.4.0): UB on executed paths; `gate:L5-cbmc` (v0.4.0): all inputs |  |  |  |
 | `TC-OPTEQUIV` | behaviour changes between optimisation levels | `gate:L4-diff-exec` (v0.4.0): gcc -O2, clang -O2 and the other lanes give equal outputs; the -O0 runs are compared from CP 12.22 on (not today) |  |  |  |
 | `TC-HOSTENV` | a verdict depends on the host (locale, time zone, paths, directory order, CPU count) | `check:reproducible-build` (v0.4.0): reproducible builds; `gate:repro-contortion` (v0.4.1): verdicts bit-identical across host settings |  |  |  |
+| `LINK-MISMATCH` | two places disagree about the type of one function or object: a pointer to it has another type, or a file declares it on its own | `gate:L1-clang` (v0.4.0): warnings as errors; `gate:L1-gcc` (v0.4.0): warnings as errors; `rule:T-M25-R11-1` (v0.4.0): a function pointer of another type, C89 to C17 |  |  |  |
+| `NAME-OWNED` | a program defines, removes or declares a name that belongs to the compiler or to the C library | `rule:T-M25-R5-10` (v0.4.0): a declaration, C89 to C17; `rule:T-M25-R20-15` (v0.4.0): #define and #undef, C89 to C17; `rule:T-L1-NO-FN-MACRO` (v0.4.0): #undef, every tier; `gate:L1-gcc` (v0.4.0): warnings as errors |  |  |  |
+| `LIB-VARIES` | a library function is relied on where C libraries differ in its result or its failure | `rule:T-L1-BANNED-LIBC` (v0.4.0): atoi, strtok, qsort, rand and their like |  |  |  |
 
 ## charset
 
@@ -206,6 +209,7 @@ Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `UB-UNSEQ` | a scalar modified twice, or modified and read for another purpose, between sequence points | `card:8.32` (v0.4.0): Rule 13.2 static detector; `gate:L4-eval-order-diff` (v0.4.1): the interpreter tracks accesses between sequence points |  |  |  |
 | `UB-ALIAS` | access through an incompatible type (effective type) | `gate:L4-tysan` (v0.4.0): TypeSanitizer |  |  |  |
 | `UB-OOB` | out-of-bounds access | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `gate:L5-cbmc` (v0.4.0): --bounds-check, --pointer-check; `lane:cheriot` (v0.4.1): bounds trap |  |  | `pilot:msvcrt` (v0.5.0) |
+| `UB-SUBOBJECT` | a pointer to one member or one row of an object is used to reach the part beside it: inside the same memory, so no tool sees a wrong address | `rule:member-bounds` (v0.4.1): the size of the member against the count that goes with its address |  |  |  |
 | `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
 | `UB-NULL` | a null pointer is dereferenced, or a null result is used unchecked | `gate:L4-asan-ubsan` (v0.4.0): UBSan and the fault report; `gate:L5-cbmc` (v0.4.0): --pointer-check |  |  |  |
 | `UB-OVERLAP` | an object is copied or assigned onto an overlapping object | `card:8.34` (v0.4.0): static overlap rule plus CBMC evidence |  |  |  |
@@ -244,6 +248,7 @@ Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `TRUST-REFETCH` | a value that the other side can change is checked and then read again | `gate:shared-refetch` (v0.4.1): each read of shared memory gives a new value in the proof; `lane:L3-armv8m` (v0.4.1): the other side changes the value between two reads |  |  |  |
 | `TRUST-PTR` | a pointer from the less trusted side used without a check that it points into that side's memory | `lane:L3-armv8m` (v0.4.1): the other side passes a pointer into trusted memory |  |  |  |
 | `TRUST-REGS` | secrets left in registers when control returns to the less trusted side | `lane:L3-armv8m` (v0.4.1): the other side reads every register after the return |  |  |  |
+| `TRUST-OLD-BYTES` | bytes that this program never wrote leave it: a member that nobody set, the rest of an array, a buffer that is sent longer than it was filled | `rule:T-L1-OLD-BYTES` (v0.4.0): what a function wrote is compared with what it sends; `rule:filled-count` (v0.4.1): the count that a filling function returned, followed to the sink |  |  |  |
 
 ## source
 
@@ -252,6 +257,9 @@ Counts: 122 classes, 188 items, 80 decisions, 4 risks; 3 classes are ruled excep
 | `SRC-SLIP` | legal code that does not do what it looks like: = for ==, a missing break or brace, a statement without effect, an operand that never runs | `gate:L1-clang` (v0.4.0): warnings as errors; `gate:L1-gcc` (v0.4.0): warnings as errors; `gate:L1-clang-tidy` (v0.4.0): assignment in a condition, indentation; `gate:L1-cppcheck-misra` (v0.4.0): Rules 13.3, 13.4, 15.6 and 16.3, not in C23 |  |  |  |
 | `SRC-DEAD` | code that never runs, a condition that always gives the same answer, or a value that nobody reads | `gate:L1-clang` (v0.4.0): unreachable code, conditions that contradict each other; `gate:L1-clang-tidy` (v0.4.0): dead stores; `gate:L1-cppcheck-misra` (v0.4.0): the same three, not in C23 |  |  |  |
 | `SRC-GAP` | a path or a value for which the code has no answer: a switch without a default or a case, a function that ends without its result | `gate:L1-clang` (v0.4.0): missing return, missing case; `gate:L1-gcc` (v0.4.0): missing return, missing case; `gate:L1-clang-tidy` (v0.4.0): switch without a default; `gate:L1-cppcheck-misra` (v0.4.0): Rule 16.4, not in C23 |  |  |  |
+| `SRC-UNIT` | a size or offset counted in the wrong unit: the pointer for its target, bytes for elements | `rule:T-L1-SIZEOF-POINTER` (v0.4.0): a call that is given a pointer and the size of that pointer; `rule:T-M25-R12-5` (v0.4.0): sizeof of an array parameter, C89 to C17; `gate:L1-clang` (v0.4.0): warnings as errors; `gate:L1-gcc` (v0.4.0): warnings as errors; `gate:L1-clang-tidy` (v0.4.0): a sizeof that divides a pointer |  |  |  |
+| `SRC-ARG-MIX` | two arguments of one type stand in each other's place, or the wrong object is passed | `gate:L1-clang-tidy` (v0.4.0): the names of the arguments are the names of the parameters, crossed; `card:10.13` (v0.4.0): mutated call arguments |  |  |  |
+| `SRC-PREPROC` | the text after preprocessing is not what the source shows: an unknown name counts as 0, pasted tokens make a name that nobody wrote | `gate:L1-clang` (v0.4.0): -Wundef; `gate:L1-gcc` (v0.4.0): -Wundef; `rule:T-L1-NO-FN-MACRO` (v0.4.0): no macro with parameters, no ## |  |  |  |
 
 ## Risks and their owners
 

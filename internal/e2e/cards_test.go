@@ -76,6 +76,7 @@ var passingFixtures = []passingFixture{
 		warns: []string{"T-L1-GNU-INVENTORY"}, skips: map[string]string{"L4-musl": "kernel profile", "L4-msan": "kernel profile"}},
 	{dir: "lockorder_ok", cards: "9.2"},
 	{dir: "migrate_cxx_extract", cards: "4.12", claim: "none"},
+	{dir: "padding_ok", cards: "9.17"},
 	{dir: "stack_ok_freestanding", cards: "8.12"},
 	{dir: "stack_ok_hosted", cards: "8.12"},
 	{dir: "static_checks_ok", cards: "5.9"},

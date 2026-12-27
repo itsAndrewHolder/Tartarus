@@ -84,8 +84,8 @@ func one(name string) []string {
 // A declaration runs from the tag to the end of its comment and may wrap
 // over several lines (a leading "*" on a continuation line is dropped). Its
 // fields are lists of names (a list may wrap after a comma): acquire= and
-// release= (both required, unless keeps= stands alone), release_all=, ok=,
-// optional=, after= and keeps= (<function>:<parameter>); and single names: key=, lock=, object= and
+// release= (both required, unless keeps= stands alone), release_all=, ok= (a
+// name or a number), optional=, after= and keeps= (<function>:<parameter>); and single names: key=, lock=, object= and
 // count=. Anything else is an error, as is a tag outside a block comment.
 func ParseResourcePairs(text string) ([]ResourcePair, error) {
 	var pairs []ResourcePair
@@ -118,6 +118,10 @@ func ParseResourcePairs(text string) ([]ResourcePair, error) {
 	}
 }
 
+// okNumber is a success value of a function that returns a plain number, as the
+// calls of POSIX threads do: ok=0.
+var okNumber = regexp.MustCompile(`^(0|[1-9][0-9]{0,8})$`)
+
 // parseResourceFields parses the fields of one declaration.
 func parseResourceFields(body string) (ResourcePair, error) {
 	var p ResourcePair
@@ -146,10 +150,14 @@ func parseResourceFields(body string) (ResourcePair, error) {
 		}
 		seen[key] = true
 		names := strings.Split(val, ",")
-		for _, n := range names {
+		for i, n := range names {
 			fn, param, two := strings.Cut(n, ":")
 			if key == "keeps" && !(two && isCIdentifier(fn) && isCIdentifier(param)) {
 				return p, fmt.Errorf("keeps: %q is not <function>:<parameter>", n)
+			}
+			if key == "ok" && okNumber.MatchString(n) {
+				names[i] = "#" + n // the lint takes a number in this form
+				continue
 			}
 			if key != "keeps" && !isCIdentifier(n) {
 				return p, fmt.Errorf("%s: %q is not a C identifier", key, n)

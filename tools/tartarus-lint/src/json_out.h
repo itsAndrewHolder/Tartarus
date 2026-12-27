@@ -81,7 +81,10 @@ struct ResourcePair {
     std::vector<std::string> optional; // acquirers that nothing has to follow
     std::vector<std::string> after;    // functions that may take a handle that was given back
     std::vector<std::string> keeps;    // <function>:<parameter>: stored for longer
-    std::string key, lock, object;     // the parameter that ties the calls together
+    std::string key, lock, object;     // the parameter that ties the calls together; "#0" is the first one
+    // CP 9.17, the system's own pairs: the result of the acquirer is the handle,
+    // and the first parameter of the releaser takes it.
+    bool result = false;
 };
 
 struct LintConfig {

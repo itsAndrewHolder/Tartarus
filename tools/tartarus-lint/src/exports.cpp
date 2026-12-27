@@ -1,5 +1,6 @@
 #include "exports.h"
 
+#include "branch.h"
 #include "checks_atomics.h"
 
 #include "clang/AST/ASTConsumer.h"
@@ -448,7 +449,7 @@ public:
                     Written.insert(Write->second);
                 }
             }
-            const clang::Expr *Last = Block->getLastCondition();
+            const clang::Expr *Last = lastCondition(*Block);
             const bool Asks = Last != nullptr && Block->succ_size() == 2 && !isa_and_nonnull<clang::SwitchStmt>(Block->getTerminatorStmt());
             const std::optional<bool> Object = Asks ? objectIf(Last) : std::nullopt;
             bool Yes = true; // the first way out is the one of a true condition

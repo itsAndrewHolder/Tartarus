@@ -266,7 +266,8 @@ func runL1Clang(ctx context.Context, a *account, m *contract.Manifest, incArgs, 
 	isCxx := contract.IsCxxTier(m.EffectiveCompliance())
 	driver := driverForCompliance("clang", m.EffectiveCompliance())
 	stdFlag, _ := contract.StdFlag(m)
-	args := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror")
+	// Without a limit: clang stops after 20 errors, and a round reports them all.
+	args := append(cStdArgs(m), "-Wall", "-Wextra", "-Werror", "-ferror-limit=0")
 	if isCxx {
 		args = append(args,
 			"-Wswitch-enum", "-Wunreachable-code",

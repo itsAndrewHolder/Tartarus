@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: d9e1fe013a3eb5f1b24b950af8c2e540fb27c84e03d05476cfe26064e7a69668 -->
+<!-- source-sha256: 57ac4daa0df96d5a2e9888007589998388a217c90a4bd02135eb097ff52ddc34 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **326 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **329 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **326 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (143 rules)
+## Layer L1 (146 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -137,6 +137,8 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **326 static rules** a
 | `T-L1-NO-SIGNAL` | `L1` | signal() or raise() called in a non-quarantine slice (including <signal.h> is T-L1-BANNED-HEADER). | Return explicit error status codes synchronously instead of signal handlers; for watched signals (INT, TERM, HUP, USR1, USR2, ALRM) use signal -> t_os_signal_watch, raise -> t_os_raise (core/t_os/t_os.h) and poll with t_os_flag_take. _(fix: `none`)_ | - |
 | `T-L1-NO-TENTATIVE-DEF` | `L1` | Tentative object definition (Rule 8.18) or explicit extern declaration inside a .c file (Rule 8.19). | Move extern object/function declarations into the slice .h header, and replace tentative definitions with a single initialized definition in one .c file. _(fix: `none`)_ | - |
 | `T-L1-OBJ-MACRO-ENUM` | `L1` | Object-like macro constant in Tier 0 C; use an anonymous enum or a typed const object. | (1) enum { K = 64 }; for counts/sizes/discriminants within [-32768, 32767]; (2) wider values: 'extern const t_u32 K;' + .c definition for a header export, block or file 'static const t_u32' when file-private; (3) floats/64-bit: t_const; (4) X-macros: tartarus gen table; (5) case labels/array bounds need an enum (compose 16-bit-safe operands above 32767); (6) MMIO lvalues wait for CP 12.15; (7) cast to (t_u32) at unsigned use sites, never in the enumerator; (8) ARRAY_LEN -> sizeof(a) / sizeof((a)[0]). _(fix: `none`)_ | - |
+| `T-L1-OLD-BYTES` | `L1` | Bytes that nothing has written leave the program: an unset member, the unfilled rest of an array, more of a buffer than was filled. | Send only as many bytes as were written (keep the count that the filling call gives back), or give the whole object a value first. _(fix: `none`)_ | CWE-908 (T) |
+| `T-L1-PADDING-LEAK` | `L1` | The raw bytes of a structure are sent, stored, hashed or compared, and some of them belong to no member. | Write every member on its own, in a byte order that you choose (tartarus_wire.h has t_le32_write() and its like), and compare and hash member by member. Where the bytes of the whole object are needed, zero it with t_secure_zero() (memset() outside Tier 0) before its members are set. _(fix: `none`)_ | CWE-188 (T) |
 | `T-L1-PARAMS` | `L1` | Function has more than 6 parameters. | Group related parameters into a validated struct. _(fix: `none`)_ | - |
 | `T-L1-PP-ALLOWLIST` | `L1` | Preprocessor directive or macro body outside the Tier 0 allow-list. | Replace the variant with its mechanism: lane types from tartarus gen lanetypes, the sync backend from the lane registry, per-lane implementations from manifest source_when (one backend source per lane), CBMC hooks from the injected tartarus_cprover.h, C++ linkage from the export .hpp, compile-time checks from manifest static_checks. _(fix: `none`)_ | - |
 | `T-L1-PROVENANCE-STAMP` | `L1` | Line 1 of .h/.c file is missing the required @tartarus-file provenance stamp, or its mem= differs from the manifest's memory. | Add line 1: /* @tartarus-file version=0.3.0 schema=1 env=<env> mem=<mem> */ (schema_version 2 manifests: schema=2 ... compliance=<portable\|non_portable profile=<tier> reason=<why>>; a schema=1 stamp there means run tartarus upgrade). _(fix: `machine`)_ | - |
@@ -153,6 +155,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **326 static rules** a
 | `T-L1-RESULT-IGNORED` | `L1` | C23: the value that a function returns is thrown away without a (void) cast. | Check the returned _status_t or value first (handle errors); use (void) only for results that carry no information. _(fix: `suggested`)_ | - |
 | `T-L1-RUNTIME-PRIVATE` | `L1` | A slice or its test names a symbol that the runtime of a bare lane (DOS, LEON3) keeps to itself. | Use what include/tartarus*.h declares; to end a test, return its status from main. _(fix: `none`)_ | - |
 | `T-L1-SAFETY-COMMENT` | `L1` | Explicit pointer cast or pointer arithmetic lacks a nearby /* SAFETY: ... */ comment. | Prefer buf[idx] indexing, or add /* SAFETY: ... */ on the same line or within 2 lines above. _(fix: `none`)_ | - |
+| `T-L1-SIZEOF-POINTER` | `L1` | A call is given a pointer together with the size of that pointer. | Use the size of what it points to (sizeof(*p)), or the count that belongs to it (a t_u32 or a t_bytes_t). _(fix: `none`)_ | CWE-467 (T) |
 | `T-L1-STACK-CALLGRAPH` | `L1` | Worst-case cumulative stack depth along a call chain exceeds the profile, manifest, or lane stack budget (or is unbounded). | Reduce local stack frames along the reported call chain, pass caller-owned buffers, or flatten deep call paths to stay within the stack ceiling. _(fix: `none`)_ | - |
 | `T-L1-STACK-FRAME` | `L1` | Function local stack variables exceed 2048 bytes in freestanding mode. | Move large local buffers to caller-owned arguments or static storage (in tests). _(fix: `none`)_ | - |
 | `T-L1-STATIC-CHECK` | `L1` | Manifest static check failed. | Fix the layout or the type, or correct the manifest entry. _(fix: `none`)_ | - |

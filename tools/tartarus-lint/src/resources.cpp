@@ -12,9 +12,14 @@
 // Values are compared by their text ("{3}" is variable 3, "(*{3}).fd" a member
 // behind a pointer). A text with "?" is not known; such a resource matches any
 // release of its pair, so what cannot be told apart is not reported.
+//
+// The pairs of the system and of C11 (CP 9.17) stand in a table here, because
+// their headers declare nothing. A header of the slice cannot make them milder.
 #include "resources.h"
 
+#include "branch.h"
 #include "checks_misra25.h"
+#include "checks_threads.h"
 #include "json_out.h"
 
 #include "clang/AST/ASTContext.h"
@@ -53,6 +58,19 @@ enum class Kind {
 };
 
 // Which results of a call say that it took (or gave back) the resource.
+// A call, ordered by where it stands: the order of addresses differs from run to run.
+struct Site {
+    const CallExpr *call = nullptr;
+
+    Site(const CallExpr *at = nullptr) : call(at) {}
+    operator const CallExpr *() const { return call; }
+    const CallExpr *operator->() const { return call; }
+    bool operator<(const Site &o) const {
+        const auto at = [](const CallExpr *c) { return c ? c->getExprLoc().getRawEncoding() : 0U; };
+        return std::make_pair(at(call), call) < std::make_pair(at(o.call), o.call);
+    }
+};
+
 struct Result {
     bool always = true;
     bool pointer = false; // a returned pointer: not null
@@ -112,7 +130,7 @@ struct Fact {
 // A call whose result tells whether the resource changed hands, and the places
 // that hold this result.
 struct Cond {
-    const CallExpr *call = nullptr;
+    Site call;
     std::set<std::string> ties;
     Result result;
 
@@ -123,23 +141,24 @@ struct Cond {
 
 struct Held {
     unsigned pair = 0;
-    const CallExpr *call = nullptr;
+    Site call;
     std::set<std::string> names;    // the places of the handle, or the one identity
     std::set<std::string> lent;     // pointers that are good while it is held
     std::vector<Cond> conds;        // it is held when each of them says so
     std::string home;               // Key with an object: what has to outlive it
     bool loose = false;             // its name changed in a loop, or an element's index is not known
     std::string moved;              // "", "ret" or "away"
+    std::vector<Cond> unless;       // "away": it stays here when this call failed
     std::string part;               // "ret": the member of the result that it is
 
-    auto key() const { return std::tie(pair, call, names, lent, conds, home, loose, moved, part); }
+    auto key() const { return std::tie(pair, call, names, lent, conds, home, loose, moved, unless, part); }
     bool operator<(const Held &o) const { return key() < o.key(); }
     bool operator==(const Held &o) const { return key() == o.key(); }
 };
 
 struct Given {
     unsigned pair = 0;
-    const CallExpr *call = nullptr;
+    Site call;
     std::set<std::string> names;
     std::vector<Cond> conds;
     bool borrowed = false; // the function had not taken it: its caller had
@@ -151,7 +170,7 @@ struct Given {
 
 struct Dead { // a lent pointer whose resource was given back
     unsigned pair = 0;
-    const CallExpr *call = nullptr;
+    Site call;
     std::string name;
 
     auto key() const { return std::tie(pair, call, name); }
@@ -239,6 +258,31 @@ struct Summary {
     }
 };
 
+// What the system and C11 hand out, by the names of the calls. fopen() and
+// malloc() are not here: L1-clang-tidy and the sanitizers follow them. "#0" is
+// the first parameter, and in ok= the number 0: these headers name neither.
+struct SystemPair {
+    const char *fields;
+    bool result;
+};
+const SystemPair kSystemPairs[] = {
+    {"acquire=open,open64,openat,openat64,creat,creat64,dup,socket,accept,accept4,mkstemp,mkostemp,shm_open,"
+     "memfd_create,posix_openpt,epoll_create,epoll_create1,eventfd,timerfd_create,inotify_init,inotify_init1;"
+     "release=close;keeps=fdopen:#0,fdopendir:#0,pthread_create:#3,thrd_create:#2",
+     true},
+    {"acquire=mmap,mmap64;release=munmap;ok=#0;keeps=pthread_create:#3,thrd_create:#2", true}, // one that failed took nothing back; close() always does
+    {"acquire=opendir,fdopendir;release=closedir;keeps=pthread_create:#3,thrd_create:#2", true},
+    {"acquire=popen;release=pclose;keeps=pthread_create:#3,thrd_create:#2", true},
+    {"acquire=pthread_mutex_lock,pthread_mutex_trylock,pthread_mutex_timedlock,pthread_mutex_clocklock;"
+     "release=pthread_mutex_unlock;lock=#0;ok=#0",
+     false},
+    {"acquire=pthread_rwlock_rdlock,pthread_rwlock_tryrdlock,pthread_rwlock_timedrdlock,pthread_rwlock_wrlock,"
+     "pthread_rwlock_trywrlock,pthread_rwlock_timedwrlock;release=pthread_rwlock_unlock;lock=#0;ok=#0",
+     false},
+    {"acquire=pthread_spin_lock,pthread_spin_trylock;release=pthread_spin_unlock;lock=#0;ok=#0", false},
+    {"acquire=mtx_lock,mtx_trylock,mtx_timedlock;release=mtx_unlock;lock=#0;ok=#0", false},
+};
+
 // The name of a resource that the program has once.
 const char *const kWhole = "whole";
 
@@ -263,7 +307,8 @@ class Walk {
     static constexpr size_t kPathCap = 4000; // before the function is called too tangled
 
     Misra25Ctx &ctx;
-    const std::vector<ResourcePair> &pairs;
+    std::vector<ResourcePair> pairs;
+    size_t declared = 0; // so many of them come from headers, the rest from the table
     std::map<std::string, const FunctionDecl *> decls;
     std::map<std::string, int64_t> enumerators;
     std::map<std::string, const clang::EnumDecl *> enumOf;
@@ -306,11 +351,14 @@ class Walk {
     Walk(Misra25Ctx &context, const std::vector<ResourcePair> &all) : ctx(context), pairs(all) {
         const clang::TranslationUnitDecl *tu = ctx.ast.getTranslationUnitDecl();
         collectDecls(tu);
+        addSystemPairs();
         for (unsigned p = 0; p < pairs.size(); ++p) {
             for (const auto &name : pairs[p].acquire) shapeOf(p, name, true);
             for (const auto &name : pairs[p].release) shapeOf(p, name, false);
         }
     }
+
+    bool hasPairs() const { return !pairs.empty(); }
 
     void run() {
         std::vector<const FunctionDecl *> todo;
@@ -363,6 +411,54 @@ class Walk {
   private:
     // ---- declarations -----------------------------------------------------
 
+    // The table's pairs of which this file sees a call. A function with such a
+    // name and a body is the program's own.
+    void addSystemPairs() {
+        const auto own = [&](const std::string &name) {
+            auto it = decls.find(name);
+            return it != decls.end() && it->second->getDefinition() != nullptr;
+        };
+        std::vector<ResourcePair> system;
+        for (const SystemPair &row : kSystemPairs) {
+            ResourcePair pair;
+            if (!parseResourcePair(row.fields, pair)) continue;
+            pair.result = row.result;
+            // Rules 22.16 and 22.17 follow C11's locks where they hold, and in a
+            // concurrent slice T-L1-CONCURRENT-LOCK follows them from C11 on.
+            if (contains(pair.release, "mtx_unlock") &&
+                (threadsRulesActive(ctx.ast, ctx.cfg) || (ctx.cfg.mode == "concurrent" && ctx.ast.getLangOpts().C11)))
+                continue;
+            pair.acquire.erase(std::remove_if(pair.acquire.begin(), pair.acquire.end(), own), pair.acquire.end());
+            const auto seen = [&](const std::string &name) { return decls.count(name) != 0; };
+            if (own(pair.release.front()) ||
+                (std::none_of(pair.acquire.begin(), pair.acquire.end(), seen) && !seen(pair.release.front())))
+                continue;
+            // A header can name one more function that takes such a thing back.
+            // The rest of what it says about a call of the system does not count.
+            for (ResourcePair &other : pairs) {
+                const auto same = [&](const std::string &name) { return contains(pair.acquire, name); };
+                if (std::none_of(other.acquire.begin(), other.acquire.end(), same)) continue;
+                for (const auto &name : other.release) {
+                    if (!contains(pair.release, name)) pair.release.push_back(name);
+                }
+                other.acquire.erase(std::remove_if(other.acquire.begin(), other.acquire.end(), same), other.acquire.end());
+                other.optional.erase(std::remove_if(other.optional.begin(), other.optional.end(), same), other.optional.end());
+                if (other.acquire.empty()) other.release.clear();
+            }
+            system.push_back(std::move(pair));
+        }
+        // Nor can it say that a function of the system keeps what it is given.
+        const auto &sm = ctx.ast.getSourceManager();
+        for (ResourcePair &pair : pairs) {
+            pair.keeps.erase(std::remove_if(pair.keeps.begin(), pair.keeps.end(), [&](const std::string &text) {
+                auto fd = decls.find(text.substr(0, text.find(':')));
+                return fd != decls.end() && sm.isInSystemHeader(sm.getExpansionLoc(fd->second->getLocation()));
+            }), pair.keeps.end());
+        }
+        declared = pairs.size();
+        pairs.insert(pairs.end(), system.begin(), system.end());
+    }
+
     void collectDecls(const clang::DeclContext *dc) {
         if (!dc) return;
         for (const clang::Decl *decl : dc->decls()) {
@@ -378,6 +474,10 @@ class Walk {
     }
 
     static int paramNamed(const FunctionDecl *fd, const std::string &name) {
+        if (!name.empty() && name[0] == '#') {
+            const int at = std::stoi(name.substr(1));
+            return static_cast<unsigned>(at) < fd->getNumParams() ? at : -1;
+        }
         for (unsigned i = 0; i < fd->getNumParams(); ++i) {
             if (fd->getParamDecl(i)->getNameAsString() == name) return static_cast<int>(i);
         }
@@ -401,6 +501,10 @@ class Walk {
         if (type->isVoidType()) return res;
         const auto *en = type->getAs<clang::EnumType>();
         for (const auto &name : pair.ok) {
+            if (name[0] == '#') {
+                if (!en && type->isIntegerType()) res.values.insert(std::stoll(name.substr(1)));
+                continue;
+            }
             auto value = enumerators.find(name);
             if (value == enumerators.end()) continue;
             auto owner = enumOf.find(name);
@@ -455,6 +559,19 @@ class Walk {
     std::optional<Shape> findShape(const ResourcePair &pair, const FunctionDecl *fd, bool take) {
         Shape shape;
         shape.result = resultOf(pair, fd);
+        if (pair.result) {
+            const QualType type = take ? fd->getReturnType() : fd->getNumParams() > 0 ? fd->getParamDecl(0)->getType() : QualType();
+            if (type.isNull() || !(type->isPointerType() || type->isSignedIntegerType())) return std::nullopt;
+            shape.kind = Kind::Handle;
+            shape.arg = 0;
+            shape.returns = true;
+            if (!take) return shape;
+            shape.result = Result();
+            shape.result.always = false;
+            shape.result.pointer = type->isPointerType();
+            shape.result.number = !shape.result.pointer;
+            return shape;
+        }
         if (!pair.lock.empty() || (!pair.object.empty() && pair.key.empty())) {
             const std::string &name = pair.lock.empty() ? pair.object : pair.lock;
             shape.kind = pair.lock.empty() ? Kind::Object : Kind::Lock;
@@ -646,6 +763,7 @@ class Walk {
         const FunctionDecl *header = known != decls.end() ? known->second : fd;
         return std::any_of(pairs.begin(), pairs.end(), [&](const ResourcePair &pair) {
             return contains(pair.keeps, name + fd->getParamDecl(i)->getNameAsString()) ||
+                   contains(pair.keeps, name + "#" + std::to_string(i)) ||
                    (i < header->getNumParams() &&
                     contains(pair.keeps, name + header->getParamDecl(i)->getNameAsString()));
         });
@@ -795,8 +913,10 @@ class Walk {
         if (!expr || expr->isValueDependent()) return std::nullopt;
         if (expr->getType()->isPointerType()) {
             if (expr->isNullPointerConstant(ctx.ast, Expr::NPC_ValueDependentIsNotNull)) return 0;
+            // (void *)-1, and (int *)MAP_FAILED around it.
             const auto *cast = llvm::dyn_cast<clang::CastExpr>(expr->IgnoreParenImpCasts());
-            if (!cast || !cast->getSubExpr()->getType()->isIntegerType()) return std::nullopt;
+            const QualType from = cast ? cast->getSubExpr()->getType() : QualType();
+            if (from.isNull() || !(from->isIntegerType() || from->isPointerType())) return std::nullopt;
             return constant(cast->getSubExpr());
         }
         if (!expr->getType()->isIntegralOrEnumerationType()) return std::nullopt;
@@ -1037,7 +1157,7 @@ class Walk {
             it = it->first == var || mentions(it->second, var) ? state.means.erase(it) : std::next(it);
         const VarDecl *heir = nullptr;
         for (const auto &[copy, text] : state.same) {
-            if (text == old) heir = copy;
+            if (text == old && (!heir || numbers.at(copy) < numbers.at(heir))) heir = copy;
         }
         auto fact = state.facts.find(var);
         if (heir) {
@@ -1118,6 +1238,7 @@ class Walk {
             const auto more = copiesOf(h.names, moves);
             const bool lends = !lender.empty() && h.lent.count(lender) != 0;
             moveTies(h.conds, place, moves);
+            if (!ownedBy(h.unless, owner)) moveTies(h.unless, place, moves);
             for (auto it = h.lent.begin(); it != h.lent.end();)
                 it = *it == place || partOf(*it, place) ? h.lent.erase(it) : std::next(it);
             if (lends && isLocal(place)) h.lent.insert(place);
@@ -1205,6 +1326,7 @@ class Walk {
     }
 
     Kind kindOf(unsigned p) {
+        if (pairs[p].result) return Kind::Handle;
         if (!pairs[p].lock.empty()) return Kind::Lock;
         if (!pairs[p].key.empty()) return Kind::Key;
         if (!pairs[p].object.empty()) return Kind::Object;
@@ -1326,15 +1448,17 @@ class Walk {
         }
     }
 
-    // Gives back the resource with this name. must: on every path of the call.
-    void give(unsigned p, const std::string &name, const CallExpr *call, const Result &result, bool must) {
+    // The resource that a release with this name gives back.
+    enum class Match { None, Vague, Exact };
+    std::pair<std::set<Held>::iterator, Match> match(unsigned p, const std::string &name) {
         const Kind kind = kindOf(p);
-        auto matches = [&](const Held &h) { return h.pair == p && h.moved != "ret" && h.names.count(name); };
+        const auto matches = [&](const Held &h) { return h.pair == p && h.moved != "ret" && h.names.count(name); };
         auto best = state.held.end();
         for (auto it = state.held.begin(); it != state.held.end(); ++it) {
             if (matches(*it) && (best == state.held.end() || later(it->call, best->call))) best = it;
         }
-        if (best == state.held.end()) {
+        if (best != state.held.end()) return {best, Match::Exact};
+        {
             // Nothing has exactly this name. What cannot be told apart from
             // it counts as given back.
             const bool vague = unknown(name) || (kind == Kind::Key && !plain(name)) || name.empty();
@@ -1349,6 +1473,13 @@ class Walk {
                 if (best == state.held.end() || later(it->call, best->call)) best = it;
             }
         }
+        return {best, best == state.held.end() ? Match::None : Match::Vague};
+    }
+
+    // Gives back the resource with this name. must: on every path of the call.
+    void give(unsigned p, const std::string &name, const CallExpr *call, const Result &result, bool must) {
+        const auto matches = [&](const Held &h) { return h.pair == p && h.moved != "ret" && h.names.count(name); };
+        const auto best = match(p, name).first;
         if (best != state.held.end()) {
             const Held gone = *best;
             state.held.erase(best);
@@ -1465,6 +1596,9 @@ class Walk {
             for (const auto &name : back.names) {
                 const std::string here = inCaller(name, callee, call);
                 if (!stay.count(back)) {
+                    if (std::any_of(pairs[back.pair].release.begin(), pairs[back.pair].release.end(),
+                                    [&](const std::string &release) { return elsewhere(back.pair, release, here); }))
+                        continue;
                     give(back.pair, here, call, Result(), sum.mustGive.count(back) != 0);
                     continue;
                 }
@@ -1508,7 +1642,7 @@ class Walk {
 
     // The value named text is stored where it outlives the function. A handle
     // that is stored in a place keeps this place as a name instead: named.
-    void handOver(const std::string &text, const std::string &to, bool named = false) {
+    void handOver(const std::string &text, const std::string &to, bool named = false, const std::vector<Cond> &unless = {}) {
         if (text.empty() || unknown(text)) return;
         rewrite(state.held, [&](Held &h) {
             if (!h.moved.empty()) return true;
@@ -1520,6 +1654,7 @@ class Walk {
                 if (kind == Kind::Key && to == "out") continue;
                 if (own != text && !partOf(own, text)) continue;
                 h.moved = to == "out" ? "away" : to;
+                h.unless = unless;
                 if (to == "ret") h.part = own.substr(text.size());
                 break;
             }
@@ -1540,7 +1675,7 @@ class Walk {
                 cond.ties.clear();
             }
         };
-        rewrite(state.held, [&](Held &h) { earlier(h.conds); return true; });
+        rewrite(state.held, [&](Held &h) { earlier(h.conds); earlier(h.unless); return true; });
         rewrite(state.given, [&](Given &g) { earlier(g.conds); return true; });
         // What the callee may write through a pointer is not known any more.
         for (unsigned i = 0; i < call->getNumArgs(); ++i) {
@@ -1548,7 +1683,7 @@ class Walk {
             if (!type->isPointerType() || type->getPointeeType().isConstQualified()) continue;
             const std::string place = pointee(call->getArg(i));
             const VarDecl *var = rootOf(place);
-            rewrite(state.held, [&](Held &h) { forgetTies(h.conds, place); return true; });
+            rewrite(state.held, [&](Held &h) { forgetTies(h.conds, place); forgetTies(h.unless, place); return true; });
             if (!var) continue;
             if (place == token(var)) revalue(var);
             else forgetMeans(place);
@@ -1561,36 +1696,103 @@ class Walk {
             return;
         }
         const std::string name = callee->getNameAsString();
-        bool declared = false;
+        bool known = false;
         for (unsigned p = 0; p < pairs.size(); ++p) {
             if (contains(pairs[p].release_all, name)) {
-                declared = true;
+                known = true;
                 sweep(p, call, true);
             }
             if (contains(pairs[p].release, name)) {
-                declared = true;
-                if (const auto &shape = shapeOf(p, name, false)) released(p, *shape, call, true);
+                known = true;
+                const auto &shape = shapeOf(p, name, false);
+                if (!shape) continue;
+                const std::string value = handed(*shape, call);
+                if (elsewhere(p, name, value)) continue;
+                released(p, *shape, call, true);
             }
         }
         for (unsigned p = 0; p < pairs.size(); ++p) {
             if (!contains(pairs[p].acquire, name)) continue;
-            declared = true;
+            known = true;
             if (const auto &shape = shapeOf(p, name, true)) takeDeclared(p, *shape, call);
         }
-        if (declared) return;
-        forgetShared();
-        const auto known = keeps.find(callee->getCanonicalDecl());
+        if (!known) forgetShared();
+        // fdopendir() opens a directory and keeps the file that it is given.
+        const auto stores = keeps.find(callee->getCanonicalDecl());
         for (unsigned i = 0; i < call->getNumArgs(); ++i) {
-            if (!declaredKeeper(callee, i) && (known == keeps.end() || !known->second.count(i))) continue;
+            if (!declaredKeeper(callee, i) && (known || stores == keeps.end() || !stores->second.count(i))) continue;
             const std::string value = valueOf(call->getArg(i));
-            handOver(value, "away");
-            if (call->getArg(i)->getType()->isPointerType()) handOver(behind(value), "away");
+            const auto unless = refusal(callee, call);
+            handOver(value, "away", false, unless);
+            if (call->getArg(i)->getType()->isPointerType()) handOver(behind(value), "away", false, unless);
         }
         auto sum = summaries.find(callee->getCanonicalDecl());
         if (sum != summaries.end()) {
             const Summary copy = sum->second;
-            applySummary(callee, copy, call);
+            if (known) giveBeside(callee, copy, call);
+            else applySummary(callee, copy, call);
         }
+    }
+
+    // For a function that a header declares, the declaration counts. Its body
+    // counts where it gives back something of another pair: what the caller
+    // holds, or the same thing under the other pair's name. drop_fd(), declared
+    // with make_fd(), closes: what open() gave is closed, and close() after it
+    // is one too many. What the body takes is the declared resource itself.
+    void giveBeside(const FunctionDecl *callee, const Summary &sum, const CallExpr *call) {
+        const std::string name = callee->getNameAsString();
+        Summary rest;
+        std::vector<Given> also;
+        for (const auto &back : sum.mayGive) {
+            const ResourcePair &pair = pairs[back.pair];
+            if (contains(pair.release, name) || contains(pair.release_all, name) || contains(pair.acquire, name)) continue;
+            for (const auto &text : back.names) {
+                const std::string here = inCaller(text, callee, call);
+                if (match(back.pair, here).second == Match::Exact) {
+                    rest.mayGive.insert(back);
+                    if (sum.mustGive.count(back)) rest.mustGive.insert(back);
+                    if (auto stays = sum.stays.find(back); stays != sum.stays.end()) rest.stays.insert(*stays);
+                } else if (sum.mustGive.count(back)) {
+                    for (const auto &g : state.given) {
+                        if (g.call == call && g.pair != back.pair && g.names.count(here))
+                            also.push_back(Given{back.pair, call, {here}, g.conds, false});
+                    }
+                }
+            }
+        }
+        applySummary(callee, rest, call);
+        state.given.insert(also.begin(), also.end());
+    }
+
+    // A function of the system that did not work keeps nothing: the file that
+    // fdopen() was given is still open, the thread was not started.
+    std::vector<Cond> refusal(const FunctionDecl *callee, const CallExpr *call) {
+        const std::string name = callee->getNameAsString();
+        Result worked;
+        worked.always = false;
+        if (name == "fdopen" || name == "fdopendir") worked.pointer = true;
+        else if (name == "pthread_create" || name == "thrd_create") worked.values = {0};
+        else return {};
+        return {condOf(call, worked)};
+    }
+
+    // Whether another pair with this release holds what is given back here, and
+    // this one does not. close() takes back what open() gave, and what a
+    // function of a header opened; one of the two pairs is the system's.
+    bool elsewhere(unsigned p, const std::string &release, const std::string &value) {
+        const Match here = match(p, value).second;
+        for (unsigned q = 0; q < pairs.size(); ++q) {
+            if (q == p || (q < declared && p < declared) || !contains(pairs[q].release, release)) continue;
+            const Match there = match(q, value).second;
+            // Where nothing tells them apart, the first of the two reports.
+            if (there > here || (there == here && q < p && there != Match::None)) return true;
+        }
+        return false;
+    }
+
+    std::string handed(const Shape &shape, const CallExpr *call) {
+        if (shape.kind != Kind::Handle) return identity(shape, call);
+        return static_cast<unsigned>(shape.arg) < call->getNumArgs() ? valueOf(call->getArg(shape.arg)) : std::string();
     }
 
     void released(unsigned p, const Shape &shape, const CallExpr *call, bool must) {
@@ -1632,7 +1834,7 @@ class Walk {
     void uses(const CallExpr *call, const FunctionDecl *callee) {
         const auto &sm = ctx.ast.getSourceManager();
         for (const Expr *arg : call->arguments()) {
-            deref(arg);
+            deref(arg, callee);
             if (!callee || arg->getType()->isPointerType()) continue;
             const std::string name = callee->getNameAsString();
             const std::string value = valueOf(arg);
@@ -1650,9 +1852,18 @@ class Walk {
         }
     }
 
-    void deref(const Expr *pointer) {
-        if (state.dead.empty()) return;
+    // Reads or writes through a pointer, or a call that is given it.
+    void deref(const Expr *pointer, const FunctionDecl *callee = nullptr) {
+        if (state.dead.empty() && state.given.empty()) return;
         const std::string place = pointerPlace(pointer);
+        // The handle can be the pointer: what mmap() and opendir() gave.
+        const std::string name = callee ? callee->getNameAsString() : std::string();
+        for (const auto &g : state.given) {
+            const ResourcePair &pair = pairs[g.pair];
+            if (place.empty() || kindOf(g.pair) != Kind::Handle || !g.names.count(place)) continue;
+            if (contains(pair.after, name) || contains(pair.release, name) || contains(pair.release_all, name)) continue;
+            sayAfter(place, g.call, pointer);
+        }
         for (const auto &d : state.dead) {
             if (!place.empty() && d.name == place) sayAfter(d.name, d.call, pointer);
         }
@@ -1947,6 +2158,10 @@ class Walk {
         const bool none = subject->getType()->isSignedIntegerType() ? !canSucceed(anyNumber, rel) : rel.op == Rel::EQ;
         rewrite(next.held, [&](Held &h) {
             if (!passes(h.conds)) return false;
+            if (!h.unless.empty() && !passes(h.unless)) {
+                h.unless.clear();
+                if (!h.names.empty()) h.moved.clear();
+            }
             // A handle that equals a constant is the mark for "none".
             if (kindOf(h.pair) == Kind::Handle && none && named(h.names)) return false;
             // The pointer that comes with it is null: nothing was taken.
@@ -2230,7 +2445,7 @@ class Walk {
             if (block->hasNoReturnElement()) continue;
             const Stmt *term = block->getTerminatorStmt();
             // A short-circuit operand's block tests only that operand.
-            const Expr *tested = block->getLastCondition();
+            const Expr *tested = lastCondition(*block);
             if (!tested) tested = llvm::dyn_cast_or_null<Expr>(block->getTerminatorCondition());
             for (const State &after : ways) {
                 state = after;
@@ -2679,7 +2894,14 @@ class Walk {
                         if (partners(pair, take).empty()) why = "no included header declares its partner";
                     }
                     for (const auto &ok : pair.ok) {
-                        if (!enumerators.count(ok)) why = "no enumerator is named '" + ok + "'";
+                        if (ok[0] == '#') {
+                            const QualType type = bare(fd->second->getReturnType());
+                            if (type->getAs<clang::EnumType>()) {
+                                why = "it returns an enumeration, so ok= takes a name and not " + ok.substr(1);
+                            }
+                        } else if (!enumerators.count(ok)) {
+                            why = "no enumerator is named '" + ok + "'";
+                        }
                     }
                     if (why.empty()) continue;
                     ctx.addM25Diag("T-L1-RESOURCE-UNDECLARED", fd->second->getLocation(),
@@ -2770,8 +2992,8 @@ const std::map<std::string, std::set<std::string>> &otherHalf() {
 } // namespace
 
 void checkResourcePairs(Misra25Ctx &ctx) {
-    if (ctx.cfg.resource_pairs.empty()) return;
-    Walk(ctx, ctx.cfg.resource_pairs).run();
+    Walk walk(ctx, ctx.cfg.resource_pairs);
+    if (walk.hasPairs()) walk.run();
 }
 
 void checkResourceNames(Misra25Ctx &ctx) {

@@ -549,6 +549,11 @@ var negativeFixtures = []struct {
 	{"167_name_lookalike", "L1-tartarus-lint", "T-L1-TEXT-ASCII"},
 	// CP 9.16: a header takes something back and names no pair for it.
 	{"168_resource_undeclared", "L1-tartarus-lint", "T-L1-RESOURCE-UNDECLARED"},
+	// CP 9.17: bytes leave that belong to no member, or that nobody wrote.
+	{"169_padding_leak", "L1-tartarus-lint", "T-L1-PADDING-LEAK"},
+	{"170_old_bytes", "L1-tartarus-lint", "T-L1-OLD-BYTES"},
+	// CP 9.17: the size of a pointer where the size of what it points to is meant.
+	{"171_sizeof_pointer", "L1-tartarus-lint", "T-L1-SIZEOF-POINTER"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 

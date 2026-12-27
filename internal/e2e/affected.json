@@ -274,6 +274,7 @@
       ],
       "tests": [
         "TestMisra25Mandatory",
+        "TestC23ParseSmoke",
         "TestC23ColumnRunsTartarusRulesOnly"
       ],
       "why": "C23 dialect fixture used by C23 Tartarus-only claim E2E (CP 8.1)"
@@ -532,6 +533,7 @@
         "testdata/kernel_ok/**",
         "testdata/lockorder_ok/**",
         "testdata/migrate_cxx_extract/**",
+        "testdata/padding_ok/**",
         "testdata/stack_ok_freestanding/**",
         "testdata/stack_ok_hosted/**",
         "testdata/static_checks_ok/**",

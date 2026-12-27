@@ -335,6 +335,9 @@ var plantedSites = map[string][]planted{
 	"166_text_not_utf8":       {{"L1-tartarus-lint", "T-L1-TEXT-UTF8", "till.c", 6, `^The bytes here are no UTF-8, `}},
 	"167_name_lookalike":      {{"L1-tartarus-lint", "T-L1-TEXT-ASCII", "bill.c", 10, `^Character U\+0441 stands outside comments and quoted text, `}},
 	"168_resource_undeclared": {{"L1-tartarus-lint", "T-L1-RESOURCE-UNDECLARED", "desk.h", 22, `^desk_close\(\) takes something back, but no @tartarus-resource declaration names it`}},
+	"169_padding_leak":        {{"L1-tartarus-lint", "T-L1-PADDING-LEAK", "tag.c", 15, `^the bytes of 'tag' go by .*, and bytes 1 to 3 of it belong to no member of 'tag_t'`}},
+	"170_old_bytes":           {{"L1-tartarus-lint", "T-L1-OLD-BYTES", "badge.c", 27, `^the bytes of 'line' go to .*badge_sum`}},
+	"171_sizeof_pointer":      {{"L1-tartarus-lint", "T-L1-SIZEOF-POINTER", "vault.c", 17, `sizeof the same pointer: that is 8 bytes`}},
 	"148_sanitizer_hook":      {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
 	"134_cxx_bare_runtime":    {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
 }

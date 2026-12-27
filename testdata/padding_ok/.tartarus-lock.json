@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "parcel",
+  "locked_at": "2026-12-27T06:17:48Z",
+  "manifest_hash": "b468b06989efd6910fb56d6a2a0f49551bed37926f0cbd69877fb095e3a20d86",
+  "header_file": "parcel.h",
+  "header_hash": "10b8d84c0fbc4b58c2f02d254f8b2ec94f14a00f730d44df06da1f4f7a5c1d7c",
+  "test_hashes": {
+    "test_parcel.c": "d304a58d77b3153aaf55c881cb7de2ed5f6c9bac7cba94515d47a79742abb900"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "de0c00d26ef98b0ef7fb08731a2014110d19a1611916b97ce7ed957b29e2155c"
+}

@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "tag",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 169_padding_leak (CP 9.17): the raw bytes of a structure go into the caller's buffer, and three of them belong to no member.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "tag.h",
+  "sources": [
+    "tag.c"
+  ],
+  "tests": [
+    "test_tag.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

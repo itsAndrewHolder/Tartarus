@@ -51,6 +51,7 @@ The guards stay until Ambrosia can do their job, whether or not they find anythi
 | Known holes | The sparc64 user lane runs on the core slices; 9.4 and 18.8 apply on Tiers 1 to 3; the linter's self-test rules leave the release image | GUARD 2 |
 | Leak baseline of `tartarus adopt` | A leak count that a person wrote into `.tartarus-adopted.json` is no baseline: the tool that made the entry signs for it, or the count comes from a build of the last commit (`docs/v0.4.0/research/verdict-integrity-2026-12-22.md`, below row 31) | GUARD 2 |
 | Completeness of the class list (`gate:class-sources`) | Every entry of the pinned CWE copy (not only those that name C), every behaviour that the C standard leaves open, every CERT C rule and every fault that we found ourselves names a class of the register, or a reason why Tier 0 cannot have it. One without either fails. A class found this way gets its catcher in this release. The first draft of the table proposes 42 classes; Andrew decides them together when this release starts (2026-12-24). An exception that reopens on a condition shows when that was last looked up | GUARD 6 |
+| Same checks in C23 and C++ (`rule:c23-parity`) | A rule that ends at C17 because the guideline has no text for C23 or C++ has a twin under an id of our own there; `TestClassCatchers` covers the C++ tiers as well, and each hole that it shows is closed. About three to five checkpoints | GUARD 1 |
 | Catchers that really ran | The bug-class register fails if a catcher marked `exists` did not run on a core slice in the last full run | GUARD 2 |
 | Layer-skip audit (`audit:mode-aware`) | Each run samples the layers it really executes | RULINGS |
 | Honest verdicts | Every result is proved, refuted or not checked with a reason, and records what settled it. No gate reports `skipped` without a recorded reason | COST, EARLY |
@@ -128,6 +129,8 @@ Each trial is small and ends in yes or no. A "no" comes back to Andrew before it
 | Work growth (`gate:work-growth`, A19) | Hostile input of doubling size stays within each slice's declared bound | GUARD 3 |
 | State on failure (`gate:state-on-failure`, A19) | A failed call leaves the state its header names | GUARD 3 |
 | Call order (`gate:call-order`, A19) | Every forbidden order is refused | GUARD 3 |
+| Bounds of a member (`rule:member-bounds`) | A count that goes with the address of one member or one row is held against the size of that part, across functions and files. Failing example: the bytes of a name of 8 are written with a count of 12, into the number that stands behind it | PADDING 1 |
+| Bytes that were filled (`rule:filled-count`) | A buffer that another function filled leaves only with the count that this function gave back. Failing example: a short read, then the whole buffer is sent | PADDING 2 |
 | Ready for Horkos | One abstract is carried as a header comment (A16) and the claim schema exists as data only | HORKOS |
 
 The resource, work, state and call-order checks come after the vacuity gate, so their proofs cannot pass empty.
@@ -331,6 +334,7 @@ Rulings before 2026-12-19 use the old numbers.
 | MCU | Proposals from the MCU 16-bit pointer side quest |
 | NAMES | Follow-up card to B13 |
 | NEW | New lanes and gates decided at the grill-me |
+| PADDING | Old bytes: what the checks of CP 9.17 do not see |
 | REV83 | Rev 8.3 changes |
 | REV9 | Rev 9 changes |
 | RISKS | Proposals from the CP 7.13 risk review |

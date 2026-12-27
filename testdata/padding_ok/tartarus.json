@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "parcel",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Passing twins of negative/169_padding_leak and negative/170_old_bytes (CP 9.17): members that are written one by one, a structure that is zeroed before its members are set, a buffer whose rest is filled, and one that is used as far as it is filled.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "parcel.h",
+  "sources": [
+    "parcel.c"
+  ],
+  "tests": [
+    "test_parcel.c"
+  ],
+  "cbmc_unwind": 18,
+  "unverified_boundary": "Test fixture boundary",
+  "max_retries": 10,
+  "max_amendments": 3
+}

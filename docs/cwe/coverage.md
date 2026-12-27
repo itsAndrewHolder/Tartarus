@@ -52,7 +52,7 @@ MITRE's ranking of the most dangerous weaknesses, in rank order.
 
 Every weakness in CWE's memory-safety grouping.
 
-37 weaknesses: 12 proven by a Tartarus fixture, 21 through a MISRA guideline Tartarus enforces, 3 through a partly enforced guideline, 0 candidates only, 1 with no coverage.
+37 weaknesses: 13 proven by a Tartarus fixture, 21 through a MISRA guideline Tartarus enforces, 3 through a partly enforced guideline, 0 candidates only, 0 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
@@ -68,7 +68,7 @@ Every weakness in CWE's memory-safety grouping.
 | CWE-129 | An array position taken from untrusted input is used without a range check. | Dir 4.1 (partial)<br>Rule 1.3 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | `T-M25-D4-14` (lint; `testdata/misra25/d4_14/neg_index`) | - | proven |
 | CWE-131 | The size requested for a buffer is computed wrongly, so it ends up too small. | Rule 1.3 (partial)<br>Rule 18.1 (enforced)<br>Rule 21.6 (enforced)<br>Rule 21.17 (enforced)<br>Rule 21.18 (partial) | - | - | MISRA, enforced |
 | CWE-134 | A format string passed to a printf-style routine comes from outside. | Dir 4.11 (unenforced)<br>Dir 4.14 (partial)<br>Rule 21.6 (enforced) | - | - | MISRA, enforced |
-| CWE-188 | Code assumes how fields or bytes are laid out in memory. | Dir 1.1 (unenforced)<br>Rule 19.2 (disapplied) | - | - | none |
+| CWE-188 | Code assumes how fields or bytes are laid out in memory. | Dir 1.1 (unenforced)<br>Rule 19.2 (disapplied) | `T-L1-PADDING-LEAK` (lint; `testdata/negative/169_padding_leak`) | - | proven |
 | CWE-198 | Bytes of a multi-byte value are taken in the wrong order. | Dir 1.1 (unenforced) | `T-L4-DIFF-DIVERGENCE` (gate; `testdata/negative/19_endian_divergence`) | - | proven |
 | CWE-244 | Freed heap memory still holds secrets because it was not wiped first. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 21.3 (partial) | - | - | MISRA, partial |
 | CWE-401 | Allocated memory is never given back once it stops being needed. | Dir 4.1 (partial)<br>Dir 4.12 (partial)<br>Rule 1.3 (partial)<br>Rule 22.2 (enforced) | - | - | MISRA, enforced |
@@ -98,7 +98,7 @@ Every weakness in CWE's memory-safety grouping.
 
 Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the two lists above.
 
-20 weaknesses: 14 proven by a Tartarus fixture, 0 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 5 candidates only, 0 with no coverage.
+21 weaknesses: 16 proven by a Tartarus fixture, 0 through a MISRA guideline Tartarus enforces, 1 through a partly enforced guideline, 4 candidates only, 0 with no coverage.
 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
@@ -110,6 +110,7 @@ Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the 
 | CWE-366 | Two threads touch one piece of data at once without coordination. | - | `T-L4-TSAN` (gate; `testdata/negative/14_data_race_tsan`) | `T-L1-CONCURRENT-LOCK` (fixture: shared value written without its lock) | proven |
 | CWE-369 | A division is carried out with zero as the divisor. | - | `T-L2-DOS-FAULT` (gate; `testdata/negative/68_dos_div_located`)<br>`T-M25-D4-15` (lint; `testdata/misra25/d4_15/neg_div`) | `T-L4-ASAN-UBSAN` (fixture: integer division by a zero argument)<br>`T-L5-CBMC` (fixture: proof finds a zero divisor) | proven |
 | CWE-457 | A local is read before anything was stored in it. | - | `T-L4-MSAN` (gate; `testdata/negative/12_uninit_msan`, `testdata/negative/65_diff_uninit_res`, `testdata/misra25/legacy/neg_9_1`) | - | proven |
+| CWE-467 | The size of a pointer is taken where the size of what it points to is meant. | - | `T-L1-SIZEOF-POINTER` (lint; `testdata/negative/171_sizeof_pointer`) | - | proven |
 | CWE-469 | Two pointers are subtracted to get a size although they are not in one object. | - | `T-M25-R18-2` (lint; `testdata/misra25/r18_2_3/neg_sub_two_arrays`) | - | proven |
 | CWE-617 | An assertion can be made to fail, stopping the program. | - | `T-L2-DOS-ASSERT` (gate; `testdata/negative/67_guest_assert_located`)<br>`T-L5-CBMC` (proof; `testdata/negative/21_cbmc_symbolic_bug`, `testdata/negative/53_cbmc_cxx_assert_fail`) | - | proven |
 | CWE-667 | A lock is taken or released wrongly, so shared state goes unprotected. | - | `T-L4-TSAN` (gate; `testdata/negative/14_data_race_tsan`) | - | proven |
@@ -120,6 +121,6 @@ Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the 
 | CWE-775 | A file number or handle is never closed. | - | `T-M25-D4-13` (lint; `testdata/misra25/d4_13/neg_os_handle`) | - | proven |
 | CWE-835 | A loop has an exit condition that can never become true. | - | - | `T-L1-BOUNDED-LOOP` (fixture: a loop whose exit is truly unreachable) | candidate |
 | CWE-843 | An object is read or written as a type it is not. | - | `T-L4-TYSAN` (gate; `testdata/negative/13_strict_alias_tysan`) | `T-M25-R19-3` (fixture: union read through an incompatible member type) | proven |
-| CWE-908 | Data is used before it has been set up. | - | - | `T-L4-MSAN` (fixture: whole buffer used before any initialisation) | candidate |
+| CWE-908 | Data is used before it has been set up. | - | `T-L1-OLD-BYTES` (lint; `testdata/negative/170_old_bytes`) | `T-L4-MSAN` (fixture: whole buffer used before any initialisation) | proven |
 | CWE-1341 | The same thing is given back more than once. | - | `T-M25-D4-13` (lint; `testdata/misra25/d4_13/neg_given_twice`) | - | proven |
 

@@ -115,6 +115,7 @@
   {"id": "CWE-434", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "Uploaded files are accepted without restricting what kind they are."},
   {"id": "CWE-457", "kind": "weakness", "abstraction": "Variant", "status": "Draft", "usage": "Allowed", "summary": "A local is read before anything was stored in it."},
   {"id": "CWE-466", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "A function hands back a pointer that points outside the expected buffer."},
+  {"id": "CWE-467", "kind": "weakness", "abstraction": "Variant", "status": "Draft", "usage": "Allowed", "summary": "The size of a pointer is taken where the size of what it points to is meant."},
   {"id": "CWE-469", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "Two pointers are subtracted to get a size although they are not in one object."},
   {"id": "CWE-476", "kind": "weakness", "abstraction": "Base", "status": "Stable", "usage": "Allowed", "summary": "A pointer holding null is followed as if it were valid."},
   {"id": "CWE-502", "kind": "weakness", "abstraction": "Base", "status": "Draft", "usage": "Allowed", "summary": "Serialized data from outside is rebuilt into objects without validation."},
