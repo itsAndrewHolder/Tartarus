@@ -3,11 +3,13 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+	"unicode"
 
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
@@ -362,19 +364,18 @@ t_u32 FN(t_u32 a)
 `},
 }
 
-// TestClassCatchers checks one slice with every example in each C tier. In
-// each tier a catcher that the register names for the class has to find each
-// example, and each catcher that the register says exists has to find one.
-func TestClassCatchers(t *testing.T) {
-	t.Parallel()
-	bin, image, root := requireE2E(t)
-	var register struct {
-		Items   []struct{ ID, Status string }
-		Classes []struct {
-			ID       string
-			Catchers []struct{ Item string }
-		}
+// classRegister is what the class tests read of docs/bug-classes.json.
+type classRegister struct {
+	Items   []struct{ ID, Kind, Status, Note string }
+	Classes []struct {
+		ID       string
+		Catchers []struct{ Item string }
 	}
+}
+
+func readClassRegister(t *testing.T, root string) classRegister {
+	t.Helper()
+	var register classRegister
 	raw, err := os.ReadFile(filepath.Join(root, "docs", "bug-classes.json"))
 	if err == nil {
 		err = json.Unmarshal(raw, &register)
@@ -382,17 +383,122 @@ func TestClassCatchers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	exists := map[string]bool{}
-	for _, item := range register.Items {
-		exists[item.ID] = item.Status == "exists"
+	return register
+}
+
+// rulesOf gives the rule ids that a note names.
+func rulesOf(note string) []string {
+	var rules []string
+	for _, word := range strings.FieldsFunc(note, func(r rune) bool {
+		return !strings.ContainsRune("-.", r) && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}) {
+		if word = strings.TrimRight(word, "."); strings.HasPrefix(word, "T-") {
+			rules = append(rules, word)
+		}
 	}
-	named := map[string][]string{}
+	return rules
+}
+
+// reportingCatchers gives the catchers of each planted class that exist and
+// have to find an example. A card finds nothing itself, what it built does:
+// so each rule that the note of a finished card names has to be a catcher of
+// the class too, and wrong says where one is not.
+func reportingCatchers(register classRegister) (named map[string][]string, wrong []string) {
+	planted, items := map[string]bool{}, map[string]int{}
+	for _, example := range classCatchers {
+		planted[example.class] = true
+	}
+	for i, item := range register.Items {
+		items[item.ID] = i
+	}
+	named = map[string][]string{}
 	for _, class := range register.Classes {
+		if !planted[class.ID] {
+			continue
+		}
+		var built []string
 		for _, c := range class.Catchers {
-			if exists[c.Item] {
+			i, known := items[c.Item]
+			if !known {
+				wrong = append(wrong, fmt.Sprintf("docs/bug-classes.json: %s names %s, which is no item", class.ID, c.Item))
+				continue
+			}
+			item := register.Items[i]
+			switch {
+			case item.Status != "exists":
+			case item.Kind == "card":
+				for _, rule := range rulesOf(item.Note) {
+					built = append(built, "rule:"+rule)
+				}
+			default:
 				named[class.ID] = append(named[class.ID], c.Item)
 			}
 		}
+		for _, rule := range built {
+			if !slices.Contains(named[class.ID], rule) {
+				wrong = append(wrong, fmt.Sprintf("docs/bug-classes.json: a finished card of %s built %s, which is no catcher of the class", class.ID, rule))
+			}
+		}
+	}
+	return named, wrong
+}
+
+// TestClassCatchersAfterClose reads the register as it will be once every
+// card is done: closing a card sets its item to "exists" after the last check
+// before the commit, so what TestClassCatchers asks must not change with it
+// (the background run of CP 9.17 failed on that).
+func TestClassCatchersAfterClose(t *testing.T) {
+	t.Parallel()
+	register := readClassRegister(t, filepath.Join("..", ".."))
+	before, _ := reportingCatchers(register)
+	for i := range register.Items {
+		if register.Items[i].Kind == "card" {
+			register.Items[i].Status = "exists"
+		}
+	}
+	after, wrong := reportingCatchers(register)
+	if len(wrong) != 0 || !maps.EqualFunc(before, after, slices.Equal[[]string]) {
+		t.Errorf("a closed card changes what the class test asks: %v, before %v, after %v", wrong, before, after)
+	}
+	for _, example := range classCatchers {
+		if len(after[example.class]) == 0 {
+			t.Errorf("docs/bug-classes.json names no catcher that exists for %s", example.class)
+		}
+	}
+	for class, items := range after {
+		for _, item := range items {
+			if !strings.HasPrefix(item, "gate:") && !strings.HasPrefix(item, "rule:") {
+				t.Errorf("docs/bug-classes.json names %s for %s, and no finding of a check can carry it", item, class)
+			}
+		}
+	}
+	// A finished card whose rule is no catcher of the class is told, and so
+	// is a catcher that is no item.
+	for _, catcher := range []string{"card:x", "card:unknown"} {
+		var bad classRegister
+		raw := `{"items": [{"id": "card:x", "kind": "card", "status": "exists", "note": "built T-L1-NOT-NAMED."}],
+			"classes": [{"id": "SRC-SLIP", "catchers": [{"item": "` + catcher + `"}]}]}`
+		if err := json.Unmarshal([]byte(raw), &bad); err != nil {
+			t.Fatal(err)
+		}
+		if _, wrong := reportingCatchers(bad); len(wrong) != 1 {
+			t.Errorf("%s: %v", catcher, wrong)
+		}
+	}
+	if got := rulesOf("T-MISRA-10.3, (T-GCC) and T-CPPCHECK-variableScope."); !slices.Equal(got, []string{"T-MISRA-10.3", "T-GCC", "T-CPPCHECK-variableScope"}) {
+		t.Errorf("rules of a note: %q", got)
+	}
+}
+
+// TestClassCatchers checks one slice with every example in each C tier. In
+// each tier a catcher that the register names for the class has to find each
+// example, and each catcher that the register says exists has to find one.
+func TestClassCatchers(t *testing.T) {
+	t.Parallel()
+	bin, image, root := requireE2E(t)
+	named, wrong := reportingCatchers(readClassRegister(t, root))
+	if len(wrong) != 0 {
+		t.Fatal(strings.Join(wrong, "\n"))
 	}
 
 	found := map[string]bool{} // class and catcher

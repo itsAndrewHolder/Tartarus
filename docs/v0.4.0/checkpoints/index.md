@@ -330,7 +330,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.14a | Say in the proofs what each assembly function may write | 9.13m, 9.14 | Andrew 2026-12-25 (after CP 9.13m) | new in Rev 8.3 (2026-12-25) | done |
 | 9.15 | Add `T-L1-UNICODE-BIDI` | 1.6 | — | 9.9 (renumbered) | done |
 | 9.16 | Find every resource that is not given back, with one check | 8.1, 8.21a, 9.8, 9.9, 9.12 | Andrew 2026-12-22 (CP 9.13d) | 9.10 (renumbered; re-scoped 2026-12-22) | done |
-| 9.17 | Add `T-L1-PADDING-LEAK` | 8.1 | — | 9.11 (renumbered) | done |
+| 9.17 | Add `T-L1-PADDING-LEAK` | 8.1 | — | 9.11 (renumbered) | todo |
 | 9.18 | Add `T-L1-NONREENTRANT` | 8.1, 7.27 | — | 9.12 (renumbered) | todo |
 | 9.19 | Add `T-L1-DIV-INT-MIN` | 8.1 | — | 9.13 (split, part 1/3) | todo |
 | 9.20 | Add `T-L1-NULL-ARITH` | 8.1 | — | 9.13 (split, part 2/3) | todo |
