@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "share",
+  "locked_at": "2026-12-28T01:10:13Z",
+  "manifest_hash": "65d42b02c7cf75f98869376f39196dbe0f90a7d3ac36038269aeca8f81317c22",
+  "header_file": "share.h",
+  "header_hash": "6a918962eb448fb46ab6a13e25528d87bc501c441bcb674fc1d0fde8bbcba380",
+  "test_hashes": {
+    "test_share.c": "a22a1ef519595be291b587ed094661ac67e91fc12cae6f60ea9d28a7a4d2864c"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "947a5b322a76ff1863c8abd8e3f6687b16b48165014151c396ca805ba547c274"
+}

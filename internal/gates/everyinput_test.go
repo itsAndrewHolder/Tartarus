@@ -14,6 +14,7 @@ import (
 	"github.com/itsAndrewHolder/Tartarus/internal/contract"
 	"github.com/itsAndrewHolder/Tartarus/internal/diag"
 	"github.com/itsAndrewHolder/Tartarus/internal/envcfg"
+	"github.com/itsAndrewHolder/Tartarus/internal/l5timing"
 )
 
 // TestEveryInputAnswers (CP 9.13l): only a run that checked something and came
@@ -369,6 +370,44 @@ func TestNoHarnessNeedsAProof(t *testing.T) {
 		if out.Gate.Status != c.status || !strings.HasPrefix(out.Gate.Summary, c.summary) || out.Gate.Functions == nil || out.Gate.Functions.Exported != 6 {
 			t.Errorf("%s: %s (%s) %+v", name, out.Gate.Status, out.Gate.Summary, out.Diags)
 		}
+	}
+}
+
+// TestMeasurementIsNoPass (CP 9.19): with TARTARUS_L5_ONLY_PROGRAM a check
+// proves one program and asks nothing about the functions, so its report must
+// not say that L5-cbmc passed. A program that fails stays a failure.
+func TestMeasurementIsNoPass(t *testing.T) {
+	const fails = `echo "$last function main"; echo "[main.assertion.1] line 1 x: FAILURE"; echo "** 1 of 1 failed (1 iterations)"; echo "VERIFICATION FAILED"; exit 10`
+	for name, c := range map[string]struct{ only, prover, status, summary, timed string }{
+		"list":               {"list", proverHolds, diag.StatusSkipped, "measurement only: listed ", "listed"},
+		"one that holds":     {"", proverHolds, diag.StatusSkipped, "measurement only: ", diag.StatusPass},
+		"one that fails":     {"", fails, diag.StatusFail, "VERIFICATION FAILED", diag.StatusFail},
+		"one that is no one": {"formal_none.c@default", proverHolds, diag.StatusFail, "no L5 program matches ", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, m := everyInputSlice(t)
+			everyInputTools(t, "cat <<'J'\n"+fmt.Sprintf(everyInputFacts, dir)+"\nJ", c.prover)
+			timing := filepath.Join(t.TempDir(), "timing.jsonl")
+			t.Setenv(l5timing.FileEnv, timing)
+			if c.only == "" {
+				p := l5Names(m)[0]
+				c.only = p.harness + "@" + p.backend
+			}
+			t.Setenv(envcfg.L5OnlyProgramEnv, c.only)
+			plan := proofPlan(m)
+			out := plan.concluded(proofGate, func() gateOutput { return (&CBMCVerifier{}).Verify(context.Background(), dir, m) })
+			if out.Gate.Status != c.status || !strings.HasPrefix(out.Gate.Summary, c.summary) || out.Gate.Functions != nil {
+				t.Errorf("%s (%s) %+v", out.Gate.Status, out.Gate.Summary, out.Diags)
+			}
+			if told := len(notRun([]diag.GateResult{out.Gate}, map[string]gatePlan{proofGate: plan})) == 1; told != (c.status == diag.StatusSkipped) {
+				t.Errorf("the top of the report says that the gate did not run: %v", told)
+			}
+			// scripts/measure-assert-forms.sh reads the verdict here.
+			raw, err := os.ReadFile(timing)
+			if c.timed != "" && (err != nil || !strings.Contains(string(raw), `"status":"`+c.timed+`"`)) {
+				t.Errorf("no %q in the timing file: %s %v", c.timed, raw, err)
+			}
+		})
 	}
 }
 

@@ -4,7 +4,7 @@
 
 Every known bug class, the gates and lanes that catch it and the release each lands in (CP 8.21g). The rule: every class has a catcher in or before **v0.4.1**, or an exception Andrew has ruled on; `scripts/plan-coherence.sh` checks it, with the placement rules (one home per item, no superseded citation, no dependency landing before its catcher). Ids, facts and own words only.
 
-Counts: 131 classes, 208 items, 81 decisions, 4 risks; 3 classes are ruled exceptions.
+Counts: 131 classes, 209 items, 81 decisions, 4 risks; 3 classes are ruled exceptions.
 
 ## Axes
 
@@ -203,7 +203,7 @@ Counts: 131 classes, 208 items, 81 decisions, 4 risks; 3 classes are ruled excep
 
 | Class | Definition | Catchers (release) | Also proposed | Exception | Needed by |
 | :- | :- | :- | :- | :- | :- |
-| `UB-SIGNED-OVF` | signed overflow | `gate:L4-asan-ubsan` (v0.4.0): UBSan; `gate:L5-cbmc` (v0.4.0): --signed-overflow-check |  |  |  |
+| `UB-SIGNED-OVF` | signed overflow | `gate:L4-asan-ubsan` (v0.4.0): UBSan; `gate:L5-cbmc` (v0.4.0): --signed-overflow-check; `rule:T-L1-DIV-INT-MIN` (v0.4.0): -n, abs, div and n * -1 of the smallest number, in C23, in C++ and behind a pointer too |  |  |  |
 | `UB-SHIFT` | shift by the width or more, or by a negative count | `gate:L4-asan-ubsan` (v0.4.0): UBSan; `lib:total-numeric` (v0.4.1): total shifts |  |  |  |
 | `UB-UNINIT` | read of uninitialised storage | `gate:L4-msan` (v0.4.0): MemorySanitizer; `rule:T-MISRA-9.1` (v0.4.0): read before set; `gate:poison-fill` (v0.4.1): poison-fill diff-exec on every lane |  |  |  |
 | `UB-TEMPORAL` | use after free or after the object's lifetime | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `rule:T-L1-NO-MALLOC` (v0.4.0): no heap in Tier 0 |  |  |  |
@@ -211,7 +211,7 @@ Counts: 131 classes, 208 items, 81 decisions, 4 risks; 3 classes are ruled excep
 | `UB-ALIAS` | access through an incompatible type (effective type) | `gate:L4-tysan` (v0.4.0): TypeSanitizer |  |  |  |
 | `UB-OOB` | out-of-bounds access | `gate:L4-asan-ubsan` (v0.4.0): AddressSanitizer; `gate:L5-cbmc` (v0.4.0): --bounds-check, --pointer-check; `lane:cheriot` (v0.4.1): bounds trap |  |  | `pilot:msvcrt` (v0.5.0) |
 | `UB-SUBOBJECT` | a pointer to one member or one row of an object is used to reach the part beside it: inside the same memory, so no tool sees a wrong address | `rule:member-bounds` (v0.4.1): the size of the member against the count that goes with its address |  |  |  |
-| `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
+| `UB-DIV0` | division by zero, or INT_MIN / -1 | `gate:L5-cbmc` (v0.4.0): --div-by-zero-check; `card:9.19` (v0.4.0): T-L1-DIV-INT-MIN; `rule:T-L1-DIV-INT-MIN` (v0.4.0): the smallest number divided by -1, in C23, in C++ and behind a pointer too, where no proof is made; `lib:total-numeric` (v0.4.1): checked division |  |  |  |
 | `UB-NULL` | a null pointer is dereferenced, or a null result is used unchecked | `gate:L4-asan-ubsan` (v0.4.0): UBSan and the fault report; `gate:L5-cbmc` (v0.4.0): --pointer-check |  |  |  |
 | `UB-OVERLAP` | an object is copied or assigned onto an overlapping object | `card:8.34` (v0.4.0): static overlap rule plus CBMC evidence |  |  |  |
 | `UB-QUALIFIER` | an object that is const or volatile, or a string literal, is used through a pointer that dropped the qualifier | `gate:L1-clang` (v0.4.0): -Wcast-qual, -Wwrite-strings; `gate:L1-gcc` (v0.4.0): -Wcast-qual, -Wwrite-strings; `gate:L1-cppcheck-misra` (v0.4.0): Rules 7.4 and 11.8, not in C23 |  |  |  |

@@ -1131,7 +1131,7 @@
       "id": "card:9.19",
       "kind": "card",
       "release": "v0.4.0",
-      "status": "planned",
+      "status": "exists",
       "home": "docs/v0.4.0/checkpoints/M9.md",
       "decision": "rev82-plan",
       "note": "T-L1-DIV-INT-MIN"
@@ -2601,6 +2601,14 @@
       "note": "f(p, sizeof(p)) in every tier; Rule 12.5's shape in C23 and C++"
     },
     {
+      "id": "rule:T-L1-DIV-INT-MIN",
+      "kind": "rule",
+      "release": "v0.4.0",
+      "status": "exists",
+      "home": "internal/diag/rules.go",
+      "note": "a signed division, remainder, negation, abs, div or product with -1 that can meet the smallest number, on each kind of computer of the tier; every C and C++ tier"
+    },
+    {
       "id": "rule:T-L1-NONREENTRANT",
       "kind": "rule",
       "release": "v0.4.0",
@@ -4055,6 +4063,10 @@
         {
           "item": "gate:L5-cbmc",
           "how": "--signed-overflow-check"
+        },
+        {
+          "item": "rule:T-L1-DIV-INT-MIN",
+          "how": "-n, abs, div and n * -1 of the smallest number, in C23, in C++ and behind a pointer too"
         }
       ]
     },
@@ -4178,6 +4190,10 @@
         {
           "item": "card:9.19",
           "how": "T-L1-DIV-INT-MIN"
+        },
+        {
+          "item": "rule:T-L1-DIV-INT-MIN",
+          "how": "the smallest number divided by -1, in C23, in C++ and behind a pointer too, where no proof is made"
         },
         {
           "item": "lib:total-numeric",

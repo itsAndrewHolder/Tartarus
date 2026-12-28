@@ -63,8 +63,11 @@ func (v *CBMCVerifier) Verify(ctx context.Context, sliceDir string, m *contract.
 		ctx = withExportedNames(ctx, facts)
 	}
 	written := v.verifyWritten(ctx, sliceDir, m, stages)
-	if envcfg.L5OnlyProgram() != "" { // a measurement of one written program
-		return written.ran(everyInputItem)
+	if envcfg.L5OnlyProgram() != "" { // CP 9.19: one program, and no question about the functions
+		if written.Gate.Status == statusRan {
+			written.Gate.Status, written.Gate.Summary = diag.StatusSkipped, measurement+written.Gate.Summary
+		}
+		return written
 	}
 	return functionProofs(ctx, sliceDir, m, stages, written)
 }
@@ -100,7 +103,7 @@ func (v *CBMCVerifier) verifyWritten(ctx context.Context, origDir string, origM 
 				Gate: diag.GateResult{
 					Name:    v.Name(),
 					Status:  diag.StatusSkipped,
-					Summary: fmt.Sprintf(listedPrograms+"%d L5 programs", len(programs)),
+					Summary: fmt.Sprintf(measurement+"listed %d L5 programs", len(programs)),
 				},
 			}
 		}

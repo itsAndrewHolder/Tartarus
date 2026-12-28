@@ -82,7 +82,8 @@ const (
 	// (CP 7.19g).
 	L5AssertFormEnv = "TARTARUS_L5_ASSERT_FORM"
 	// L5OnlyProgramEnv limits L5-cbmc to a single "<harness>@<backend>" program
-	// or "list" for scripts/measure-assert-forms.sh (CP 7.19g).
+	// or "list" for scripts/measure-assert-forms.sh (CP 7.19g). The gate then
+	// ends as skipped, "measurement only": the functions were not asked.
 	L5OnlyProgramEnv = "TARTARUS_L5_ONLY_PROGRAM"
 	// L5NoFallbackEnv=1 disables the bare-failure -> halting rerun during
 	// measurement so scripts/measure-assert-forms.sh sees bare's true verdict

@@ -71,6 +71,7 @@ var passingFixtures = []passingFixture{
 	{dir: "floor_c17", cards: "4.3"},
 	{dir: "floor_c99", cards: "4.3"},
 	{dir: "gen_container", cards: "4.15"},
+	{dir: "div_ok", cards: "9.19"},
 	{dir: "index_ok", cards: "9.13l", proofs: &[4]int{6, 5, 1, 0}, duties: []string{"pick_known: i < (t_u32)PICK_COUNT"}},
 	{dir: "kernel_ok", cards: "4.6", claim: "none (uses GNU extensions: __attribute__, typeof)", gnu: []string{"__attribute__", "typeof"},
 		warns: []string{"T-L1-GNU-INVENTORY"}, skips: map[string]string{"L4-musl": "kernel profile", "L4-msan": "kernel profile"}},

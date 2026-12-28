@@ -341,6 +341,8 @@ var plantedSites = map[string][]planted{
 	"172_nonreentrant_call":    {{"L1-tartarus-lint", "T-L1-NONREENTRANT", "folder.c", 21, `^'readdir' keeps its result in memory of its own`}},
 	"173_static_buffer_return": {{"L1-tartarus-lint", "T-L1-NONREENTRANT", "label.c", 22, `^'label_of' hands out 'buffer', static memory that the next call writes over`}},
 	"174_nonreentrant_tier0":   {{"L1-tartarus-lint", "T-L1-BANNED-LIBC", "words.c", 14, `libc function 'strtok' is forbidden`}},
-	"148_sanitizer_hook":       {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
-	"134_cxx_bare_runtime":     {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
+	"175_div_int_min": {{"L1-tartarus-lint", "T-L1-DIV-INT-MIN", "share.c", 9, `^This division overflows when the smallest number of its type is divided by -1`},
+		{"L1-tartarus-lint", "T-L1-DIV-INT-MIN", "share.c", 17, `^This remainder overflows when the smallest number of its type is divided by -1`}},
+	"148_sanitizer_hook":   {{"L4-msan", "T-GATE-ACCOUNT", "", 0, `sets the sanitizer's own options with __msan_default_options`}},
+	"134_cxx_bare_runtime": {{"L4-gcc-O2", "T-L4-GCC-O2-COMPILE", "", 0, `undefined reference to .t_assert\(int\)`}},
 }

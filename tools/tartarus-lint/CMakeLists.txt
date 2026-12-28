@@ -97,6 +97,8 @@ add_executable(tartarus-lint
     src/checks_padding.cpp
     src/checks_state.cpp
     src/ways.cpp
+    src/values.cpp
+    src/checks_divmin.cpp
     src/stackgraph.cpp
     src/exports.cpp
 )

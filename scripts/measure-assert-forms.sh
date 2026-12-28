@@ -57,7 +57,7 @@ for s in "${SLICES[@]}"; do
   TARTARUS_L5_ONLY_PROGRAM=list \
   TARTARUS_L5_TIMING_FILE="$slice_list" \
     "$BIN" check "core/$s" --phase verify --only L5-cbmc --image "$IMAGE" --json >"$disc_out" || true
-  if ! jq -e '.gates[] | select(.name == "L5-cbmc" and .status == "skipped" and (.summary | startswith("listed ")))' "$disc_out" >/dev/null 2>&1 || [ ! -s "$slice_list" ]; then
+  if ! jq -e '.gates[] | select(.name == "L5-cbmc" and .status == "skipped" and (.summary | startswith("measurement only: listed ")))' "$disc_out" >/dev/null 2>&1 || [ ! -s "$slice_list" ]; then
     echo "measure-assert-forms: FAILED to discover L5 programs for core/$s" >&2
     cat "$disc_out" >&2
     exit 1

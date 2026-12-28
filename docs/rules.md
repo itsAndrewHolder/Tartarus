@@ -11,9 +11,9 @@ This document is the human-readable index of Tartarus diagnostic rule IDs, gener
 > Zero copyrighted MISRA prose is included here or anywhere in Tartarus's rule registry; all descriptions and hints are original Tartarus engineering text.
 
 <!-- BEGIN GENERATED: rule-reference (source: internal/diag/rules.go ruleRegistry; generator: scripts/gen-rules-md.sh; do not edit) -->
-<!-- source-sha256: eecbbf5d5852fea099313b181a9093a2bfbc6bf9ea4d876d0a95c1b690d26a25 -->
+<!-- source-sha256: 20ec31a2026ef9bf3458615d70780a933a9f07cd23e6548798b06ee90363d469 -->
 
-Generated from `internal/diag/rules.go` (`ruleRegistry`): **330 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
+Generated from `internal/diag/rules.go` (`ruleRegistry`): **331 static rules** across **14 layers**, plus **6 dynamic rule families**. For full rationale, C89 examples, and machine-fix metadata run `tartarus explain <RULE_ID>` or `tartarus explain --list [--json]`.
 
 ## Dynamic Rule Families
 
@@ -73,7 +73,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **330 static rules** a
 | `T-REVIEW-STALE` | `L0` | A review attestation's covers hashes no longer match the slice's manifest, header, or sources. | Re-run 'tartarus review <dir> --directive <id> --evidence "..."' after reading the changed code. _(fix: `none`)_ | - |
 | `T-TIER-REGRESSION` | `L0` | A slice declared or targeted a compliance tier weaker than its recorded TierRatchet best tier. | Restore tartarus.json compliance to at least the tier recorded in .tartarus-tier.json, or continue migrating strictly upward with 'tartarus migrate --to <tier>'. _(fix: `none`)_ | - |
 
-## Layer L1 (147 rules)
+## Layer L1 (148 rules)
 
 | Rule ID | Layer | Cause | Fix | CWE |
 | :--- | :--- | :--- | :--- | :--- |
@@ -104,6 +104,7 @@ Generated from `internal/diag/rules.go` (`ruleRegistry`): **330 static rules** a
 | `T-L1-COMPLEXITY` | `L1` | Function cyclomatic complexity exceeds 20. | Extract helpers or use a flat switch dispatch table. _(fix: `none`)_ | - |
 | `T-L1-CONCURRENT-LOCK` | `L1` | Shared state accessed without holding t_mutex_lock(), imbalanced unlock, or lock-order cycle. | Acquire t_mutex_lock() before shared access, unlock on all paths, and keep global lock order consistent. _(fix: `none`)_ | - |
 | `T-L1-CTYPE-CAST` | `L1` | Signed or raw 'char' passed to <ctype.h> function without (unsigned char) cast. | Cast argument to (unsigned char) before calling isdigit/isalpha/isspace/etc. _(fix: `none`)_ | - |
+| `T-L1-DIV-INT-MIN` | `L1` | A signed division, remainder, negation, abs() or product with -1 can meet the smallest number of its type, whose result does not fit. | Make sure that the divisor is above 0, or not -1, or deal with the smallest number first: if ((d == -1) && (n < -2147483647)) { ... } for 32 bits. _(fix: `none`)_ | CWE-190 (T) |
 | `T-L1-F64-OP` | `L1` | A *, /, *= or /= with a double operand in a Tier 0 slice (outside core/t_f64). | Call t_f64_mul(a, b) or t_f64_div(a, b) from core/t_f64 (include t_f64.h and add the core/t_f64 path to the manifest's deps); x *= y becomes x = t_f64_mul(x, y). _(fix: `suggested`)_ | - |
 | `T-L1-FLOAT-EQ` | `L1` | Direct == or != comparison on floating-point values. | Compare fabs(a - b) <= eps against an explicit tolerance. _(fix: `none`)_ | - |
 | `T-L1-FNPTR-CONST` | `L1` | Function pointer parameter, variable, or field is not const-qualified. | Mark function pointers const: ret (* const cb)(...). _(fix: `none`)_ | - |

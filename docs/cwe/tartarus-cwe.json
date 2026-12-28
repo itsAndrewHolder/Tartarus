@@ -20,6 +20,7 @@
   {"rule": "T-L1-OLD-BYTES", "cwe": "CWE-908", "layer": "lint", "fixtures": ["testdata/negative/170_old_bytes"], "reason": "A name fills part of an array, and a sum over all of it reads what nothing has set."},
   {"rule": "T-L1-SIZEOF-POINTER", "cwe": "CWE-467", "layer": "lint", "fixtures": ["testdata/negative/171_sizeof_pointer"], "reason": "A key is cleared with the size of the pointer to it, so most of it stays."},
   {"rule": "T-L1-NONREENTRANT", "cwe": "CWE-663", "layer": "lint", "fixtures": ["testdata/negative/173_static_buffer_return"], "reason": "A function hands out its one static buffer, so the next call changes the text of the first caller."},
+  {"rule": "T-L1-DIV-INT-MIN", "cwe": "CWE-190", "layer": "lint", "fixtures": ["testdata/negative/175_div_int_min"], "reason": "The smallest number divided by -1 does not fit, and the function rules out only a zero divisor."},
   {"rule": "T-L4-ASAN-UBSAN", "cwe": "CWE-190", "layer": "gate", "fixtures": ["testdata/negative/11_unsigned_wrap"], "reason": "Adding one to the largest unsigned value wraps to zero."},
   {"rule": "T-L4-ASAN-UBSAN", "cwe": "CWE-125", "layer": "gate", "fixtures": ["testdata/negative/15_oob_asan", "testdata/misra25/legacy/neg_21_17"], "reason": "A stack array is read one past its end; a copy reads past its source."},
   {"rule": "T-L4-ASAN-UBSAN", "cwe": "CWE-126", "layer": "gate", "fixtures": ["testdata/misra25/legacy/neg_21_17"], "reason": "A memory copy reads eight bytes from a four-byte source."},

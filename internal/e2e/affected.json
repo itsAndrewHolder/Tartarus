@@ -525,6 +525,7 @@
         "testdata/dialect_cxx17/**",
         "testdata/dialect_gnu11/**",
         "testdata/dialect_gnuxx17/**",
+        "testdata/div_ok/**",
         "testdata/floor_c11/**",
         "testdata/floor_c17/**",
         "testdata/floor_c99/**",

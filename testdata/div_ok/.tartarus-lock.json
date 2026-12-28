@@ -1,0 +1,17 @@
+{
+  "schema_version": 1,
+  "tartarus_version": "0.3.0",
+  "rulebook_rev": 3,
+  "slice": "split",
+  "locked_at": "2026-12-28T01:10:14Z",
+  "manifest_hash": "56f097bff9fb9c6a08dd7dd2700860dddbbdc888fd1116b95275ee9ab511fd88",
+  "header_file": "split.h",
+  "header_hash": "ede9dfc97f10403b64a8d1b61a9239faeb6a97667daa36ff0bdd8f461c56c060",
+  "test_hashes": {
+    "test_split.c": "8f82a2993f41a6c51fc84343c52798a79c24f1c79e5db288f914622c331333b2"
+  },
+  "compliance": "portable",
+  "memory": "no_alloc",
+  "amendments_spent": 0,
+  "lock_digest": "f426562d58a34c7764f4b0f2ef6f9fb8e6fd7c85e411181a11ff71e5fe5224a5"
+}

@@ -53,6 +53,11 @@ Interleaved with v0.7.x-v0.8.x, one goal at a time:
      ends? The second is easier to check and is the kind of feature that makes a language large (R7, rules 1 and 2).
    - **What counts for a part that belongs to one machine.** A page-table change in Ambrosia is good code and not
      portable. Proposal: it counts as Ambrosia, and is listed with its machines instead of in `portable_ratio` (R6).
+   - **What rule 8 means for headers** (Andrew, 2026-12-27). A header is C source. Proposal: the language never accepts C,
+     and a tool outside of it may read a header and write the declarations.
+   - **Is a language still needed?** (Andrew, 2026-12-27) Which classes of mistakes are left that no rule, proof or test for
+     C closes, and that a language would close? The lists of what the checks do not see (`docs/v0.4.1/details.md`) are the
+     evidence: from CP 9.19 on, each row says whether a tool or only a language closes it.
 2. The Ambrosia core specification (one milestone). It covers:
    - the memory model, before any syntax;
    - the Stage 1 subset grammar;
@@ -66,7 +71,11 @@ Interleaved with v0.7.x-v0.8.x, one goal at a time:
    - the five programs of R7, rule 6, each written out in the drafted grammar: they show where raw memory, a fence, an
      interrupt entry and a context switch fit. Memory rules cannot be added later. Stage 1 may still leave some of them to
      the registry in C89, and then says which;
-   - the language written in itself: its own compiler needs constant tables, so the Stage 1 grammar has them.
+   - the language written in itself: its own compiler needs constant tables, so the Stage 1 grammar has them;
+   - the interface to C (Andrew, 2026-12-27): how a C header becomes declarations (a tool that reads it with the owned front
+     end, compares them at every build and lists each name it cannot take over, with the reason), what a C function counts
+     for in a proof, and what happens with unions, bit fields, variable argument lists, `long double`, thread-local and
+     `volatile` objects, macros and inline functions.
 3. An independent oracle for the subset (one milestone), built after Firewall lands.
    - The author and oracle roles are separated, as in Tartarus's strictest procedure.
    - Andrew reviews the specification and a sampled test corpus himself; that review is the part no agent wrote.

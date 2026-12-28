@@ -558,6 +558,7 @@ var negativeFixtures = []struct {
 	{"172_nonreentrant_call", "L1-tartarus-lint", "T-L1-NONREENTRANT"},
 	{"173_static_buffer_return", "L1-tartarus-lint", "T-L1-NONREENTRANT"},
 	{"174_nonreentrant_tier0", "L1-tartarus-lint", "T-L1-BANNED-LIBC"},
+	{"175_div_int_min", "L1-tartarus-lint", "T-L1-DIV-INT-MIN"},
 	{"134_cxx_bare_runtime", "L4-gcc-O2", "T-L4-GCC-O2-COMPILE"},
 }
 

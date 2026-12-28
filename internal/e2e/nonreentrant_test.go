@@ -971,7 +971,7 @@ func TestLintUnknownAuto(t *testing.T) {
 func lintProbe(t *testing.T, image, compliance, std, mode, header, source string) []diag.Diagnostic {
 	t.Helper()
 	name := "probe.c"
-	if strings.HasPrefix(std, "c++") {
+	if strings.Contains(std, "++") {
 		name = "probe.cpp"
 	}
 	ds, stderr := lintFiles(t, image, compliance, std, mode, map[string]string{name: source, "probe.h": header})

@@ -1,0 +1,24 @@
+{
+  "schema_version": 2,
+  "tartarus_version": "0.3.0",
+  "name": "share",
+  "mode": "greenfield",
+  "triage": "tartarus_core",
+  "kind": "library",
+  "purpose": "Negative test fixture 175_div_int_min (CP 9.19): share_each() and share_rest() ask whether the divisor is 0 and forget -1. The smallest number divided by -1 does not fit, and a PC stops the program at the division.",
+  "env": "freestanding",
+  "concurrency": "pure",
+  "memory": "no_alloc",
+  "compliance": "portable",
+  "header": "share.h",
+  "sources": [
+    "share.c"
+  ],
+  "tests": [
+    "test_share.c"
+  ],
+  "cbmc_unwind": 4,
+  "unverified_boundary": "none",
+  "max_retries": 10,
+  "max_amendments": 3
+}

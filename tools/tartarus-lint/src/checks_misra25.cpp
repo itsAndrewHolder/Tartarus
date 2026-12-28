@@ -1,5 +1,6 @@
 #include "checks_misra25.h"
 #include "branch.h"
+#include "checks_divmin.h"
 #include "checks_padding.h"
 #include "checks_state.h"
 #include "resources.h"
@@ -60,8 +61,8 @@ std::string normalizeComplianceTier(const std::string &compliance) {
         return "tier3";
     }
     if (compliance == "cxx17_strict" || compliance == "cxx20_strict" ||
-        compliance == "cxx23_strict" || compliance == "gnuxx17_linux" ||
-        compliance == "gnuxx20_linux" || compliance == "gnuxx23_linux") {
+        compliance == "cxx23_strict" || compliance == "gnu++17_linux" ||
+        compliance == "gnu++20_linux" || compliance == "gnu++23_linux") {
         return "cxx";
     }
     return "other";
@@ -11913,6 +11914,14 @@ static const Misra25Rule kMisra25Rules[] = {
         Misra25Rule::CLAIM_TARTARUS,
         {"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23", nullptr},
         &checkSizeofPointer,
+    },
+    {
+        "T-L1-DIV-INT-MIN",
+        "",
+        Misra25Rule::SCOPE_ALL,
+        Misra25Rule::CLAIM_TARTARUS,
+        {"c89", "c99", "c11", "c17", "c23", "cxx17", "cxx20", "cxx23", nullptr},
+        &checkDivIntMin,
     },
 #ifdef TARTARUS_LINT_SELFTEST
     {

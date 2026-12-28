@@ -23,7 +23,7 @@ const (
 	noProgramSkip  = "skipped (no test program selected on this lane)"
 	noHarnessSkip  = "skipped (concurrent hosted slice without formal_harnesses)"
 	noMingwCxxSkip = "x86_64-w64-mingw32-g++ not installed in image"
-	listedPrograms = "listed "
+	measurement    = "measurement only: "
 )
 
 // lanePlans says what each gate outside Layer 1 has to look at (CP 9.13i), by
@@ -415,8 +415,8 @@ func proofPlan(m *contract.Manifest) gatePlan {
 		plan.unmet = []string{noHarnessSkip}
 	}
 	switch {
-	case envcfg.L5OnlyProgram() == "list": // scripts/measure-assert-forms.sh
-		plan.excuse = listedPrograms
+	case envcfg.L5OnlyProgram() != "": // scripts/measure-assert-forms.sh
+		plan.excuse = measurement
 	case noProofHarness(m):
 		plan.excuse = noHarnessSkip
 	case !isTier0Manifest(m): // CP 8.11d, Andrew 2026-12-14

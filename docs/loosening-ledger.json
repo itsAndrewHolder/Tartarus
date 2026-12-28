@@ -1670,6 +1670,42 @@
       ],
       "reason": "Without it a type with arrays in arrays kept the lint busy without end, so the check of such a slice never finished (found by the second attack on the check, 2026-12-27). The way out is row 6 of docs/v0.4.1/details.md, Old bytes: say that the check cannot tell",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQAcs6vWhb5SW/FBcQRf80bI9HxzPU6Ntruj841xrqxdxVz\nz0blBALwKrrUm6xmFS/STmLJrL7yEHPt4cy9v7Pwo=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-122",
+      "date": "2026-12-28",
+      "checkpoint": "9.19",
+      "kind": "d",
+      "what": "One new line ends L5-cbmc as skipped. It only runs with TARTARUS_L5_ONLY_PROGRAM=<harness>@<backend>, the switch of scripts/measure-assert-forms.sh that proves one program to take its time. Until now such a check said that L5-cbmc passed, although the functions had not been asked about. Now it says \"measurement only\" and lists the gate as not run. No other check reaches the line",
+      "paths": [
+        "internal/gates/layer5.go:68 new skip path: written.Gate.Status, written.Gate.Summary = diag.StatusSkipped, measurement+written.Gate.Summary"
+      ],
+      "reason": "Card CP 9.19, step 5 of its goal (Andrew, 2026-12-27): \"the gate ends as skipped with 'measurement only', as =list does already\". It takes a wrong pass away; the guard names each new line that writes a skip. Failing test first: TestMeasurementIsNoPass",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQPYcwti+eoICLU5CFyQ+4+7B/Dtw5YF/G3ESrDocI/x2mW\n4ABk2v62KCN0EoNovcJRKlLOjjuqHt/xtDyHpx6ws=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-123",
+      "date": "2026-12-28",
+      "checkpoint": "9.19",
+      "kind": "e",
+      "what": "Raise max_amendments of core/t_str from 5 to 8, and spend one here: the proof in formal_t_str_num.c says in one more assertion that the number it negates is not the smallest one. The shipped code does not change",
+      "paths": [
+        "core/t_str/tartarus.json:36 max_amendments 5 -> 8"
+      ],
+      "reason": "Andrew's ruling of 2026-12-27, asked before the change (\"Yes, raise to 8\"), after his ruling of 2026-12-25: \"A core that a card has to amend and that has no amendment left gets three more without a question. The report names each raise, and the ledger entry quotes this ruling.\"",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQDTUrOKdFSj9oEPRotQPQWNCmmXnD+7vB+tHDTPOI4KXAy\nvPwNHedcxBV+EQfzw3X5kHRDKoMlpFg3Tma4ZEVwU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-124",
+      "date": "2026-12-28",
+      "checkpoint": "9.19",
+      "kind": "g",
+      "what": "T-L1-DIV-INT-MIN knows three headers of our own by their names: tartarus.h, tartarus_cprover.h and tartarus_wire.h. A function that one of them declares, that the slice does not define itself and that stands outside the slice counts as the runtime's: it can return any number of its type, and it writes only to what it is handed. No slice, file or function of a user is named. In the same way the check takes the constructors of the C++ library (namespace std) not to keep the address of what they make, and t_assert_fail of the runtime never to come back when the slice does not define it: every runtime of ours stops there",
+      "paths": [
+        "tools/tartarus-lint/src/checks_divmin.cpp:165 return file == \"tartarus.h\" || file == \"tartarus_cprover.h\" || file == \"tartarus_wire.h\";"
+      ],
+      "reason": "Card CP 9.19. Without it a call of t_nondet_u32 or of t_assert would end what is known of every global number, and right code would be refused. An exported core writes if (!x) { t_assert_fail(site); }, and TestExportEveryCore failed on one until the check knew that this call ends the path; the analyzers of L1 are told the same (layer1.go). A name in the list makes the check no quieter for a function that a slice defines: TestDivIntMin has such a case. The same kind of entry as L-009",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQG4+isyRYfIL6JEzuytJffqs5shCrAX53gsbuisqpCCn87\ne+W45NtYpZDmfpl63tkTlrxXI6/HtA3eygB1iiFwQ=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

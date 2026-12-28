@@ -103,7 +103,7 @@ Weaknesses MISRA's Addendum or a Tartarus claim or candidate names, outside the 
 | CWE | Weakness (Tartarus's words) | MISRA C:2025 Addendum 5 | Tartarus, proven | Candidates | Coverage |
 | :- | :- | :- | :- | :- | :- |
 | CWE-130 | A length field inside a message is trusted without comparing it to the real data. | Dir 4.11 (unenforced)<br>Rule 21.18 (partial) | - | - | MISRA, partial |
-| CWE-190 | Arithmetic exceeds what its integer type can hold and wraps or overflows. | Dir 4.1 (partial) | `T-L4-ASAN-UBSAN` (gate; `testdata/negative/11_unsigned_wrap`)<br>`T-L4-DIFF-DIVERGENCE` (gate; `testdata/negative/17_dos_16bit_overflow`) | `T-L5-CBMC` (fixture: proof finds a signed overflow) | proven |
+| CWE-190 | Arithmetic exceeds what its integer type can hold and wraps or overflows. | Dir 4.1 (partial) | `T-L1-DIV-INT-MIN` (lint; `testdata/negative/175_div_int_min`)<br>`T-L4-ASAN-UBSAN` (gate; `testdata/negative/11_unsigned_wrap`)<br>`T-L4-DIFF-DIVERGENCE` (gate; `testdata/negative/17_dos_16bit_overflow`) | `T-L5-CBMC` (fixture: proof finds a signed overflow) | proven |
 | CWE-195 | A negative signed number is converted to unsigned and becomes huge. | - | - | `T-L1-CTYPE-CAST` (review: negative char passed to a ctype function; pick the exact id) | candidate |
 | CWE-197 | A value is squeezed into a narrower type and loses its high part. | - | - | `T-L4-WIN-LLP64` (review: pointer kept in a 32-bit long; truncation or another id) | candidate |
 | CWE-252 | A function's status or result is ignored by its caller. | Dir 4.7 (partial) | `T-M25-R17-7` (lint; `testdata/misra25/r17_7/neg_plain`) | - | proven |

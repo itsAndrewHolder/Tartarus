@@ -17,8 +17,8 @@ Source: [`docs/v0.4.1/draft.md`](v0.4.1/draft.md)
 | Need | What | Given by |
 | :- | :- | :- |
 | `release` | v0.4.0 is released and one command checks the whole tree | `card:13.22`; `card:14.9`; `card:14.10`; `card:14.11` |
-| `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d`; `card:9.13h`; `card:9.13i`; `card:9.13l`; `card:9.13m`; `card:9.14a` |
-| `classes` | Every known bug class has a catcher (docs/bug-classes.json) | `item:gate:poison-fill`; `item:gate:hostile-os-seam`; `item:lane:kampe`; `card:9.15`; `card:9.16`; `card:9.17`; `card:9.19`; `card:9.20`; `card:9.21`; `card:9.27`; `card:12.19` |
+| `guards` | Every guard fires on a failing example, and every verdict is honest | `docs/v0.4.1/draft.md`: Guard-fire tests; `item:gate:vacuity`; `item:rule:gap-ledger`; `card:9.13d`; `card:9.13h`; `card:9.13i`; `card:9.13l`; `card:9.13m`; `card:9.14a`; `card:9.19a` |
+| `classes` | Every known bug class has a catcher (docs/bug-classes.json) | `item:gate:poison-fill`; `item:gate:hostile-os-seam`; `item:lane:kampe`; `card:9.15`; `card:9.16`; `card:9.17`; `card:9.19`; `card:9.20`; `card:9.21`; `card:9.27`; `card:9.28`; `card:9.29`; `card:12.19` |
 | `lanes` | A new machine is a row in the lane table, with its own linker script and runtime | `item:card:arch-facts`; `card:12.22` |
 | `baseline` | Proof time, size and agent results have a recorded baseline | `docs/v0.4.1/draft.md`: Per-harness unwind, then the frozen L5 baseline; `docs/v0.4.1/draft.md`: TartarusBench v1 and the write-loop benchmark; `card:9.13g`; `card:14.5` |
 | `speed` | A checkpoint closes fast enough to run many of them | `card:9.13a`; `card:9.13e` |
@@ -268,7 +268,7 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.19 | Add `T-L1-DIV-INT-MIN` | E2 | `v0.4.1.classes` | it catches the one signed division that overflows |
+| 9.19a | Close five holes in the scripts that close a card | E1 | `v0.4.1.guards` | a card that says it was verified was verified |
 | 9.20 | Add `T-L1-NULL-ARITH` | E2 | `v0.4.1.classes` | it catches arithmetic on a null pointer |
 | 9.21 | Add `T-L1-SECRET-WIPE` | E2 | `v0.4.1.classes` | it catches a secret left in memory |
 | 9.22 | Add `T-L1-ISR-SHARED-STATE` | E3 | `olympos-poc.interrupts` | what a handler shares with other code is checked |
@@ -277,6 +277,8 @@ Source: [`docs/roadmap.md`](roadmap.md)
 | 9.25 | Look up users and groups without hidden state (`core/t_user`) | E2 | `none` | a user of `getpwnam()` or `getlogin()` gets a verified function in its place; serves no later step; v0.4.0 also serves every C user in its own right (Andrew, 2026-12-22) |
 | 9.26 | Write and read network addresses as text (`core/t_addr`) | E2 | `none` | a user of `inet_ntoa()` gets a verified function in its place; serves no later step; v0.4.0 also serves every C user in its own right (Andrew, 2026-12-22) |
 | 9.27 | Close what two attacks found in the checks of resources and old bytes | E2 | `v0.4.1.classes` | a handle that is not given back, and old bytes that leave the program, are caught in the shapes that pass today |
+| 9.28 | Fix three known faults in the cores | E2 | `v0.4.1.classes` | three faults that every gate passed are fixed, and each says which check should have seen it |
+| 9.29 | Report a cast that can cut a number off (`T-L1-CAST-CUT`) | E2 | `v0.4.1.classes` | the class `INT-NARROW` has a check that sees a written cast |
 | 10.1 | Add `T-L1-API-STATUS-ENUM` and the result convention; bump `rulebook_rev` to 4 with migration fixtures | E2 | `v0.5.1.apis` | every function reports its result the same way before the freeze |
 | 10.2 | Add `T-L1-API-PTR-LEN` with views and `opt_diag` | E2 | `v0.5.1.apis` | every pointer to many elements travels with its length before the freeze |
 | 10.3 | Check API const-correctness | E2 | `v0.5.1.apis` | a function that only reads says so in its type before the freeze |

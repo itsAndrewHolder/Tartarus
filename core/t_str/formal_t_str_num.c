@@ -210,6 +210,7 @@ static void check_parse_i32(t_u32 base)
     if (st == T_STR_OK) {
         t_i32 mag = (t_i32)val;
 
+        t_assert((mag >= 0) ? T_TRUE : T_FALSE); /* NUM_CAP digits stay far below the limit */
         t_assert((out == ((neg == T_TRUE) ? -mag : mag)) ? T_TRUE : T_FALSE);
     } else {
         t_assert((out == poison) ? T_TRUE : T_FALSE);
