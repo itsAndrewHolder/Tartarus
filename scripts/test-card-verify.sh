@@ -95,6 +95,25 @@ export HOME="$WORK/home"
 mkdir -p "$HOME"
 TARTARUS_CARD_TIMING_DIR="$WORK/timing"
 export TARTARUS_CARD_TIMING_DIR
+# CP 9.19a: a pass leaves a stamp (the tree, the block, the image's id): the
+# fixtures are git repositories, docker is a stub, the stamps are private.
+TARTARUS_STAMP_DIR="$WORK/stamps"
+export TARTARUS_STAMP_DIR
+# "make verify-units IMAGE=..." hands its IMAGE down to this test.
+unset TARTARUS_IMAGE IMAGE 2>/dev/null || true
+mkdir -p "$WORK/fakebin"
+cat >"$WORK/fakebin/docker" <<'EOF'
+#!/bin/sh
+if [ "$1 $2" != "image inspect" ] || [ -n "${FAKE_DOCKER_FAIL:-}" ]; then
+    echo "stub docker: $*" >&2
+    exit 1
+fi
+cat "$FAKE_IMAGE_FILE" 2>/dev/null || echo sha256:aaaa
+EOF
+chmod +x "$WORK/fakebin/docker"
+FAKE_IMAGE_FILE="$WORK/image-id"
+PATH="$WORK/fakebin:$PATH"
+export PATH FAKE_IMAGE_FILE
 
 write_stub_spine() {
     mkdir -p "$1/scripts"
@@ -137,6 +156,7 @@ make_fixture_root() {
     _dir="$WORK/$1"
     mkdir -p "$_dir/docs/v0.4.0/checkpoints"
     write_stub_spine "$_dir"
+    git -C "$_dir" init -q -b main || fail "git init $_dir"
     printf '%s' "$_dir"
 }
 
@@ -155,7 +175,7 @@ cat >"$F1/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
 ```bash
 set -euo pipefail
 echo "step-one-ok"
-true
+test -d docs
 ```
 
 **Do not.** Nothing.
@@ -857,6 +877,7 @@ cat >"$F20/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
 ```bash
 set -euo pipefail
 echo "card-line-one"
+test -d docs
 ```
 EOF
 BASE20=0123456789abcdef0123456789abcdef01234567
@@ -888,6 +909,7 @@ cat >"$F21/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
 ```bash
 set -euo pipefail
 echo "card-line-one"
+test -d docs
 ```
 EOF
 unset FIXTURE_LAST_PASS 2>/dev/null || true
@@ -917,6 +939,7 @@ set -euo pipefail
 make verify-run
 timeout 3600 make verify-run
 echo "card-ran-after-deferred"
+test -d docs
 ```
 EOF
 unset FIXTURE_LAST_PASS 2>/dev/null || true
@@ -978,6 +1001,7 @@ cat >"$F24/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
 ```bash
 set -euo pipefail
 echo "card-output-after-wait-idle"
+test -d docs
 ```
 EOF
 unset FIXTURE_LAST_PASS 2>/dev/null || true
@@ -1012,6 +1036,7 @@ cat >"$F25/docs/v0.4.0/checkpoints/M7.md" <<'EOF'
 ```bash
 set -euo pipefail
 echo "fast-one"
+test -d docs
 ```
 
 ### CP 7.2: Full spine timing field
@@ -1020,6 +1045,7 @@ echo "fast-one"
 ```bash
 set -euo pipefail
 echo "full-one"
+test -d docs
 ```
 EOF
 unset FIXTURE_LAST_PASS 2>/dev/null || true
@@ -1043,5 +1069,488 @@ import json, sys
 d = json.load(open(sys.argv[1]))
 assert d["cp"] == "7.2" and d["spine"] == "full", d
 PYCHK
+
+# ---------------------------------------------------------------------------
+# T26 (CP 9.19a). A block passes only when it ran to its end: the runner's own
+#      last line leaves the token of this run, whatever the exit code says.
+# ---------------------------------------------------------------------------
+F26=$(make_fixture_root f26_token)
+block_card() { # <root> <cp> <<block: one card with that Verify block
+    # shellcheck disable=SC2016
+    printf '# M7\n\n### CP %s: Fixture\n\n**Verify.**\n```bash\n%s\n```\n\n**Do not.** Nothing.\n' \
+        "$2" "$(cat)" >"$1/docs/v0.4.0/checkpoints/M7.md"
+}
+refused_block() { # <label> <message> <<block
+    block_card "$F26" 7.1
+    run_cv 7.1 --root "$F26"
+    expect_rc 1 "T26 $1"
+    expect_stderr_contains "$2" "T26 $1 msg"
+    [ ! -e "$TARTARUS_STAMP_DIR/cards/v0.4.0-7.1.json" ] || fail "T26 $1: a stamp was left"
+}
+NOT_TO_END="the block did not run to its end"
+refused_block exit-first "$NOT_TO_END" <<'EOF'
+set -euo pipefail
+exit 0
+false
+EOF
+refused_block exit-middle "$NOT_TO_END" <<'EOF'
+set -euo pipefail
+if true; then echo early; exit 0; fi
+false
+EOF
+refused_block exec "$NOT_TO_END" <<'EOF'
+exec true
+false
+EOF
+refused_block exit-trap "$NOT_TO_END" <<'EOF'
+trap 'exit 0' EXIT
+false
+true
+EOF
+refused_block open-heredoc "does not end with a whole command" <<'EOF'
+cat <<'NEVER' >/dev/null
+false
+EOF
+refused_block errexit-off "switches errexit or pipefail off" <<'EOF'
+set +e
+false
+EOF
+refused_block pipefail-off "switches errexit or pipefail off" <<'EOF'
+set -e +o pipefail
+false | true
+EOF
+refused_block errexit-off-and-on "switches errexit or pipefail off" <<'EOF'
+set +e
+false
+set -e
+EOF
+refused_block errexit-off-by-shopt "switches errexit or pipefail off" <<'EOF'
+shopt -uo errexit
+false
+EOF
+refused_block errexit-off-among-others "switches errexit or pipefail off" <<'EOF'
+set +u +e
+false
+EOF
+refused_block errexit-off-in-eval "switches errexit or pipefail off" <<'EOF'
+eval "set +e"; false; eval "set -e"
+test -d docs
+EOF
+refused_block errexit-off-by-variable "ended with errexit or pipefail off" <<'EOF'
+o=+e
+set $o
+test -d docs
+EOF
+refused_block code-unread "switches errexit or pipefail off" <<'EOF'
+set +e; false; rc=$?; set -e
+test -d docs
+EOF
+# What errexit does not see: a list, a "!", each in the middle and at the end.
+# shellcheck disable=SC2016 # the text of a block
+for line in 'false && echo ok' '! true' '[ 1 = 2 ] && echo same' '! grep -q Fixture docs/v0.4.0/checkpoints/M7.md' \
+    'if test -d docs; then false; fi' '(false && echo ok)'; do
+    refused_block "last: $line" "fail line 2 (docs/v0.4.0/checkpoints/M7.md:8): $line [exit 1]" <<EOF
+test -d docs
+$line
+EOF
+    refused_block "in the middle: $line" "fail line 1 (docs/v0.4.0/checkpoints/M7.md:7): $line [exit 1]" <<EOF
+$line
+
+# a comment
+test -d docs
+EOF
+done
+refused_block "after a command of three lines" "fail line 2 " <<'EOF'
+test -d docs
+! {
+    test -d docs
+}
+test -d docs
+EOF
+own="hides its failure when it is not a command of its own in the block: write 'if ...; then ...; exit 1; fi'"
+# shellcheck disable=SC2016 # the text of a block
+for line in 'test -d "$i" && echo "$i"' '! test -d "$i"' 'echo "$i"; test -d "$i" && echo yes # || no' \
+    'echo "$i" | grep -q docs && echo ok' 'test -d "$i" && { echo "$i"; }' '! (test -d "$i")' 'test -d "$i" && (echo "$i")'; do
+    refused_block "in a loop: $line" "$own" <<EOF
+for i in docs nothing; do
+    $line
+    echo "--- \$i"
+done
+EOF
+    refused_block "in a loop of one line: $line" "$own" <<EOF
+for i in docs nothing; do ${line% #*}; done
+EOF
+done
+for line in 'false && echo ok; test -d docs' '! true; test -d docs' 'if test -d docs; then false && echo ok; fi' \
+    '{ false && echo ok; test -d docs; }' 'case x in x) false && echo ok; test -d docs ;; esac'; do
+    refused_block "in one line: $line" "$own" <<EOF
+$line
+EOF
+done
+# shellcheck disable=SC2016 # the text of a block
+for line in 'grep -q Nothing .gitignore && { echo "FAILED"; exit 1; }' 'for i in 1 2; do test -d "$i" && exit 1; done'; do
+    refused_block "leaves with the wrong code: $line" "fails also when a does: write 'if a; then ...; exit 1; fi'" <<EOF
+$line
+test -d docs
+EOF
+done
+# In front of && and ||, behind ! and in a condition bash looks at the last command only.
+# shellcheck disable=SC2016 # the text of a block
+for line in '(cd docs; false; test -d v0.4.0) || { echo FAILED; exit 1; }' '{ false; true; } && test -d docs' \
+    'for i in nothing docs; do test -d "$i"; done || exit 1' '! { test -d nothing; false; }' 'if { false; test -d docs; }; then test -d docs; fi' \
+    'if false; test -d docs; then test -d docs; fi' 'if test -d docs; then false; test -d docs; fi || exit 1' '! (false; false)' \
+    'if if false; then false; fi; then test -d docs; fi' 'test -d nothing || if { false; true; }; then test -d docs; fi' \
+    '(! if test -d docs; then false; false; fi)' '{ true; (true; false; ! false) && true || (true; false); }'; do
+    refused_block "only the last counts: $line" "and this one can fail unseen (end it with '|| exit 1', or take the list apart)" <<EOF
+$line
+test -d docs
+EOF
+done
+for line in 'if ! grep -q Nothing .gitignore; then echo FAILED; fi' 'if false; then echo yes; else printf "no\n" >&2; fi'; do
+    refused_block "prints only: $line" "an 'if' that only prints decides nothing" <<EOF
+$line
+test -d docs
+EOF
+done
+# shellcheck disable=SC1003 # a line that ends with a backslash
+for line in 'false &&' 'test -d docs || \' 'test -d docs |' 'if test -d docs; then'; do
+    refused_block "unfinished: $line" "does not end with a whole command" <<EOF
+test -d docs
+$line
+EOF
+done
+refused_block "in a substitution" "[exit 1]" <<'EOF'
+x=$(false; echo hi)
+test -d docs
+EOF
+for line in 'false & wait' 'test -d docs & test -d nothing &' '(false) &'; do
+    refused_block "a job: $line" "starts a job in the background" <<EOF
+$line
+test -d docs
+EOF
+done
+# shellcheck disable=SC2016 # the text of a block
+for line in 'false || true;' 'false || echo no; test -d docs' 'x=$(( 1 << 2 )); false || true' 'false || echo "it FAILED"' 'false || true' 'false || : # no matter' 'false || printf "no\n" >&2' \
+    'false || { echo "it FAILED (see the log)"; }' 'false || cat .gitignore' 'false || tail -n 3 .gitignore | cat' '(false || true)' '((false) || true)' \
+    'rc=0; false || rc=$?' 'bad=0; false || bad=1; test -d docs' \
+    'if test -d nothing || true; then test -d docs; fi' 'false || true && test -d docs' '(false || echo no) && test -d docs'; do
+    refused_block "hidden: $line" "a failure of this line passes" <<EOF
+$line
+test -d docs
+EOF
+done
+# What is no command does not hide one: a comment that names a here-document, a
+# quote in a comment, a quote in a command in a quote, a line that goes on.
+hidden='a failure of this line passes'
+refused_block "behind a comment with <<" "$hidden" <<'EOF'
+# write it with cat <<END
+false || true
+cat >/dev/null <<END
+END
+test -d docs
+EOF
+refused_block "behind a comment with a quote" "$hidden" <<'EOF'
+true;# note: don't
+false || true
+test -d docs # it's fine
+EOF
+refused_block "behind nested quotes" "$hidden" <<'EOF'
+n="$(grep -c "it's" docs/nothing docs/v0.4.0/checkpoints/M7.md 2>/dev/null | cat)" # it's "$n"
+false || true
+test -n "$n"
+EOF
+refused_block "on the next line" "$hidden" <<'EOF'
+test -d docs
+test -d nothing \
+    || true
+EOF
+refused_block "on the line behind ||" "$hidden" <<'EOF'
+false ||
+    # a comment
+    echo "it FAILED"
+test -d docs
+EOF
+# The same inside of one command, where only the quotes tell the lines apart. What
+# the reader of the quotes cannot follow is refused and never passed over.
+cat >"$WORK/quoted" <<'EOF'
+x="$(cat <<"END"
+don't "x
+END
+)"@n="`echo 'a "b'`"@echo "${x:-"a"}" "${i#"'"}" ${i#\'} # it's@cat <<END
+	END
+it's $( `
+END@cat <<-"END T" >/dev/null || exit 1
+	don't )
+	END T@echo $'it\'s' $"it's" "a\\" 'b\'@[[ $i =~ (1|2) && "'" ]]@a=("x
+y" 'z')@case $i in 1) echo 'q)' ;; (2) echo "'" ;; esac@: $(( (1 << 2) & 3 ))@cat <<A <<B
+'
+A
+"
+B@
+EOF
+for i in 1 2 3 4 5 6 7 8 9 10 11; do
+    quoted=$(awk -v RS='@' -v n="$i" 'NR == n' "$WORK/quoted")
+    [ -n "$quoted" ] || fail "T26: no quoted text $i"
+    refused_block "in a loop behind quotes $i" "exit 1; }': false || true;" <<EOF
+for i in 1; do
+$quoted
+false || true
+done
+EOF
+done
+refused_block "quotes that cannot be followed" "cannot be followed, write it in a simpler way" <<'EOF'
+for i in 1; do
+    echo "$(case x in x) echo "it's" ;; esac)"
+done
+EOF
+mkdir -p "$F26/internal/x"
+printf 'package x\n\nfunc TestReal(t *testing.T) {}\nfunc BenchmarkReal(b *testing.B) {}\n' >"$F26/internal/x/x_test.go"
+mkdir "$F26/internal/x/folder_test.go"
+for line in "go test -run '^TestNoSuch\$' ./internal/x" "go test -run BenchmarkReal ./internal/x" "timeout 9 go test ./... -run 'TestReal|TestOther' -v" \
+    "go test -run='^(TestReal|TestRea)\$' ./internal/x" "go test ./internal/y -run TestReal" \
+    "out=\"\$(go test -run '^TestNoSuch\$' ./internal/x 2>&1)\"" "(go test -run '^TestNoSuch\$' ./internal/x)" \
+    "go -C internal/x test -run TestNoSuch" "go -C internal/x test -run '^\$'"; do
+    refused_block "no test: $line" "no test is called" <<EOF
+$line
+EOF
+done
+for f in testdata/x/golden.o core/t_x/list.out tools/gen/table.o; do
+    mkdir -p "$F26/${f%/*}"
+    printf '*.o\n*.out\nbin/\nassert_sites.json\nmisra-texts*\n' >"$F26/.gitignore"
+    echo x >"$F26/$f"
+    echo x >"$F26/${f%/*}/assert_sites.json"
+    mkdir -p "$F26/bin" "$F26/misra-texts.d"
+    echo x >"$F26/bin/x.o"
+    echo x >"$F26/misra-texts.d/x.o"
+    refused_block "ignored: $f" "git ignores these files, so the commit will not have them; delete them or name them otherwise: $f" <<EOF
+test -f $f
+EOF
+    rm "$F26/$f"
+done
+for only in '# only a comment' 'set -euo pipefail' "trap 'echo bye' EXIT" 'true' ':' 'echo checked' 'make verify-run'; do
+    refused_block "no command: $only" "has no command" <<EOF
+$only
+
+# and a comment
+EOF
+done
+# The usual way to look at an exit code stays: off, the command, its code, on.
+block_card "$F26" 7.1 <<'EOF'
+set -euo pipefail
+trap 'echo bye' EXIT
+set +e; (exit 3); rc=$?; set -e
+test "$rc" -eq 3
+# and so does everything else that a card does
+! grep -q Nothing .gitignore || false
+test -d docs && test -d docs/v0.4.0
+if test -d nothing; then
+    echo no
+else
+    n=$(grep -c "a & b" docs/v0.4.0/checkpoints/M7.md || true)
+fi
+test "$n" -eq 2 || { echo "a & b FAILED"; exit 1; }
+cat <<'TEXT' >/dev/null
+it's && not a command &
+TEXT
+for i in 1 2; do test "$i" -gt 0; done 2>&1 |
+    cat
+test -d docs || \
+    false
+for i in 1 2; do
+    test -d docs && test -d docs/v0.4.0 || exit 1
+    if test -d docs && ! test -d nothing; then test "it's && $i"; fi
+done
+for i in 1 2; do
+    test -d docs && test "$i" -gt 0 \
+        || exit 1
+done
+for i in 1 2; do
+    [ "$i" = 1 ] && continue
+    grep -q Nothing .gitignore && { echo "it's FAILED"; exit 1; }
+    [[ -d docs && $i = 2 ]]
+    (cd docs && test -d v0.4.0)
+    if test -d docs &&
+        test -d nothing; then
+        echo "no it's"
+    elif test "$i" = 3; then exit 1; fi
+done
+if { test -d docs; }; then test -d docs; fi
+(cd docs || exit 1; echo "$PWD"; test -d v0.4.0 || exit 1; test -d v0.4.0/checkpoints) || { echo "docs FAILED"; exit 1; }
+test -d docs &&
+    test -d docs/v0.4.0
+(cd docs &&
+    test -d v0.4.0)
+rc=0
+(exit 4) || rc=$?
+[ "$rc" = 4 ] || exit 1
+test $(( (n >> 1) & 0xFF )) -eq 1; test "$(( n & (1 << 1) ))" -eq 2; ((n & 2))
+case $n in 2 | 3) ;; *) exit 1 ;; esac 2>&1
+x=$'it\'s && || true'; test "${#x}" -gt 3; : "${x#it} & y"
+sh -c 'cat >/dev/null; test "$1" = "a || true"' sh "a || true" <<-"END" && test -d docs
+	false || true &
+	END
+test -d docs # never "|| true", and set +e only with its code read, x & y
+d=$(mktemp -d); echo 'x || true' >"$d/x"; rm "$d/x"; rmdir "$d"
+EOF
+run_cv 7.1 --root "$F26"
+expect_rc 0 "T26 a right block"
+# And random blocks whose meaning is known: none may pass with a failure that nobody saw.
+python3 "$SCRIPT_DIR/test-verify-blocks.py" 1 300 || fail "T26: a random block"
+# The caller's shell has no say in what the block runs.
+block_card "$F26" 7.1 <<'EOF'
+test ! -d nothing
+grep -c x nothing | cat
+EOF
+echo 'set +eu; test() { :; }' >"$WORK/bash_env"
+run_with() { # <setting>...: run_cv with these in the environment
+    RC=0
+    env "$@" "$CV" 7.1 --root "$F26" >"$OUT_FILE" 2>"$ERR_FILE" || RC=$?
+}
+run_with BASH_ENV="$WORK/bash_env" 'BASH_FUNC_grep%%=() { :; }'
+expect_rc 1 "T26 a caller's BASH_ENV and function"
+expect_stderr_contains "fail line 2 " "T26 a caller's BASH_ENV and function msg"
+for v in GOFLAGS=-short GOFLAGS=-run=TestOne IMAGE=tartarus:debug TARTARUS_IMAGE=tartarus:debug; do
+    run_with TARTARUS_IMAGE=tartarus:dev "$v"
+    expect_rc 2 "T26 $v"
+done
+expect_stderr_contains "make builds the image tartarus:dev and the checks would use tartarus:debug" "T26 image msg"
+
+# ---------------------------------------------------------------------------
+# T27 (CP 9.19a). A pass leaves a stamp that fits this tree, block and image, and
+#      nothing else; a run that fails takes an older one away.
+# ---------------------------------------------------------------------------
+F27=$(make_fixture_root f27_stamp)
+LIB="$SCRIPT_DIR/closelib.py"
+STAMP="$TARTARUS_STAMP_DIR/cards/v0.4.0-7.1.json"
+rm -f "$STAMP" # of the last case of T26
+cat >"$F27/docs/v0.4.0/checkpoints/index.md" <<'EOF'
+## M7: Fixture (1)
+
+| ID | Title | Depends on | Decisions | Rev 7 source | Status |
+| :- | :- | :- | :- | :- | :- |
+| 7.1 | Fixture | none | none | new | todo |
+EOF
+echo '# state' >"$F27/docs/v0.4.0/STATE.md"
+echo one >"$F27/code.c"
+echo 'ignored' >"$F27/.gitignore"
+block_card "$F27" 7.1 <<'EOF'
+test -f code.c
+EOF
+printf '\n### CP 7.2: The next one\n\n**Verify.**\n%sbash\ntest -d scripts\n%s\n' '```' '```' >>"$F27/docs/v0.4.0/checkpoints/M7.md"
+stamp_says() { # <want rc> <label> [message]
+    RC=0
+    python3 -I "$LIB" stamp 7.1 --root "$F27" >"$OUT_FILE" 2>"$ERR_FILE" || RC=$?
+    expect_rc "$1" "T27 $2"
+    [ -z "${3:-}" ] || expect_stderr_contains "$3" "T27 $2 msg"
+}
+stamp_says 1 "no stamp before the run" "has no stamp"
+echo sha256:aaaa >"$FAKE_IMAGE_FILE"
+run_cv 7.1 --root "$F27"
+expect_rc 0 "T27 pass"
+[ -f "$STAMP" ] || fail "T27: no stamp after a pass"
+stamp_says 0 "right after the run"
+[ -z "$(git -C "$F27" ls-files)" ] || fail "T27: the repository's own index changed"
+# What the paperwork changes, and ignored files, leave it good.
+echo '# state, later' >"$F27/docs/v0.4.0/STATE.md"
+sed -i 's/| todo |/| done |/' "$F27/docs/v0.4.0/checkpoints/index.md"
+sed -i 's/^\*\*Do not/**Evidence.** Ran.\n\n&/' "$F27/docs/v0.4.0/checkpoints/M7.md"
+echo '{"entries": []}' >"$F27/docs/loosening-ledger.json"
+echo x >"$F27/ignored"
+stamp_says 0 "after the paperwork"
+# Anything else does not: a changed, a new, a removed file, a mode, the block, the image.
+echo two >"$F27/code.c"
+stamp_says 1 "a changed file" "1 file(s) are not as scripts/card-verify.sh 7.1 saw them: code.c"
+git -C "$F27" add code.c
+git -C "$F27" update-index --assume-unchanged code.c
+echo three >"$F27/code.c"
+stamp_says 1 "a changed file that the index calls unchanged" "saw them: code.c"
+git -C "$F27" rm -q --cached code.c
+echo one >"$F27/code.c"
+stamp_says 0 "the file as it was"
+echo new >"$F27/red_test.go"
+stamp_says 1 "a new file" "saw them: red_test.go"
+rm "$F27/red_test.go"
+chmod +x "$F27/code.c"
+stamp_says 1 "a changed mode" "saw them: code.c"
+chmod -x "$F27/code.c"
+mv "$F27/code.c" "$F27/ignored"
+stamp_says 1 "a removed file" "saw them: code.c"
+mv "$F27/ignored" "$F27/code.c"
+echo '{"classes": 9}' >"$F27/docs/bug-classes.json"
+stamp_says 1 "a plan table" "saw them: docs/bug-classes.json"
+rm "$F27/docs/bug-classes.json"
+echo sha256:bbbb >"$FAKE_IMAGE_FILE"
+stamp_says 1 "another image" "the image tartarus:dev is not the one that CP 7.1 was verified with"
+echo sha256:aaaa >"$FAKE_IMAGE_FILE"
+export FAKE_DOCKER_FAIL=1
+stamp_says 1 "no docker" "the id of the image tartarus:dev cannot be read"
+unset FAKE_DOCKER_FAIL
+cp "$F27/docs/v0.4.0/checkpoints/M7.md" "$WORK/m7.keep"
+sed -i 's/^test -f code.c$/true  # test -f code.c/' "$F27/docs/v0.4.0/checkpoints/M7.md"
+stamp_says 1 "another block" "the Verify block of CP 7.1 is not the one that ran"
+cp "$WORK/m7.keep" "$F27/docs/v0.4.0/checkpoints/M7.md"
+sed -i 's/^test -d scripts$/true/' "$F27/docs/v0.4.0/checkpoints/M7.md"
+stamp_says 1 "the block of another card in the file" "saw them: docs/v0.4.0/checkpoints/M7.md"
+cp "$WORK/m7.keep" "$F27/docs/v0.4.0/checkpoints/M7.md"
+printf '\nA note.\n\n### CP 7.9: New\n\n**Verify.**\n%sbash\ntest -d docs\n%s\n' '```' '```' >>"$F27/docs/v0.4.0/checkpoints/M7.md"
+stamp_says 0 "a note in another card, and a new card"
+cp "$WORK/m7.keep" "$F27/docs/v0.4.0/checkpoints/M7.md"
+cp "$STAMP" "$WORK/stamp.keep"
+echo '{"schema": 1}' >"$STAMP"
+stamp_says 1 "a damaged stamp" "cannot be read"
+sed 's/"7.1"/"7.2"/' "$WORK/stamp.keep" >"$STAMP"
+stamp_says 1 "the stamp of another card" "cannot be read"
+sed 's/"tree": "[0-9a-f]*"/"tree": "HEAD"/' "$WORK/stamp.keep" >"$STAMP"
+stamp_says 1 "a stamp without the id of a tree" "it names no tree"
+cp "$WORK/stamp.keep" "$STAMP"
+stamp_says 0 "all as it was"
+# A card that lies elsewhere: git keeps the name of a link, not what it says.
+mv "$F27/docs/v0.4.0/checkpoints/M7.md" "$F27/ignored"
+ln -s ../../../ignored "$F27/docs/v0.4.0/checkpoints/M7.md"
+stamp_says 1 "a card behind a link" "docs/v0.4.0/checkpoints/M7.md is a symbolic link"
+rm "$F27/docs/v0.4.0/checkpoints/M7.md"
+mv "$F27/ignored" "$F27/docs/v0.4.0/checkpoints/M7.md"
+stamp_says 0 "the card is back"
+ln -s "$WORK/m7.keep" "$F27/elsewhere"
+stamp_says 1 "a link that leaves the repository" "refusing symlink that leaves the repository: elsewhere"
+rm "$F27/elsewhere"
+git -C "$F27" init -q nested
+stamp_says 1 "a repository in the repository" "nested/ is a git repository of its own"
+rm -rf "${F27:?}/nested"
+stamp_says 0 "both are gone"
+# A run that fails, here in the spine, takes the stamp of the run before away.
+printf '#!/bin/sh\nexit 1\n' >"$F27/scripts/card-preflight.sh"
+run_cv 7.1 --root "$F27"
+expect_rc 1 "T27 failing preflight"
+[ ! -e "$STAMP" ] || fail "T27: a failed run left the stamp of the run before"
+
+# ---------------------------------------------------------------------------
+# T28 (CP 9.19a). No stamp, and no pass, when the tree changed while the block
+#      ran (paperwork may), when the image cannot be named, or outside git.
+# ---------------------------------------------------------------------------
+F28=$(make_fixture_root f28_during)
+echo one >"$F28/code.c"
+block_card "$F28" 7.1 <<'EOF'
+echo two >code.c
+test -f code.c
+EOF
+run_cv 7.1 --root "$F28"
+expect_rc 1 "T28 a file changed during the run"
+expect_stderr_contains "changed while the checks ran: code.c" "T28 changed msg"
+block_card "$F28" 7.1 <<'EOF'
+echo later >docs/v0.4.0/STATE.md
+test -f code.c
+EOF
+run_cv 7.1 --root "$F28"
+expect_rc 0 "T28 paperwork during the run"
+export FAKE_DOCKER_FAIL=1
+run_cv 7.1 --root "$F28"
+unset FAKE_DOCKER_FAIL
+expect_rc 1 "T28 no image id"
+expect_stderr_contains "the id of the image tartarus:dev cannot be read" "T28 no image msg"
+rm -rf "${F28:?}/.git"
+run_cv 7.1 --root "$F28"
+expect_rc 1 "T28 outside git"
+[ ! -e "$TARTARUS_STAMP_DIR/cards/v0.4.0-7.1.json" ] || fail "T28: a stamp was left"
 
 printf '%s\n' 'card-verify: all tests passed'

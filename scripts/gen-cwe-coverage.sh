@@ -4,6 +4,5 @@
 # TestCWECoverageInSync fails when the committed file differs from what this writes.
 set -eu
 cd "$(dirname "$0")/.."
-out=$(TARTARUS_UPDATE_CWE_COVERAGE=1 go test ./internal/cwe/ -run '^TestCWECoverageInSync$' -count=1 2>&1) || {
-	printf '%s\n' "$out" >&2; echo "gen-cwe-coverage: FAILED" >&2; exit 1; }
+TARTARUS_UPDATE_CWE_COVERAGE=1 scripts/named-test.sh ./internal/cwe TestCWECoverageInSync
 echo "wrote docs/cwe/coverage.md"

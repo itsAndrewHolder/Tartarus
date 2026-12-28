@@ -28,6 +28,11 @@ fresh_stamps() {
     printf '%s' "$_s"
 }
 
+# stamp99: the trailing run of the last fixture's close of 9.9 has passed.
+stamp99() {
+    printf '%s pass /99.log\n' "$CLOSE99" >"$TARTARUS_STAMP_DIR/$CLOSE99"
+}
+
 fail() {
     printf 'test-drift-check: FAIL: %s\n' "$1" >&2
     exit 1
@@ -46,7 +51,7 @@ cat >"$FAKEBIN/docker" <<'EOF'
 #!/bin/sh
 set -eu
 if [ "${FAKE_DOCKER_FAIL:-0}" = "1" ]; then
-    echo "Error: No such image" >&2
+    echo "Error: ${FAKE_DOCKER_SAYS:-No such image}" >&2
     exit 1
 fi
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
@@ -60,14 +65,24 @@ chmod +x "$FAKEBIN/docker"
 
 # Every fixture root is a git work tree on a branch from `main`: the strictness
 # edge's default base is `git merge-base HEAD main`. It fails on an input that
-# is empty (CP 9.13i), so strictness-inputs.sh writes one of each.
+# is empty (CP 9.13i), so strictness-inputs.sh writes one of each. The card that
+# STATE.md calls done (9.9) is closed in a commit of its own with a pass stamp: a
+# close that the history does not have is drift (CP 9.19a, scripts/closelib.py).
+CLOSE99=
 git_base() {
     "$SCRIPT_DIR/strictness-inputs.sh" "$1" || fail "git_base: strictness-inputs.sh in $1"
     git -C "$1" init -q -b main || fail "git_base: git init in $1"
+    _index="$1/docs/v0.4.0/checkpoints/index.md"
+    sed -i '/^| 9\.9 /s/| done |$/| todo |/' "$_index" || fail "git_base: 9.9 open in $1"
     git -C "$1" add -A || fail "git_base: git add in $1"
     git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qm base \
         || fail "git_base: cannot create base commit in $1"
     git -C "$1" checkout -q -b work || fail "git_base: git checkout in $1"
+    sed -i '/^| 9\.9 /s/| todo |$/| done |/' "$_index" || fail "git_base: 9.9 done in $1"
+    git -C "$1" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam "CP 9.9: close ($1)" \
+        || fail "git_base: cannot close 9.9 in $1"
+    CLOSE99=$(git -C "$1" rev-parse HEAD) || fail "git_base: no HEAD in $1"
+    stamp99
 }
 
 make_fixture() {
@@ -536,6 +551,12 @@ expect_line UNCHECKED image-budget "T8b --no-docker"
 FAKE_DOCKER_FAIL=1 run_drift "$T8"
 expect_rc 0 "T8c docker inspect fail"
 expect_line UNCHECKED image-budget "T8c docker inspect fail"
+FAKE_DOCKER_SAYS="Cannot connect to the Docker daemon" FAKE_DOCKER_FAIL=1 run_drift "$T8"
+expect_rc 1 "T8c docker gives no answer"
+expect_line DRIFT image-budget "T8c docker gives no answer"
+FAKE_DOCKER_SIZE="about 3 GB" run_drift "$T8"
+expect_rc 1 "T8c no size"
+expect_line DRIFT image-budget "T8c no size"
 
 T8D="$WORK/t8d"
 make_fixture "$T8D"
@@ -653,18 +674,23 @@ expect_line DRIFT verify-globs "T15d second ~~~ Verify block"
 T16="$WORK/t16"
 make_fixture "$T16"
 
-# 16a: no close commit on the fixture's line of history.
+# 16a: only the fixture's own close (9.9) on the line of history.
 TARTARUS_STAMP_DIR=$(fresh_stamps t16a)
 export TARTARUS_STAMP_DIR
+stamp99
+OK99="OK trailing-verify: CP 9.9 close commit $(printf '%s' "$CLOSE99" | cut -c1-12) has a pass stamp"
 FAKE_DOCKER_SIZE=3300 run_drift "$T16"
-expect_rc 0 "T16a no close"
-expect_prefix "OK trailing-verify: no card close on this line of history" "T16a no close"
+expect_rc 0 "T16a the close of 9.9"
+expect_prefix "$OK99" "T16a the close of 9.9"
 
 # 16b: a close commit (9.12 todo -> done, STATE.md count in step) with no stamp.
 mutate_file "$T16/docs/v0.4.0/checkpoints/index.md" \
     "| 9.12 | Build \`t_threads\` pool | 9.9 | Q25 | new | todo |" \
     "| 9.12 | Build \`t_threads\` pool | 9.9 | Q25 | new | done |"
 mutate_file "$T16/docs/v0.4.0/STATE.md" "2 done, 3 to do" "3 done, 2 to do"
+mutate_file "$T16/docs/v0.4.0/STATE.md" "| 2026-12-13 | 9.9 | Done. |" "| 2026-12-13 | 9.9 | Done. |
+| 2026-12-14 | 9.12 | Done. |"
+mutate_file "$T16/docs/v0.4.0/STATE.md" "**CP 9.9 done (2026-12-13).**" "**CP 9.12 done (2026-12-14).**"
 git -C "$T16" add -A
 git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
     commit -qm "close 9.12" || fail "T16b: cannot commit the close in $T16"
@@ -711,6 +737,10 @@ mutate_file "$T16/docs/v0.4.0/checkpoints/index.md" \
     "| 9.12 | Build \`t_threads\` pool | 9.9 | Q25 | new | done |" \
     "| 9.12 | Build \`t_threads\` pool | 9.9 | Q25 | new | todo |"
 mutate_file "$T16/docs/v0.4.0/STATE.md" "3 done, 2 to do" "2 done, 3 to do"
+mutate_file "$T16/docs/v0.4.0/STATE.md" "| 2026-12-14 | 9.12 | Done. |" "| 2026-12-14 | 9.12 | Done. |
+| 2026-12-15 | 9.12 (reopened) | Its trailing run failed. |"
+mutate_file "$T16/docs/v0.4.0/STATE.md" "**CP 9.12 done (2026-12-14).**" "**CP 9.12 reopened (2026-12-15).**"
+mutate_file "$T16/docs/v0.4.0/STATE.md" "**CP 7.2: Second M7 task**" "**CP 9.12: Build \`t_threads\` pool**"
 git -C "$T16" add -A
 git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false \
     commit -qm "reopen 9.12" || fail "T16g: cannot commit the reopen in $T16"
@@ -720,9 +750,10 @@ git -C "$T16" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=f
     commit -q --allow-empty -m next || fail "T16g: cannot commit again in $T16"
 TARTARUS_STAMP_DIR=$(fresh_stamps t16g)
 export TARTARUS_STAMP_DIR
+stamp99
 FAKE_DOCKER_SIZE=3300 run_drift "$T16"
 expect_rc 0 "T16g reopened close"
-expect_prefix "OK trailing-verify: no card close on this line of history" "T16g reopened close"
+expect_prefix "$OK99" "T16g reopened close"
 
 # ===== Test 17: plan-coherence edge (CP 8.21g follow-up, Andrew 2026-12-17) =====
 # 17a: a class loses its ruled exception and has no catcher.
@@ -774,7 +805,7 @@ nothing "no gate sources" strictness "NOTHING READ gate sources" "rm -r internal
 
 # 18b: what the strictness check says when it has nothing to say is no pass.
 mkdir -p "$WORK/t18b/scripts" || fail "T18b: mkdir"
-cp "$SCRIPT_DIR/drift-check.sh" "$SCRIPT_DIR/plan-coherence.sh" "$SCRIPT_DIR/trailing-verify.sh" "$WORK/t18b/scripts/" || fail "T18b: copy"
+cp "$SCRIPT_DIR/closelib.py" "$SCRIPT_DIR/drift-check.sh" "$SCRIPT_DIR/plan-coherence.sh" "$SCRIPT_DIR/trailing-verify.sh" "$WORK/t18b/scripts/" || fail "T18b: copy"
 rm -rf "$T18"
 make_fixture "$T18"
 for x in "|nothing" "echo READ 9 tables|READ 9 tables"; do
@@ -784,5 +815,24 @@ for x in "|nothing" "echo READ 9 tables|READ 9 tables"; do
     expect_rc 1 "T18b ${x#*|}"
     expect_prefix "DRIFT strictness: cannot run (exit 0, and it says '${x#*|}')" "T18b ${x#*|}"
 done
+
+# ===== Test 19 (CP 9.19a): an index that cannot be read is drift, never fewer cards =====
+unread() { # <name> <what it says> <sed expression for index.md>
+    T19="$WORK/t19-$1"
+    make_fixture "$T19"
+    sed -i "$3" "$T19/docs/v0.4.0/checkpoints/index.md" || fail "T19 $1: cannot edit the fixture"
+    FAKE_DOCKER_SIZE=3300 run_drift "$T19"
+    expect_rc 1 "T19 $1"
+    expect_prefix "DRIFT index-cards-state: $2" "T19 $1"
+}
+unread status "docs/v0.4.0/checkpoints/index.md:22: CP 9.12 has the unknown status 'open'" '/^| 9\.12 /s/| todo |$/| open |/'
+unread twice "docs/v0.4.0/checkpoints/index.md:22: CP 9.9 stands in line 21 too" 's/^| 9\.12 /| 9.9 /'
+unread columns "docs/v0.4.0/checkpoints/index.md:14: a row of card 7.1 outside a table with the columns ID and Status" 's/^| ID /| Card /'
+# A size that somebody hands over is named as such, not shown as measured.
+T19="$WORK/t19-size"
+make_fixture "$T19"
+DRIFT_IMAGE_BYTES=3300 run_drift "$T19"
+expect_rc 0 "T19 size by hand"
+expect_prefix "OK image-budget: measured=3300 == expected=3300 (allowed=3400, cap=5500) (the size is DRIFT_IMAGE_BYTES, nothing was measured)" "T19 size by hand"
 
 printf '%s\n' 'drift-check: all tests passed'

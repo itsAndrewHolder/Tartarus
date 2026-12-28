@@ -333,7 +333,7 @@ This is the master list of every v0.4.0 checkpoint. Each row becomes exactly one
 | 9.17 | Add `T-L1-PADDING-LEAK` | 8.1 | — | 9.11 (renumbered) | done |
 | 9.18 | Add `T-L1-NONREENTRANT` | 8.1, 7.27 | — | 9.12 (renumbered) | done |
 | 9.19 | Add `T-L1-DIV-INT-MIN` | 8.1 | — | 9.13 (split, part 1/3) | done |
-| 9.19a | Close five holes in the scripts that close a card | 9.19 | Andrew 2026-12-28 (during CP 9.19) | new in Rev 8.3 (2026-12-28) | todo |
+| 9.19a | Close five holes in the scripts that close a card | 9.19 | Andrew 2026-12-28 (during CP 9.19) | new in Rev 8.3 (2026-12-28) | done |
 | 9.20 | Add `T-L1-NULL-ARITH` | 8.1 | — | 9.13 (split, part 2/3) | todo |
 | 9.21 | Add `T-L1-SECRET-WIPE` | 8.1, 6.9 | — | 9.13 (split, part 3/3) | todo |
 | 9.22 | Add `T-L1-ISR-SHARED-STATE` | 8.1, 9.5 | Q18 | 9.14 (renumbered) | todo |

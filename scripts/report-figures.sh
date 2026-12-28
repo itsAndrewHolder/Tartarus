@@ -44,7 +44,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 2
 }
 
-exec python3 - "$DEFAULT_ROOT" "$@" <<'PY'
+exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
 import argparse
 import errno
 import json
@@ -55,7 +55,11 @@ import subprocess
 import sys
 from pathlib import Path
 
-VALID_STATUSES = ("done", "todo", "superseded", "moved")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts"))
+import closelib  # noqa: E402  the reader of the plan
+
+VALID_STATUSES = closelib.STATUSES
 CP_ID_RE = re.compile(r"^[0-9]+\.[0-9]+[a-z]?$")
 MILESTONE_HEADING_RE = re.compile(r"^## M(?:0|[1-9][0-9]*):")
 # CP 8.21e: make dogfood's side-by-side check prints "=== Checking <dir> ===".
@@ -147,8 +151,10 @@ def read_text(path: Path, label: str) -> str:
 
 
 def read_index_optional(root: Path):
-    """Read <root>/docs/v0.4.0/checkpoints/index.md with O_NOFOLLOW at every step; None if absent."""
-    parts = ("docs", "v0.4.0", "checkpoints", "index.md")
+    """Read the index of the plan that is worked on, with O_NOFOLLOW at every step; None if absent."""
+    if not closelib.plans(str(root)):
+        return None
+    parts = tuple(closelib.index_rel(closelib.current_plan(str(root))).split("/"))
     dir_flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
     file_flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0)
     cur_fd = -1
@@ -174,7 +180,7 @@ def read_index_optional(root: Path):
             os.close(cur_fd)
             cur_fd = next_fd
 
-        full_path = root / "docs/v0.4.0/checkpoints/index.md"
+        full_path = root.joinpath(*parts)
         try:
             file_fd = os.open(parts[-1], file_flags, dir_fd=cur_fd)
         except FileNotFoundError:
@@ -205,61 +211,10 @@ def read_index_optional(root: Path):
             os.close(cur_fd)
 
 
-def split_md_row(line: str) -> list[str]:
-    """Split a Markdown table row into stripped cells, respecting backticks and \\|."""
-    s = line.strip()
-    if not s.startswith("|") or not s.endswith("|"):
-        return []
-    inner = s[1:-1]
-    cells: list[str] = []
-    buf: list[str] = []
-    in_code = False
-    i = 0
-    n = len(inner)
-    while i < n:
-        ch = inner[i]
-        if ch == "\\" and not in_code and i + 1 < n and inner[i + 1] == "|":
-            buf.append("\\|")
-            i += 2
-            continue
-        if ch == "`":
-            in_code = not in_code
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == "|" and not in_code:
-            cells.append("".join(buf).strip())
-            buf = []
-            i += 1
-            continue
-        buf.append(ch)
-        i += 1
-    cells.append("".join(buf).strip())
-    return cells
-
-
-def last_nonempty_cell(cells: list[str]) -> str:
-    for c in reversed(cells):
-        if c:
-            return c
-    return ""
-
-
 def parse_index_counts(raw: str) -> dict:
     counts = {status: 0 for status in VALID_STATUSES}
-    in_milestone = False
-    for line in raw.split("\n"):
-        if line.startswith("## "):
-            in_milestone = bool(MILESTONE_HEADING_RE.match(line))
-            continue
-        if not in_milestone or not line.lstrip().startswith("|"):
-            continue
-        cells = split_md_row(line)
-        if len(cells) < 4 or not CP_ID_RE.match(cells[0]):
-            continue
-        status = last_nonempty_cell(cells)
-        if status in counts:
-            counts[status] += 1
+    for row in closelib.index_rows(raw, "index.md"):
+        counts[row.status] += 1
     counts["total"] = sum(counts[s] for s in VALID_STATUSES)
     counts["active"] = counts["done"] + counts["todo"]
     return counts
@@ -368,7 +323,7 @@ def parse_verify(raw: str, path: Path):
                 slowest_test = (tname, secs)
 
     if recognized == 0:
-        return "verify=n/a", "n/a", 0
+        raise ReportError(f"verify log {path} has no line that this script can read (not a log of a check or of go test)")
 
     counts_part = (
         f"slices={slices} gates={gate_counts['pass']} pass/{gate_counts['fail']} fail"
@@ -765,9 +720,9 @@ def main(argv: list[str]) -> int:
             l5_text, l5_fail, l5_unfinished = parse_l5(
                 read_text(l5_path, "--l5-timing"), l5_path, top_n
             )
-    except ReportError as exc:
+    except (ReportError, closelib.PlanError) as exc:
         sys.stderr.write(f"report-figures: {exc}\n")
-        return exc.code
+        return getattr(exc, "code", 1)
 
     strictness_code, strictness_json = run_strictness(Path(default_root), root)
     loosening_text, loosening_unknown = format_loosening(strictness_code, strictness_json)

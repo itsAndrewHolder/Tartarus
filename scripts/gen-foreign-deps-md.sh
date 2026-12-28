@@ -4,5 +4,5 @@
 # internal/ledger/ledger_test.go so the generator and the sync test cannot disagree.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-FOREIGN_DEPS_WRITE=1 go test -count=1 ./internal/ledger -run '^TestForeignDepsMarkdownInSync$' >/dev/null
+FOREIGN_DEPS_WRITE=1 scripts/named-test.sh ./internal/ledger TestForeignDepsMarkdownInSync
 echo "wrote docs/foreign-deps.md"

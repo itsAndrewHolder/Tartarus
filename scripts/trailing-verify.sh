@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# scripts/trailing-verify.sh (CP 8.21j): the full fresh-cache `make verify-run`
-# that trails a card close. A card closes on a fast check (card-verify.sh's
+# scripts/trailing-verify.sh (CP 8.21j): the full verification (`make
+# verify-units` and a fresh-cache `make verify-run`) that trails a card close. A card closes on a fast check (card-verify.sh's
 # fast spine); this script then runs today's whole verification on the exact
 # commit that closed it, in the background, while the next card starts. The
 # next close (checkpoint-close.sh), and the milestone PR, merge and tag
-# (agent-brain git-app.sh), wait for its pass stamp. Every commit is still
-# fully verified; only the order changes.
+# (agent-brain git-app.sh), wait for its pass stamp. Every commit that closes
+# a card is still fully verified; only the order changes.
 #
 # Usage (from anywhere; --root defaults to this checkout):
 #   trailing-verify.sh start <rev>         start the trailing run of <rev> in the
@@ -31,12 +31,18 @@
 #
 # The run (unchanged verification, CP 7.15a): a clean `git worktree` checkout
 # of the exact commit under $TARTARUS_TRAILING_DIR, then, through
-# scripts/host-bounded.sh, `make image` and `make verify-run` (dogfood and the
-# whole E2E suite on one fresh gate cache, its timing part alone) with the
+# scripts/host-bounded.sh, `make image`, `make verify-units` (CP 9.19a: go test
+# ./... and the three lints; until then a commit got its stamp without them)
+# and `make verify-run` (dogfood, the whole E2E suite and the image tests on one
+# fresh gate cache, the timing part alone) with the
 # image built from that checkout and tagged tartarus:trail-<sha12>, so a
 # `make image` of the next card can never swap the image under it. The run
 # gets none of the caller's TARTARUS_*, GIT_*, make, bash-startup or Go tuning
-# variables: it is the commit's own `make verify-run`, nothing the caller set.
+# variables: it is the commit's own verification, nothing the caller set.
+#
+# start refuses a commit that closes a card when its tree is not the one that
+# scripts/card-verify.sh passed on (CP 9.19a, scripts/closelib.py commit): what
+# changed between the close and the commit was never verified as that card.
 #
 # Quiet mode (CP 8.21k, scripts/host-bounded.sh): <stamps>/host-gate.lock and
 # <stamps>/host-work.lock sit beside the timing lock. The run closes any
@@ -82,7 +88,11 @@
 # skipping a close whose card a later commit reopened (done -> todo). A merge
 # commit counts by its diff against its first parent, so a milestone merge is
 # a close of its own: its trailing run must pass before the next milestone's
-# first close, and before a tag on it (git-app.sh).
+# first close, and before a tag on it (git-app.sh). scripts/closelib.py reads
+# the index (tables with the columns ID and Status) for this script and all
+# others. When it cannot read it, or when STATE.md or a commit since the last
+# tag names a later close than the one it finds, last-close, gate and drift
+# refuse: an index in a new form must never read as "nothing new" (CP 9.19a).
 #
 # Env: TARTARUS_STAMP_DIR, TARTARUS_TRAILING_DIR (checkouts; default
 # ~/.cache/tartarus/trailing, disk-backed), TARTARUS_TRAILING_WAIT (seconds
@@ -93,7 +103,7 @@
 # 2 usage.
 set -euo pipefail
 
-TV_SHA= TV_WT= TV_IMG= TV_LIVE= TV_VERDICT=none
+TV_SHA='' TV_WT='' TV_IMG='' TV_LIVE='' TV_VERDICT=none
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
 SCRIPT_PATH=$SCRIPT_DIR/$(basename -- "$0")
 STAMPS=${TARTARUS_STAMP_DIR:-$HOME/.cache/tartarus/verify-stamps}
@@ -168,6 +178,7 @@ starttime() {
 	local s
 	s=$(cat "/proc/$1/stat" 2>/dev/null) || return 1
 	s=${s##*) }
+	# shellcheck disable=SC2086 # the fields of the line
 	set -- $s
 	printf '%s\n' "${20}"
 }
@@ -273,7 +284,7 @@ owner_of() {
 # verdict_of <sha>: pass <log> | fail <log> once the final stamp exists; a
 # stamp that does not parse is no pass.
 verdict_of() {
-	local f=$STAMPS/$1 s= verdict= rest=
+	local f=$STAMPS/$1 s='' verdict='' rest=
 	[ -f "$f" ] || return 1
 	read -r s verdict rest <"$f" 2>/dev/null || true
 	if [ "$s" = "$1" ] && { [ "$verdict" = pass ] || [ "$verdict" = fail ]; }; then
@@ -354,7 +365,7 @@ check_sha() {
 # something, or nothing: live = no verdict yet; cleanup = the verdict is out
 # and the run is still removing its checkout, script copy and image.
 busy_run() {
-	local f sha seen=" " unsure=
+	local f l sha seen=" " unsure=
 	[ -d "$STAMPS" ] || return 0
 	for f in "$STAMPS"/*.live "$STAMPS"/*.running; do
 		[ -e "$f" ] || continue
@@ -370,9 +381,9 @@ busy_run() {
 		uncertain*) unsure=${unsure:-$sha} ;;
 		pass* | fail*)
 			# Only a .live lock says so: a record alone may be a leftover.
-			for f in "$STAMPS/$sha".*.live; do
-				[ -e "$f" ] || continue
-				case $(lock_state "$f") in
+			for l in "$STAMPS/$sha".*.live; do
+				[ -e "$l" ] || continue
+				case $(lock_state "$l") in
 				held)
 					printf 'cleanup %s\n' "$sha"
 					return 0
@@ -386,68 +397,34 @@ busy_run() {
 	[ -z "$unsure" ] || printf 'uncertain %s\n' "$unsure"
 }
 
-# git_history <mode>: last-close | last-pass, from git history (python3 -I).
-git_history() {
+# closelib <command...>: the shared reader of the plan and of the card stamps.
+closelib() {
 	command -v python3 >/dev/null 2>&1 || die "python3 is required"
-	python3 -I - "$1" "$root" "$STAMPS" <<'PY'
-import os, re, subprocess, sys
+	TARTARUS_STAMP_DIR=$STAMPS python3 -I "$SCRIPT_DIR/closelib.py" "$@" --root "$root"
+}
 
-mode, root, stamps = sys.argv[1], sys.argv[2], sys.argv[3]
+last_pass() {
+	command -v python3 >/dev/null 2>&1 || die "python3 is required"
+	python3 -I - "$root" "$STAMPS" <<'PY'
+import os, subprocess, sys
 
-def git(*a):
-    return subprocess.run(["git", "-C", root, *a], check=True, capture_output=True, text=True).stdout
-
-if mode == "last-pass":
-    for sha in git("log", "--first-parent", "-n", "5000", "--format=%H", "HEAD").split():
-        try:
-            with open(os.path.join(stamps, sha), encoding="utf-8") as fh:
-                f = fh.read().split()
-        except OSError:
-            continue
-        if len(f) >= 2 and f[0] == sha and f[1] == "pass":
-            print(sha)
-            break
-    sys.exit(0)
-
-# last-close: rows "| <id> | ... | <status> |" of any docs/*/checkpoints/index.md.
-ROW = re.compile(r"^([+-])\|\s*([0-9]+\.[0-9]+[a-z]?)\s*\|.*\|\s*([a-z]+)\s*\|\s*$")
-out = git("log", "--first-parent", "--diff-merges=first-parent", "-p", "-U0", "--no-color", "--no-ext-diff",
-          "--format=%x00%H", "HEAD", "--", ":(glob)docs/*/checkpoints/index.md")
-reopened = set()
-for chunk in out.split("\x00")[1:]:
-    lines = chunk.split("\n")
-    sha = lines[0].strip()
-    path = None
-    imported = False
-    old, new = {}, {}
-    for ln in lines[1:]:
-        if ln.startswith("diff --git "):
-            path, imported = ln.split(" b/", 1)[-1], False
-            continue
-        if ln.startswith("new file mode "):
-            imported = True
-            continue
-        m = ROW.match(ln)
-        if not m or path is None or imported:
-            continue
-        key = (path, m.group(2))
-        (old if m.group(1) == "-" else new)[key] = m.group(3)
-    # CP 9.13d: a card added and closed in one commit has no old row and is a
-    # close too (CP 9.13a and 9.13b); the rows of an index.md that is itself
-    # new are an imported plan, not closes.
-    closes = [k for k, st in new.items() if st == "done" and old.get(k) != "done"]
-    reopens = [k for k, st in old.items() if st == "done" and k in new and new[k] != "done"]
-    live = [k for k in closes if k not in reopened]
-    if live:
-        print(sha, live[0][1])
+root, stamps = sys.argv[1], sys.argv[2]
+for sha in subprocess.run(["git", "-C", root, "log", "--first-parent", "-n", "5000", "--format=%H", "HEAD"],
+                          check=True, capture_output=True, text=True).stdout.split():
+    try:
+        with open(os.path.join(stamps, sha), encoding="utf-8") as fh:
+            f = fh.read().split()
+    except OSError:
+        continue
+    if len(f) >= 2 and f[0] == sha and f[1] == "pass":
+        print(sha)
         break
-    reopened.update(reopens)
 PY
 }
 
 trail_gate() {
 	local lc sha cp
-	lc=$(git_history last-close)
+	lc=$(closelib last-close) || die "the previous card's close cannot be told, so its pass cannot be asked for"
 	if [ -z "$lc" ]; then
 		printf 'trailing-verify: no earlier card close on this line of history; nothing to wait for\n'
 		return 0
@@ -459,7 +436,10 @@ trail_gate() {
 
 trail_drift() {
 	local lc sha cp st
-	lc=$(git_history last-close)
+	if ! lc=$(closelib last-close 2>&1); then
+		printf 'DRIFT the previous card'"'"'s close cannot be told: %s\n' "$(printf '%s' "$lc" | tr '\n' ' ')"
+		return 0
+	fi
 	if [ -z "$lc" ]; then
 		printf 'OK no card close on this line of history\n'
 		return 0
@@ -534,6 +514,7 @@ trail_start() {
 		;;
 	uncertain*) die "$(uncertain_why "$sha" "${st#uncertain }")" ;;
 	esac
+	closelib commit "$sha" || die "refusing to start: ${sha:0:12} closes a card and is not what scripts/card-verify.sh passed on; before it is pushed, amend it to the verified tree; else reopen the card (scripts/checkpoint-close.sh <cp> --reopen --reason ...), commit, verify and close it again"
 	busy=$(busy_run)
 	other=${busy#* }
 	case $busy in
@@ -578,6 +559,7 @@ trail_start() {
 	while IFS= read -r v; do
 		scrub+=(-u "BASH_FUNC_${v}%%")
 	done < <(declare -Fx | sed -n 's/^declare -[a-z]* //p')
+	# shellcheck disable=SC2094 # the run gets the name of its log, and writes it
 	env "${scrub[@]}" setsid nohup bash "$copy" run "$sha" --root "$root" --log "$log" >"$log" 2>&1 </dev/null &
 	child=$!
 	for i in $(seq 1 100); do
@@ -609,11 +591,11 @@ sweep_leftovers() {
 	# never in that session holding that lock.
 	for f in "$STAMPS"/*.live "$STAMPS"/*.running; do
 		[ -e "$f" ] || continue
-		rsha= rpid= rst= ns=
+		rsha='' rpid='' rst='' ns=''
 		{ read -r rsha _ rpid rst _ && read -r ns; } <"$f" 2>/dev/null || true
 		# A damaged line names nobody.
 		base=${f##*/}
-		[ "$rsha" = "${base%%.*}" ] && is_num "$rpid" "$rst" || continue
+		{ [ "$rsha" = "${base%%.*}" ] && is_num "$rpid" "$rst"; } || continue
 		case $f in
 		*.live) [ "$(lock_state "$f")" = free ] || continue ;;
 		*) case $(status_of "$rsha") in crashed*) ;; *) continue ;; esac ;;
@@ -713,14 +695,14 @@ trail_run() {
 trail_run_locked() {
 	# The EXIT trap (finish) runs after this function returns, so everything it
 	# reads is global (TV_*), never local.
-	local me=$2 st0=$3 short t0 t1 t2 t3 rep
+	local me=$2 st0=$3 short t0 t1 t2 t3 rep units=
 	TV_SHA=$1
 	TV_VERDICT=none
 	local sha=$TV_SHA
 	short=${sha:0:12}
 	TV_WT=$TRAIL_DIR/$short.$me
 	TV_IMG=tartarus:trail-$short
-	local wt=$TV_WT img=$TV_IMG
+	local wt=$TV_WT img=$TV_IMG image_s
 	printf '%s running %s %s %s\n' "$sha" "$me" "$st0" "$log" >"$STAMPS/$sha.running.tmp"
 	mv -f "$STAMPS/$sha.running.tmp" "$STAMPS/$sha.running"
 
@@ -786,7 +768,7 @@ trail_run_locked() {
 	# first: it would hold the lock on the caller's behalf, and the caller's
 	# own timing test must finish before this run starts.
 	local fdp fdn
-	for fdp in /proc/$$/fd/*; do
+	for fdp in /proc/"$$"/fd/*; do
 		fdn=${fdp##*/}
 		case $fdn in '' | *[!0-9]*) continue ;; esac
 		# CP 8.21k: likewise a registration (host-work.lock) or the quiet
@@ -820,6 +802,17 @@ trail_run_locked() {
 		exit 1
 	fi
 	t1=$(date +%s)
+	image_s=$((t1 - t0))
+	# Commits from before CP 9.19a have neither the file nor the target.
+	if [ -e scripts/closelib.py ]; then
+		if ! step timeout --kill-after=60 "$RUN_TIMEOUT" scripts/host-bounded.sh make verify-units IMAGE="$img"; then
+			echo "trailing-verify: make verify-units IMAGE=$img FAILED"
+			TV_VERDICT=fail
+			exit 1
+		fi
+		units=" make verify-units $(($(date +%s) - t1))s,"
+		t1=$(date +%s)
+	fi
 	if ! step timeout --kill-after=60 "$RUN_TIMEOUT" scripts/host-bounded.sh make verify-run IMAGE="$img"; then
 		echo "trailing-verify: make verify-run IMAGE=$img FAILED"
 		TV_VERDICT=fail
@@ -842,7 +835,7 @@ trail_run_locked() {
 		exit 1
 	fi
 	t3=$(date +%s)
-	printf 'trailing-verify: %s timing: make image %ss, make verify-run %ss, total %ss\n' "$sha" "$((t1 - t0))" "$((t2 - t1))" "$((t3 - t0))"
+	printf 'trailing-verify: %s timing: make image %ss,%s make verify-run %ss, total %ss\n' "$sha" "$image_s" "$units" "$((t2 - t1))" "$((t3 - t0))"
 	TV_VERDICT=pass
 }
 
@@ -871,11 +864,11 @@ drift)
 	;;
 last-close)
 	need_args 0
-	git_history last-close
+	closelib last-close
 	;;
 last-pass)
 	need_args 0
-	git_history last-pass
+	last_pass
 	;;
 wait-idle)
 	need_args 0

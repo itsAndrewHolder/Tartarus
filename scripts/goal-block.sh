@@ -16,7 +16,7 @@
 # Invariants:
 #   - Every read under --root walks path components with O_NOFOLLOW, requires
 #     S_ISREG and UTF-8, and refuses CRLF.
-#   - Never evaluates tool output; prints STATE.md and card text only.
+#   - Never evaluates tool output; prints STATE.md and card text, and fixed sentences.
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -27,7 +27,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 2
 }
 
-exec python3 - "$DEFAULT_ROOT" "$@" <<'PY'
+exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
 import argparse
 import errno
 import os
@@ -37,8 +37,20 @@ import stat
 import sys
 from pathlib import Path
 
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts"))
+import closelib  # noqa: E402  the reader of the plan
+from closelib import split_md_row  # noqa: E402
+
 CP_ID_RE = re.compile(r"^[0-9]+\.[0-9]+[a-z]?$")
 MILESTONE_HEADING_RE = re.compile(r"^## M(?:0|[1-9][0-9]*):")
+# The Stop hook of a goal reads only the goal's own text (Andrew, 2026-12-28;
+# agent-brain PROCEDURES §5.5): without this a goal whose card is dropped never ends.
+FAULTY_CARD = (
+    "If the card turns out to be faulty, ask through the question dialog with the evidence and a "
+    "recommendation; a ruling of Andrew's that changes, splits, postpones or drops the card replaces the "
+    "target line above, and this goal is met when that ruling is carried out and committed."
+)
 MCLOSE_RE = re.compile(r"^M(?:0|[1-9][0-9]*)\s+close$")
 MCLOSE_TOKEN_RE = re.compile(r"^M(0|[1-9][0-9]*)\s+close$")
 MCLOSE_ANY_RE = re.compile(r"\bM(0|[1-9][0-9]*)\s+close\b")
@@ -146,46 +158,6 @@ def read_exact(root: Path, rel: str) -> str:
             os.close(cur_fd)
 
 
-def split_md_row(line: str) -> list[str]:
-    """Split a Markdown table row into stripped cells, respecting backticks and \\|."""
-    s = line.strip()
-    if not s.startswith("|") or not s.endswith("|"):
-        return []
-    inner = s[1:-1]
-    cells: list[str] = []
-    buf: list[str] = []
-    in_code = False
-    i = 0
-    n = len(inner)
-    while i < n:
-        ch = inner[i]
-        if ch == "\\" and not in_code and i + 1 < n and inner[i + 1] == "|":
-            buf.append("\\|")
-            i += 2
-            continue
-        if ch == "`":
-            in_code = not in_code
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == "|" and not in_code:
-            cells.append("".join(buf).strip())
-            buf = []
-            i += 1
-            continue
-        buf.append(ch)
-        i += 1
-    cells.append("".join(buf).strip())
-    return cells
-
-
-def last_nonempty_cell(cells: list[str]) -> str:
-    for c in reversed(cells):
-        if c:
-            return c
-    return ""
-
-
 def cp_key(cp: str) -> tuple[int, int, int]:
     m = re.match(r"^([0-9]+)\.([0-9]+)([a-z]?)$", cp)
     if not m:
@@ -226,23 +198,11 @@ def parse_state(raw: str):
     return top, carry
 
 
-def parse_index_status(raw: str, cp: str):
-    matches = []
-    in_milestone = False
-    for line in raw.split("\n"):
-        if line.startswith("## "):
-            in_milestone = bool(MILESTONE_HEADING_RE.match(line))
-            continue
-        if not in_milestone or not line.lstrip().startswith("|"):
-            continue
-        cells = split_md_row(line)
-        if len(cells) >= 4 and cells[0] == cp:
-            matches.append((cells[1], last_nonempty_cell(cells)))
-    if len(matches) == 0:
-        raise GoalError(f"checkpoint {cp} not found in docs/v0.4.0/checkpoints/index.md")
-    if len(matches) > 1:
-        raise GoalError(f"checkpoint {cp} appears {len(matches)} times in index.md")
-    return matches[0]
+def parse_index_status(raw: str, cp: str, index_rel: str):
+    for row in closelib.index_rows(raw, "index.md"):
+        if row.cp == cp:
+            return row["Title"], row.status
+    raise GoalError(f"checkpoint {cp} not found in {index_rel}")
 
 
 def parse_card(raw: str, cp: str, cp_rel: str):
@@ -415,7 +375,10 @@ def main(argv: list[str]) -> int:
     root = root_arg.resolve()
 
     try:
-        state_raw = read_exact(root, "docs/v0.4.0/STATE.md")
+        asked = (args.cp or "").strip()
+        plan = closelib.plan_of(str(root), asked) if CP_ID_RE.match(asked) else closelib.current_plan(str(root))
+        index_rel = closelib.index_rel(plan)
+        state_raw = read_exact(root, closelib.state_rel(plan))
         top, carry = parse_state(state_raw)
 
         next_rows = top.get("**Next**", [])
@@ -456,8 +419,8 @@ def main(argv: list[str]) -> int:
 
         if MCLOSE_RE.match(requested):
             milestone = re.match(r"^M([0-9]+)\s+close$", requested).group(1)
-            card_rel = f"docs/v0.4.0/checkpoints/M{milestone}.md"
-            index_raw = read_exact(root, "docs/v0.4.0/checkpoints/index.md")
+            card_rel = closelib.cards_rel(plan, milestone)
+            index_raw = read_exact(root, index_rel)
             if not re.search(r"^## M" + re.escape(milestone) + r":", index_raw, re.M):
                 raise GoalError(f"{card_rel}: milestone heading M{milestone} missing from index.md")
             read_exact(root, card_rel)
@@ -472,16 +435,16 @@ def main(argv: list[str]) -> int:
                 out.append("STATE.md carry-forward notes (override the card where they differ):")
                 for lineno, c0, c1 in notes:
                     out.append(f"- {c0} — {c1} (STATE.md:{lineno})")
+            out.append(FAULTY_CARD)
             out.append(
                 "End with the three-part report (PROCEDURES §5.3) and: "
                 f"Goal condition met: M{milestone} close (<commit>)"
             )
         else:
             cp = requested
-            major = cp.split(".", 1)[0]
-            card_rel = f"docs/v0.4.0/checkpoints/M{major}.md"
+            card_rel = closelib.cards_rel(plan, cp)
             index_title, index_status = parse_index_status(
-                read_exact(root, "docs/v0.4.0/checkpoints/index.md"), cp
+                read_exact(root, index_rel), cp, index_rel
             )
             if from_next and index_status != "todo":
                 raise GoalError(
@@ -527,13 +490,14 @@ def main(argv: list[str]) -> int:
                 out.append("STATE.md carry-forward notes (override the card where they differ):")
                 for lineno, c0, c1 in notes:
                     out.append(f"- {c0} — {c1} (STATE.md:{lineno})")
+            out.append(FAULTY_CARD)
             out.append(
                 "End with the three-part report (PROCEDURES §5.3) and: "
                 f"Goal condition met: CP {cp} (<commit>)"
             )
-    except GoalError as exc:
+    except (GoalError, closelib.PlanError) as exc:
         sys.stderr.write(f"goal-block: {exc}\n")
-        return exc.code
+        return getattr(exc, "code", 1)
 
     for line in out:
         sys.stdout.write(line + "\n")

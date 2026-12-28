@@ -22,7 +22,7 @@ SHELL := $(dir $(abspath $(firstword $(MAKEFILE_LIST))))scripts/host-bounded.sh
 SKILL_SRC := $(abspath skills/tartarus)
 SKILL_DST ?= $(HOME)/.agents/skills/tartarus
 
-.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-image test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run core-sizes core-sizes-record check-all lint-runtimes sarif-validate install-skill clean
+.PHONY: all image image-report build build-docker doctor impl-profile impl-profile-check generate lint-go lint-docs test-unit test-image test-e2e test-e2e-affected transcripts-regen test-timing test-timing-e2e dogfood verify-run verify-units core-sizes core-sizes-record check-all lint-runtimes sarif-validate install-skill clean
 
 all: build image
 
@@ -259,6 +259,16 @@ verify-run: build
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-e2e || exit 1; \
 		TARTARUS_CACHE_DIR="$$RUN" $(MAKE) --no-print-directory test-image || exit 1; \
 		scripts/cache-audit-check.sh "$$RUN" "$$TARTARUS_CACHE_AUDIT" || exit 1
+
+# CP 9.19a: what make verify-run leaves out, for the trailing run that earns a
+# commit its stamp (scripts/trailing-verify.sh): every Go test and the lints. The
+# tests read the image by name, so it is always the one of this commit.
+# TestVerifyUnitsIsWhole (internal/cards) holds the four parts.
+verify-units: build
+	TARTARUS_IMAGE="$(IMAGE)" go test -count=1 ./...
+	$(MAKE) --no-print-directory lint-go
+	$(MAKE) --no-print-directory lint-docs
+	$(MAKE) --no-print-directory lint-runtimes
 
 check-all: lint-go lint-docs test-unit doctor verify-run lint-runtimes
 

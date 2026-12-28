@@ -12,10 +12,11 @@
 # CP 9.13g adds docs/core-size.json (kind l) and the entry of a new compiler;
 # CP 9.13l holds a re-pin to the last amended lock (the cases of L-096, L-097).
 #
-# Usage: scripts/test-strictness-check.sh [rest|locks|sizes]
+# Usage: scripts/test-strictness-check.sh [rest|locks|sizes|guard]
 #   Without an argument all parts run, side by side: they share nothing.
 #   sizes is the part of docs/core-size.json, locks that of the pins and spent
-#   amendments in the slices' locks, rest everything else.
+#   amendments in the slices' locks, guard that of the scripts that close a card
+#   and of the lists of what is checked (CP 9.19a), rest everything else.
 # Ends with "test-strictness-check: all tests passed" when every part passed.
 set -eu
 
@@ -24,16 +25,16 @@ CHECK="$SCRIPT_DIR/strictness-check.sh"
 SIGN="$SCRIPT_DIR/sign-loosening.sh"
 
 case ${1:-} in
-rest | locks | sizes) PART=$1 ;;
+rest | locks | sizes | guard) PART=$1 ;;
 "")
     LOGS=$(mktemp -d "${TMPDIR:-/tmp}/strictness-check-logs.XXXXXX")
     trap 'rm -rf "$LOGS"' EXIT HUP INT TERM
-    for part in rest locks sizes; do
+    for part in rest locks sizes guard; do
         sh "$0" "$part" >"$LOGS/$part" 2>&1 &
     done
     wait
     rc=0
-    for part in rest locks sizes; do
+    for part in rest locks sizes guard; do
         cat "$LOGS/$part"
         grep -q "^test-strictness-check: $part passed\$" "$LOGS/$part" || rc=1
     done
@@ -42,7 +43,7 @@ rest | locks | sizes) PART=$1 ;;
     exit 0
     ;;
 *)
-    echo "usage: test-strictness-check.sh [rest|locks|sizes]" >&2
+    echo "usage: test-strictness-check.sh [rest|locks|sizes|guard]" >&2
     exit 2
     ;;
 esac
@@ -1033,7 +1034,7 @@ stage L-100 k; sign_all; expect_pass "kind k signed"
 printf '# tamper\n' >>"$T/scripts/strictness-check.sh"
 expect_fail "kind k changed after signing" "LOOSENING k scripts/strictness-check.sh:0 sha256="
 fresh; mkdir -p "$T/scripts"; printf 'x\nscripts/strictness-check.sh --root .\n' >"$T/scripts/drift-check.sh"
-expect_fail "kind k call site" "LOOSENING k scripts/drift-check.sh:0 strictness call sites sha256="
+expect_fail "kind k new script that closes a card" "LOOSENING k scripts/drift-check.sh:0 sha256="
 
 # (l) plan tables and budgets (CP 8.21c)
 fresh; subst "$T/docs/bug-classes.json" '"item": "rule:width"' '"item": "rule:other"'
@@ -1388,7 +1389,8 @@ assert "UNSIGNED L-100" in r["problems"], r["problems"]
 assert r["signers"]["source"] == "base", r["signers"]
 ' "$WORK/out" || fail "json shape"
 
-else
+fi
+if [ "$PART" = sizes ]; then
 # --- 7. Kind l: docs/core-size.json, the size of every core (CP 9.13g) ---
 # The repository of this section: two cores with a table on main, and the
 # branch work, whose commits the check walks.
@@ -1705,6 +1707,262 @@ expect_fail "no table on main: new compiler and back to the old code" "LOOSENING
 fresh_sizes; table 'compilers.dos16="wcc: V2"' cores.t_a.lanes.dos16=1010/100/20/0; entry L-100 null
 table 'compilers.leon3-bare="gcc: 15"' cores.t_a.lanes.leon3-bare=1010/100/20/0; entry L-101 null
 expect_pass "two new compilers, two entries" "(5 covered by 3 signed"
+
+fi
+if [ "$PART" = guard ]; then
+# --- 9. The scripts that close a card, and what a card is checked with (CP 9.19a) ---
+# A base that has them: the guard reads what a change of the last release says.
+fresh
+mkdir -p "$T/scripts" "$T/internal/e2e" "$T/core/t_b" "$T/testdata/negative/01_bad" "$T/docs/v0.4.1/checkpoints" || fail "mkdir guard base"
+for s in checkpoint-close card-verify trailing-verify drift-check report-figures; do
+    printf '#!/bin/sh\n# %s\nrun_the_checks || exit 1\nscripts/strictness-check.sh --root .\necho closed\n' "$s" >"$T/scripts/$s.sh"
+done
+printf 'def judge(stamp):\n    return stamp == "pass"\n' >"$T/scripts/closelib.py"
+printf '#!/bin/sh\nset -eu\nmake image\n' >"$T/scripts/other.sh"
+# shellcheck disable=SC2016 # the text of a script
+printf '#!/bin/bash\nbad=0\nmake test || bad=1\n[ -s log ] || { echo no log; exit 1; }\nexit "$bad"\n' >"$T/scripts/test-other.sh"
+cat >"$T/Makefile" <<'EOT'
+IMAGE ?= tartarus:dev
+CORES := t_a t_b
+
+.PHONY: verify-run dogfood
+# A comment about verify-run.
+verify-run: dogfood
+	./bin/tartarus check core/t_a
+	go test ./...
+
+dogfood:
+	for s in t_a t_b; do ./bin/tartarus verify $$s || exit 1; done
+EOT
+cat >"$T/internal/e2e/affected.json" <<'EOT'
+{"schema": "e2e-affected/2", "rules": [
+  {"paths": ["scripts/**"], "except": ["scripts/other.sh"], "all": true},
+  {"paths": ["core/**"], "tests": ["TestA", "TestB"]}
+]}
+EOT
+cat >"$T/core/t_b/tartarus.json" <<'EOT'
+{
+  "name": "t_b",
+  "concurrency": "concurrent",
+  "sources": ["t_b.c", "t_b_dos.c"],
+  "source_when": {"t_b_dos.c": {"asm_arch": "dos16|dos32"}},
+  "tests": ["test_t_b.c", "test_t_b_two.c"],
+  "formal_harnesses": ["formal_b.c", "formal_b_two.c"],
+  "deps": ["t_a"],
+  "cbmc_unwind": 12,
+  "spill": {"workload": "spill_t_b.c", "deps": ["../t_a"]},
+  "bench_oracle": {"workload": "add", "min_throughput_ratio": 1.0}
+}
+EOT
+printf 'package gates\n\nfunc TestKept(t *testing.T) {}\n\nfunc TestTwo(t *testing.T) {}\n' >"$T/internal/gates/two_test.go"
+printf 'int x;\n' >"$T/testdata/negative/01_bad/bad.c"
+cat >"$T/docs/v0.4.1/checkpoints/index.md" <<'EOT'
+| Status | ID | Title |
+| :- | :- | :- |
+| done | [1.1](M1.md#cp-11) | A card with a `|` in its title |
+| todo | [1.2](M1.md#cp-12) | Second card |
+EOT
+cat >"$T/docs/v0.4.1/checkpoints/M1.md" <<'EOT'
+### CP 1.1: A card of the next plan
+
+**Verify.**
+```bash
+scripts/next.sh --strict
+```
+EOT
+release
+rm -rf "$WORK/guard"; cp -R "$T" "$WORK/guard" || fail "copy guard base"
+planted() {
+    { rm -rf "$WORK/t" && cp -R "$WORK/guard" "$WORK/t"; } || fail "copy of the guard base"
+    T="$WORK/t"
+}
+step_commit() { { gitc "$T" add -A && gitc "$T" commit -qm "$1"; } || fail "commit $1"; }
+planted; expect_pass "the guard's own base" "OK: no unsigned loosening"
+
+# Any line of a script that closes a card, also far from the word "strictness".
+for s in checkpoint-close.sh card-verify.sh trailing-verify.sh drift-check.sh report-figures.sh; do
+    planted; subst "$T/scripts/$s" 'run_the_checks || exit 1' 'if false; then run_the_checks || exit 1; fi'
+    expect_fail "kind k $s" "LOOSENING k scripts/$s:0 sha256="
+done
+stage L-100 k; sign_all; expect_pass "kind k a closing script, signed"
+printf '# tamper\n' >>"$T/scripts/report-figures.sh"
+expect_fail "kind k a closing script changed after signing" "LOOSENING k scripts/report-figures.sh:0 sha256="
+planted; subst "$T/scripts/closelib.py" 'stamp == "pass"' 'True'
+expect_fail "kind k closelib.py" "LOOSENING k scripts/closelib.py:0 sha256="
+planted; rm "$T/scripts/card-verify.sh"
+expect_fail "kind k card-verify.sh deleted" "LOOSENING k scripts/card-verify.sh:0 deleted"
+
+# The Makefile, target by target.
+planted; subst "$T/Makefile" '	go test ./...
+' ''
+expect_fail "kind k a step out of a target" "LOOSENING k Makefile:6 target verify-run sha256="
+stage L-100 k; sign_all; expect_pass "kind k a step out of a target, signed"
+planted; subst "$T/Makefile" '	go test ./...' '	-go test ./...'
+expect_fail "kind k a step whose exit code is dropped" "LOOSENING k Makefile:6 target verify-run sha256="
+planted; subst "$T/Makefile" 'verify-run: dogfood' 'verify-run:'
+expect_fail "kind k a prerequisite less" "LOOSENING k Makefile:6 target verify-run sha256="
+planted; subst "$T/Makefile" 'verify-run: dogfood' 'verify-run: dogfood t_x'
+printf '\nt_x:\n\tgit checkout main -- internal\n' >>"$T/Makefile"
+expect_fail "kind k a new target in front of an old one" "LOOSENING k Makefile:6 target verify-run sha256="
+planted; subst "$T/Makefile" 'in t_a t_b;' 'in t_a;'
+expect_fail "kind k a core out of a list" "LOOSENING k Makefile:10 target dogfood sha256="
+planted; subst "$T/Makefile" 'CORES := t_a t_b' 'CORES := t_a'
+expect_fail "kind k a variable" "LOOSENING k Makefile:0 outside the targets sha256="
+planted
+# shellcheck disable=SC2016 # the text of a Makefile
+subst "$T/Makefile" 'dogfood:
+	for s in t_a t_b; do ./bin/tartarus verify $$s || exit 1; done
+' ''
+expect_fail "kind k a target that is gone" "LOOSENING k Makefile:0 target dogfood removed"
+planted; printf 'verify-run:\n\t@true\n' >>"$T/Makefile"
+expect_fail "kind k a second rule for a target" "LOOSENING k Makefile:6 target verify-run sha256="
+planted; printf 'include other.mk\n' >>"$T/Makefile"
+expect_fail "kind k an include" "LOOSENING k Makefile:0 outside the targets sha256="
+planted; rm "$T/Makefile"
+expect_fail "kind k no Makefile" "LOOSENING k Makefile:0 target verify-run removed"
+planted; subst "$T/Makefile" 'in t_a t_b;' 'in t_a t_b t_c;'
+subst "$T/Makefile" 'CORES := t_a t_b' 'CORES := t_a t_b t_c'
+subst "$T/Makefile" '# A comment about verify-run.' '# Another comment.'
+subst "$T/Makefile" '.PHONY: verify-run dogfood' '.PHONY: verify-run dogfood extra'
+printf '\nextra:\n\techo more\n' >>"$T/Makefile"
+expect_pass "a core more, a target more, a comment" "OK: no unsigned loosening"
+
+# Which tests a change selects.
+A=internal/e2e/affected.json
+planted; subst "$T/$A" '"TestA", "TestB"' '"TestA"'
+expect_fail "kind k a test out of a rule" "LOOSENING k $A:0 [0-9]* path(s) select fewer tests, .* the first core/t_a/tartarus.json: TestB"
+stage L-100 k; sign_all; expect_pass "kind k a test out of a rule, signed"
+planted; subst "$T/$A" '"all": true' '"tests": ["TestA"]'
+expect_fail "kind k no whole suite any more" "LOOSENING k $A:0 .*select fewer tests, .*: the whole suite"
+planted; subst "$T/$A" '{"paths": ["core/**"]' '{"paths": ["Makefile"], "tests": []}, {"paths": ["core/**"]'
+expect_fail "kind k a rule for a path that had none" "LOOSENING k $A:0 1 path(s) select fewer tests, .* the first Makefile: the whole suite"
+planted; subst "$T/$A" '"except": ["scripts/other.sh"]' '"except": ["scripts/**"]'
+subst "$T/$A" '{"paths": ["core/**"]' '{"paths": ["scripts/**"], "tests": ["TestA"]}, {"paths": ["core/**"]'
+expect_fail "kind k a wider except" "LOOSENING k $A:0 .*select fewer tests"
+planted; printf '{' >"$T/$A"
+expect_fail "kind k affected.json unreadable" "LOOSENING k $A:0 removed or unparseable"
+planted; subst "$T/$A" '"TestA", "TestB"' '"TestA", "TestB", "TestC"'
+expect_pass "a test more in a rule" "OK: no unsigned loosening"
+
+# A line in any other script that drops an exit code.
+for line in 'make test || true' 'make test || :' 'make test || echo no' 'make test || echo no >&2' '(make test || echo no)' 'make test || { echo no; }' 'make test || cat log' 'set +e' 'exit 0' 'if false; then make test; fi' 'set +o pipefail'; do
+    planted; printf '%s\n' "$line" >>"$T/scripts/other.sh"
+    expect_fail "kind k '$line'" "LOOSENING k scripts/other.sh:4 new line drops an exit code: "
+done
+planted; printf '# exit 0 is a pass, set +e is none\nmake test || { echo no; exit 1; }\nmake test || { echo no; bad=1; }\n' >>"$T/scripts/other.sh"
+expect_pass "a line that keeps the exit code" "OK: no unsigned loosening"
+
+# A place that ended with a failure and does so no more, in any script of scripts/.
+# shellcheck disable=SC2016 # the text of a script
+for edit in 'exit 1; }:true; }' ' || bad=1:' 'exit "$bad":echo "$bad"' 'exit 1; }:bad=0; }'; do
+    planted; subst "$T/scripts/test-other.sh" "${edit%%:*}" "${edit#*:}"
+    expect_fail "kind k '$edit'" "LOOSENING k scripts/test-other.sh:0 2 places that end with a failure, of 3"
+done
+stage L-100 k; sign_all; expect_pass "kind k a failure less, signed"
+planted; subst "$T/scripts/other.sh" 'set -eu' 'set -u'
+expect_fail "kind k no errexit" "LOOSENING k scripts/other.sh:0 0 places that end with a failure, of 1"
+
+# (e) A list of a manifest that lost an entry, and a lane that a file lost.
+M=core/t_b/tartarus.json
+planted; subst "$T/$M" ', "formal_b_two.c"' ''
+expect_fail "kind e a harness less" "LOOSENING e $M:7 formal_harnesses lost formal_b_two.c"
+stage L-100 e; sign_all; expect_pass "kind e a harness less, signed"
+planted; subst "$T/$M" '"spill_t_b.c"' '"spill_t_b_short.c"'
+expect_fail "kind e another spill workload" "LOOSENING e $M:10 spill lost workload/\"spill_t_b.c\""
+planted; subst "$T/$M" ', "test_t_b_two.c"' ''
+expect_fail "kind e a test less" "LOOSENING e $M:6 tests lost test_t_b_two.c"
+planted; subst "$T/$M" 'dos16|dos32' 'dos16'
+expect_fail "kind e a lane less" "LOOSENING e $M:5 source_when t_b_dos.c asm_arch dos16|dos32 -> dos16"
+planted; subst "$T/$M" '{"t_b_dos.c"' '{"test_t_b.c": {"os_backend": "posix"}, "t_b_dos.c"'
+expect_fail "kind e a test on fewer lanes" "LOOSENING e $M:5 source_when test_t_b.c os_backend every lane -> posix"
+planted; subst "$T/$M" '"concurrent"' '"pure"'
+expect_fail "kind e no longer concurrent" "LOOSENING e $M:3 concurrency concurrent -> pure"
+planted; subst "$T/$M" '"cbmc_unwind": 12' '"cbmc_unwind": 4'
+expect_fail "kind e fewer turns of a loop proven" "LOOSENING e $M:9 cbmc_unwind 12 -> 4"
+planted; subst "$T/$M" '"formal_b_two.c"' '"formal_b_two.c", "formal_b_three.c"'
+subst "$T/$M" 'dos16|dos32' 'dos16|dos32|leon3'
+subst "$T/$M" '"deps": ["t_a"],' '"deps": [],'
+subst "$T/$M" ', "deps": ["../t_a"]' ''; subst "$T/$M" ', "min_throughput_ratio": 1.0' ''
+expect_pass "a harness and a lane more, a dependency less" "OK: no unsigned loosening"
+# What the milestone added does not leave it again unseen.
+gitc "$T" checkout -qb work || fail "checkout work"; step_commit "a harness more"
+subst "$T/$M" ', "formal_b_three.c"' ''
+expect_fail "kind e a harness of this milestone less" "LOOSENING e $M:7 formal_harnesses lost formal_b_three.c"
+
+# (d) A Go test and a failing fixture that are gone.
+planted; subst "$T/internal/gates/two_test.go" 'func TestTwo(t *testing.T) {}' ''
+expect_fail "kind d a test is gone" "LOOSENING d internal/gates/two_test.go:0 test TestTwo removed"
+stage L-100 d; sign_all; expect_pass "kind d a test is gone, signed"
+planted; rm "$T/testdata/negative/01_bad/bad.c"; rmdir "$T/testdata/negative/01_bad"
+expect_fail "kind d a failing fixture is gone" "LOOSENING d testdata/negative/01_bad:0 failing fixture removed"
+planted; subst "$T/internal/gates/two_test.go" 'func TestTwo(t *testing.T) {}' ''
+printf 'package gates\n\nfunc TestTwo(t *testing.T) {}\n' >"$T/internal/gates/three_test.go"
+expect_pass "a test that moved" "OK: no unsigned loosening"
+gitc "$T" checkout -qb work || fail "checkout work"; printf 'func TestNew(t *testing.T) {}\n' >>"$T/internal/gates/three_test.go"
+step_commit "a test more"; subst "$T/internal/gates/three_test.go" 'func TestNew(t *testing.T) {}
+' ''
+expect_fail "kind d a test of this milestone is gone" "LOOSENING d internal/gates/three_test.go:0 test TestNew removed"
+
+# (d) A test that the run on the image lets skip.
+planted; printf "# ALLOWED= names them.\nALLOWED='\nTestSlow make test-timing\n'\n" >"$T/scripts/image-tests.sh"
+# shellcheck disable=SC2016 # the text of a script
+printf 'case "$ALLOWED" in *"$name "*) continue ;; esac\nexit 1\n' >>"$T/scripts/image-tests.sh"; release
+expect_pass "the list of allowed skips" "OK: no unsigned loosening"
+subst "$T/scripts/image-tests.sh" 'TestSlow make test-timing' 'TestSlow make test-timing
+TestTwo nobody'
+expect_fail "kind d a test may skip" "LOOSENING d scripts/image-tests.sh:4 test TestTwo may skip"
+subst "$T/scripts/image-tests.sh" "ALLOWED='" "SKIPS='"
+expect_fail "kind d the list of skips has another name" "LOOSENING d scripts/image-tests.sh:0 the list ALLOWED"
+subst "$T/scripts/image-tests.sh" "SKIPS='" "ALLOWED='"; subst "$T/scripts/image-tests.sh" '
+TestTwo nobody' ''
+expect_pass "the list of allowed skips is back" "OK: no unsigned loosening"
+# shellcheck disable=SC2016 # the text of a script
+one='case "$ALLOWED"' two='case "$ALLOWED$MORE"'
+subst "$T/scripts/image-tests.sh" "$one" "$two"
+expect_fail "kind d a list beside the list of skips" "LOOSENING d scripts/image-tests.sh:5 test beside the list, by the line: case"
+subst "$T/scripts/image-tests.sh" "$two" "$one"
+printf "ALLOWED+=' TestTwo nobody'\\n" >>"$T/scripts/image-tests.sh"
+expect_fail "kind d a second list of skips" "LOOSENING d scripts/image-tests.sh:0 the list ALLOWED"
+
+# (f) The next plan, with other columns: its done cards count as well.
+P=docs/v0.4.1/checkpoints
+planted; subst "$T/$P/M1.md" 'scripts/next.sh --strict' 'scripts/next.sh'
+expect_fail "kind f the next plan" "LOOSENING f $P/M1.md:1 CP 1.1 Verify lost: scripts/next.sh --strict"
+planted; subst "$T/$P/index.md" '| done |' '| todo |'
+expect_fail "kind f a done card of the next plan" "LOOSENING f $P/index.md:[0-9]* CP 1.1 no longer done"
+planted; subst "$T/$P/index.md" '| Status | ID |' '| State | Card |'
+expect_fail "an index in a form that the guard does not know" "$P/index.md: no table with the columns ID and Status"
+printf '\n| ID | Status |\n| :- | :- |\n| none | - |\n' >>"$T/$P/index.md"
+expect_fail "the same with another table that has them" "LOOSENING f $P/index.md:0 CP 1.1 no longer done"
+# shellcheck disable=SC2016 # the text of a table
+other='
+| Card | State |
+| :- | :- |
+| [`1.3`](M1.md) | done |
+'
+planted; printf '%s' "$other" >>"$T/$P/index.md"
+expect_fail "a card outside the table" "$P/index.md: no table with the columns ID and Status, or a card outside one"
+# The base has one, and the milestone takes it away together with a done card.
+release; subst "$T/$P/index.md" "$other" ''; subst "$T/$P/index.md" '| done |' '| todo |'
+expect_fail "kind f a done card, and the base has a card outside the table" "LOOSENING f $P/index.md:[0-9]* CP 1.1 no longer done"
+planted; printf '\n| Release | Note |\n| :- | :- |\n| 0.4.1 | next |\n' >>"$T/$P/index.md"
+expect_pass "a table of versions" "OK: no unsigned loosening"
+planted; subst "$T/$P/index.md" '| done |' '| todo |'; step_commit "nothing done"
+gitc "$T" checkout -q -B main && gitc "$T" checkout -q -B work; rm "$T/$P/index.md"
+expect_fail "kind f the index of a plan of the base is gone" "LOOSENING f $P/index.md:0 the index of a plan is gone"
+# A card that this milestone closed, and a plan that it brought.
+planted; gitc "$T" checkout -qb work || fail "checkout work"
+subst "$T/$P/index.md" '| todo |' '| done |'
+# shellcheck disable=SC2016 # the text of a card
+printf '### CP 1.2: One more\n\n**Verify.**\n```bash\nscripts/more.sh --strict\n```\n' >>"$T/$P/M1.md"; step_commit "close 1.2"
+subst "$T/$P/M1.md" 'scripts/more.sh --strict' 'scripts/more.sh'
+expect_fail "kind f a card of this milestone" "LOOSENING f $P/M1.md:[0-9]* CP 1.2 Verify lost: scripts/more.sh --strict"
+mkdir -p "$T/docs/v0.4.2/checkpoints"; cp "$WORK/guard/$P/index.md" "$WORK/guard/$P/M1.md" "$T/docs/v0.4.2/checkpoints/"
+gitc "$T" checkout -q -- "$P"; step_commit "a plan"; rm "$T/docs/v0.4.2/checkpoints/index.md"
+expect_fail "kind f a plan of this milestone is gone" "LOOSENING f docs/v0.4.2/checkpoints/index.md:0 the index of a plan is gone"
+gitc "$T" checkout -q -- docs; printf 'def none():\n    pass\n' >"$T/scripts/sign-loosening.sh"; step_commit "a guard file of this milestone"
+stage L-100 k; sign_all; step_commit "signed"; rm "$T/scripts/sign-loosening.sh"
+expect_fail "kind k a guard file of this milestone is gone" "LOOSENING k scripts/sign-loosening.sh:0 deleted"
 
 fi
 echo "test-strictness-check: $PART passed"

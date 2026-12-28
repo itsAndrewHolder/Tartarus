@@ -282,6 +282,25 @@ exactly a spine command (optionally behind `timeout <n>`) prints `card-verify: d
 the spine: <line>` and is not run again; every other line runs unchanged. The fresh-cache
 rule (CP 7.15a) holds: the first gate run of each slice in a card is on an empty cache.
 
+**The stamp of a verified card (CP 9.19a, Andrew 2026-12-28).** When the block of a card has
+run to its end, `card-verify.sh` writes `~/.cache/tartarus/verify-stamps/cards/<plan>-<cp>.json`: the
+digest of the block, a digest of the tree without the paperwork, and the id of the image.
+`checkpoint-close.sh` refuses without a stamp that fits what it is about to close, and
+`trailing-verify.sh start` refuses a commit that closes a card and does not fit. The
+paperwork that may change after `card-verify` (STATE.md, the index, the card, the generated
+views, the ledger, the card's own plan item and image row) is one list, `paperwork()` in
+`scripts/closelib.py`; the block inside the card has its own digest. A run to the end is
+shown by a token: the runner adds a last line that writes a random word of this run, and
+only while `errexit` and `pipefail` are still on, so `exit 0`, `exec`, a trap or a `set +e`
+that stays on is no pass, and a block without a command is refused. The stamp is a file of
+this computer; it guards against a mistake, and somebody who writes it by hand can fool it.
+`scripts/closelib.py` is also the one reader of the plan (`docs/v<X.Y.Z>/`): every script
+that looks for a card uses it, it finds the columns ID and Status by their names, and it
+refuses an index that it cannot read instead of finding no card in it. It refuses too when
+STATE.md names a closed card that the history does not have, or when no close is newer than
+the last tag although a commit since then has the name of a card. `strictness-check.sh` has
+a reader of its own: CI runs the copy of `main` by itself.
+
 **Fast close, trailing full run (CP 8.21j, Andrew 2026-12-16, ledger L-052).** The spine
 above is now `card-verify.sh --full`. Both spines start by waiting while a trailing run
 is going (`trailing-verify.sh wait-idle`): its timing step must not share the host with
@@ -293,7 +312,8 @@ has one), then waits again before the card's lines; no cache is kept or exported
 card line `make verify-run` prints `card-verify: deferred to the trailing run`. The
 unchanged fresh-cache `make verify-run` runs after the close commit, on a clean checkout
 of that commit with its own image tag, in the background (`scripts/trailing-verify.sh
-start <commit>`), and writes `<sha> pass|fail <log>` under
+start <commit>`), after `make verify-units` (CP 9.19a: `go test -count=1 ./...` on that image and
+the three lints, which `verify-run` leaves out; about 8 minutes), and writes `<sha> pass|fail <log>` under
 `~/.cache/tartarus/verify-stamps/`. The next close (`checkpoint-close.sh`) and the
 milestone PR, merge and tag (`git-app.sh`) wait for that stamp and refuse a missing or
 failed one; a failed run reopens its card. The fresh-cache rule now holds per commit

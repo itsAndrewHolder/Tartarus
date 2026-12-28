@@ -170,6 +170,9 @@ python3 -I - "$ROOT" "$BASE" "$CP" "$WORK" "$MBASE" <<'PY' || { echo "card-prefl
 import json, os, re, shlex, subprocess, sys
 
 root, base, cp, work, mbase = sys.argv[1:6]
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(root, "scripts"))
+import closelib  # noqa: E402  the reader of the plan
 
 
 def git(*args: str) -> str:
@@ -311,7 +314,7 @@ def order(names: set[str]) -> list[str]:
 
 
 # Go packages: the package directory of each changed path, then importers.
-raw = subprocess.run(["go", "list", "-e", "-json=ImportPath,Dir,Deps,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles", "./..."], cwd=root, check=True,
+raw = subprocess.run(["go", "list", "-e", "-json=ImportPath,Dir,Deps,TestImports,XTestImports,GoFiles,CgoFiles,TestGoFiles,XTestGoFiles,IgnoredGoFiles,EmbedFiles,TestEmbedFiles,XTestEmbedFiles", "./..."], cwd=root, check=True,
                      capture_output=True, text=True).stdout
 pkgs, dec, i = [], json.JSONDecoder(), 0
 while True:
@@ -347,11 +350,25 @@ for path in milestone:
             break
 if "go.mod" in milestone or "go.sum" in milestone:
     touched = {p["ImportPath"] for p in pkgs}
-go_test = sorted({p["ImportPath"] for p in pkgs if p["ImportPath"] in touched or touched & set(p.get("Deps") or [])})
+# Deps leaves out what only a package's tests import (CP 9.19a).
+deps = {p["ImportPath"]: {p["ImportPath"], *(p.get("Deps") or [])} for p in pkgs}
+
+
+def reads(p: dict) -> set[str]:
+    out = set(deps[p["ImportPath"]])
+    for name in (p.get("TestImports") or []) + (p.get("XTestImports") or []):
+        out |= deps.get(name, set())
+    return out
+
+
+go_test = sorted(p["ImportPath"] for p in pkgs if touched & reads(p))
 
 # Caps for asm-inventory from the card's Verify block.
 caps: list[list[str]] = []
-milestone_file = os.path.join(root, "docs", "v0.4.0", "checkpoints", f"M{cp.split('.')[0]}.md")
+try:
+    milestone_file = os.path.join(root, closelib.cards_rel(closelib.card_plan(root, cp), cp))
+except closelib.PlanError as exc:
+    sys.exit(f"card-preflight: {exc}")
 if os.path.isfile(milestone_file):
     card, inside = [], False
     for line in open(milestone_file):
@@ -417,14 +434,15 @@ step_ok
 
 # ---------------------------------------------------------------------------
 step gates
-run "drift-check" scripts/drift-check.sh
+# DRIFT_IMAGE_BYTES would take the place of the image's size.
+run "drift-check" env -u DRIFT_IMAGE_BYTES scripts/drift-check.sh
 run "strictness-check" scripts/strictness-check.sh
 if [ "$CAPS_N" -eq 0 ]; then
 	run "asm-inventory" scripts/asm-inventory.sh >/dev/null
 fi
 i=0
 while [ "$i" -lt "$CAPS_N" ]; do
-	eval "caps=(\"\${CAPS_$i[@]}\")"
+	eval "caps=(\"\${CAPS_${i}[@]}\")"
 	# shellcheck disable=SC2154
 	run "asm-inventory ${caps[*]}" scripts/asm-inventory.sh "${caps[@]}"
 	i=$((i + 1))

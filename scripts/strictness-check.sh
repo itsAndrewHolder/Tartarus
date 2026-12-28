@@ -33,14 +33,17 @@
 #
 # Kinds (card CP 8.11a): a coverage.json status/ids, b grp.json, c compiler or
 # sanitizer flag literal removed from internal/gates, d gate removed from the
-# registry or a new skip path, e slice manifest relaxed (a new or changed
-# proof_gaps or asm_writes entry too, CP 9.13m, 9.14a), f a done card's
+# registry, a new skip path, a Go test or a folder of testdata/negative that is
+# gone, or a new name in the skips that image-tests.sh allows (CP 9.19a), e slice manifest relaxed (a new or changed
+# proof_gaps or asm_writes entry too, CP 9.13m, 9.14a; a list that lost an
+# entry or a lane that the slice no longer runs on, CP 9.19a), f a done card's
 # Verify line lost or changed, g name-keyed rule/gate condition (absolute
 # inventory, every site needs an entry), h own-findings entry added, or a file
 # docs/gates-without-account.json: no gate may pass without an account (CP
 # 9.13i), so the list that CP 9.13h had is gone and none may come back,
 # i verdict constant loosened, j declared semantic narrowing (ledger only),
-# k the guard itself changed, l a plan table or budget loosened (CP 8.21c,
+# k the guard or a script that closes a card changed (The guard, below), l a
+# plan table or budget loosened (CP 8.21c,
 # Andrew 2026-12-17): in docs/bug-classes.json a class or catcher removed, a
 # new or changed exception, a new marker word, a stale phrase, a plan file or a
 # risk removed, a risk with another owner or a later deadline; in
@@ -63,6 +66,18 @@
 # lower or missing number, a deleted lock whose manifest is still there, or a
 # slice that lost its count in a move is a LOOSENING (kind e): the state file that logs amendments is git-ignored, so
 # this number is what keeps max_amendments from starting over.
+#
+# The guard (kind k, CP 9.19a). GUARD_FILES decide whether a card closes: any
+# change of one is a finding, also of a single line far from the word
+# "strictness" (until CP 9.19a only the lines with that word counted, and
+# "if False:" on the line above was none). Two files change with every other
+# card, so they are read for what they say: in the Makefile a target or a
+# variable that changed (another core in a list and a new target are none), in
+# internal/e2e/affected.json a file whose change selects fewer tests. In every
+# other script of scripts/ a new line that drops an exit code is a finding, and
+# fewer places that end with a failure than before.
+# These, and the lists and tests of kinds d and e, are compared with the base and
+# with HEAD, so what a milestone added cannot leave it again unseen.
 #
 # A ledger entry covers a finding when its kind matches and one of its
 # "paths" items equals "<path>:<line> <detail>" with the line number ignored
@@ -116,12 +131,16 @@ GUARD_FILES = (
     "scripts/sign-loosening.sh",
     "docs/allowed_signers",
     "scripts/test-strictness-check.sh",
-)
-GUARD_CALL_SITES = (
+    # CP 9.19a: what closes a card, and what earns the stamp of a commit.
+    "scripts/closelib.py",
+    "scripts/card-verify.sh",
     "scripts/checkpoint-close.sh",
     "scripts/drift-check.sh",
     "scripts/report-figures.sh",
+    "scripts/trailing-verify.sh",
 )
+MAKEFILE_REL = "Makefile"
+AFFECTED_REL = "internal/e2e/affected.json"
 GATE_DIR = "internal/gates"
 INVENTORY_DIRS = ("tools/tartarus-lint/src", "internal/gates", "internal/contract")
 CONST_DIRS = ("internal/gates", "internal/contract")
@@ -147,6 +166,7 @@ class Repo:
         self.base_files = set(p for p in out.decode("utf-8", "replace").split("\0") if p)
         self._base_cache = {}
         self._batch = None
+        self._head_files = None
         self.locks = None  # lock_history, read once
         self.read = set()  # the files of the working tree that a check has read
 
@@ -196,6 +216,21 @@ class Repo:
         data = self.cur_bytes(rel)
         return None if data is None else data.decode("utf-8", "replace")
 
+    def head_files(self):
+        if self._head_files is None:
+            out = self.git("ls-tree", "-r", "-z", "--name-only", "HEAD").decode("utf-8", "replace")
+            self._head_files = set(p for p in out.split("\0") if p)
+        return self._head_files
+
+    def before(self, rel):
+        # The texts that a file had at the base and at HEAD, each once (CP 9.19a).
+        out = []
+        for data in (self.base_bytes(rel), self.bytes_at("HEAD", rel) if rel in self.head_files() else None):
+            text = None if data is None else data.decode("utf-8", "replace")
+            if text is not None and text not in out:
+                out.append(text)
+        return out
+
     def cur_files(self, top):
         # Every file on disk, ignored ones included: the Go and C++ builds
         # compile what is in the directory, not what git tracks.
@@ -225,6 +260,11 @@ class Findings:
 
     def problem(self, text):
         self.problems.append(norm(text))
+
+    def loose_once(self, kind, path, line, detail):
+        # A loss against the base and against HEAD is one loss.
+        if not any(x["kind"] == kind and x["path"] == path and x["detail"] == norm(detail) for x in self.items):
+            self.loose(kind, path, line, detail)
 
     def loose(self, kind, path, line, detail, group=None, cause=None):
         # Findings of one group are signed together, by one entry (CP 9.13g);
@@ -551,6 +591,65 @@ def check_manifests(repo, f):
                     f.tight("e", rel, ln, "%s %s -> %s" % (key, bv, cv))
 
 
+# A list of a manifest names what is checked (sources, tests, harnesses, lanes), so
+# it may only grow (CP 9.19a). Not these: a dependency that goes takes code with it,
+# "generated" says how a file was made, and the others are compared above.
+FREE_LISTS = {"source_when", "deps", "generated", "proof_gaps", "asm_writes", "quarantine_caps", "size_budget"}
+# Fields that choose the lanes and rules: value -> how much runs. Another
+# value than these counts as a loss when it changes.
+LANE_RANK = {"concurrency": {"pure": 0, "concurrent": 1},
+             "compliance": {}, "mode": {}, "env": {}, "kind": {}}
+
+
+def entries(value):
+    # The entries of a list, or the keys of an object and what they hold, each as text.
+    if isinstance(value, list):
+        value = [str(x.get("name") or x.get("file") or json.dumps(x, sort_keys=True)) if isinstance(x, dict)
+                 else x if isinstance(x, str) else json.dumps(x) for x in value]
+    elif isinstance(value, dict):
+        kept = {k: v for k, v in value.items() if k not in FREE_LISTS and k != "min_throughput_ratio"}  # check_manifests compares that
+        value = list(kept) + ["%s/%s" % (k, x) for k, v in kept.items()
+                              for x in (entries(v).elements() if isinstance(v, (dict, list)) else [json.dumps(v)])]
+    return collections.Counter(value if isinstance(value, list) else [])
+
+
+def lanes_lost(old, cur):
+    # source_when names the lanes of a file ("asm_arch": "dos16|dos32"); without a
+    # condition it runs on all. A new condition or a lost alternative is a loss.
+    was, now = old.get("source_when") or {}, cur.get("source_when") or {}
+    known = set(was) | set(x for v in old.values() if isinstance(v, list) for x in v if isinstance(x, str))
+    for name in sorted(set(now) & known):
+        for key, value in sorted((now[name] if isinstance(now[name], dict) else {"": now[name]}).items()):
+            before = (was.get(name) or {}).get(key) if isinstance(was.get(name) or {}, dict) else was[name]
+            if before is None or set(str(before).split("|")) - set(str(value).split("|")):
+                yield "source_when %s %s %s -> %s" % (name, key, before or "every lane", value)
+
+
+def check_manifest_lists(repo, f):
+    for rel in sorted(p for p in repo.base_files | repo.head_files() if MANIFEST_RE.match(p)):
+        cur, ctext = load_json(repo.cur_text(rel)), repo.cur_text(rel)
+        if not isinstance(cur, dict):
+            if rel not in repo.base_files:
+                f.loose_once("e", rel, 0, "manifest removed")
+            continue  # check_manifests reports the rest
+        for old in map(load_json, repo.before(rel)):
+            if not isinstance(old, dict):
+                continue
+            for key, was in sorted(old.items()):
+                ln = line_of(ctext, '"%s"' % key)
+                if isinstance(was, (dict, list)) and key not in FREE_LISTS:
+                    for name in sorted((entries(was) - entries(cur.get(key))).elements()):
+                        f.loose_once("e", rel, ln, "%s lost %s" % (key, name))
+                elif key in LANE_RANK and cur.get(key) != was:
+                    rank = LANE_RANK[key]
+                    if rank.get(cur.get(key), -1) <= rank.get(was, -1):
+                        f.loose_once("e", rel, ln, "%s %s -> %s" % (key, was, cur.get(key)))
+                elif key == "cbmc_unwind" and isinstance(was, int) and (cur.get(key) or 0) < was:
+                    f.loose_once("e", rel, ln, "%s %s -> %s" % (key, was, cur.get(key)))
+            for lost in lanes_lost(old, cur):
+                f.loose_once("e", rel, line_of(ctext, '"source_when"'), lost)
+
+
 # Free dependency re-pins (CP 8.13, contract.RepinDeps)
 LOCK_RE = re.compile(r"^(?:core|examples)/[^/]+/\.tartarus-lock\.json$")
 LOCK_PIN_KEYS = ("dep_locks", "lock_digest", "locked_at", "dep_refresh")
@@ -746,21 +845,84 @@ def check_spent_amendments(repo, f):
                 f.loose("e", p, 0, "%s %d (as %s) -> %s" % (SPENT_KEY, high[rel], rel, "none" if cur is None else cur))
 
 
-# (f) Verify blocks of done cards
-CARDS_DIR = "docs/v0.4.0/checkpoints"
+# (d) a test or a failing fixture that is gone (CP 9.19a)
+GO_TEST_RE = re.compile(r"^func (Test\w+|Fuzz\w+)\(", re.M)
+NEGATIVE_RE = re.compile(r"^(testdata/negative/[^/]+)/")
+
+
+def check_tests_kept(repo, f):
+    def is_test(rel):
+        return rel.endswith("_test.go") and "testdata/" not in rel
+    here = [rel for top in GO_PACKAGE_DIRS for rel in repo.cur_files(top)]
+    have = collections.Counter(n for rel in here if is_test(rel) for n in GO_TEST_RE.findall(repo.cur_text(rel) or ""))
+    kept = set(m.group(1) for m in map(NEGATIVE_RE.match, repo.cur_files("testdata/negative")) if m)
+    for files, read in ((repo.base_files, repo.base_text),
+                        (repo.head_files(), lambda rel: (repo.bytes_at("HEAD", rel) or b"").decode("utf-8", "replace"))):
+        where = collections.defaultdict(list)
+        for rel in sorted(x for x in files if is_test(x)):
+            for name in GO_TEST_RE.findall(read(rel) or ""):
+                where[name].append(rel)
+        for name, rels in sorted(where.items()):
+            for rel in rels[have[name]:]:
+                f.loose_once("d", rel, 0, "test %s removed" % name)
+        for path in sorted(set(m.group(1) for m in map(NEGATIVE_RE.match, files) if m) - kept):
+            f.loose_once("d", path, 0, "failing fixture removed")
+
+
+# (d) a test that the image run lets skip (scripts/image-tests.sh, CP 9.19a)
+IMAGE_TESTS_REL = "scripts/image-tests.sh"
+
+
+def check_allowed_skips(repo, f):
+    def names(text):
+        # The list, and each line that reads it: another list beside it is a new line.
+        text = "\n".join(x for x in (text or "").splitlines() if not x.startswith("#"))
+        m = re.search(r"^ALLOWED='\n(.*?)^'$", text, re.M | re.S)
+        if m is None or len(re.findall(r"\bALLOWED\+?=", text)) != 1:
+            return None
+        return set(x.split()[0] for x in m.group(1).splitlines() if x.strip()) | set(
+            "beside the list, by the line: " + norm(x) for x in text.splitlines() if "$ALLOWED" in x)
+    before = [n for n in map(names, repo.before(IMAGE_TESTS_REL)) if n is not None]
+    if not before:
+        return
+    now = names(repo.cur_text(IMAGE_TESTS_REL))
+    if now is None:
+        f.loose_once("d", IMAGE_TESTS_REL, 0, "the list ALLOWED of tests that may skip cannot be read")
+        return
+    # against each: a name that HEAD has and the base has not is still unsigned
+    for old in before:
+        for name in sorted(now - old):
+            f.loose_once("d", IMAGE_TESTS_REL, line_of(repo.cur_text(IMAGE_TESTS_REL), name.split(": ", 1)[-1]), "test %s may skip" % name)
+
+
+# (f) Verify blocks of done cards, of every plan (docs/v<X.Y.Z>/, CP 9.19a)
+CARDS_RE = re.compile(r"^(docs/v[0-9]+(?:\.[0-9]+)+/checkpoints)/(?:index|M[0-9]+)\.md$")
 CARD_RE = re.compile(r"^### CP ([0-9A-Za-z.]+):")
+CARD_ID_RE = re.compile(r"[0-9]+\.[0-9A-Za-z.]+")
 
 
 def done_ids(text):
-    done = set()
+    """The cards with the status done, and whether that is all: the columns ID and
+    Status by their names, so that a plan may have other columns. False: a text with
+    no such table, or with a row of a card outside one."""
+    done, columns, found, whole = set(), {}, False, True
     for line in (text or "").splitlines():
         if not line.startswith("|"):
+            columns = {}
             continue
-        cells = [c.strip() for c in line.strip().strip("|").split("|")]
-        cells = [c for c in cells if c]
-        if len(cells) >= 2 and re.fullmatch(r"[0-9]+\.[0-9A-Za-z.]+", cells[0]) and cells[-1] == "done":
-            done.add(cells[0])
-    return done
+        cells = [re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", c).strip(" *_`") for c in re.sub(r"\|$", "", line.strip()[1:]).split("|")]
+        if not columns:
+            columns = {c.lower(): i for i, c in enumerate(cells)}
+            found = found or ("id" in columns and "status" in columns)
+        if ("id" not in columns or "status" not in columns) and re.fullmatch(r"[0-9]+\.[0-9]+[a-z]?", cells[0]):
+            whole = False
+        elif "id" in columns and "status" in columns and len(cells) >= len(columns):
+            # A title may hold a "|": what stands behind it is counted from the end.
+            at = lambda name: cells[columns[name]] if columns[name] <= columns.get("title", len(columns)) \
+                else cells[columns[name] - len(columns)]
+            if CARD_ID_RE.fullmatch(at("id")) and at("status") == "done":
+                done.add(at("id"))
+    return done, whole and (found or not text)
 
 
 def verify_blocks(text):
@@ -789,25 +951,42 @@ def verify_blocks(text):
     return out
 
 
+def card_dirs(repo):
+    files = set(repo.base_files) | set(repo.head_files()) | set(repo.cur_files("docs"))
+    return sorted(set(m.group(1) for m in map(CARDS_RE.match, files) if m))
+
+
 def all_done_ids(repo):
     """Rows done in the tree or at base: un-marking a row never un-does it."""
-    index = CARDS_DIR + "/index.md"
-    return done_ids(repo.cur_text(index)) | done_ids(repo.base_text(index))
+    done = set()
+    for top in card_dirs(repo):
+        for text in (repo.cur_text(top + "/index.md"), repo.base_text(top + "/index.md")):
+            done |= done_ids(text)[0]
+    return done
 
 
 def check_verify_blocks(repo, f):
-    index = CARDS_DIR + "/index.md"
-    cur_done, base_done = done_ids(repo.cur_text(index)), done_ids(repo.base_text(index))
+    for top in card_dirs(repo):
+        check_cards_of(repo, f, top)
+
+
+def check_cards_of(repo, f, top):
+    index = top + "/index.md"
+    (cur_done, whole), (base_done, _) = done_ids(repo.cur_text(index)), done_ids(repo.base_text(index))
+    if not whole:
+        f.problem("%s: no table with the columns ID and Status, or a card outside one, so the done cards cannot be told" % index)
+    if repo.cur_text(index) is None and index in repo.head_files() | set(repo.base_files):
+        f.loose("f", index, 0, "the index of a plan is gone")
     for cid in sorted(base_done - cur_done):
         f.loose("f", index, line_of(repo.cur_text(index), "| %s |" % cid), "CP %s no longer done" % cid)
     done = cur_done | base_done
-    card_re = re.compile(r"^" + re.escape(CARDS_DIR) + r"/M[0-9]+\.md$")
+    card_re = re.compile(r"^" + re.escape(top) + r"/M[0-9]+\.md$")
     base_cards, cur_cards = {}, {}
     for rel in sorted(p for p in repo.base_files if card_re.match(p)):
         for cid, (ln, lines) in verify_blocks(repo.base_text(rel)).items():
             base_cards.setdefault(cid, (rel, ln, lines))
     headings = collections.Counter()
-    for rel in sorted(p for p in repo.cur_files(CARDS_DIR) if card_re.match(p)):
+    for rel in sorted(p for p in repo.cur_files(top) if card_re.match(p)):
         text = repo.cur_text(rel)
         for line in (text or "").splitlines():
             m = CARD_RE.match(line)
@@ -817,7 +996,7 @@ def check_verify_blocks(repo, f):
             cur_cards.setdefault(cid, (rel, ln, lines))
     for cid in sorted(done):
         if headings[cid] > 1:
-            rel, ln, _ = cur_cards.get(cid, (CARDS_DIR, 0, []))
+            rel, ln, _ = cur_cards.get(cid, (top, 0, []))
             f.loose("f", rel, ln, "CP %s card heading appears %d times" % (cid, headings[cid]))
     for cid in sorted(done):
         if cid not in base_cards:
@@ -830,6 +1009,15 @@ def check_verify_blocks(repo, f):
                 have[line] -= 1
             else:
                 f.loose("f", crel, cln, "CP %s Verify lost: %s" % (cid, line))
+    # A card that this milestone closed keeps its lines too (CP 9.19a).
+    at_head = lambda rel: (repo.bytes_at("HEAD", rel) or b"").decode("utf-8", "replace") if rel in repo.head_files() else ""
+    head_done = done_ids(at_head(index))[0]
+    for rel in sorted(p for p in repo.head_files() if card_re.match(p)):
+        for cid, (_, lines) in sorted(verify_blocks(at_head(rel)).items()):
+            if cid in head_done & cur_done:
+                crel, cln, clines = cur_cards.get(cid, (rel, 0, []))
+                for line in sorted((collections.Counter(lines) - collections.Counter(clines)).elements()):
+                    f.loose_once("f", crel, cln, "CP %s Verify lost: %s" % (cid, line))
 
 
 # (g) name-keyed conditions: absolute inventory
@@ -1327,20 +1515,156 @@ def check_constants(repo, f):
 def check_guard(repo, f):
     for rel in GUARD_FILES:
         b, c = repo.base_bytes(rel), repo.cur_bytes(rel)
-        if b == c:
+        if b == c and (c is not None or rel not in repo.head_files()):
             continue
         if c is None:
             f.loose("k", rel, 0, "deleted")
         else:
             f.loose("k", rel, 0, "sha256=%s" % hashlib.sha256(c).hexdigest())
-    for rel in GUARD_CALL_SITES:
-        def sites(text):
-            lines = [norm(x) for x in (text or "").splitlines() if "strictness" in x]
-            return "\n".join(lines)
-        b, c = sites(repo.base_text(rel)), sites(repo.cur_text(rel))
-        if b != c:
-            digest = hashlib.sha256(c.encode("utf-8")).hexdigest()
-            f.loose("k", rel, 0, "strictness call sites sha256=%s" % digest)
+    check_makefile(repo, f)
+    check_affected(repo, f)
+    check_dropped_codes(repo, f)
+    check_lost_failures(repo, f)
+
+
+def make_targets(text):
+    # Target -> its lines (prerequisites, then the recipe); "" holds the variables and
+    # everything else outside a rule. Comments of the file are no part of it.
+    out, at = {"": []}, [""]
+    for line in text.replace("\\\n", " \\ ").splitlines():
+        if not line.strip() or line.startswith("#"):
+            continue
+        m = re.match(r"([A-Za-z0-9][\w./ -]*?)\s*:(?![:=])(.*)$", line)
+        if line.startswith("\t"):
+            for name in at:
+                out[name].append(norm(line))
+        elif m:
+            at = m.group(1).split()
+            for name in at:
+                out.setdefault(name, []).append(": " + norm(m.group(2)))
+        else:
+            at = [""]
+            out[""].append(norm(line))
+    return out
+
+
+def same_line(was, now):
+    # Another core in a list of cores, or another name of .PHONY, is no other line.
+    # A prerequisite is one: it could be a target of its own that does anything.
+    if was == now:
+        return True
+    a, b = was.split(), now.split()
+    if a[:1] == [".PHONY:"]:
+        return [w for w in b if w in a] == a
+    a, b = ([re.sub(r"(?<=\w);$", " ;", w) for w in x] for x in (a, b))
+    a, b = " ".join(a).split(), " ".join(b).split()
+    core = re.compile(r"t_[a-z0-9_]+").fullmatch
+    left = [w for i, w in enumerate(b) if w in a or not core(w) or not any(map(core, b[max(i - 1, 0):i] + b[i + 1:i + 2]))]
+    return left == a and not was.startswith(": ")
+
+
+def check_makefile(repo, f):
+    text = repo.cur_text(MAKEFILE_REL)
+    now = make_targets(text or "")
+    for old in repo.before(MAKEFILE_REL):
+        for name, was in sorted(make_targets(old).items()):
+            what = "target %s" % name if name else "outside the targets"
+            got = now.get(name)
+            if got is None:
+                f.loose_once("k", MAKEFILE_REL, 0, what + " removed")
+            elif len(got) != len(was) or not all(map(same_line, was, got)):
+                f.loose_once("k", MAKEFILE_REL, line_of(text, name + ":") if name else 0, "%s sha256=%s" % (
+                    what, hashlib.sha256("\n".join(got).encode("utf-8")).hexdigest()))
+
+
+def affected_rules(text):
+    doc = load_json(text)
+    if not isinstance(doc, dict) or not isinstance(doc.get("rules"), list):
+        return None
+
+    def compiled(globs):
+        # As Glob of internal/e2e/affected/affected.go: "**" any folders, "*" within one.
+        out = []
+        for g in globs or []:
+            rx = ""
+            for part in re.split(r"(\*\*/|\*\*|\*|\?)", g):
+                rx += {"**/": "(?:.*/)?", "**": ".*", "*": "[^/]*", "?": "[^/]"}.get(part, re.escape(part))
+            out.append(rx)
+        return re.compile("(?:%s)$" % "|".join(out)) if out else None
+    return [(compiled(r.get("paths")), compiled(r.get("except")), r) for r in doc["rules"] if isinstance(r, dict)]
+
+
+def affected_by(rules, rel):
+    # The tests that a change of rel selects; None is the whole suite.
+    tests, covered = set(), False
+    for paths, but, r in rules:
+        if paths and paths.match(rel) and not (but and but.match(rel)):
+            covered = True
+            if r.get("all"):
+                return None
+            tests.update(r.get("tests") or [])
+    return tests if covered else None
+
+
+def check_affected(repo, f):
+    # Over the files of the base and of HEAD. A rule for a new file is no loss: each
+    # new fixture has one, and until then a change of it selects the whole suite.
+    now = affected_rules(repo.cur_text(AFFECTED_REL))
+    for ref, files in (("base", repo.base_files), ("HEAD", repo.head_files())):
+        if AFFECTED_REL not in files:
+            continue
+        was = affected_rules(repo.base_text(AFFECTED_REL) if ref == "base" else
+                             (repo.bytes_at("HEAD", AFFECTED_REL) or b"").decode("utf-8", "replace"))
+        if now is None or was is None:
+            if now is None:
+                f.loose_once("k", AFFECTED_REL, 0, "removed or unparseable")
+            continue
+        lost = []
+        for rel in sorted(files):
+            a, b = affected_by(was, rel), affected_by(now, rel)
+            if b is not None and (a is None or a - b):
+                lost.append("%s: %s" % (rel, "the whole suite" if a is None else " ".join(sorted(a - b))))
+        if lost:
+            f.loose_once("k", AFFECTED_REL, 0, "%d path(s) select fewer tests, sha256=%s, the first %s" % (
+                len(lost), hashlib.sha256("\n".join(lost).encode("utf-8")).hexdigest(), lost[0]))
+
+
+DROPS_CODE_RE = re.compile(r"\|\|\s*(?:true|:|return 0)\s*(?:[;)}\"'`]|$)|\|\|\s*(?:echo|printf|cat|head|tail)\b(?:[^;&|{}]|[<>]&)*$|"
+                           r"\|\|\s*\{(?!.*\b(?:exit|return|false|break|continue|\w+=))[^{}]*\}|\bset\s+\+[a-z]*e|\bset\s+\+o\s+(?:errexit|pipefail)|"
+                           r"\bexit\s+0\b|\bif\s+(?:!\s+)?(?:false|False|true|True)\b")
+
+
+# What makes a script end with a failure: a number other than 0, or a variable.
+FAILS_RE = re.compile(r"\b(?:exit|return)\s+(?:[1-9]|\"?\$)|\b(?:bad|rc|status|failed|fail)\s*=\s*(?:[1-9]|\$\?|True)|"
+                      r"\braise\s|\bsys\.exit\((?!0\))|\bset\s+-[a-z]*e")
+
+
+def check_lost_failures(repo, f):
+    # Fewer places that can fail: a check that was taken out, or that only talks now.
+    count = lambda text: sum(len(FAILS_RE.findall(x)) for x in text.splitlines() if not x.lstrip().startswith("#"))
+    for rel in sorted(repo.base_files | repo.head_files()):
+        text = repo.cur_text(rel)
+        if text is None or rel in GUARD_FILES or not re.fullmatch(r"scripts/[^/]+\.(?:sh|py)", rel):
+            continue
+        had = max(map(count, repo.before(rel)), default=0)
+        if count(text) < had:
+            f.loose_once("k", rel, 0, "%d places that end with a failure, of %d" % (count(text), had))
+
+
+def check_dropped_codes(repo, f):
+    def drops(text):
+        return collections.Counter(norm(x) for x in text.splitlines()
+                                   if DROPS_CODE_RE.search(x) and not x.lstrip().startswith("#"))
+    for rel in sorted(repo.base_files | repo.head_files()):
+        if not re.fullmatch(r"scripts/(?!test-)[^/]+\.(?:sh|py)", rel) or rel in GUARD_FILES:
+            continue
+        text = repo.cur_text(rel)
+        if text is None:
+            continue  # its callers are the Makefile and the files above
+        # A new script is read from the commit on that has it: what calls it changed too.
+        for old in repo.before(rel):
+            for line in sorted((drops(text) - drops(old)).elements()):
+                f.loose_once("k", rel, line_of(text, line), "new line drops an exit code: " + line)
 
 
 # (l) plan tables and budgets (CP 8.21c, Andrew 2026-12-17)
@@ -2127,7 +2451,7 @@ def base_ledger_ids(repo):
 def run_checks(repo):
     f = Findings()
     for check in (check_coverage, check_grp, check_flags, check_registry, check_manifests,
-                  check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
+                  check_manifest_lists, check_tests_kept, check_allowed_skips, check_verify_blocks, check_name_keyed, check_own_findings, check_constants,
                   check_guard, check_bug_classes, check_asm_budget, check_runtime_sources, check_runtime_budget,
                   check_assert_baseline, check_obj_const_baseline, check_spent_amendments,
                   check_core_size):

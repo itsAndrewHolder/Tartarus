@@ -268,7 +268,6 @@ Source: [`docs/roadmap.md`](roadmap.md)
 
 | Card | Title | Exit criterion | Serves | Why |
 | :- | :- | :- | :- | :- |
-| 9.19a | Close five holes in the scripts that close a card | E1 | `v0.4.1.guards` | a card that says it was verified was verified |
 | 9.20 | Add `T-L1-NULL-ARITH` | E2 | `v0.4.1.classes` | it catches arithmetic on a null pointer |
 | 9.21 | Add `T-L1-SECRET-WIPE` | E2 | `v0.4.1.classes` | it catches a secret left in memory |
 | 9.22 | Add `T-L1-ISR-SHARED-STATE` | E3 | `olympos-poc.interrupts` | what a handler shares with other code is checked |

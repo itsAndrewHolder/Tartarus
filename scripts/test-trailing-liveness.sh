@@ -27,7 +27,7 @@ PIDS=()
 cleanup() {
 	: >"$WORK/mark/release" 2>/dev/null || true
 	for _r in "$WORK"/stamps-*/*.running; do
-		[ -e "$_r" ] && grep -q " $WORK/stamps-" "$_r" || continue
+		{ [ -e "$_r" ] && grep -q " $WORK/stamps-" "$_r"; } || continue
 		read -r _ _ _p _ _ <"$_r" || continue
 		# Only a real run of this suite (its log is under $WORK) has a session.
 		pkill -KILL -s "$_p" 2>/dev/null || true
@@ -146,7 +146,7 @@ EOF
 # the real repo.
 printf 'bin/\n' >"$SR/.gitignore"
 row() { # row <status>
-	printf '| ID | Title | Status |\n| :- | :- | :- |\n| 7.1 | Card | x | %s |\n' "$1" >"$SR/docs/v0.4.0/checkpoints/index.md"
+	printf '| ID | Title | Status |\n| :- | :- | :- |\n| 7.1 | Card | %s |\n' "$1" >"$SR/docs/v0.4.0/checkpoints/index.md"
 }
 g() { git -C "$SR" -c user.name=t -c user.email=t@t -c commit.gpgsign=false "$@"; }
 commit() { # commit <mode> <message>
@@ -159,7 +159,7 @@ g init -q -b main
 row todo
 C0=$(commit pass base)
 C1=$(commit pass other)
-row done
+row 'done'
 CL=$(commit pass close)
 
 # The pid of a process that is gone, as a record names it.
@@ -223,7 +223,7 @@ verdict "$CL" fail /logs/run.log
 rm -f "$TARTARUS_STAMP_DIR/$CL.running"
 rc=0
 wait "$waiter" || rc=$?
-[ "$rc" -eq 1 ] && grep -q 'FAILED (log /logs/run.log)' "$WORK/gate.out" || fail "A2: gate on a fail exited $rc: $(cat "$WORK/gate.out")"
+{ [ "$rc" -eq 1 ] && grep -q 'FAILED (log /logs/run.log)' "$WORK/gate.out"; } || fail "A2: gate on a fail exited $rc: $(cat "$WORK/gate.out")"
 # The verdict is out, the lock still held: cleanup. Idle only after it.
 kill -0 "$idler" 2>/dev/null || fail "A2: wait-idle returned during the run's cleanup"
 TARTARUS_TRAILING_WAIT=1 refuses "A2 cleanup" "still cleaning up" start "$C0" --root "$SR"
@@ -367,7 +367,7 @@ rm -f "$TVT_MARK/pause"
 bash "$TV" start "$SN" --root "$SR" >/dev/null 2>&1 || fail "B1: the next start failed after the cleanup"
 bash "$TV" check --wait "$SN" --root "$SR" >/dev/null 2>&1 || fail "B1: the next run did not pass: $(st "$SN")"
 bash "$TV" wait-idle || fail "B1: not idle after the next run"
-if ls "$TARTARUS_STAMP_DIR" | grep -E '\.(live|running)' >/dev/null; then fail "B1: left behind: $(ls -A "$TARTARUS_STAMP_DIR")"; fi
+if find "$TARTARUS_STAMP_DIR" -mindepth 1 | grep -E '\.(live|running)' >/dev/null; then fail "B1: left behind: $(ls -A "$TARTARUS_STAMP_DIR")"; fi
 
 # =============================================================================
 # B2: SIGKILL. The step survives its run, without the lock: crashed at once, on

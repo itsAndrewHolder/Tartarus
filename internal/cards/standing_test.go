@@ -2,6 +2,7 @@ package cards
 
 import (
 	"encoding/json"
+	"fmt"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -136,6 +137,62 @@ func verifyRunProblems(mk string) []string {
 		if !strings.Contains(recipe, w) {
 			out = append(out, "make verify-run has no step "+w)
 		}
+	}
+	return out
+}
+
+// TestVerifyUnitsIsWhole (CP 9.19a): make verify-units runs what verify-run
+// leaves out (every Go test on the image of the commit, the three lints);
+// scripts/test-trailing-verify.sh holds that the trailing run starts both. And
+// make dogfood checks every core: one out of its list was verified by nothing.
+func TestVerifyUnitsIsWhole(t *testing.T) {
+	mk := read(t, "Makefile")
+	dirs, err := filepath.Glob("../../core/*/tartarus.json")
+	if err != nil || len(dirs) < 30 {
+		t.Fatalf("%d cores (%v)", len(dirs), err)
+	}
+	var cores []string
+	for _, d := range dirs {
+		cores = append(cores, filepath.Base(filepath.Dir(d)))
+	}
+	for _, p := range verifyUnitsProblems(mk, cores) {
+		t.Error(p)
+	}
+	for _, edit := range [][2]string{
+		{"\tTARTARUS_IMAGE=\"$(IMAGE)\" go test -count=1 ./...\n", ""},
+		{"go test -count=1 ./...", "go test -count=1 -short ./..."},
+		{"go test -count=1 ./...", "go test ./..."},
+		{"\tTARTARUS_IMAGE=\"$(IMAGE)\" go test", "\t-TARTARUS_IMAGE=\"$(IMAGE)\" go test"},
+		{"\t$(MAKE) --no-print-directory lint-runtimes\n", ""},
+		{"for s in t_rtmath t_cscan", "for s in t_cscan"},
+	} {
+		broken := strings.Replace(mk, edit[0], edit[1], 1)
+		if broken == mk || len(verifyUnitsProblems(broken, cores)) == 0 {
+			t.Errorf("a Makefile with %q for %q is accepted", edit[1], edit[0])
+		}
+	}
+	if len(verifyUnitsProblems(mk, append(cores, "t_new"))) == 0 {
+		t.Error("a core that dogfood does not check is accepted")
+	}
+}
+
+func verifyUnitsProblems(mk string, cores []string) []string {
+	const want = "\nverify-units: build\n\tTARTARUS_IMAGE=\"$(IMAGE)\" go test -count=1 ./...\n" +
+		"\t$(MAKE) --no-print-directory lint-go\n\t$(MAKE) --no-print-directory lint-docs\n" +
+		"\t$(MAKE) --no-print-directory lint-runtimes\n\n"
+	var out []string
+	if !strings.Contains(mk, want) {
+		out = append(out, "make verify-units is not go test ./... and the three lints, each on a line of its own")
+	}
+	list := regexp.MustCompile(`(?s)\ndogfood: build\n.*?\bfor s in ([^;]+); do`).FindStringSubmatch(mk)
+	if list == nil {
+		return append(out, "make dogfood has no list of cores")
+	}
+	have := strings.Fields(list[1])
+	slices.Sort(have)
+	cores = slices.Sorted(slices.Values(cores))
+	if !slices.Equal(have, cores) {
+		out = append(out, fmt.Sprintf("make dogfood checks %v, core/ has %v", have, cores))
 	}
 	return out
 }

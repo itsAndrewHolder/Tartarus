@@ -6,6 +6,9 @@
 # repository whose Makefile, host-bounded.sh, bin/tartarus and docker are
 # stubs (pass, fail, the timing lock both ways, TERM, SIGKILL and the sweep,
 # the environment scrub); Section 12 checks that a merge commit is a close.
+# CP 9.19a: Section 13, the last close when the index has another form; Section
+# 14, the unit tests and lints of a run; Section 15, start on a commit that
+# closes a card (its tree must be the one scripts/card-verify.sh passed on).
 set -eu
 
 SCRIPT_DIR=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -192,35 +195,35 @@ use_stamps last-close
 lc=$(bash "$TV" last-close --root "$REPO")
 [ -z "$lc" ] || fail "1a: last-close with no close commit printed '$lc'"
 
-C71=$(commit_flip "$REPO" "$INDEX" 7.1 todo done "close 7.1")
+C71=$(commit_flip "$REPO" "$INDEX" 7.1 todo 'done' "close 7.1")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C71 7.1" ] || fail "1b: last-close is '$lc', want '$C71 7.1'"
 
-C72=$(commit_flip "$REPO" "$INDEX" 7.2 todo done "close 7.2")
+C72=$(commit_flip "$REPO" "$INDEX" 7.2 todo 'done' "close 7.2")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C72 7.2" ] || fail "1c: last-close is '$lc', want '$C72 7.2'"
 
 # A reopen (done -> todo) hides the close it undoes.
-C72R=$(commit_flip "$REPO" "$INDEX" 7.2 done todo "reopen 7.2")
+C72R=$(commit_flip "$REPO" "$INDEX" 7.2 'done' todo "reopen 7.2")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C71 7.1" ] || fail "1d: last-close must skip the reopened close of 7.2: got '$lc'"
 
 # A commit that edits index.md without flipping a row is not a close.
-printf '\nTrailing prose note.\n' >>"$REPO/$INDEX"
+sed -i 's/^\*\*Totals:.*/&\n\nA prose note./' "$REPO/$INDEX" || fail "prose"
 CPROSE=$(git_commit "$REPO" "prose")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C71 7.1" ] || fail "1e: a non-row edit of index.md must not read as a close: got '$lc'"
 
 # Every docs/*/checkpoints/index.md is scanned, not just v0.4.0's.
-C51=$(commit_flip "$REPO" "$INDEX2" 5.1 todo done "close 5.1")
+C51=$(commit_flip "$REPO" "$INDEX2" 5.1 todo 'done' "close 5.1")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C51 5.1" ] || fail "1f: last-close is '$lc', want '$C51 5.1' (docs/v0.5.0 index)"
 
-C73=$(commit_flip "$REPO" "$INDEX" 7.3 todo done "close 7.3")
+C73=$(commit_flip "$REPO" "$INDEX" 7.3 todo 'done' "close 7.3")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C73 7.3" ] || fail "1g: last-close is '$lc', want '$C73 7.3'"
 
-C73R=$(commit_flip "$REPO" "$INDEX" 7.3 done todo "reopen 7.3")
+C73R=$(commit_flip "$REPO" "$INDEX" 7.3 'done' todo "reopen 7.3")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C51 5.1" ] || fail "1h: last-close is '$lc', want '$C51 5.1'"
 
@@ -228,7 +231,7 @@ lc=$(bash "$TV" last-close --root "$REPO")
 # CP 9.13a and 9.13b; a card added as todo is none, and neither is an edit of a
 # row that was done already.
 printf '| 7.4 | Added open | 7.3 | none | new | todo |\n' >>"$REPO/$INDEX"
-CADD=$(git_commit "$REPO" "add 7.4")
+git_commit "$REPO" "add 7.4" >/dev/null
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C51 5.1" ] || fail "1k: a card added as todo must not read as a close: got '$lc'"
 printf '| 7.5 | Added and closed | 7.4 | none | new | done |\n' >>"$REPO/$INDEX"
@@ -236,24 +239,24 @@ C75=$(git_commit "$REPO" "add and close 7.5")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C75 7.5" ] || fail "1l: a card added and closed in one commit: last-close is '$lc', want '$C75 7.5'"
 sed -i 's/^| 7\.5 | Added and closed |/| 7.5 | Added, closed, retitled |/' "$REPO/$INDEX" || fail "retitle 7.5"
-CRET=$(git_commit "$REPO" "retitle 7.5")
+git_commit "$REPO" "retitle 7.5" >/dev/null
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C75 7.5" ] || fail "1m: an edit of a done row must not read as a close: got '$lc'"
 # An imported plan (a new index.md with finished cards) closes nothing.
 mkdir -p "$REPO/docs/v0.6.0/checkpoints" || fail "mkdir docs/v0.6.0"
-printf '| 1.1 | Imported | none | none | new | done |\n' >"$REPO/docs/v0.6.0/checkpoints/index.md"
-CIMP=$(git_commit "$REPO" "import a plan")
+printf '| ID | Status |\n| :- | :- |\n| 1.1 | done |\n' >"$REPO/docs/v0.6.0/checkpoints/index.md"
+git_commit "$REPO" "import a plan" >/dev/null
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C75 7.5" ] || fail "1n: the rows of a new index.md must not read as closes: got '$lc'"
-C75R=$(commit_flip "$REPO" "$INDEX" 7.5 done todo "reopen 7.5")
+commit_flip "$REPO" "$INDEX" 7.5 'done' todo "reopen 7.5" >/dev/null
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C51 5.1" ] || fail "1o: with 7.5 reopened last-close is '$lc', want '$C51 5.1'"
 
 # Reopened too (5.1, then 7.1): no live close is left on the line of history.
-C51R=$(commit_flip "$REPO" "$INDEX2" 5.1 done todo "reopen 5.1")
+C51R=$(commit_flip "$REPO" "$INDEX2" 5.1 'done' todo "reopen 5.1")
 lc=$(bash "$TV" last-close --root "$REPO")
 [ "$lc" = "$C71 7.1" ] || fail "1i: with 5.1 reopened last-close is '$lc', want '$C71 7.1'"
-C71R=$(commit_flip "$REPO" "$INDEX" 7.1 done todo "reopen 7.1")
+commit_flip "$REPO" "$INDEX" 7.1 'done' todo "reopen 7.1" >/dev/null
 lc=$(bash "$TV" last-close --root "$REPO")
 [ -z "$lc" ] || fail "1j: with every close reopened last-close must print nothing, got '$lc'"
 
@@ -366,7 +369,7 @@ printf '%s\n' "$out" | grep -qF "pass (/logs/73.log)" \
 # =============================================================================
 GATE="$WORK/gate"
 make_repo "$GATE" >/dev/null
-CGA=$(commit_flip "$GATE" "$INDEX" 7.1 todo done "close 7.1")
+CGA=$(commit_flip "$GATE" "$INDEX" 7.1 todo 'done' "close 7.1")
 use_stamps gate
 
 rc=0
@@ -564,7 +567,7 @@ printf '%s\n' "$out" | grep -qF "one trailing run at a time: $C73 is still runni
 	|| fail "10d: unexpected refusal: $out"
 
 # No run was launched anywhere: no checkout copy, no log, no record.
-leftover=$(ls -A "$TARTARUS_TRAILING_DIR" | wc -l | tr -d ' ')
+leftover=$(find "$TARTARUS_TRAILING_DIR" -mindepth 1 -maxdepth 1 | wc -l | tr -d ' ')
 [ "$leftover" = "0" ] || fail "10: a run directory was created: $(ls -A "$TARTARUS_TRAILING_DIR")"
 
 # =============================================================================
@@ -676,6 +679,7 @@ no_leftovers 11b
 # succeeds, which would skip every step) never reaches the run.
 SF2=$(commit_empty "fail again")
 (
+	# shellcheck disable=SC2329 # the run calls it, if it gets that far
 	timeout() { return 0; }
 	export -f timeout
 	bash "$TV" start "$SF2" --root "$SR" >/dev/null 2>&1
@@ -819,12 +823,211 @@ no_leftovers 11h
 MR="$WORK/mergerepo"
 make_repo "$MR" >/dev/null
 git -C "$MR" checkout -q -b side
-commit_flip "$MR" "$INDEX" 7.1 todo done "close 7.1 on side" >/dev/null
+commit_flip "$MR" "$INDEX" 7.1 todo 'done' "close 7.1 on side" >/dev/null
 git -C "$MR" checkout -q main
 git -C "$MR" -c user.name=t -c user.email=t@t -c commit.gpgsign=false merge -q --no-ff -m "merge side" side \
 	|| fail "12: merge failed"
 MSHA=$(git -C "$MR" rev-parse HEAD)
 lc=$(bash "$TV" last-close --root "$MR")
 [ "$lc" = "$MSHA 7.1" ] || fail "12: last-close on main is '$lc', want the merge commit '$MSHA 7.1'"
+
+# =============================================================================
+# Section 13 (CP 9.19a): the plan of the next release writes its index in
+# another form. The close of its card is found, or the answer is a refusal:
+# never the last close of the plan before, which has its pass stamp already.
+# =============================================================================
+use_stamps forms
+NR="$WORK/nextplan"
+make_repo "$NR" >/dev/null
+OLD=$(commit_flip "$NR" "$INDEX" 7.1 todo 'done' "CP 7.1: close it")
+stamp "$OLD" pass /logs/71.log
+git -C "$NR" tag v0.4.0
+NEXT="$NR/docs/v0.5.1"
+mkdir -p "$NEXT/checkpoints"
+new_index() { # new_index <status of 1.1>: other columns, a link, a bold ID
+	cat >"$NEXT/checkpoints/index.md" <<EOF
+| Status | Card title | ID |
+|:-:|:-|:-|
+| $1 | First, with \\| and \`a|b\` | [1.1](M1.md#cp-11) |
+| todo | Second | **1.2** |
+EOF
+}
+state_says() { # state_says <Current>: STATE.md of the new plan
+	printf '| Field | Value |\n| :- | :- |\n| **Current** | %s |\n' "$1" >"$NEXT/STATE.md"
+}
+answers() { # answers <label> <want>: last-close, and the gate goes by it
+	out=$(bash "$TV" last-close --root "$NR" 2>&1) || fail "13 $1: last-close refused: $out"
+	[ "$out" = "$2" ] || fail "13 $1: last-close is '$out', want '$2'"
+}
+refuses() { # refuses <label> <message>: no last close; the gate and the drift line say so
+	rc=0
+	out=$(bash "$TV" last-close --root "$NR" 2>&1) || rc=$?
+	[ "$rc" -eq 1 ] || fail "13 $1: last-close exited $rc, want 1: $out"
+	printf '%s\n' "$out" | grep -qF -- "$2" || fail "13 $1: unexpected refusal: $out"
+	rc=0
+	out=$(bash "$TV" gate --root "$NR" 2>&1) || rc=$?
+	[ "$rc" -eq 1 ] || fail "13 $1: the gate exited $rc, want 1: $out"
+	out=$(bash "$TV" drift --root "$NR" 2>&1) || fail "13 $1: drift failed: $out"
+	case $out in "DRIFT "*"$2"*) ;; *) fail "13 $1: drift printed: $out" ;; esac
+	[ "$(printf '%s\n' "$out" | wc -l)" -eq 1 ] || fail "13 $1: drift printed more than one line: $out"
+}
+new_index todo
+state_says '**CP 7.1 done (2026-12-10).** The plan before.'
+git_commit "$NR" "docs: import the next plan" >/dev/null
+answers "no card of the new plan closed yet" "$OLD 7.1"
+bash "$TV" gate --root "$NR" >/dev/null 2>&1 || fail "13: the first card after a tag must pass the gate"
+new_index '**done**'
+state_says '**CP 1.1 done (2026-12-28).** First.'
+C11=$(git_commit "$NR" "CP 1.1: first card")
+answers "a closed card in another form" "$C11 1.1"
+rc=0
+bash "$TV" gate --root "$NR" >/dev/null 2>&1 || rc=$?
+[ "$rc" -eq 1 ] || fail "13: the gate let the next close through without the stamp of CP 1.1"
+# Forms that the reader does not know.
+printf '| Card | State |\n| :- | :- |\n| 1.1 | done |\n' >"$NEXT/checkpoints/index.md"
+git_commit "$NR" "other names of the columns" >/dev/null
+refuses columns "outside a table with the columns ID and Status"
+mv "$NEXT/checkpoints/index.md" "$NEXT/checkpoints/cards.md"
+git_commit "$NR" "the index under another name" >/dev/null
+refuses name "docs/v0.5.1 has a plan and no checkpoints/index.md"
+new_index finished
+git_commit "$NR" "an unknown status" >/dev/null
+refuses status "CP 1.1 has the unknown status 'finished'"
+# The index is read and shows no close, but the plan or a commit names one.
+new_index todo
+git_commit "$NR" "1.1 open again" >/dev/null
+refuses state "docs/v0.5.1/STATE.md says CP 1.1 is done"
+state_says '**Rev 1 signed.**'
+git_commit "$NR" "a state without a close" >/dev/null
+refuses no-state "no STATE.md says which was the last"
+# The first card after a tag was reopened, or has a commit before its close.
+state_says '**CP 1.1 reopened (2026-12-29).** It failed.'
+git_commit "$NR" "CP 1.1 reopened: it failed" >/dev/null
+answers "the first card after a tag was reopened" "$OLD 7.1"
+state_says '**CP 7.1 done (2026-12-10).** The plan before.'
+git_commit "$NR" "CP 1.1: part one" >/dev/null
+answers "a commit of a card in work" "$OLD 7.1"
+state_says '**CP 1.2 reopened (2026-12-29).** It failed.'
+sed -i 's/| todo | Second/| done | Second/' "$NEXT/checkpoints/index.md"
+sed -i '/1\.1/d' "$NEXT/checkpoints/index.md"
+git -C "$NR" tag v0.5.0
+git_commit "$NR" "CP 1.1: a card that the index does not have" >/dev/null
+git -C "$NR" tag v0.5.1 "$(git -C "$NR" rev-parse HEAD)"
+new_index todo
+sed -i '/1\.1/d' "$NEXT/checkpoints/index.md"
+git_commit "$NR" "CP 1.1: again" >/dev/null
+refuses commit "a commit since then is called CP 1.1"
+
+# =============================================================================
+# Section 14 (CP 9.19a): a commit from CP 9.19a on (it has scripts/closelib.py)
+# earns its stamp only with make verify-units too: go test ./... and the lints
+# =============================================================================
+use_stamps units
+git -C "$SR" checkout -q -b units
+cp "$SCRIPT_DIR/closelib.py" "$SR/scripts/"
+printf 'pass\n' >"$SR/mode"
+unit_run() { # unit_run <commit>: start it, wait for the stamp, print the log's path
+	bash "$TV" start "$1" --root "$SR" >/dev/null 2>&1 || return 1
+	wait_for 60 test -e "$TARTARUS_STAMP_DIR/$1" || return 1
+	awk '{ print $3 }' "$TARTARUS_STAMP_DIR/$1"
+}
+U0=$(git_commit "$SR" "no such target")
+ulog=$(unit_run "$U0") || fail "14: no stamp without the target"
+st_is "$U0" fail || fail "14: a commit without make verify-units got $(bash "$TV" status "$U0" --root "$SR")"
+no_leftovers "14 no target"
+# shellcheck disable=SC2016
+printf 'verify-units:\n\t@echo "stub verify-units $(IMAGE)"; [ "$$(cat units)" = pass ]\n' >>"$SR/Makefile"
+echo fail >"$SR/units"
+U1=$(git_commit "$SR" "a red unit test")
+ulog=$(unit_run "$U1") || fail "14: no stamp (red unit test)"
+st_is "$U1" fail || fail "14: a red unit test got $(bash "$TV" status "$U1" --root "$SR")"
+grep -q "make verify-units IMAGE=tartarus:trail-${U1:0:12} FAILED" "$ulog" || fail "14: the log does not name the step: $(cat "$ulog")"
+no_leftovers "14 red"
+echo pass >"$SR/units"
+U2=$(git_commit "$SR" "green")
+ulog=$(unit_run "$U2") || fail "14: no stamp (green)"
+st_is "$U2" pass || fail "14: a green run got $(bash "$TV" status "$U2" --root "$SR"): $(cat "$ulog")"
+for want in 'stub verify-units' 'stub verify-run' 'timing: make image [0-9]+s, make verify-units [0-9]+s, make verify-run [0-9]+s, total'; do
+	grep -qE "$want" "$ulog" || fail "14: '$want' is not in the log: $(cat "$ulog")"
+done
+no_leftovers "14 green"
+
+# =============================================================================
+# Section 15 (CP 9.19a): a commit that closes a card is what card-verify.sh
+# passed on, or start refuses it (the window between the close and the commit)
+# =============================================================================
+use_stamps close
+mkdir -p "$SR/docs/v0.4.0/checkpoints"
+cat >"$SR/$INDEX" <<'EOF'
+| ID | Title | Status |
+| :- | :- | :- |
+| 7.1 | First | todo |
+| 7.2 | Second | todo |
+EOF
+# shellcheck disable=SC2016
+for c in 7.1 7.2; do printf '### CP %s: Card\n\n**Verify.**\n```bash\ntest -d docs\n```\n\n' "$c"; done >"$SR/docs/v0.4.0/checkpoints/M7.md"
+PLAN=$(git_commit "$SR" "a plan")
+verified() { # verified <cp>: the stamp card-verify.sh leaves for the tree as it is
+	python3 -I - "$SCRIPT_DIR" "$SR" "$1" <<'PY' || fail "15: verified $1"
+import sys
+sys.dont_write_bytecode = True
+scripts, root, cp = sys.argv[1:]
+sys.path.insert(0, scripts)
+import closelib as c
+_, block = c.verify_block(c.read(root, c.cards_rel("v0.4.0", cp)), cp, "fixture")
+c.write_stamp("v0.4.0", cp, block, c.tree_id(root), "tartarus:dev", "sha256:any", "fast")
+PY
+}
+start_refused() { # start_refused <commit> <message>
+	rc=0
+	out=$(bash "$TV" start "$1" --root "$SR" 2>&1) || rc=$?
+	[ "$rc" -eq 1 ] || fail "15: start exited $rc, want 1 ($2): $out"
+	printf '%s\n' "$out" | grep -qF -- "$2" || fail "15: unexpected refusal: $out"
+	st_is "$1" missing || fail "15: a refused start left a record"
+}
+git -C "$SR" checkout -q -b never-verified "$PLAN"
+CN=$(commit_flip "$SR" "$INDEX" 7.1 todo 'done' "close 7.1, never verified")
+start_refused "$CN" "CP 7.1 has no stamp of scripts/card-verify.sh"
+git -C "$SR" checkout -q -b one-more-file "$PLAN"
+verified 7.1
+echo changed >"$SR/after.txt"
+CX=$(commit_flip "$SR" "$INDEX" 7.1 todo 'done' "close 7.1, and one more file")
+start_refused "$CX" "1 file(s) are not as scripts/card-verify.sh 7.1 saw them: after.txt"
+git -C "$SR" checkout -q -b as-verified "$PLAN"
+echo '# state' >"$SR/docs/v0.4.0/STATE.md"
+CC=$(commit_flip "$SR" "$INDEX" 7.1 todo 'done' "close 7.1 as verified")
+unit_run "$CC" >/dev/null || fail "15: start refused the verified commit"
+st_is "$CC" pass || fail "15: the verified commit got $(bash "$TV" status "$CC" --root "$SR")"
+no_leftovers 15
+# No close of its own: a reopen, and a merge of a side line.
+CR=$(commit_flip "$SR" "$INDEX" 7.1 'done' todo "reopen 7.1")
+unit_run "$CR" >/dev/null || fail "15: start refused a commit that closes nothing"
+no_leftovers "15 reopen"
+git -C "$SR" checkout -q -b side
+commit_flip "$SR" "$INDEX" 7.2 todo 'done' "close 7.2 on a side line" >/dev/null
+git -C "$SR" checkout -q as-verified
+git -C "$SR" -c user.name=t -c user.email=t@t -c commit.gpgsign=false merge -q --no-ff -m "merge side" side || fail "15: merge"
+unit_run "$(git -C "$SR" rev-parse HEAD)" >/dev/null || fail "15: start refused a merge"
+no_leftovers "15 merge"
+# A merge that closes a card which neither side had closed is a close, and so is a
+# commit that takes the reader of the stamps away with it.
+commit_flip "$SR" "$INDEX" 7.2 'done' todo "reopen 7.2" >/dev/null
+git -C "$SR" checkout -q -b side2
+echo beside >"$SR/beside.txt"
+git_commit "$SR" "beside" >/dev/null
+git -C "$SR" checkout -q as-verified
+git -C "$SR" -c user.name=t -c user.email=t@t -c commit.gpgsign=false merge -q --no-ff --no-commit side2 || fail "15: merge side2"
+start_refused "$(commit_flip "$SR" "$INDEX" 7.2 todo 'done' "merge side2, and close 7.2")" "CP 7.2 has no stamp of scripts/card-verify.sh"
+# Nor is it an import when this line reopened the card and the other still has it closed.
+git -C "$SR" checkout -q -b still-closed
+echo beside >"$SR/more.txt"
+git_commit "$SR" "more" >/dev/null
+git -C "$SR" checkout -q as-verified
+commit_flip "$SR" "$INDEX" 7.2 'done' todo "reopen 7.2 here" >/dev/null
+git -C "$SR" -c user.name=t -c user.email=t@t -c commit.gpgsign=false merge -q --no-ff --no-commit still-closed || fail "15: merge still-closed"
+start_refused "$(commit_flip "$SR" "$INDEX" 7.2 todo 'done' "merge still-closed, closed again")" "CP 7.2 has no stamp of scripts/card-verify.sh"
+git -C "$SR" checkout -q -b no-reader "$PLAN"
+rm "$SR/scripts/closelib.py"
+start_refused "$(commit_flip "$SR" "$INDEX" 7.1 todo 'done' "close 7.1 without a reader")" "takes scripts/closelib.py away"
 
 printf '%s\n' 'test-trailing-verify: all tests passed'

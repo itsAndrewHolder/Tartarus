@@ -14,16 +14,10 @@ command -v go >/dev/null 2>&1 || {
 }
 
 if [ "$#" -eq 0 ]; then
-	out=$(TARTARUS_UPDATE_RULES_MD=1 go test ./internal/diag -run '^TestRulesMDInSync$' -count=1 2>&1) || {
-		printf '%s\n' "$out" >&2
-		exit 1
-	}
+	TARTARUS_UPDATE_RULES_MD=1 scripts/named-test.sh ./internal/diag TestRulesMDInSync
 	echo "wrote docs/rules.md"
 elif [ "$#" -eq 1 ] && [ "$1" = "--check" ]; then
-	out=$(go test ./internal/diag -run '^TestRulesMDInSync$' -count=1 2>&1) || {
-		printf '%s\n' "$out" >&2
-		exit 1
-	}
+	scripts/named-test.sh ./internal/diag TestRulesMDInSync
 	echo "ok: docs/rules.md is in sync with internal/diag/rules.go"
 else
 	echo "usage: scripts/gen-rules-md.sh [--check]" >&2

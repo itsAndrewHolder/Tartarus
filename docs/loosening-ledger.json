@@ -1706,6 +1706,131 @@
       ],
       "reason": "Card CP 9.19. Without it a call of t_nondet_u32 or of t_assert would end what is known of every global number, and right code would be refused. An exported core writes if (!x) { t_assert_fail(site); }, and TestExportEveryCore failed on one until the check knew that this call ends the path; the analyzers of L1 are told the same (layer1.go). A name in the list makes the check no quieter for a function that a slice defines: TestDivIntMin has such a case. The same kind of entry as L-009",
       "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQG4+isyRYfIL6JEzuytJffqs5shCrAX53gsbuisqpCCn87\ne+W45NtYpZDmfpl63tkTlrxXI6/HtA3eygB1iiFwQ=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-125",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "k",
+      "what": "gen-rules-md.sh, gen-skill-commands.sh and gen-cwe-coverage.sh have fewer lines that end with a failure, because each of them now hands its Go test to scripts/named-test.sh",
+      "paths": [
+        "scripts/gen-cwe-coverage.sh:0 1 places that end with a failure, of 2",
+        "scripts/gen-rules-md.sh:0 3 places that end with a failure, of 5",
+        "scripts/gen-skill-commands.sh:0 3 places that end with a failure, of 5"
+      ],
+      "reason": "Card CP 9.19a (S10 of the report on gates that see nothing). Before, each script ran \"go test -run <name>\" itself, and a test with another name passed. named-test.sh ends with an error when the test did not run, so the scripts refuse more than before. Tested in scripts/test-report-scripts.sh",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQM58r7Y5ki3QcCFVkZBSAz0vod6AuTQv/3DZWj2yMxtbI1\nQKARVu+THcsrkPRdN2hXpSCGisDHHrY09HkQyrRwU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-126",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "k",
+      "what": "goal-block.sh has one line less that ends with a failure: its own reader of the index is gone, and it reads through scripts/closelib.py",
+      "paths": [
+        "scripts/goal-block.sh:0 30 places that end with a failure, of 31"
+      ],
+      "reason": "Card CP 9.19a, one reader of the plan for all scripts (row 40). closelib.py refuses what the old reader refused, and an index in a form that it does not know",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQKjERp1bZ7p7oWQG49/D26IDJ2r5VDzau0dCcGczvlLpgx\nxEKbLVYL75pHlrvig/gn9JVG62c6s261QYXuxJbAU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-127",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "k",
+      "what": "The guard now watches whole Makefile targets. Since main: image saves the old image before it builds, build marks the program as a development build, generate has two generators more, test-timing two tests more, verify-run also runs test-image and the cache audit. New in this card: the target verify-units (every Go test and the three lints) for the trailing run",
+      "paths": [
+        "Makefile:0 outside the targets sha256=94799310477a6fc242e6e728d2963f077248d0ae791468b8b0c0a8528a471f8e",
+        "Makefile:33 target image sha256=f4615eb4d0b26975077071f4506d693c2efeff46143ed94515e38b1c7eb904cd",
+        "Makefile:51 target build sha256=f2647f88f914072dd55c28af14e0f0d751e28cdb286e757281c8b1ae20c08038",
+        "Makefile:78 target generate sha256=eea3b2f330b5831faa0724ff3b40bef5af89e7184fb4cf663ce8e790503770d7",
+        "Makefile:182 target test-timing sha256=dd4e002f2b029ac45d6a37032acd15223067007d7b7d5e9791162e0e3d8f466a",
+        "Makefile:247 target verify-run sha256=c78678590db663d1659e110e444f55257b989cbb48820392368a2b4ed9682346"
+      ],
+      "reason": "Card CP 9.19a, wider guard (row 41). The changes before this card are of fb59913, CP 9.5, 9.13b, 9.13c and 9.14; each only adds a step or a check. The old guard did not look at these targets",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQC3Leju2TrKoHodUq3KZPK6tpBNRPpRQc/5Uku4C5UYNog\n/8bbQBXuFdDq5gsgPJNZ8vNxcdiqHN28pvotpFpAE=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-128",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "k",
+      "what": "A changed .tartarus-lock.json of a core no longer selects the whole end-to-end suite, but the 30 tests that read a committed lock (50 paths)",
+      "paths": [
+        "internal/e2e/affected.json:0 50 path(s) select fewer tests, sha256=33d00c8b79c35d585519f1f2cfc73c1392e1ad866c784189afe310bfca62d033, the first core/t_cscan/.tartarus-lock.json: the whole suite"
+      ],
+      "reason": "Of CP 9.13b, 2026-12-22, seen only now by the wider guard. TestAffectedMap derives that list from the closure table and fails when a test is missing. The trailing run behind each close runs the whole suite in any case (L-052)",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQD8SPtrvjU5pKFXRQWrt2z15hSPQjX+8HZIZtKWQKJrs0j\nU4k2L9nf+vb6efaCGP/l3fyFEWBSwdMX2u9hSxKAU=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-129",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "k",
+      "what": "Six lines of three scripts that are not part of a verdict: the help text of plan-coherence.sh, four lines of image-rollback.sh that save or clean up the old image, and one line of preflight-slices.sh that puts a report without an answer into words",
+      "paths": [
+        "scripts/image-rollback.sh:65 new line drops an exit code: exit 0",
+        "scripts/image-rollback.sh:69 new line drops an exit code: existing=$(timeout 60 docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' --no-trunc \"tartarus:pre-*\" 2>/dev/null || true)",
+        "scripts/image-rollback.sh:91 new line drops an exit code: git -C \"$REPO_ROOT\" worktree remove --force \"$WT\" >/dev/null 2>&1 || true",
+        "scripts/image-rollback.sh:96 new line drops an exit code: ver_num=$(cat \"$WT/VERSION\" 2>/dev/null || true)",
+        "scripts/plan-coherence.sh:80 new line drops an exit code: -h | --help) sed -n '2,/^set -uo/{/^#/p}' \"$0\"; exit 0 ;;",
+        "scripts/preflight-slices.sh:128 new line drops an exit code: st=$(jq -r --arg g \"$g\" '[.gates[]? | select(.name == $g) | if .status == \"skipped\" and (.summary // \"\" | startswith(\"gate does not run for this slice\")) then \"not a lane of this slice\" else .status end][0] // (if .status == \"pass\" or .status == \"skipped\" then \"gate not in the report\" else .status end) // \"no report\"' \"$out\" 2>/dev/null || echo \"no report\")"
+      ],
+      "reason": "Of fb59913, CP 9.13b and CP 9.13d, seen only now by the wider guard. image-rollback.sh decides nothing (row 54 names its one gap, a list of tags that cannot be read). preflight-slices.sh takes any word but pass or skipped as a failure in the line behind it",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQIz18+8Z2+O+OMIb+hRRo8LCVaqbYSLy9ZbW2R3qlaik04\nEYleyCCPaj89g0dyC/YUkyv1kFjBrp85b2hYm+vwY=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-130",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "d",
+      "what": "The Go test TestResourceFunctions is gone, with the function that it tested",
+      "paths": [
+        "internal/contract/resource_test.go:0 test TestResourceFunctions removed"
+      ],
+      "reason": "Of CP 9.16, seen only now, because the old guard counted removed end-to-end tests only. The function became ReadResourcePairs, tested by TestReadResourcePairs and TestReadResourcePairsOwnWords, which hold the same cases (own header, header of a dependency, the pairs of t_os.h) and more",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQJWvT1GJbziY8FGU1pkYtl4D1aQPBlTM1CFJyr/SGcWsnj\nyRVR8zdS2jjiizW92ojbsnsJyRW1m57W2lcwVX3wA=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-131",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "e",
+      "what": "t_os has one source less, t_os_sys_kill_sys.c, and two more, t_os_sys_gettid_sys.c and t_os_sys_tgkill_sys.c",
+      "paths": [
+        "core/t_os/tartarus.json:14 sources lost t_os_sys_kill_sys.c"
+      ],
+      "reason": "Of CP 9.16, seen only now by the wider guard: t_os_raise sends to the calling thread (gettid and tgkill in place of kill). The slice was amended and checked in full there",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQFv4OtNg53HAvuyTQNDkgJ2Cw/D1HmVEipQcTeH7YW/RRM\nIZ+6WsO4CdkiqpRy87Y+Th7OIerDmDLXoD4OnwRQ0=\n-----END SSH SIGNATURE-----\n"
+    },
+    {
+      "id": "L-132",
+      "date": "2026-12-28",
+      "checkpoint": "9.19a",
+      "kind": "k",
+      "what": "The scripts that close a card, and the guard itself, with their final bytes: card-verify.sh, checkpoint-close.sh, closelib.py (new), drift-check.sh, report-figures.sh, trailing-verify.sh, strictness-check.sh and test-strictness-check.sh",
+      "paths": [
+        "scripts/card-verify.sh:0 sha256=80cd608f77d5f02bfb0d9c7bbf10dc5fc867b48a57fd4a73bad23724e467a67b",
+        "scripts/checkpoint-close.sh:0 sha256=e75cf1ae476c64c58f9b89dcaa26fb065e459b9eb1813b374fef2376e29a05e8",
+        "scripts/closelib.py:0 sha256=ed3e85d73f5b725345e99502e7488c0b660665b288c08bf9fb56cc5fd418cbd0",
+        "scripts/drift-check.sh:0 sha256=676b052775498d88fb2de4dd8cd0bbf6ca667c456a52b403dacb9e42da0f63d7",
+        "scripts/gen-cwe-coverage.sh:0 1 places that end with a failure, of 2",
+        "scripts/gen-rules-md.sh:0 3 places that end with a failure, of 5",
+        "scripts/gen-skill-commands.sh:0 3 places that end with a failure, of 5",
+        "scripts/goal-block.sh:0 30 places that end with a failure, of 31",
+        "scripts/image-rollback.sh:65 new line drops an exit code: exit 0",
+        "scripts/image-rollback.sh:69 new line drops an exit code: existing=$(timeout 60 docker images --format '{{.Repository}}:{{.Tag}} {{.ID}}' --no-trunc \"tartarus:pre-*\" 2>/dev/null || true)",
+        "scripts/image-rollback.sh:91 new line drops an exit code: git -C \"$REPO_ROOT\" worktree remove --force \"$WT\" >/dev/null 2>&1 || true",
+        "scripts/image-rollback.sh:96 new line drops an exit code: ver_num=$(cat \"$WT/VERSION\" 2>/dev/null || true)",
+        "scripts/plan-coherence.sh:80 new line drops an exit code: -h | --help) sed -n '2,/^set -uo/{/^#/p}' \"$0\"; exit 0 ;;",
+        "scripts/preflight-slices.sh:128 new line drops an exit code: st=$(jq -r --arg g \"$g\" '[.gates[]? | select(.name == $g) | if .status == \"skipped\" and (.summary // \"\" | startswith(\"gate does not run for this slice\")) then \"not a lane of this slice\" else .status end][0] // (if .status == \"pass\" or .status == \"skipped\" then \"gate not in the report\" else .status end) // \"no report\"' \"$out\" 2>/dev/null || echo \"no report\")",
+        "scripts/report-figures.sh:0 sha256=4c0a5c9fee2b93055074860e9fc8fa6366024c2ce5f8196e81bccea1695ed097",
+        "scripts/strictness-check.sh:0 sha256=85d394b955d36d399b7bf49923ee266538e04ba3c3f143c820515461ed4cc284",
+        "scripts/test-strictness-check.sh:0 sha256=797a23c1bbe8c64613697f3fdac51eccbb8ad1dba50e891349e5660c23d2170e",
+        "scripts/trailing-verify.sh:0 sha256=714cf8138f842de200cd09ac4d5eeacf1a9ce7e635778d9461b47d4ba8ae721b"
+      ],
+      "reason": "Card CP 9.19a. From now on each change of the six closing scripts needs a signature, as the guard and its test did before. The old guard, run over this tree, finds only its own two files; the new one, run over the commits of M9, loses no finding of the old one. What each script refuses more than before stands in the card and its tests",
+      "signature": "-----BEGIN SSH SIGNATURE-----\nU1NIU0lHAAAAAQAAADMAAAALc3NoLWVkMjU1MTkAAAAg5XtwHdSBWFl1vHBY0rsNB9ZHhP\nq0WTFlqrpvotFameUAAAASdGFydGFydXMtbG9vc2VuaW5nAAAAAAAAAAZzaGE1MTIAAABT\nAAAAC3NzaC1lZDI1NTE5AAAAQERLCelaKiQA3ocb1vCWoaHETXEL0Fq59ZPRn5fSOLLTms\nO8AcsDMSD7aviSPlfbQxkPvnwEyqA/1WDz0pknBQ4=\n-----END SSH SIGNATURE-----\n"
     }
   ]
 }

@@ -200,8 +200,7 @@ if [ "$status" -ne 0 ]; then
 	exit 1
 fi
 if [ -z "$dir" ]; then
-	if ! go test ./internal/gates -run '^TestRuntimeAsmIsolation$' -count=1 >"$tmp/asm" 2>&1; then
-		cat "$tmp/asm" >&2
+	if ! scripts/named-test.sh ./internal/gates TestRuntimeAsmIsolation; then
 		printf 'lint-runtimes: FAIL: arch/ assembly breaks the T-L1-ASM-* isolation rules\n' >&2
 		exit 1
 	fi

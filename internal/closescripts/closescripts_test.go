@@ -55,6 +55,8 @@ func TestStandaloneScripts(t *testing.T) {
 		{"plan-coherence", []string{"scripts/plan-coherence.sh", "--self-test"}, false, "plan-coherence self-test: pass"},                                                                                // CP 8.21g
 		{"banned-includes", []string{"scripts/check-banned-includes.sh", "--self-test"}, false, "self-test OK"},                                                                                          // CP 8.21
 		{"banned-includes-repo", []string{"scripts/check-banned-includes.sh", "core", "include", "examples"}, false, " 0 finding(s), 0 error(s)"},                                                        // CP 8.21
+		{"named-test", []string{"scripts/named-test.sh", "./internal/version", "TestGeneratedMatchesVERSION"}, false, ""},                                                                                // CP 9.19a
+		{"named-test-none", []string{"scripts/named-test.sh", "./internal/version", "TestNobody"}, true, "TestNobody of ./internal/version DID NOT RUN"},                                                 // CP 9.19a
 		{"visibility-outside", []string{"scripts/check-cleanroom-visibility.sh", "--workspace", inside, "--upstream", "/nonexistent/elsewhere"}, false, "cleanroom-visibility: PASS"},                    // CP 4.0a
 		{"visibility-inside", []string{"scripts/check-cleanroom-visibility.sh", "--workspace", inside, "--upstream", filepath.Join(inside, "upstream")}, true, "FAIL: declared upstream path is inside"}, // CP 4.0a
 	} {

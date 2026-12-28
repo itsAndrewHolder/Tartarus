@@ -4,5 +4,5 @@
 # when the committed file differs from what this writes.
 set -eu
 cd "$(dirname "$0")/.."
-TARTARUS_UPDATE_MECHANISMS=1 go test ./internal/misra/ -run '^TestMechanismsMDInSync$' -count=1 >/dev/null
+TARTARUS_UPDATE_MECHANISMS=1 scripts/named-test.sh ./internal/misra TestMechanismsMDInSync
 echo "wrote docs/misra/mechanisms.md"

@@ -14,16 +14,10 @@ command -v go >/dev/null 2>&1 || {
 }
 
 if [ "$#" -eq 0 ]; then
-	out=$(TARTARUS_UPDATE_SKILL_COMMANDS=1 go test ./cmd/tartarus -run '^TestSkillCommandsInSync$' -count=1 2>&1) || {
-		printf '%s\n' "$out" >&2
-		exit 1
-	}
+	TARTARUS_UPDATE_SKILL_COMMANDS=1 scripts/named-test.sh ./cmd/tartarus TestSkillCommandsInSync
 	echo "wrote skills/tartarus/SKILL.md"
 elif [ "$#" -eq 1 ] && [ "$1" = "--check" ]; then
-	out=$(go test ./cmd/tartarus -run '^TestSkillCommandsInSync$' -count=1 2>&1) || {
-		printf '%s\n' "$out" >&2
-		exit 1
-	}
+	scripts/named-test.sh ./cmd/tartarus TestSkillCommandsInSync
 	echo "ok: skills/tartarus/SKILL.md is in sync with tartarus help --json"
 else
 	echo "usage: scripts/gen-skill-commands.sh [--check]" >&2

@@ -194,6 +194,12 @@ check_base() {
 	line=$(plan_line)
 	want="card-preflight 8.21d: base ${mbase:0:7} (the milestone base;"
 	case $line in "$want"*) ;; *) fail "base: a fail stamp must not move the base: got '$line'" ;; esac
+	# A package that only the tests of another one import (CP 9.19a): both run.
+	printf '\n// planted\n' >>"$FX/internal/scripttest/scripttest.go"
+	line=$(scripts/card-preflight.sh 8.21d --root "$FX" --base "$head" --plan 2>&1 | grep '^  go test:') || fail "base: no go test line"
+	for want in internal/scripttest internal/cards; do
+		case "$line " in *"/$want "*) ;; *) fail "base: a change of internal/scripttest does not run the tests of $want: $line" ;; esac
+	done
 	echo "test-card-preflight: base picks the newest trailing pass, keeps the milestone base otherwise and for deleted paths"
 }
 

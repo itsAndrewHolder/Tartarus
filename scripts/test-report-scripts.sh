@@ -602,6 +602,13 @@ expect_rc 1 "T4e strict build failed"
 expect_figure_block "T4e strict build failed"
 expect_out_has "go_test=0 ok/1 fail" "T4e build failed count"
 
+# T4g (CP 9.19a): a log without one line that the script knows has said nothing.
+F4H=$(make_clean_rf_root "$WORK/rf4_unknown")
+printf '[gate L5-cbmc] FAIL\n' >"$F4H/in/verify.log"
+run_rf --strict --verify-log "$F4H/in/verify.log" --root "$F4H"
+[ "$RC" -ne 0 ] || { dump "T4g"; fail "T4g: a log in an unknown form passes"; }
+grep -qF 'has no line that this script can read' "$ERR_FILE" || { dump "T4g"; fail "T4g: the refusal does not say why"; }
+
 # T4f: --run-live handles non-zero exit with valid JSON (over-budget + docker-down cleanup).
 F4G=$(new_root "$WORK/rf4_live")
 make_index_rf "$F4G"
@@ -760,6 +767,9 @@ expect_rc 0 "T9 non-new-slice"
 expect_out_has "every checkpoint" "T9 keeps every checkpoint"
 expect_out_lacks "every new slice" "T9 drops every new slice"
 expect_out_has "7.16–7.27" "T9 en-dash range"
+# CP 9.19a (Andrew, 2026-12-28): the Stop hook reads only the goal's own text.
+FAULTY="If the card turns out to be faulty, ask through the question dialog with the evidence and a recommendation; a ruling of Andrew's that changes, splits, postpones or drops the card replaces the target line above, and this goal is met when that ruling is carried out and committed."
+expect_out_has "$FAULTY" "T9 a ruling on a faulty card ends the goal"
 
 python3 - "$G9/docs/v0.4.0/STATE.md" <<'PY'
 import sys
@@ -792,6 +802,7 @@ _first=$(head -n 1 "$OUT_FILE")
 expect_out_has "every checkpoint" "T10 every checkpoint"
 expect_out_has "14.11 (and the M7 close)" "T10 parenthetical M7 close matched"
 expect_out_lacks "M14 close" "T10 M14 close excluded"
+expect_out_has "$FAULTY" "T10 a ruling on a faulty card ends the goal"
 expect_last_matches 'Goal condition met: M7 close \(<commit>\)$' "T10 end line"
 
 # ===========================================================================
@@ -806,6 +817,38 @@ case $_first in
 *) dump "T11"; fail "T11: expected CP 7.19l line 1, got '$_first'" ;;
 esac
 expect_out_lacks "CP 7.20: Build" "T11 omits Next target"
+
+# ===========================================================================
+# T11b (CP 9.19a). The next plan, whose index has other columns: goal-block.sh
+# and report-figures.sh read it once every card of v0.4.0 is done.
+# ===========================================================================
+G11B=$(make_gb_root "$WORK/gb11b")
+sed -i 's/| todo |$/| done |/' "$G11B/docs/v0.4.0/checkpoints/index.md"
+mkdir -p "$G11B/docs/v0.4.1/checkpoints"
+sed -e 's/CP 7\.20: .*/CP 1.1: First card** |/' -e 's/^| 2026-12-13 | 7\.19l .*//' \
+    "$G11B/docs/v0.4.0/STATE.md" >"$G11B/docs/v0.4.1/STATE.md"
+cat >"$G11B/docs/v0.4.1/checkpoints/index.md" <<'EOF'
+# v0.4.1 checkpoint index (Fixture)
+
+## M1: Every bug class (2)
+
+| Status | ID | Title | Serves |
+| :-: | :- | :- | :- |
+| todo | [1.1](M1.md#cp-11) | First card | E1 |
+| todo | [1.2](M1.md#cp-12) | Second card | E1 |
+EOF
+sed -n '/^### CP 7.20:/,$p' "$G11B/docs/v0.4.0/checkpoints/M7.md" \
+    | sed 's/^### CP 7.20: .*/### CP 1.1: First card/; /^### CP 7/,$d' >"$G11B/docs/v0.4.1/checkpoints/M1.md"
+run_gb --root "$G11B"
+expect_rc 0 "T11b the next plan"
+_first=$(head -n 1 "$OUT_FILE")
+case $_first in
+"/goal Complete CP 1.1: First card"*) ;;
+*) dump "T11b"; fail "T11b: expected CP 1.1 on line 1, got '$_first'" ;;
+esac
+run_rf --root "$G11B"
+expect_rc 0 "T11b figures of the next plan"
+expect_out_has "2 rows" "T11b figures of the next plan"
 
 # ===========================================================================
 # T12. goal-block.sh refusals (rc 1, empty stdout).

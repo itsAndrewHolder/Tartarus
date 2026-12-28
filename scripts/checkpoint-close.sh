@@ -7,9 +7,9 @@
 #   scripts/checkpoint-close.sh <cp> --reopen --reason "<text>"   (CP 8.21j)
 #
 # Updates (atomically via same-directory temp file + rename):
-#   - docs/v0.4.0/checkpoints/index.md (flip <cp> todo->done, refresh Totals
+#   - docs/<plan>/checkpoints/index.md (flip <cp> todo->done, refresh Totals
 #     and every milestone heading count from the rows by status)
-#   - docs/v0.4.0/STATE.md (Plan revision counts, Current, Next, Done log row)
+#   - docs/<plan>/STATE.md (Plan revision counts, Current, Next, Done log row)
 #   - docs/path.md, the table of open cards, and docs/bug-classes.md, the
 #     generated views scripts/plan-coherence.sh --write-md writes (CP 9.13d)
 #   - docker/image-budget.json (only when --image-budget is passed; bytes are
@@ -22,6 +22,12 @@
 # CP 9.13c: refuses to close a card that is missing from checkpoints/M<n>.md,
 # has an open box ("- [ ]"), no ticked box, or no Evidence paragraph with text.
 #
+# CP 9.19a: refuses to close a card without the stamp that scripts/card-verify.sh
+# leaves when the card passed, or when the stamp does not fit the Verify block,
+# the image or the tree as they are now (scripts/closelib.py; its list PAPERWORK
+# says what may differ). Asked first, and again after the wait below. The plan
+# <plan> is the docs/v<X.Y.Z> whose index has the card.
+#
 # CP 8.21j: then refuses to close while the previous card's close commit has
 # no trailing verify-run pass stamp (scripts/trailing-verify.sh gate): it
 # waits while that run is going, and on a failed run refuses naming its log.
@@ -30,7 +36,8 @@
 # --reopen undoes a close whose trailing run failed: the index row goes back
 # to todo, STATE.md Current says so, Next becomes that card and the Done log
 # gets a "<cp> (reopened)" row; the card closes again (once its fix is in)
-# with an ordinary close. A reopen needs no stamp.
+# with an ordinary close. A reopen needs no stamp, and takes the card's own
+# stamp away: the card is verified again before it closes again.
 #
 # Never infers Next. Never writes in place. Never edits prose sections other
 # than the appended Done log row. Never runs git commit.
@@ -44,7 +51,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 2
 }
 
-exec python3 - "$DEFAULT_ROOT" "$@" <<'PY'
+exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
 import argparse
 import datetime
 import errno
@@ -57,7 +64,12 @@ import sys
 import tempfile
 from pathlib import Path
 
-VALID_STATUSES = ("done", "todo", "superseded", "moved")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts"))
+import closelib  # noqa: E402  the reader of the plan and the stamp of a card
+from closelib import split_md_row  # noqa: E402
+
+VALID_STATUSES = closelib.STATUSES
 CP_ID_RE = re.compile(r"^[0-9]+\.[0-9]+[a-z]?$")
 MILESTONE_CLOSE_RE = re.compile(r"^(M(?:0|[1-9][0-9]*)) close$")
 MILESTONE_HEADING_RE = re.compile(r"^(## (M(?:0|[1-9][0-9]*)): .+ \()(\d+)(\))$")
@@ -171,44 +183,13 @@ def run_trailing_gate(default_root: Path, root: Path) -> None:
         die("the previous card's trailing verify-run has no pass stamp; refusing to close")
 
 
-def split_md_row(line: str) -> list[str]:
-    """Split a Markdown table row into stripped cells, respecting backticks and \\|."""
-    s = line.strip()
-    if not s.startswith("|") or not s.endswith("|"):
-        return []
-    inner = s[1:-1]
-    cells: list[str] = []
-    buf: list[str] = []
-    in_code = False
-    i = 0
-    n = len(inner)
-    while i < n:
-        ch = inner[i]
-        if ch == "\\" and not in_code and i + 1 < n and inner[i + 1] == "|":
-            buf.append("\\|")
-            i += 2
-            continue
-        if ch == "`":
-            in_code = not in_code
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == "|" and not in_code:
-            cells.append("".join(buf).strip())
-            buf = []
-            i += 1
-            continue
-        buf.append(ch)
-        i += 1
-    cells.append("".join(buf).strip())
-    return cells
-
-
-def last_nonempty_cell(cells: list[str]) -> str:
-    for c in reversed(cells):
-        if c:
-            return c
-    return ""
+def check_stamp(root: Path, plan: str, cp: str) -> None:
+    """CP 9.19a: refuse to close what scripts/card-verify.sh did not pass."""
+    why = closelib.judge_close(str(root), plan, cp)
+    for line in why:
+        print(f"checkpoint-close: {line}", file=sys.stderr)
+    if why:
+        die(f"CP {cp} is not verified as it is now; refusing to close")
 
 
 def read_text_exact(path: Path, label: str) -> tuple[str, bool, os.stat_result]:
@@ -265,7 +246,7 @@ def validate_cell_text(val: str, flag: str) -> str:
 def parse_args(argv: list[str], default_root: str) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="scripts/checkpoint-close.sh",
-        description="Close a v0.4.0 checkpoint atomically from explicit arguments.",
+        description="Close a checkpoint atomically from explicit arguments.",
         allow_abbrev=False,
     )
     parser.add_argument("cp", help="Checkpoint ID to close (e.g. 7.19h)")
@@ -407,71 +388,40 @@ def update_index(
     totals_indices: list[int] = []
     ms_order: list[str] = []
     ms_heading_idx: dict[str, int] = {}
-    rows_by_id: dict[str, list[dict]] = {}
-
-    current_ms: str | None = None
-    in_table = False
 
     for idx, line in enumerate(lines):
         if line.startswith("**Totals:**"):
             totals_indices.append(idx)
         m_head = MILESTONE_HEADING_RE.match(line)
         if m_head:
-            current_ms = m_head.group(2)
-            if current_ms in ms_heading_idx:
-                die(f"duplicate milestone heading {current_ms} in index.md")
-            ms_order.append(current_ms)
-            ms_heading_idx[current_ms] = idx
-            in_table = False
-            continue
-        if re.match(r"^## M\d+\b", line):
+            ms = m_head.group(2)
+            if ms in ms_heading_idx:
+                die(f"duplicate milestone heading {ms} in index.md")
+            ms_order.append(ms)
+            ms_heading_idx[ms] = idx
+        elif re.match(r"^## M\d+\b", line):
             die(f"index.md:{idx + 1}: malformed milestone heading (expected '## M<n>: <title> (<count>)'): {line}")
-        if current_ms is None:
-            continue
-        if line.startswith("## "):
-            current_ms = None
-            in_table = False
-            continue
-        if line.startswith("| ID |"):
-            in_table = True
-            continue
-        if in_table:
-            if line.startswith("| :-"):
-                continue
-            if not line.startswith("|"):
-                in_table = False
-                continue
-            cells = split_md_row(line)
-            if len(cells) < 6:
-                die(f"index.md:{idx + 1}: malformed checkpoint row ({len(cells)} cells)")
-            row_id = cells[0]
-            status = last_nonempty_cell(cells)
-            if status not in VALID_STATUSES:
-                die(f"index.md:{idx + 1}: unknown status {status!r} for row {row_id!r}")
-            info = {
-                "line_idx": idx,
-                "id": row_id,
-                "title": cells[1],
-                "decisions": cells[3],
-                "milestone": current_ms,
-                "status": status,
-            }
-            rows_by_id.setdefault(row_id, []).append(info)
+
+    def milestone(row: closelib.Row) -> str:
+        ms = row.section.split(":")[0]
+        if ms not in ms_heading_idx:
+            die(f"index.md:{row.line}: CP {row.cp} stands under no milestone heading")
+        return ms
+
+    rows = {row.cp: row for row in closelib.index_rows(raw, "index.md")}
 
     if len(totals_indices) != 1:
         die(f"expected exactly 1 '**Totals:**' line in index.md, found {len(totals_indices)}")
     if not ms_order:
         die("no milestone headings found in index.md")
 
-    cp_matches = rows_by_id.get(cp, [])
-    if len(cp_matches) == 0:
+    if cp not in rows:
         die(f"checkpoint {cp} not found in index.md")
-    if len(cp_matches) > 1:
-        die(f"checkpoint {cp} appears {len(cp_matches)} times in index.md")
-    cp_info = cp_matches[0]
+    row = rows[cp]
+    cp_info = {"id": cp, "title": row["Title"], "milestone": milestone(row)}
     expect = "done" if next_cp is None else "todo"
-    if cp_info["status"] != expect:
-        die(f"checkpoint {cp} has status {cp_info['status']!r} in index.md, expected {expect!r}")
+    if row.status != expect:
+        die(f"checkpoint {cp} has status {row.status!r} in index.md, expected {expect!r}")
 
     # Validate --next explicitly against index.md (never inferred); a reopen
     # (CP 8.21j) has none: its Next is the reopened card.
@@ -486,68 +436,34 @@ def update_index(
     else:
         if not CP_ID_RE.match(next_cp):
             die(f"invalid --next value {next_cp!r} (expected checkpoint id or 'M<n> close')", code=2)
-        next_matches = rows_by_id.get(next_cp, [])
-        if len(next_matches) == 0:
+        if next_cp not in rows:
             die(f"--next checkpoint {next_cp} not found in index.md", code=2)
-        if len(next_matches) > 1:
-            die(f"--next checkpoint {next_cp} appears {len(next_matches)} times in index.md")
-        row = next_matches[0]
-        if row["status"] != "todo":
+        nrow = rows[next_cp]
+        if nrow.status != "todo":
             die(
-                f"--next checkpoint {next_cp} has status {row['status']!r} in index.md, expected 'todo'",
+                f"--next checkpoint {next_cp} has status {nrow.status!r} in index.md, expected 'todo'",
                 code=2,
             )
         next_info = {
             "kind": "checkpoint",
-            "id": row["id"],
-            "title": row["title"],
-            "decisions": row["decisions"],
-            "milestone": row["milestone"],
+            "id": next_cp,
+            "title": nrow["Title"],
+            "decisions": nrow["Decisions"],
+            "milestone": milestone(nrow),
         }
 
-    # Flip the target row's final status cell (todo -> done; done -> todo for a
-    # reopen), preserving all earlier columns.
-    src, dst = ("done", "todo") if next_cp is None else ("todo", "done")
-    target_idx = cp_info["line_idx"]
-    target_line = lines[target_idx]
-    flipped, count = re.subn(rf"(\|\s*){src}(\s*\|\s*)$", rf"\g<1>{dst}\g<2>", target_line, count=1)
-    if count != 1:
-        die(f"index.md:{target_idx + 1}: could not flip trailing '{src}' cell for checkpoint {cp}")
-    lines[target_idx] = flipped
+    # Flip the target row's status cell (todo -> done; done -> todo for a
+    # reopen), leaving all other cells as they are.
+    lines[row.line - 1] = row.with_status(lines[row.line - 1], "todo" if next_cp is None else "done")
 
     # Recompute counts directly from the modified lines (never increment stale numbers).
-    recounted_ms: dict[str, dict[str, int]] = {}
+    recounted_ms = {ms: {s: 0 for s in VALID_STATUSES} for ms in ms_order}
     totals = {s: 0 for s in VALID_STATUSES}
-    current_ms = None
-    in_table = False
-    for idx, line in enumerate(lines):
-        m_head = MILESTONE_HEADING_RE.match(line)
-        if m_head:
-            current_ms = m_head.group(2)
-            recounted_ms[current_ms] = {s: 0 for s in VALID_STATUSES}
-            in_table = False
-            continue
-        if current_ms is None:
-            continue
-        if line.startswith("## "):
-            current_ms = None
-            in_table = False
-            continue
-        if line.startswith("| ID |"):
-            in_table = True
-            continue
-        if in_table:
-            if line.startswith("| :-"):
-                continue
-            if not line.startswith("|"):
-                in_table = False
-                continue
-            cells = split_md_row(line)
-            st = last_nonempty_cell(cells)
-            if st not in VALID_STATUSES:
-                die(f"index.md:{idx + 1}: unknown status {st!r} on recount")
-            recounted_ms[current_ms][st] += 1
-            totals[st] += 1
+    for now in closelib.index_rows("\n".join(lines), "index.md"):
+        if (now.cp == cp) != (now.status != rows[now.cp].status):
+            die(f"index.md:{now.line}: the new status of CP {cp} does not read back")
+        recounted_ms[milestone(now)][now.status] += 1
+        totals[now.status] += 1
 
     # Refresh every milestone heading count from recounted rows.
     for ms in ms_order:
@@ -1028,18 +944,21 @@ def main() -> int:
     args = parse_args(sys.argv[2:], default_root)
 
     root = Path(args.root).resolve()
-    index_path = root / "docs" / "v0.4.0" / "checkpoints" / "index.md"
+    plan = closelib.plan_of(str(root), args.cp)
+    index_path = root / closelib.index_rel(plan)
     if not args.reopen:
-        # The card first: the trailing gate below can wait for hours. Both
-        # files are read again after it.
+        # The card first: the trailing gate below can wait for hours. All of
+        # this is asked again after it.
         raw, ends_nl, _ = read_text_exact(index_path, "checkpoints/index.md")
         update_index(raw, ends_nl, args.cp, args.next_cp)
         check_card(index_path.parent, args.cp)
+        check_stamp(root, plan, args.cp)
     run_strictness_check(Path(default_root), root)
     if not args.reopen:
         run_trailing_gate(Path(default_root), root)
         check_card(index_path.parent, args.cp)
-    state_path = root / "docs" / "v0.4.0" / "STATE.md"
+        check_stamp(root, plan, args.cp)
+    state_path = root / closelib.state_rel(plan)
     budget_path = root / "docker" / "image-budget.json"
 
     index_raw, index_nl, index_st = read_text_exact(index_path, "checkpoints/index.md")
@@ -1090,6 +1009,7 @@ def main() -> int:
         raise
 
     if args.reopen:
+        closelib.drop_stamp(plan, args.cp)
         print(
             f"checkpoint-close: reopened CP {args.cp}; Next is CP {args.cp} "
             f"({totals['done']} done, {totals['todo']} to do, "
@@ -1119,7 +1039,7 @@ def main() -> int:
 if __name__ == "__main__":
     try:
         sys.exit(main())
-    except CloseError as err:
+    except (CloseError, closelib.PlanError) as err:
         print(f"checkpoint-close: {err}", file=sys.stderr)
-        sys.exit(err.code)
+        sys.exit(getattr(err, "code", 1))
 PY

@@ -24,7 +24,8 @@ func runScriptTest(t *testing.T, limit time.Duration, want, shell, script string
 // two-line fixture card (T17), the spine's hand-off of the kept fresh cache
 // to the card's lines, the "done by the spine" skips and the cache removal
 // (T18), and that a failing preflight stops the run before any card line
-// (T19).
+// (T19). CP 9.19a: a block that ends before its last line is no pass (T26,
+// T27), and what the stamp of a pass holds (T28).
 func TestCardVerifySpine(t *testing.T) {
 	runScriptTest(t, 5*time.Minute, "card-verify: all tests passed", "sh", "scripts/test-card-verify.sh", "docs/v0.4.0/checkpoints/M*.md")
 }
@@ -33,7 +34,9 @@ func TestCardVerifySpine(t *testing.T) {
 // stamps of the trailing make verify-run (pass, fail, running, crashed,
 // missing, unreadable), last-close across reopens and every index.md,
 // last-pass, check --wait, the close gate, the drift line, wait-idle, and
-// start's refusals, and real runs on a stub repository.
+// start's refusals, and real runs on a stub repository. CP 9.19a: a plan index
+// in another form, a close that the history does not have, the unit tests
+// inside the run, and a close commit that card-verify did not see.
 //
 // Its liveness half (CP 8.28a) runs scripts/test-trailing-liveness.sh: a live
 // run whose process is hidden by a PID namespace, the verdict published while

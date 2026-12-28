@@ -15,10 +15,11 @@ OPTS=(-x)
 
 if [ "$#" -eq 0 ]; then
 	files=(install.sh)
-	for s in shellcheck card-verify checkpoint-close drift-check goal-block image-tests lint-runtimes \
-		plan-coherence report-figures rule-inventory sign-loosening strictness-check \
-		test-card-verify test-checkpoint-close test-drift-check test-image-tests \
-		test-install test-report-scripts test-shellcheck test-strictness-check; do
+	for s in shellcheck cache-audit-check card-preflight card-verify checkpoint-close docker-bounded drift-check \
+		goal-block host-bounded image-tests lint-runtimes named-test plan-coherence preflight-slices report-figures \
+		rule-inventory run-alone sign-loosening strictness-check strictness-inputs trailing-verify \
+		test-card-preflight test-card-verify test-checkpoint-close test-drift-check test-image-tests \
+		test-install test-report-scripts test-shellcheck test-strictness-check test-trailing-liveness test-trailing-verify; do
 		files+=("scripts/$s.sh")
 	done
 fi

@@ -67,7 +67,7 @@ command -v python3 >/dev/null 2>&1 || {
     exit 2
 }
 
-exec python3 - "$DEFAULT_ROOT" "$@" <<'PY'
+exec python3 -I - "$DEFAULT_ROOT" "$@" <<'PY'
 import argparse
 import errno
 import json
@@ -78,7 +78,14 @@ import subprocess
 import sys
 from pathlib import Path
 
-VALID_STATUSES = ("done", "todo", "superseded", "moved")
+sys.dont_write_bytecode = True
+sys.path.insert(0, os.path.join(sys.argv[1], "scripts"))
+import closelib  # noqa: E402  the reader of the plan
+from closelib import split_md_row  # noqa: E402
+
+VALID_STATUSES = closelib.STATUSES
+# The plan that is worked on (docs/v<X.Y.Z>); main sets it.
+PLAN = ""
 CP_ID_RE = re.compile(r"^[0-9]+\.[0-9]+[a-z]?$")
 CP_ID_TOKEN_RE = re.compile(r"\b([0-9]+\.[0-9]+[a-z]?)\b")
 MILESTONE_HEADING_RE = re.compile(r"^## (M(?:0|[1-9][0-9]*)): .+ \((\d+)\)\s*$")
@@ -94,7 +101,7 @@ NEXT_MCLOSE_RE = re.compile(r"\*\*M(?:0|[1-9][0-9]*) close\b")
 RATIO_RE = re.compile(r"(?:≥|>=)\s*1\.00[×x]")
 
 
-class ReadError(Exception):
+class ReadError(closelib.PlanError):
     pass
 
 
@@ -128,46 +135,6 @@ def read_text_exact(path: Path) -> str:
             os.close(fd)
 
 
-def split_md_row(line: str) -> list[str]:
-    """Split a Markdown table row into stripped cells, respecting backticks and \\|."""
-    s = line.strip()
-    if not s.startswith("|") or not s.endswith("|"):
-        return []
-    inner = s[1:-1]
-    cells: list[str] = []
-    buf: list[str] = []
-    in_code = False
-    i = 0
-    n = len(inner)
-    while i < n:
-        ch = inner[i]
-        if ch == "\\" and not in_code and i + 1 < n and inner[i + 1] == "|":
-            buf.append("\\|")
-            i += 2
-            continue
-        if ch == "`":
-            in_code = not in_code
-            buf.append(ch)
-            i += 1
-            continue
-        if ch == "|" and not in_code:
-            cells.append("".join(buf).strip())
-            buf = []
-            i += 1
-            continue
-        buf.append(ch)
-        i += 1
-    cells.append("".join(buf).strip())
-    return cells
-
-
-def last_nonempty_cell(cells: list[str]) -> str:
-    for c in reversed(cells):
-        if c:
-            return c
-    return ""
-
-
 def strip_parens(text: str) -> str:
     """Remove parenthetical prose notes (one or nested levels) without regex backtracking."""
     out: list[str] = []
@@ -193,8 +160,7 @@ def parse_dep_ids(cell: str) -> set[str]:
 
 
 def parse_index(root: Path):
-    path = root / "docs/v0.4.0/checkpoints/index.md"
-    raw = read_text_exact(path)
+    raw = read_text_exact(root / closelib.index_rel(PLAN))
     lines = raw.splitlines()
 
     totals_matches = []
@@ -204,8 +170,6 @@ def parse_index(root: Path):
 
     rows: dict[str, dict[str, str]] = {}
     row_order: list[str] = []
-    dup_ids: list[str] = []
-    bad_statuses: list[str] = []
     headings: dict[str, int | None] = {}
     section_counts: dict[str, int] = {}
     section_statuses: dict[str, dict[str, int]] = {}
@@ -231,33 +195,23 @@ def parse_index(root: Path):
                 section_statuses[cur_m] = {s: 0 for s in VALID_STATUSES}
             headings[cur_m] = None
             continue
-        if ln.startswith("## "):
-            cur_m = None
-            continue
-        if cur_m is None or not ln.lstrip().startswith("|"):
-            continue
-        cells = split_md_row(ln)
-        if len(cells) < 4:
-            continue
-        cid = cells[0]
-        if not CP_ID_RE.match(cid):
-            continue
-        status = last_nonempty_cell(cells)
-        if cid in rows:
-            dup_ids.append(cid)
-            continue
-        if status not in VALID_STATUSES:
-            bad_statuses.append(f"{cid}={status!r}")
-        rows[cid] = {
+
+    # A status or an ID that nobody knows, and a card twice, are refused there.
+    for row in closelib.index_rows(raw, "index.md"):
+        cur_m = row.section.split(":")[0]
+        if not section_counts:
+            break  # check_index_headings says so
+        if cur_m not in section_counts:
+            raise ReadError(f"index.md:{row.line}: CP {row.cp} stands under no milestone heading")
+        rows[row.cp] = {
             "milestone": cur_m,
-            "title": cells[1],
-            "deps": cells[2],
-            "status": status,
+            "title": row["Title"],
+            "deps": row["Depends on"],
+            "status": row.status,
         }
-        row_order.append(cid)
+        row_order.append(row.cp)
         section_counts[cur_m] += 1
-        if status in section_statuses[cur_m]:
-            section_statuses[cur_m][status] += 1
+        section_statuses[cur_m][row.status] += 1
 
     return {
         "raw": raw,
@@ -265,8 +219,6 @@ def parse_index(root: Path):
         "totals_matches": totals_matches,
         "rows": rows,
         "row_order": row_order,
-        "dup_ids": dup_ids,
-        "bad_statuses": bad_statuses,
         "headings": headings,
         "section_counts": section_counts,
         "section_statuses": section_statuses,
@@ -275,7 +227,7 @@ def parse_index(root: Path):
 
 
 def parse_cards(root: Path):
-    cp_dir = root / "docs/v0.4.0/checkpoints"
+    cp_dir = root / "docs" / PLAN / "checkpoints"
     cards: dict[str, dict[str, str | None]] = {}
     dup_cards: list[str] = []
     for p in sorted(cp_dir.glob("M*.md")):
@@ -311,7 +263,7 @@ def parse_cards(root: Path):
 
 
 def parse_state_sections(root: Path):
-    raw = read_text_exact(root / "docs/v0.4.0/STATE.md")
+    raw = read_text_exact(root / closelib.state_rel(PLAN))
     lines = raw.splitlines()
     top_rows: dict[str, list[str]] = {}
     # Per card: closes minus "<cp> (reopened)" rows (checkpoint-close.sh
@@ -356,10 +308,6 @@ def parse_state_sections(root: Path):
 def check_index_cards_state(root: Path, idx_data) -> tuple[str, str]:
     drifts: list[str] = []
     rows = idx_data["rows"]
-    if idx_data["dup_ids"]:
-        drifts.append(f"duplicate index ids {','.join(idx_data['dup_ids'])}")
-    if idx_data["bad_statuses"]:
-        drifts.append(f"invalid status {','.join(idx_data['bad_statuses'])}")
 
     total = len(rows)
     done = sum(1 for r in rows.values() if r["status"] == "done")
@@ -553,7 +501,7 @@ def check_index_headings(root: Path, idx_data) -> tuple[str, str]:
         elif stated != actual:
             drifts.append(f"index.md heading {mname} says ({stated}), has {actual} rows")
 
-    ms_path = root / "docs/v0.4.0/checkpoints/milestones.md"
+    ms_path = root / "docs" / PLAN / "checkpoints/milestones.md"
     ms_raw = read_text_exact(ms_path)
     cur_ms: str | None = None
     ms_found: dict[str, tuple[int, int | None]] = {}
@@ -790,7 +738,7 @@ def check_timing_wording(root: Path, idx_data) -> tuple[str, str]:
                 drifts.append(f"STATE.md carry-forward timing row: {err}")
 
     # 3. Check active normative timing statements in plan.md, roadmap.md, v0.6.0/draft.md
-    plan_raw = read_text_exact(root / "docs/v0.4.0/plan.md")
+    plan_raw = read_text_exact(root / "docs" / PLAN / "plan.md")
     e5_found = False
     for ln in plan_raw.splitlines():
         cells = split_md_row(ln)
@@ -842,7 +790,7 @@ def check_timing_wording(root: Path, idx_data) -> tuple[str, str]:
 
     # 4. Scan every todo checkpoint card for bare >= 1.00x outside Context/On completion
     rows = idx_data["rows"]
-    cp_dir = root / "docs/v0.4.0/checkpoints"
+    cp_dir = root / "docs" / PLAN / "checkpoints"
     checked_todo_cards = 0
     for p in sorted(cp_dir.glob("M*.md")):
         if not re.match(r"^M(?:0|[1-9][0-9]*)\.md$", p.name):
@@ -933,7 +881,9 @@ def check_image_budget(root: Path, image: str, no_docker: bool) -> tuple[str, st
 
     env_bytes = os.environ.get("DRIFT_IMAGE_BYTES", "").strip()
     measured: int | None = None
+    source = ""
     if env_bytes:
+        source = " (the size is DRIFT_IMAGE_BYTES, nothing was measured)"
         try:
             measured = int(env_bytes)
         except ValueError:
@@ -946,25 +896,28 @@ def check_image_budget(root: Path, image: str, no_docker: bool) -> tuple[str, st
                 ["docker", "image", "inspect", "--format", "{{.Size}}", image],
                 capture_output=True,
                 text=True,
-                timeout=2,
+                timeout=30,
                 check=False,
             )
         except FileNotFoundError:
             return "UNCHECKED", f"docker not on PATH (budget JSON ok: expected={expected})"
         except subprocess.TimeoutExpired:
-            return "UNCHECKED", f"docker inspect timed out (budget JSON ok: expected={expected})"
-        if proc.returncode != 0:
+            return "DRIFT", f"docker gave no size of {image} in 30 s, so nothing was measured (--no-docker leaves it out)"
+        # Only an image that is not there may stay unmeasured (CP 9.19a): the
+        # close asks for the image of card-verify's stamp, so it cannot be so there.
+        if proc.returncode != 0 and re.search(r"No such (?:image|object)", proc.stderr):
             return "UNCHECKED", f"image {image} not inspected (budget JSON ok: expected={expected})"
         size_str = proc.stdout.strip().split()[0] if proc.stdout.strip() else ""
-        if not size_str.isdigit():
-            return "UNCHECKED", f"unparseable docker size for {image} (budget JSON ok: expected={expected})"
+        if proc.returncode != 0 or not size_str.isdigit():
+            why = proc.stderr.strip().splitlines()[-1] if proc.stderr.strip() else f"exit {proc.returncode}, no size"
+            return "DRIFT", f"docker gave no size of {image}, so nothing was measured: {why} (--no-docker leaves it out)"
         measured = int(size_str)
 
     if measured > allowed:
-        return "DRIFT", f"measured={measured} exceeds allowed={allowed} (cap={cap})"
+        return "DRIFT", f"measured={measured} exceeds allowed={allowed} (cap={cap}){source}"
     if measured != expected:
-        return "DRIFT", f"measured={measured} != budget expected={expected} (delta={measured - expected:+d})"
-    return "OK", f"measured={measured} == expected={expected} (allowed={allowed}, cap={cap})"
+        return "DRIFT", f"measured={measured} != budget expected={expected} (delta={measured - expected:+d}){source}"
+    return "OK", f"measured={measured} == expected={expected} (allowed={allowed}, cap={cap}){source}"
 
 
 def check_manifest_fields(root: Path) -> tuple[str, str]:
@@ -1070,7 +1023,7 @@ STRICTNESS_TIMEOUT_S = 300
 
 
 def check_verify_globs(root: Path) -> tuple[str, str]:
-    cards_dir = root / "docs/v0.4.0/checkpoints"
+    cards_dir = root / "docs" / PLAN / "checkpoints"
     heading = re.compile(r"^### CP ([0-9A-Za-z.]+):")
     bare = re.compile(r"(?<![\w/.])(core|examples)/\*(?![/\w.*])")
     fence = ("```", "~~~")
@@ -1111,7 +1064,7 @@ def check_verify_globs(root: Path) -> tuple[str, str]:
                 elif bare.search(code_part(line)):
                     bad.append(f"CP {cid} ({path.name}:{ln})")
     if blocks == 0:
-        return "DRIFT", "no card in docs/v0.4.0/checkpoints has a Verify block"
+        return "DRIFT", f"no card in docs/{PLAN}/checkpoints has a Verify block"
     if bad:
         return "DRIFT", f"{len(bad)} Verify line(s) list core/* or examples/* without a trailing slash: " + ", ".join(bad[:8]) + (f" (+{len(bad) - 8} more)" if len(bad) > 8 else "")
     return "OK", f"{blocks} Verify blocks list slice directories only"
@@ -1243,17 +1196,20 @@ def main() -> int:
     # use O_NOFOLLOW to refuse symlinked files.
     root = Path(args.root).resolve()
 
+    global PLAN
     idx_data = None
     idx_err = None
     try:
+        PLAN = (closelib.plans(str(root)) or [""])[0]  # for the edges that go on without the index
+        PLAN = closelib.current_plan(str(root))
         idx_data = parse_index(root)
-    except ReadError as exc:
+    except closelib.PlanError as exc:
         idx_err = str(exc)
 
     def run_edge(name: str, fn):
         try:
             return fn()
-        except ReadError as exc:
+        except closelib.PlanError as exc:
             return "DRIFT", str(exc)
 
     results: list[tuple[str, str, str]] = []

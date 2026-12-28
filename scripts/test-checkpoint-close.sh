@@ -41,7 +41,21 @@ export TARTARUS_STAMP_DIR TARTARUS_TRAILING_POLL
 mkdir -p "$TARTARUS_STAMP_DIR"
 # Run under host-bounded.sh or make, the gate would refuse to wait for its own
 # caller (Test 18).
-unset TARTARUS_HOST_WORK_FD
+unset TARTARUS_HOST_WORK_FD TARTARUS_IMAGE
+
+# verified <dir> <cp> [plan]: the stamp that scripts/card-verify.sh leaves when the
+# card passed on the tree as it is now (CP 9.19a); its own test is test-card-verify.sh.
+verified() {
+    python3 -I - "$SCRIPT_DIR" "$1" "$2" "${3:-v0.4.0}" <<'PY' || fail "verified $1 $2"
+import sys
+sys.dont_write_bytecode = True
+scripts, root, cp, plan = sys.argv[1:]
+sys.path.insert(0, scripts)
+import closelib as c
+_, block = c.verify_block(c.read(root, c.cards_rel(plan, cp)), cp, "fixture")
+c.write_stamp(plan, cp, block, c.tree_id(root), "tartarus:dev", c.image_id("tartarus:dev"), "fast")
+PY
+}
 
 # --- Fake docker binary (size + id controlled via env vars) ---
 FAKEBIN="$WORK/fakebin"
@@ -54,6 +68,10 @@ if [ "${FAKE_DOCKER_FAIL:-0}" = "1" ]; then
     exit 1
 fi
 if [ "${1:-}" = "image" ] && [ "${2:-}" = "inspect" ]; then
+    if [ "${4:-}" = "{{.Id}}" ]; then # the stamp of a verified card (CP 9.19a)
+        printf 'sha256:%s\n' "${FAKE_DOCKER_ID:-abcdef0123456789}"
+        exit 0
+    fi
     printf '%s sha256:%s\n' "${FAKE_DOCKER_SIZE:-3680000000}" "${FAKE_DOCKER_ID:-abcdef0123456789}"
     exit 0
 fi
@@ -101,10 +119,20 @@ PY
 git_base() {
     "$SCRIPT_DIR/strictness-inputs.sh" "$1" || fail "git_base inputs $1"
     git -C "$1" init -q -b main || fail "git_base init $1"
+    # The card that STATE.md calls done is closed in a commit of its own, with a
+    # pass stamp: a close that the history does not have is refused (CP 9.19a).
+    _index="$1/docs/v0.4.0/checkpoints/index.md"
+    _last=$(sed -n 's/^| \*\*Current\*\* | \*\*CP \([0-9A-Za-z.]*\) done.*/\1/p' "$1/docs/v0.4.0/STATE.md") \
+        || fail "git_base Current $1"
+    [ -z "$_last" ] || sed -i "/^| $_last |/s/| done |\$/| todo |/" "$_index" || fail "git_base $_last open $1"
     git -C "$1" add -A || fail "git_base add $1"
     git -C "$1" -c user.name=t -c user.email=t@example.invalid \
         -c commit.gpgsign=false commit -qm base || fail "git_base commit $1"
     git -C "$1" checkout -q -b work || fail "git_base branch $1"
+    [ -n "$_last" ] || return 0
+    sed -i "/^| $_last |/s/| todo |\$/| done |/" "$_index" || fail "git_base $_last done $1"
+    _sha=$(commit_all "$1" "CP $_last: close") || fail "git_base close $_last in $1"
+    stamp_pass "$_sha"
 }
 
 # --- Helper: append a card that may close (CP 9.13c) to its milestone file ---
@@ -119,6 +147,7 @@ make_card() {
 **Verify.**
 \`\`\`bash
 # - [ ] a box in a code block is no criterion
+test -d docs
 \`\`\`
 
 **Evidence.** Proven by a test.
@@ -235,6 +264,8 @@ EOF
     # close commit yet (the maker before any close) passes the gate untouched.
     sha=$(git -C "$dst" rev-list --first-parent HEAD)
     [ -z "$sha" ] || pre_stamp_pass "$dst" "$sha"
+    verified "$dst" 7.1
+    verified "$dst" 7.2
 }
 
 # pre_stamp_pass <dir> <sha>: stamp every commit of the fixture's first-parent
@@ -383,6 +414,7 @@ leftover=$(find "$F1" -name '.checkpoint-close.*.tmp' | wc -l | tr -d ' ')
 # Recorded size in fixture is 3500000000 + 100000000 - 5000000 = 3595000000
 # (release + every addition, savings included: CP 8.12).
 plan_prefix_before=$(grep '^| Plan revision |' "$F1/docs/v0.4.0/STATE.md" | sed 's/ |$//')
+FAKE_DOCKER_ID=1234567890abcdef verified "$F1" 7.2
 FAKE_DOCKER_SIZE=3601234567 FAKE_DOCKER_ID=1234567890abcdef \
     "$CLOSE_SH" 7.2 --next="M7 close" --date 2026-12-12 \
     --current "Short Current summary for 7.2." \
@@ -421,6 +453,7 @@ PY
 F3="$WORK/f3"
 make_fixture "$F3"
 # Saving: 3590000000 - 3595000000 = -5000000
+FAKE_DOCKER_ID=feedface00112233 verified "$F3" 7.1
 FAKE_DOCKER_SIZE=3590000000 FAKE_DOCKER_ID=feedface00112233 \
     "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-12 \
     --image-budget --image-reason "Removed runner from image." \
@@ -434,6 +467,7 @@ assert last["checkpoint"] == "7.1" and last["bytes"] == -5000000, last
 PY
 
 # Exact cap boundary: cap_bytes (4500000000) + wine_allowance_bytes (100000) = 4500100000
+FAKE_DOCKER_ID=cafebabe99887766 verified "$F3" 7.2
 FAKE_DOCKER_SIZE=4500100000 FAKE_DOCKER_ID=cafebabe99887766 \
     "$CLOSE_SH" 7.2 --next 7.3 --date 2026-12-12 \
     --image-budget --image-name "extra-tool" --image-reason "At exact cap." \
@@ -511,6 +545,7 @@ assert_unchanged "$F7" "$S7" "Test 7"
 # =============================================================================
 # Test 8: Over-cap, zero-delta, and failing docker inspect refusals
 # =============================================================================
+verified "$F4" 7.1
 rc=0
 err=$(FAKE_DOCKER_SIZE=4500100001 "$CLOSE_SH" 7.1 --next 7.2 \
     --image-budget --image-reason "Over cap." --root "$F4" 2>&1 >/dev/null) || rc=$?
@@ -529,7 +564,7 @@ rc=0
 err=$(FAKE_DOCKER_FAIL=1 "$CLOSE_SH" 7.1 --next 7.2 \
     --image-budget --image-reason "Docker fail." --root "$F4" 2>&1 >/dev/null) || rc=$?
 [ "$rc" -ne 0 ] || fail "Test 8c: failing docker inspect should fail"
-printf '%s\n' "$err" | grep -q "docker image inspect" \
+printf '%s\n' "$err" | grep -q "simulated docker inspect failure" \
     || fail "Test 8c: unexpected stderr: $err"
 assert_unchanged "$F4" "$S4" "Test 8"
 
@@ -679,6 +714,7 @@ open(path, "w", encoding="utf-8").write("".join(out))
 PY
     git -C "$F12" -c user.name=t -c user.email=t@example.invalid -c commit.gpgsign=false commit -qam "tick $live_cp" \
         || fail "Test 12: commit of the ticked card"
+    verified "$F12" "$live_cp"
     sed -n '/^## Deferred/,$p' "$F12/docs/v0.4.0/STATE.md" >"$WORK/f12_tail_before"
     "$CLOSE_SH" "$live_cp" --next "$live_next" --date 2026-12-12 \
         --summary "Fixture close of CP $live_cp." --root "$F12" >/dev/null \
@@ -709,6 +745,7 @@ F13="$WORK/f13"
 make_fixture "$F13"
 mkdir -p "$F13/core/t_x"
 printf '{"name": "t_x", "max_amendments": 9}\n' >"$F13/core/t_x/tartarus.json"
+verified "$F13" 7.1
 snapshot_dir "$F13" "$WORK/f13_snap"
 rc=0
 "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-14 --root "$F13" >"$WORK/f13_out" 2>"$WORK/f13_err" || rc=$?
@@ -728,6 +765,7 @@ printf '#!/bin/sh\necho "no table" >&2\nexit 1\n' >"$WORK/s/scripts/plan-coheren
 F13B="$WORK/f13b"
 make_fixture "$F13B"
 printf '{}\n' >"$F13B/docs/path.json"
+verified "$F13B" 7.1
 snapshot_dir "$F13B" "$WORK/f13b_snap"
 rc=0
 "$WORK/s/scripts/checkpoint-close.sh" 7.1 --next 7.2 --date 2026-12-14 --root "$F13B" >"$WORK/f13b_out" 2>"$WORK/f13b_err" || rc=$?
@@ -744,6 +782,7 @@ assert_unchanged "$F13B" "$WORK/f13b_snap" "Test 13b"
 # against release + positive additions (3600000000) and wrote -4999501 here.
 F14="$WORK/f14"
 make_fixture "$F14"
+FAKE_DOCKER_ID=0123456789abcdef verified "$F14" 7.1
 FAKE_DOCKER_SIZE=3595000499 FAKE_DOCKER_ID=0123456789abcdef \
     "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-14 \
     --image-budget --image-reason "Small growth after a saving." \
@@ -953,6 +992,12 @@ TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --reopen --date 2026-12-17 \
 commit_all "$F23" "reopen 7.1" >/dev/null
 # No stamp for the reopen commit: the gate must look past it, at the earlier close.
 stamp_pass "$CLOSE71G"
+# A reopened card was not right, so its stamp went with the reopen (CP 9.19a).
+rc=0
+err=$(TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-18 --root "$F23" 2>&1 >/dev/null) || rc=$?
+{ [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -q "CP 7.1 has no stamp"; } \
+    || fail "Test 23: a reopened card closed on its old stamp (exit $rc): $err"
+verified "$F23" 7.1
 rc=0
 out=$(TARTARUS_TRAILING_WAIT=0 "$CLOSE_SH" 7.1 --next 7.2 --date 2026-12-18 --root "$F23" 2>"$WORK/f23_err") || rc=$?
 [ "$rc" -eq 0 ] || fail "Test 23: closing again after a reopen exited $rc, want 0: $(cat "$WORK/f23_err")"
@@ -1019,5 +1064,124 @@ open(sys.argv[1], "w", encoding="utf-8").write(head + "### CP 7.2:" + tail.repla
 PY
 "$CLOSE_SH" 7.1 --next 7.2 --root "$F24" >/dev/null 2>"$WORK/f24_err" \
     || fail "Test 24 pass: refused: $(cat "$WORK/f24_err")"
+
+# =============================================================================
+# Test 25 (CP 9.19a): no close without a stamp of card-verify.sh that fits the
+# tree, the Verify block and the image; nothing is written
+# =============================================================================
+F25="$WORK/f25"
+stamp_refused() { # <label> <message>; $F25 as it is
+    snapshot_dir "$F25" "$WORK/s25"
+    rc=0
+    err=$("$CLOSE_SH" 7.1 --next 7.2 --root "$F25" 2>&1 >/dev/null) || rc=$?
+    [ "$rc" -eq 1 ] || fail "Test 25 $1: exited $rc, want 1: $err"
+    printf '%s\n' "$err" | grep -qF -- "$2" || fail "Test 25 $1: unexpected refusal: $err"
+    assert_unchanged "$F25" "$WORK/s25" "Test 25 $1"
+}
+make_fixture "$F25"
+rm "$TARTARUS_STAMP_DIR/cards/v0.4.0-7.1.json"
+stamp_refused never-verified "CP 7.1 has no stamp of scripts/card-verify.sh"
+verified "$F25" 7.1
+echo 'package x' >"$F25/red_test.go"
+stamp_refused new-file "1 file(s) are not as scripts/card-verify.sh 7.1 saw them: red_test.go"
+rm "$F25/red_test.go"
+sed -i 's/"cap_bytes": 4500000000/"cap_bytes": 4400000000/' "$F25/docker/image-budget.json"
+stamp_refused changed-file "saw them: docker/image-budget.json"
+sed -i 's/"cap_bytes": 4400000000/"cap_bytes": 4500000000/' "$F25/docker/image-budget.json"
+sed -i '/^### CP 7.1:/,/^### CP 7.2:/s/^test -d docs$/true/' "$F25/docs/v0.4.0/checkpoints/M7.md"
+stamp_refused changed-block "the Verify block of CP 7.1 is not the one that ran"
+sed -i '/^### CP 7.1:/,/^### CP 7.2:/s/^true$/test -d docs/' "$F25/docs/v0.4.0/checkpoints/M7.md"
+# The next card gets an empty check, once in place of its own and once in front of it.
+cp "$F25/docs/v0.4.0/checkpoints/M7.md" "$WORK/m7_25.md"
+sed -i '/^### CP 7.2:/,$s/^test -d docs$/true/' "$F25/docs/v0.4.0/checkpoints/M7.md"
+stamp_refused next-block "saw them: docs/v0.4.0/checkpoints/M7.md"
+awk '/^### CP / { own = /^### CP 7\.2:/ } own && /^\*\*Verify\.\*\*$/ { print "**Verify.**\n```bash\ntrue\n```\n\n**Before.**"; own = 0; next } { print }' \
+    "$WORK/m7_25.md" >"$F25/docs/v0.4.0/checkpoints/M7.md"
+stamp_refused next-block-in-front "saw them: docs/v0.4.0/checkpoints/M7.md"
+cp "$WORK/m7_25.md" "$F25/docs/v0.4.0/checkpoints/M7.md"
+export FAKE_DOCKER_ID=0000111122223333
+stamp_refused other-image "the image tartarus:dev is not the one that CP 7.1 was verified with"
+unset FAKE_DOCKER_ID
+export FAKE_DOCKER_FAIL=1
+stamp_refused no-docker "the id of the image tartarus:dev cannot be read"
+unset FAKE_DOCKER_FAIL
+# The way to the close (boxes, Evidence, STATE.md, the ledger) leaves the stamp good.
+sed -i 's/^\*\*Evidence\.\*\*/& Later./' "$F25/docs/v0.4.0/checkpoints/M7.md"
+echo '- a note' >>"$F25/docs/v0.4.0/STATE.md"
+"$CLOSE_SH" 7.1 --next 7.2 --root "$F25" >/dev/null 2>"$WORK/f25_err" \
+    || fail "Test 25: refused after the paperwork: $(cat "$WORK/f25_err")"
+
+# The next card on top of a close that no commit has: that one must still fit too.
+echo 'package x' >"$F25/next_test.go"
+verified "$F25" 7.2
+rc=0
+err=$("$CLOSE_SH" 7.2 --next 7.3 --root "$F25" 2>&1 >/dev/null) || rc=$?
+{ [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -qF "not as scripts/card-verify.sh 7.1 saw them: next_test.go"; } \
+    || fail "Test 25: closed 7.2 on top of an uncommitted close (exit $rc): $err"
+rm "$F25/next_test.go"
+
+# The gate can wait for an hour: what changes in that time counts too.
+CLOSE25=$(commit_all "$F25" "close 7.1")
+verified "$F25" 7.2
+sleep_pid
+printf '%s running %s %s /logs/wait.log\n' "$CLOSE25" "$sleep_pid" "$sleep_start" \
+    >"$TARTARUS_STAMP_DIR/$CLOSE25.running"
+(
+    sleep 2
+    echo 'package x' >"$F25/red_test.go"
+    printf '%s pass /logs/wait.log\n' "$CLOSE25" >"$TARTARUS_STAMP_DIR/$CLOSE25.tmp"
+    mv -f "$TARTARUS_STAMP_DIR/$CLOSE25.tmp" "$TARTARUS_STAMP_DIR/$CLOSE25"
+) &
+WRITER25=$!
+rc=0
+err=$(TARTARUS_TRAILING_WAIT=20 "$CLOSE_SH" 7.2 --next 7.3 --root "$F25" 2>&1 >/dev/null) || rc=$?
+wait "$WRITER25" 2>/dev/null || true
+kill "$sleep_pid" 2>/dev/null || true
+{ [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -qF "saw them: red_test.go"; } \
+    || fail "Test 25: a file that came during the wait went unseen (exit $rc): $err"
+
+# =============================================================================
+# Test 26 (CP 9.19a): the next plan, with an index in another form (a link in the
+# ID, the Status in front, other columns): read, closed and counted; a form that
+# the reader does not know is refused, never read as "no card"
+# =============================================================================
+F26="$WORK/f26"
+make_fixture "$F26"
+sed -i 's/| todo |$/| done |/' "$F26/docs/v0.4.0/checkpoints/index.md"
+mkdir -p "$F26/docs/v0.4.1/checkpoints"
+sed -e 's/CP 5\.12 done (2026-12-10)/Rev 1 signed/' -e 's/^| 2026-12-10 | 5\.12 .*//' \
+    "$F26/docs/v0.4.0/STATE.md" >"$F26/docs/v0.4.1/STATE.md"
+sed -i 's/CP 5\.12 done (2026-12-10)/CP 7.3 done (2026-12-11)/' "$F26/docs/v0.4.0/STATE.md"
+cat >"$F26/docs/v0.4.1/checkpoints/index.md" <<'EOF'
+# v0.4.1 checkpoint index (Fixture)
+
+**Totals:** **2 checkpoint rows (2 active, 0 superseded, 0 moved)** in 1 milestones: M1 2.
+
+## M1: Every bug class (2)
+
+| Status | ID | Title | Serves |
+| :-: | :- | :- | :- |
+| todo | [1.1](M1.md#cp-11) | First card | E1 |
+| **todo** | [1.2](M1.md#cp-12) | Second card | E1 |
+EOF
+sed -n '/^### CP 7.1:/,/^\*\*Evidence/p' "$F26/docs/v0.4.0/checkpoints/M7.md" \
+    | sed 's/^### CP 7.1:/### CP 1.1:/' >"$F26/docs/v0.4.1/checkpoints/M1.md"
+sha=$(commit_all "$F26" "import the plan of v0.4.1")
+stamp_pass "$sha" # the fixture closes every card of v0.4.0 in that commit
+verified "$F26" 1.1 v0.4.1
+out=$("$CLOSE_SH" 1.1 --next 1.2 --root "$F26" 2>"$WORK/f26_err") \
+    || fail "Test 26: a card of v0.4.1 did not close: $(cat "$WORK/f26_err")"
+printf '%s\n' "$out" | grep -qF "closed CP 1.1 -> next CP 1.2 (1 done, 1 to do" || fail "Test 26: stdout: $out"
+grep -qxF '| done | [1.1](M1.md#cp-11) | First card | E1 |' "$F26/docs/v0.4.1/checkpoints/index.md" \
+    || fail "Test 26: row 1.1 not flipped"
+grep -qF '| **Next** | **CP 1.2: Second card**' "$F26/docs/v0.4.1/STATE.md" || fail "Test 26: Next is wrong"
+sha=$(commit_all "$F26" "close 1.1")
+sed -i 's/^| Status | ID /| State | Card /' "$F26/docs/v0.4.1/checkpoints/index.md"
+snapshot_dir "$F26" "$WORK/s26"
+rc=0
+err=$("$CLOSE_SH" 1.2 --next "M1 close" --root "$F26" 2>&1 >/dev/null) || rc=$?
+{ [ "$rc" -eq 1 ] && printf '%s\n' "$err" | grep -qF "no table with the columns ID and Status"; } \
+    || fail "Test 26: an index in an unknown form (exit $rc): $err"
+assert_unchanged "$F26" "$WORK/s26" "Test 26"
 
 printf '%s\n' 'checkpoint-close: all tests passed'
